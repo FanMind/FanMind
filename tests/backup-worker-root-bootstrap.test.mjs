@@ -3,11 +3,131 @@ import {test} from 'node:test';
 import {readFile,mkdtemp,lstat,rm,open} from 'node:fs/promises';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {FILES,SOURCE,WORKER,APP,input,metadata,sha,create,INSPECT_SOURCE,INSPECT_APP,INSPECT_CONTRACT_SHA256,EXPECTED_INSTALLED_PREIMAGE_SHA256,inspectCurrent,lockHeld,lockDirectoryMetadata,timerState} from '../scripts/operations/backup-worker-root-bootstrap.mjs';
-import {inspectionRequest,request,INSPECT_WORKER_COMMIT,INSPECT_APP_COMMIT,WORKER_COMMIT,FILES as INSTALL_FILES,EXPECTED_INSTALLED_CONTRACT_SHA256} from '../scripts/operations/backup-worker-install-policy.mjs';
-test('bootstrap allows only inspect/bootstrap for exact main-shaped commit and nonroot sudo invoker',()=>{
+import {FILES,SOURCE,WORKER,APP,input,metadata,sha,create,INSPECT_SOURCE,INSPECT_APP,INSPECT_CONTRACT_SHA256,EXPECTED_INSTALLED_PREIMAGE_SHA256,inspectCurrent,lockHeld,lockDirectoryMetadata,timerState,renewedAuthorization,renewInstallAuthorization,REPAIR_CONTROL_HASHES} from '../scripts/operations/backup-worker-root-bootstrap.mjs';
+import {authorization,inspectionRequest,request,INSPECT_WORKER_COMMIT,INSPECT_APP_COMMIT,WORKER_COMMIT,FILES as INSTALL_FILES,EXPECTED_INSTALLED_CONTRACT_SHA256} from '../scripts/operations/backup-worker-install-policy.mjs';
+test('bootstrap requires an allowlisted action, exact commit and nonroot sudo invoker',()=>{
  assert.equal(input('inspect',SOURCE,1000).action,'inspect');
  for(const args of [['install',SOURCE,1000],['bootstrap','main',1000],['bootstrap',SOURCE,0],['inspect',SOURCE,NaN]])assert.throws(()=>input(...args));
+});
+const renewalTime=Date.parse('2026-11-29T19:17:11Z');
+function expiredAuthorization(){
+ return {
+  schemaVersion:1,repository:'FanMind/FanMind',environment:'backup-production-recovery',
+  project:'drqkpdvtbbrrdwmtrodz',controllerCommit:'eae7461a7aa23ac7d149bdf8bd38fad4f5a3b205',
+  preparationCommit:'c58cf0fc95deccfac60a78dad3805ed049e7d94f',
+  workerCommit:INSPECT_SOURCE,applicationCommit:INSPECT_APP,reviewerId:270165082,adminBypassDisabled:true,
+  actions:['verify','install','rollback'],approvedAt:'2026-11-25T17:56:44.000Z',expiresAt:'2026-11-25T19:56:44.000Z',
+  controllerHashes:REPAIR_CONTROL_HASHES,unitHash:'ae4a16dea717bc407274c1623e9dc5fd1aa9f67c0dcd41465bffa9dba3a50896',
+  releaseHash:'93cf1b697a3140e286c40ea8b020b44955cb9978518de00f958deea6aec214a7',
+  previousHashes:{'database-authorization-contract.mjs':EXPECTED_INSTALLED_PREIMAGE_SHA256},
+ };
+}
+test('renewal only rebinds the expired recovery authorization and remains valid for the installed controller',()=>{
+ const now=renewalTime;const prior=expiredAuthorization();
+ const next=renewedAuthorization(prior,SOURCE,now);
+ assert.deepEqual(next,{...prior,controllerCommit:SOURCE,approvedAt:'2026-11-29T19:17:11.000Z',expiresAt:'2026-11-29T21:17:11.000Z'});
+ for(const action of prior.actions){
+  assert.deepEqual(authorization(next,request(action,SOURCE,INSPECT_SOURCE,INSPECT_APP),now),next);
+ }
+ for(const args of [[prior,'main',now],[prior,prior.controllerCommit,now],
+  [{...prior,expiresAt:next.expiresAt},SOURCE,now],[{...prior,preparationCommit:SOURCE},SOURCE,now],
+  [next,'a'.repeat(40),Date.parse(next.expiresAt)]]){
+  assert.throws(()=>renewedAuthorization(...args),{code:'renewal_authorization_invalid'});
+ }
+ assert.equal(input('renew-install-authorization',SOURCE,1000).action,'renew-install-authorization');
+});
+async function renewalFixture(){
+ const prior=expiredAuthorization();
+ const root='/var/lib/fanmind-backup-install';
+ const live=`${root}/authorization.json`,journal=`${root}/controller-update/${prior.controllerCommit}`;
+ const receipt=`${root}/contract-repair/${prior.preparationCommit}/receipt.json`;
+ const moduleName='database-authorization-contract.mjs';
+ const bundle=`${root}/bundles/${INSPECT_SOURCE}/${moduleName}`;
+ const priorBytes=Buffer.from(JSON.stringify(prior));
+ const preparation={
+  status:'COMPLETED',operation:'contract_repair_preparation',controllerCommit:prior.preparationCommit,
+  workerCommit:INSPECT_SOURCE,applicationCommit:INSPECT_APP,moduleSha256:INSPECT_CONTRACT_SHA256,
+  unitHash:prior.unitHash,releaseHash:prior.releaseHash,previousHashes:prior.previousHashes,
+  newControllerHashes:{
+   'backup-worker-install-control.mjs':'aca8951b2a4751fdc9dfa58254814eb5feeeaf30b8dd99b9f436fd0695d80f8a',
+   'backup-worker-install-policy.mjs':'5623572e5433a121c692e45d9dc2d757bf66688557ab9d984ed35b9e4dda66e6',
+   'fanmind-backup-worker-control':REPAIR_CONTROL_HASHES['fanmind-backup-worker-control'],
+  },
+ };
+ const files=new Map([
+  [live,priorBytes],[`${journal}/next-authorization.json`,priorBytes],[`${journal}/READY`,Buffer.from(prior.controllerCommit)],
+  [receipt,Buffer.from(JSON.stringify(preparation))],
+  [bundle,await readFile('scripts/operations/database-authorization-contract.mjs')],
+  [FILES[1][1],await readFile(FILES[1][0])],
+ ]);
+ const state={
+  expectedApplicationCommit:INSPECT_APP,databaseContractVerified:true,unitHash:prior.unitHash,releaseHash:prior.releaseHash,
+  installedWorkerHashes:{...prior.previousHashes,'verify-backup-artifact.mjs':FILES[4][2],'backup-worker.mjs':FILES[5][2]},
+  controllers:{control:{sha256:REPAIR_CONTROL_HASHES['backup-worker-install-control.mjs']},
+   policy:{sha256:REPAIR_CONTROL_HASHES['backup-worker-install-policy.mjs']},
+   wrapper:{sha256:REPAIR_CONTROL_HASHES['fanmind-backup-worker-control']}},
+  lock:{state:'present',held:true},activeTools:{pg_dump:0,pg_restore:0,rclone:0,age:0,tar:0},
+  timers:Object.fromEntries(['database','full','storage','server_config'].map(x=>[x,{activeState:'active',unitFileState:'enabled'}])),
+  preparedCopy:{matchesInstalledBytes:true,sha256:EXPECTED_INSTALLED_PREIMAGE_SHA256},
+  authorization:{sha256:sha(priorBytes)},
+ };
+ const writes=[];
+ const io={
+  read:async(path,mode)=>{
+   assert.equal(mode,path===bundle||path===FILES[1][1]?0o750:0o600);
+   if(!files.has(path))throw Error('fixture_missing');
+   return files.get(path);
+  },
+  absent:async path=>{if(files.has(path))throw Error('fixture_present');},
+  inspect:async()=>state,now:()=>renewalTime,
+  replace:async(path,data,mode)=>{assert.equal(path,live);assert.equal(mode,0o600);writes.push(path);files.set(path,data);},
+ };
+ return {files,live,journal,receipt,bundle,preparation,state,io,writes,priorBytes,
+  run:()=>renewInstallAuthorization({controller:SOURCE},sha(priorBytes),io)};
+}
+test('renewal preflights journal, preparation receipt, queue, live hashes and bundle before publication',async()=>{
+ for(const [change,reason] of [
+  [f=>f.files.delete(`${f.journal}/READY`),/fixture_missing/],
+  [f=>f.files.set(`${f.journal}/next-authorization.json`,Buffer.from('different')), /renewal_authorization_invalid/],
+  [f=>f.files.set(`${f.journal}/ROLLED_BACK`,Buffer.from('present')), /fixture_present/],
+  [f=>f.files.delete(f.receipt),/fixture_missing/],
+  [f=>f.files.set(f.receipt,Buffer.from(JSON.stringify({...f.preparation,status:'PREPARED'}))),/renewal_preparation_invalid/],
+  [f=>f.files.set(f.receipt,Buffer.from(JSON.stringify({...f.preparation,unitHash:'wrong'}))),/renewal_preparation_invalid/],
+  [f=>f.state.databaseContractVerified=false,/repair_inventory_changed/],
+  [f=>f.state.activeTools.pg_dump=1,/repair_inventory_changed/],
+  [f=>f.state.preparedCopy.matchesInstalledBytes=false,/renewal_authorization_invalid/],
+  [f=>f.files.set(f.bundle,Buffer.from('wrong bundle')), /renewal_bundle_invalid/],
+ ]){
+  const fixture=await renewalFixture();
+  change(fixture);
+  await assert.rejects(fixture.run(),reason);
+  assert.deepEqual(fixture.files.get(fixture.live),fixture.priorBytes);
+  assert.deepEqual(fixture.writes,[]);
+ }
+});
+test('atomic publication preserves the prior authorization before rename and cannot renew twice after rename',async()=>{
+ const fixture=await renewalFixture();
+ const replace=fixture.io.replace;
+ fixture.io.replace=async()=>{throw Error('interrupted_before_rename');};
+ await assert.rejects(fixture.run(),/interrupted_before_rename/);
+ assert.deepEqual(fixture.files.get(fixture.live),fixture.priorBytes);
+
+ fixture.io.replace=async(...args)=>{
+  await replace(...args);
+  throw Error('interrupted_after_rename');
+ };
+ await assert.rejects(fixture.run(),/interrupted_after_rename/);
+ const published=fixture.files.get(fixture.live);
+ assert.deepEqual(JSON.parse(published),renewedAuthorization(expiredAuthorization(),SOURCE,renewalTime));
+ assert.deepEqual(fixture.files.get(`${fixture.journal}/next-authorization.json`),fixture.priorBytes);
+ fixture.io.now=()=>renewalTime+7200000;
+ await assert.rejects(fixture.run(),/renewal_authorization_invalid/);
+ assert.deepEqual(fixture.files.get(fixture.live),published);
+ assert.deepEqual(fixture.writes,[fixture.live]);
+
+ const success=await renewalFixture();
+ assert.equal(await success.run(),'2026-11-29T21:17:11.000Z');
+ assert.deepEqual(success.files.get(success.live),published);
 });
 test('root source metadata rejects unsafe ownership, links, permissions and oversized files',()=>{
  const s={isFile:()=>true,uid:0,gid:0,nlink:1,mode:0o750,size:10};metadata(s,0o750);
@@ -120,7 +240,7 @@ test('timer diagnostics reject missing, duplicate, foreign or unknown status and
 test('inspection bypasses only the stale read path; legacy mutation sources remain pinned and unreachable from inspect',async()=>{
  const source=await readFile('scripts/operations/backup-worker-root-bootstrap.mjs','utf8');
  assert.match(source,/if\(request.action==='inspect'\)\{await currentInspection\(request\);return;\}/u);
- const inspect=source.slice(source.indexOf('async function currentInspection'),source.indexOf('// Exact existing controller upgrade'));
+ const inspect=source.slice(source.indexOf('async function readCurrentInspection'),source.indexOf('// Exact existing controller upgrade'));
  assert.match(inspect,/database\(content,29\)/u);assert.match(inspect,/inventory\(request,INSPECT_APP\)/u);
  assert.doesNotMatch(inspect,/create\(|mkdir\(|rename\(|unlink\(|\['(?:start|stop|restart)'/u);
  assert.match(inspect,/if\(!result.databaseContractVerified\)process.exitCode=1/u);
