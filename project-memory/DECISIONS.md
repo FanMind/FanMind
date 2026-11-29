@@ -246,3 +246,9 @@ Decisions are append-only. If a decision changes, add a new entry that explicitl
 
 ## FM-DEC-LEAN-CI-INTEGRATIONS-20261125
 - Date: 2026-11-25; Decision: required PR CI executes the release integration suite minus the three tests already owned by Operations; coverage regression binds actual workflow command to the complete manifest suite. Standalone integration and deployment commands, native PostgreSQL execution, package bytes and protected admission remain unchanged.
+
+## Monthly release preparation retries — 2026-11-29
+
+When the artifact preparer counts source checks, GitHub-confirmed failures of its earlier preparation jobs on the exact candidate are excluded from that preparation check. Each exclusion requires the matching workflow, commit, suite, and executed job. Required Main and PR checks, the Staging deploy and acceptance evidence, and the separate Production preflight still apply. The failed runs remain in GitHub's history.
+
+This records the retry failure after the successful Staging deploy and read-only acceptances on `f4af6be49fafb12be8e04aa0b0d722039ca0d9d6`. Evidence: [initial preparation](https://github.com/FanMind/FanMind/actions/runs/46305111921), [blocked retry](https://github.com/FanMind/FanMind/actions/runs/46306240214), [correction](https://github.com/FanMind/FanMind/pull/1565).
