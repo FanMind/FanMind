@@ -115,6 +115,38 @@ test("GitHub evidence is exact-source, protected-main and subsequent-Staging bou
   assert.throws(() => stagingRun({ ...payload["actions/runs/1"], repository: { full_name: "other/repo" } }, candidate, [".github/workflows/deploy-staging.yml"]));
 });
 
+test("explicit Support and media evidence requires the executed application exercise and cleanup", async () => {
+  const cases = [
+    ["support-customer-staging-acceptance", "acceptance", ["Test only synthetic customer sessions and prove cleanup"]],
+    ["chat-admin-manual-flow-staging", "media", ["Exercise real synthetic media through application paths",
+      "Recover only this run and independently prove cleanup"]],
+  ];
+  cases.push(["chat-admin-manual-flow-staging", "acceptance", [
+    "Execute actual UI and API acceptance with guaranteed cleanup",
+    "Recover an interrupted exact receipt and independently prove absence",
+  ]]);
+  for (const [workflow, name, stepNames] of cases) {
+    const payload = responses();
+    payload["actions/runs/2"].path = `.github/workflows/${workflow}.yml`;
+    const steps = stepNames.map(name => ({ name, status: "completed", conclusion: "success" }));
+    const job = { name, status: "completed", conclusion: "success", steps };
+    payload["actions/runs/2/attempts/1/jobs?per_page=100"] = { total_count: 1, jobs: [job] };
+    assert.equal((await collectEvidence(candidate, 1, [2], async key => payload[key])).acceptances[0].id, 2);
+    for (const step of steps) {
+      step.conclusion = "skipped";
+      await assert.rejects(collectEvidence(candidate, 1, [2], async key => payload[key]));
+      step.conclusion = "success";
+    }
+    if (workflow === "support-customer-staging-acceptance") {
+      job.name = "Support customer UI-only";
+      await assert.rejects(collectEvidence(candidate, 1, [2], async key => payload[key]));
+      job.name = name;
+    }
+    job.steps = [steps[0], ...steps];
+    await assert.rejects(collectEvidence(candidate, 1, [2], async key => payload[key]));
+  }
+});
+
 test("preparation can retry after its own failed run without ignoring unrelated failures", async () => {
   const path = `commits/${candidate}/check-runs?per_page=100&page=1`;
   const failed = { id: 101, name: "prepare", status: "completed", conclusion: "failure",

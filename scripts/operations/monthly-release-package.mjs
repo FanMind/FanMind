@@ -124,11 +124,21 @@ export function stagingRun(run, candidate, allowedPaths) {
   return { id: run.id, attempt: run.run_attempt, path: run.path, candidate, elapsedUpperBoundSeconds: Math.ceil((end - start) / 1000) };
 }
 
-async function requireExecutedJob(run, get, name) {
+function completedSuccessfully(item) {
+  return item.status === "completed" && item.conclusion === "success";
+}
+
+async function requireExecutedJob(run, get, alternatives) {
   const payload = await get(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);
   requireValue(Array.isArray(payload?.jobs) && payload.total_count <= 100 && payload.jobs.length === payload.total_count);
-  const jobs = payload.jobs.filter(job => job.name === name);
-  requireValue(jobs.length === 1 && jobs[0].status === "completed" && jobs[0].conclusion === "success");
+  const matched = alternatives.filter(({ name, steps = [] }) => {
+    const jobs = payload.jobs.filter(job => job.name === name);
+    return jobs.length === 1 && completedSuccessfully(jobs[0]) && steps.every(stepName => {
+      const matches = jobs[0].steps?.filter(step => step.name === stepName) ?? [];
+      return matches.length === 1 && completedSuccessfully(matches[0]);
+    });
+  });
+  requireValue(matched.length === 1);
 }
 
 const ACCEPTANCE_JOBS = Object.freeze({
@@ -136,6 +146,27 @@ const ACCEPTANCE_JOBS = Object.freeze({
   ".github/workflows/browser-e2e-staging-write.yml": "Synthetic owner and member core flow with cleanup",
   ".github/workflows/admin-e2e-staging.yml": "Prove positive and negative Staging admin boundaries without writes",
   ".github/workflows/chat-admin-manual-flow-staging.yml": "acceptance",
+});
+
+// Workflows with verify/probe modes need explicit run selection. A green
+// preflight or schema-only job cannot replace application exercise and cleanup.
+const REQUIRED_ACCEPTANCE_STEPS = Object.freeze({
+  ".github/workflows/chat-admin-manual-flow-staging.yml": [
+    "Execute actual UI and API acceptance with guaranteed cleanup",
+    "Recover an interrupted exact receipt and independently prove absence",
+  ],
+});
+
+const EXPLICIT_ACCEPTANCE_JOBS = Object.freeze({
+  ".github/workflows/support-customer-staging-acceptance.yml": {
+    name: "acceptance",
+    steps: ["Test only synthetic customer sessions and prove cleanup"],
+  },
+  ".github/workflows/chat-admin-manual-flow-staging.yml": {
+    name: "media",
+    steps: ["Exercise real synthetic media through application paths",
+      "Recover only this run and independently prove cleanup"],
+  },
 });
 
 // Discovery proposes existing run IDs only. collectEvidence independently checks
@@ -218,15 +249,22 @@ export async function collectEvidence(candidate, deploymentId, acceptanceIds, ge
   requireValue(completeChecks(await readCompleteCheckRuns(get, pr.head.sha), REQUIRED_PR_CHECKS));
   const staging = stagingRun(deployment, candidate, [".github/workflows/deploy-staging.yml"]);
   requireValue(deployment.id === deploymentId);
-  await requireExecutedJob(deployment, get, "Deploy exact reviewed commit to isolated staging");
+  await requireExecutedJob(deployment, get, [{ name: "Deploy exact reviewed commit to isolated staging" }]);
   // This records selected evidence, never asserts that every feature is accepted.
   const acceptances = [];
   for (const id of acceptanceIds) {
     const run = await get(`actions/runs/${id}`);
     requireValue(Date.parse(run.run_started_at) >= Date.parse(deployment.updated_at));
-    const evidence = stagingRun(run, candidate, Object.keys(ACCEPTANCE_JOBS));
+    const evidence = stagingRun(run, candidate, [
+      ...Object.keys(ACCEPTANCE_JOBS), ...Object.keys(EXPLICIT_ACCEPTANCE_JOBS),
+    ]);
     requireValue(run.id === id);
-    await requireExecutedJob(run, get, ACCEPTANCE_JOBS[run.path]);
+    const alternatives = [];
+    if (Object.hasOwn(ACCEPTANCE_JOBS, run.path)) {
+      alternatives.push({ name: ACCEPTANCE_JOBS[run.path], steps: REQUIRED_ACCEPTANCE_STEPS[run.path] });
+    }
+    if (Object.hasOwn(EXPLICIT_ACCEPTANCE_JOBS, run.path)) alternatives.push(EXPLICIT_ACCEPTANCE_JOBS[run.path]);
+    await requireExecutedJob(run, get, alternatives);
     acceptances.push(evidence);
   }
   return { staging, acceptances, sourceChecks: "PASS_AT_PREPARATION_ONLY", completeFeatureAcceptance: false };

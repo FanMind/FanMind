@@ -12,9 +12,13 @@ import {privatePassfileSnapshot} from './website-chat-retention-staging-runner.m
 const APP='https://staging.fanmind.ch', REF='vshyhvgcmrlagvfnvomc';
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const requireFact=(value,code)=>{if(!value)throw Error(code);};
+const reason=error=>/^[a-z_]+$/.test(error?.message??'')?error.message:'operation_failed';
 export function customerAcceptanceBoundary(env,checkout){
  const fixtures=[['FANMIND_STAGING_E2E_EMAIL','FANMIND_STAGING_E2E_PASSWORD','FANMIND_STAGING_E2E_WORKSPACE_ID'],['FANMIND_STAGING_E2E_SECONDARY_EMAIL','FANMIND_STAGING_E2E_SECONDARY_PASSWORD','FANMIND_STAGING_E2E_SECONDARY_WORKSPACE_ID']].map(([email,password,workspace])=>({email:env[email]?.trim(),password:env[password],workspace:env[workspace]}));
- requireFact(env.FANMIND_SUPPORT_CUSTOMER_CONFIRM==='run-staging-support-customer-acceptance'&&env.GITHUB_REPOSITORY==='FanMind/FanMind'&&env.GITHUB_EVENT_NAME==='workflow_dispatch','dispatch_boundary');
+ const recovery=env.FANMIND_SUPPORT_CUSTOMER_RECOVER_RUN||'';
+ const confirmation=recovery?'recover-staging-support-synthetic-run':'run-staging-support-customer-acceptance';
+ requireFact(!recovery||(/^[1-9][0-9]{0,14}$/u.test(recovery)&&recovery!==env.GITHUB_RUN_ID&&env.FANMIND_SUPPORT_CUSTOMER_UI_ONLY!=='true'&&env.FANMIND_SUPPORT_DIAGNOSTICS_ACCEPTANCE!=='true'),'recovery_binding');
+ requireFact(env.FANMIND_SUPPORT_CUSTOMER_CONFIRM===confirmation&&env.GITHUB_REPOSITORY==='FanMind/FanMind'&&env.GITHUB_EVENT_NAME==='workflow_dispatch','dispatch_boundary');
  requireFact(evaluateSupportEnvironment({...env,FANMIND_SUPPORT_CONFIRM:'apply-support-centre-schema'},'apply',checkout).ok,'target_boundary');
  requireFact(env.NEXT_PUBLIC_APP_URL===APP&&new URL(env.NEXT_PUBLIC_SUPABASE_URL).hostname===`${REF}.supabase.co`,'target_boundary');
  for(const f of fixtures)requireFact(f.email&&/staging|synthetic|test/i.test(f.email)&&f.password&&uuid.test(f.workspace??''),'fixture_boundary');
@@ -25,6 +29,18 @@ export async function runCustomerAcceptance(env=process.env){
  const uiOnly=env.FANMIND_SUPPORT_CUSTOMER_UI_ONLY==='true';
  const checkout=spawnSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).stdout?.trim();
  const fixtures=customerAcceptanceBoundary(env,checkout);
+ const recovery=env.FANMIND_SUPPORT_CUSTOMER_RECOVER_RUN||'';
+ if(recovery){
+  const response=await fetch(`https://api.github.com/repos/FanMind/FanMind/actions/runs/${recovery}`,{
+   headers:{Authorization:`Bearer ${env.GITHUB_TOKEN||''}`,Accept:'application/vnd.github+json'},
+   redirect:'error',signal:AbortSignal.timeout(10000),
+  });
+  const previous=await response.json();
+  requireFact(response.ok&&String(previous.id)===recovery&&previous.repository?.full_name==='FanMind/FanMind'&&
+   previous.path==='.github/workflows/support-customer-staging-acceptance.yml'&&previous.head_branch==='main'&&
+   previous.event==='workflow_dispatch'&&previous.status==='completed'&&previous.conclusion==='failure','recovery_provenance');
+ }
+
  requireFact(spawnSync('git',['rev-parse','origin/main'],{encoding:'utf8'}).stdout?.trim()===checkout,'main_changed');
  async function version(){const r=await fetch(APP+'/api/version',{signal:AbortSignal.timeout(15000),redirect:'error',cache:'no-store'});const d=await r.json();requireFact(r.ok&&d.releaseCommit===checkout&&d.runtimeEnvironment==='staging','release_changed');}
  await version();
@@ -36,10 +52,10 @@ export async function runCustomerAcceptance(env=process.env){
  };
  const ids=fixtures.map(f=>`'${f.workspace}'`).join(',');
  const countSql=`SELECT (SELECT count(*) FROM public.support_chat_threads WHERE workspace_id IN(${ids}))+(SELECT count(*) FROM public.support_chat_turns WHERE workspace_id IN(${ids}))`;
- let browser;const actors=[];let failure=null,uiMissing=false;
+ let browser;const actors=[];let failure=null,uiMissing=false,recoveryReady=false;
  try{
   requireFact(query(`SELECT count(*) FROM public.workspaces w JOIN auth.users u ON u.id=w.owner_user_id WHERE w.id IN(${ids}) AND w.test_access_flags->>'staging_synthetic_fixture'='true' AND u.email ~* '(staging|synthetic|test)' AND u.deleted_at IS NULL`) ==='2','fixture_proof_failed');
-  requireFact(query(countSql)==='0','fixture_not_empty');
+  if(!recovery)requireFact(query(countSql)==='0','fixture_not_empty');
   const {chromium}=await import('@playwright/test');browser=await chromium.launch();
   async function request(actor,path,body,origin=APP){
    const r=await actor.context.request.fetch(APP+path,{method:body===undefined?'GET':'POST',headers:{Origin:origin,'Content-Type':'application/json'},...(body===undefined?{}:{data:body}),timeout:20000});
@@ -48,7 +64,7 @@ export async function runCustomerAcceptance(env=process.env){
   for(const [i,f]of fixtures.entries()){
    await version();
    const context=await browser.newContext({viewport:{width:i?390:1440,height:i?844:900}});const page=await context.newPage();
-   const marker=`FMProof${env.GITHUB_RUN_ID}C${i}`;
+   const marker=`FMProof${recovery||env.GITHUB_RUN_ID}C${i}`;
    const actor={...f,context,page,marker,scope:null,token:null,anon:null,id:null};actors.push(actor);
    // Zero outbound provider traffic from the test browser; only app and its Auth.
    await page.route('**/*',async route=>{const u=new URL(route.request().url());if(u.origin===APP||u.origin===`https://${REF}.supabase.co`)await route.continue();else await route.abort();});
@@ -59,6 +75,30 @@ export async function runCustomerAcceptance(env=process.env){
    requireFact(uuid.test(actor.id??'')&&typeof actor.token==='string'&&actor.anon,'identity_failed');
    requireFact(query(`SELECT count(*) FROM public.workspaces WHERE id='${f.workspace}' AND owner_user_id='${actor.id}' AND test_access_flags->>'staging_synthetic_fixture'='true'`)==='1','fixture_owner_changed');
    await page.waitForURL(/\/dashboard(?:\?|$)/);
+   if(recovery){
+    const evidence=JSON.parse(query(`SELECT jsonb_build_object(
+      'threads',(SELECT count(*) FROM public.support_chat_threads WHERE workspace_id='${actor.workspace}'),
+      'turns',(SELECT count(*) FROM public.support_chat_turns WHERE workspace_id='${actor.workspace}'),
+      'thread',(SELECT min(id::text) FROM public.support_chat_threads WHERE workspace_id='${actor.workspace}' AND user_id='${actor.id}'),
+      'sequence',(SELECT max(turn_number) FROM public.support_chat_turns WHERE workspace_id='${actor.workspace}' AND user_id='${actor.id}'),
+      'matched',(SELECT count(*) FROM public.support_chat_turns WHERE workspace_id='${actor.workspace}'
+        AND user_id='${actor.id}' AND question IN('${actor.marker} Synthetic support acceptance','FanMind Funktionen und Hilfe')),
+      'marker',(SELECT count(*) FROM public.support_chat_turns WHERE workspace_id='${actor.workspace}'
+        AND user_id='${actor.id}' AND question='${actor.marker} Synthetic support acceptance')
+    )`));
+    if(evidence.threads===0&&evidence.turns===0)continue;
+    requireFact(evidence.threads===1&&evidence.turns===2&&evidence.matched===2&&evidence.marker===1,'recovery_fixture_scope');
+    const conversation=await request(actor,'/api/support/conversation');
+    const expectedScope=createHash('sha256').update(`${actor.id}:${actor.workspace}`).digest('hex');
+    requireFact(conversation.status===200&&conversation.data?.scope===expectedScope,'recovery_scope');
+    const preview=await request(actor,`/api/support/privacy?scope=${expectedScope}&preview=erase`);
+    requireFact(preview.status===200&&uuid.test(evidence.thread??'')&&preview.data?.state?.thread===evidence.thread&&
+     Number.isSafeInteger(evidence.sequence)&&preview.data?.state?.sequence===evidence.sequence,'recovery_preview');
+    actor.state=preview.data.state;
+    actor.scope=expectedScope;
+    continue;
+   }
+
    if(env.FANMIND_SUPPORT_DIAGNOSTICS_ACCEPTANCE==='true'){
     const diagnostic=await request(actor,'/api/support/diagnostics');
     requireFact(diagnostic.status===200&&diagnostic.data?.ok===true&&Array.isArray(diagnostic.data.connections),'diagnostic_read');
@@ -101,7 +141,8 @@ export async function runCustomerAcceptance(env=process.env){
    }else uiMissing=true;
    console.log(`SUPPORT_CUSTOMER_${i?'MOBILE':'DESKTOP'}_${uiOnly?'UI_RETEST':'API'}=PASS`);
   }
-  if(!uiOnly){
+  if(recovery)recoveryReady=true;
+  if(!uiOnly&&!recovery){
   const [a,b]=actors;
   const {extractText,initNodeDecompression_parser}=await import('pdfnative');
   await initNodeDecompression_parser();
@@ -120,18 +161,29 @@ export async function runCustomerAcceptance(env=process.env){
   console.log('SUPPORT_CUSTOMER_TENANT_AND_PRIVACY=PASS');
   }
   await version();
- }catch(error){failure=error;}
+ }catch(error){failure=error;console.error(`SUPPORT_CUSTOMER_ASSERTION=${reason(error)}`);}
  finally{
   let clean=true;
   for(const actor of actors){
    try{
-    if(actor.scope){
-     const preview=await actor.context.request.get(APP+`/api/support/privacy?scope=${actor.scope}&preview=erase`);requireFact(preview.ok(),'cleanup_preview');const p=await preview.json();
-     if(p.state){requireFact(uuid.test(p.state.thread),'cleanup_tuple');const erased=await actor.context.request.post(APP+'/api/support/privacy',{headers:{Origin:APP},data:{action:'erase',confirmed:true,scope:actor.scope,thread:p.state.thread,sequence:p.state.sequence}});requireFact(erased.ok(),'cleanup_erase');}
+    if(actor.scope&&(!recovery||recoveryReady)){
+     let state=actor.state;
+     if(!state){
+      const preview=await actor.context.request.get(APP+`/api/support/privacy?scope=${actor.scope}&preview=erase`);
+      requireFact(preview.ok(),'cleanup_preview');
+      state=(await preview.json()).state;
+     }
+     if(state){
+      requireFact(uuid.test(state.thread),'cleanup_tuple');
+      const erased=await actor.context.request.post(APP+'/api/support/privacy',{headers:{Origin:APP},data:{action:'erase',confirmed:true,scope:actor.scope,thread:state.thread,sequence:state.sequence}});
+      requireFact(erased.ok(),'cleanup_erase');
+     }
     }
+   }catch(error){clean=false;console.error(`SUPPORT_CUSTOMER_CLEANUP_STAGE=${reason(error)}`);}
+   try{
     if(actor.token){const logout=await actor.context.request.post(`https://${REF}.supabase.co/auth/v1/logout?scope=local`,{headers:{apikey:actor.anon,Authorization:`Bearer ${actor.token}`}});requireFact(logout.ok(),'logout');}
     await actor.context.clearCookies();const denied=await actor.context.request.get(APP+'/api/support/conversation');requireFact(denied.status()===401,'logout_denial');
-   }catch{clean=false;}
+   }catch(error){clean=false;console.error(`SUPPORT_CUSTOMER_CLEANUP_STAGE=${reason(error)}`);}
    await actor.context.close().catch(()=>{clean=false;});
   }
   if(browser)await browser.close();
@@ -145,10 +197,11 @@ export async function runCustomerAcceptance(env=process.env){
   if(!clean)failure=Error('cleanup_failed');
  }
  if(failure)throw failure;
+ if(recovery){console.log('SUPPORT_CUSTOMER_RECOVERY=PASS');return;}
  console.log(`SUPPORT_CUSTOMER_BROWSER_UI=${uiMissing?'BLOCKED_LAUNCHER_DISABLED':'PASS'}`);
  if(!uiOnly)console.log('SUPPORT_CUSTOMER_API_ACCEPTANCE=PASS');
  if(uiMissing)throw Error('launcher_disabled');
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
- runCustomerAcceptance().catch(error=>{console.error(`SUPPORT_CUSTOMER_ERROR=${/^[a-z_]+$/.test(error?.message??'')?error.message:'operation_failed'}`);process.exitCode=1;});
+ runCustomerAcceptance().catch(error=>{console.error(`SUPPORT_CUSTOMER_ERROR=${reason(error)}`);process.exitCode=1;});
 }

@@ -49,6 +49,8 @@ export function extractProductionBody(text) {
 }
 
 export const SQL_PROOFS = Object.freeze({
+  'supabase/controlled/ai_capacity_checkout_contracts.sql': { sqlSha256: 'f5bb83e09443b1b2dcd4034e5288b1f6f5eb45abf53ddbf995641d4d5973e65d', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'checkout_contract' },
+  'supabase/controlled/workspace_provisioning_existing_recovery.sql': { sqlSha256: '93d1cfd9120c2df8c11a8ef7755a72d5385045056702b5cda771c913d5ddd335', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'workspace_provisioning' },
   'supabase/controlled/workspace_server_owned_columns_mvp.sql': { sqlSha256: 'a8fcffc7d473f222129c95a581a3dc8a41460c3f0d8df260835a2821163abc1b', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'workspace_fields' },
   'supabase/controlled/ai_capacity_entitlement_writer.sql': { sqlSha256: '536c15017c53a979d876d3b1174caecfbfb719ff49fc7b0262d174b1bb0128dc', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'capacity_writer' },
   'supabase/controlled/chat_admin_media_catalogue.sql': { sqlSha256: '47220fcf870d70ac6fa9c64c8305c4b9170df374fe0610293d14d274c09a150e', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'media_catalogue' },

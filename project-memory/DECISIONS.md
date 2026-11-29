@@ -256,3 +256,9 @@ This records the retry failure after the successful Staging deploy and read-only
 ## Support Staging disclosure acceptance — 2026-11-29
 
 The controlled customer acceptance checks the central profile PDF introduced by the existing disclosure flow. Verify the old Support export redirects there. Use the existing two isolated fixtures and require each PDF to include its own synthetic Support marker and exclude the other fixture's marker. Keep PDF bytes in memory and retain the existing cleanup. The initial Staging run failed at the retired JSON expectation and independently confirmed cleanup. Evidence: [Support acceptance run](https://github.com/FanMind/FanMind/actions/runs/46309395470).
+
+## Monthly SQL evidence for checkout and workspace recovery — 2026-11-29
+
+The existing read-only monthly SQL workflow can verify the pinned Capacity checkout contract and existing-workspace provisioning recovery. Checkout verification requires the exact private RLS table, constraints and service-role-only RPC. Provisioning reuses the controlled recovery postflight and verifies both RLS relations and the existing-only invoker RPC. Missing or drifting objects block admission. The workflows, migrations and activation gates retain their existing apply and authorization boundaries.
+
+Monthly release evidence distinguishes full Support and media exercises from their UI-only, schema, probe and recovery modes. Check the successful application and cleanup steps from the exact workflow attempt. The Support test keeps its original failure code through cleanup and reuses the actor's validated erase snapshot. Its recovery mode checks the failed workflow, fixture ownership, exact synthetic turns and sequence before using the existing authenticated erase route. It cannot create conversations or provide a functional acceptance result.

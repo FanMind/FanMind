@@ -69,6 +69,15 @@ test('customer runtime acceptance cannot target Production, unmarked accounts, o
  const {customerAcceptanceBoundary}=await import('../../scripts/operations/support-customer-staging-acceptance.mjs');
  const valid={...env('apply'),GITHUB_REPOSITORY:'FanMind/FanMind',FANMIND_SUPPORT_CUSTOMER_CONFIRM:'run-staging-support-customer-acceptance',FANMIND_STAGING_E2E_EMAIL:'primary-staging@example.invalid',FANMIND_STAGING_E2E_PASSWORD:'synthetic-only',FANMIND_STAGING_E2E_WORKSPACE_ID:'10000000-0000-4000-8000-000000000001',FANMIND_STAGING_E2E_SECONDARY_EMAIL:'secondary-staging@example.invalid',FANMIND_STAGING_E2E_SECONDARY_PASSWORD:'synthetic-only',FANMIND_STAGING_E2E_SECONDARY_WORKSPACE_ID:'10000000-0000-4000-8000-000000000002'};
  assert.equal(customerAcceptanceBoundary(valid,sha).length,2);
+ const recovery={...valid,GITHUB_RUN_ID:'999',FANMIND_SUPPORT_CUSTOMER_RECOVER_RUN:'123',FANMIND_SUPPORT_CUSTOMER_CONFIRM:'recover-staging-support-synthetic-run'};
+ assert.equal(customerAcceptanceBoundary(recovery,sha).length,2);
+ for(const bad of [
+  {FANMIND_SUPPORT_CUSTOMER_RECOVER_RUN:'999'},
+  {FANMIND_SUPPORT_CUSTOMER_RECOVER_RUN:'123/attempts/1'},
+  {FANMIND_SUPPORT_CUSTOMER_CONFIRM:valid.FANMIND_SUPPORT_CUSTOMER_CONFIRM},
+  {FANMIND_SUPPORT_CUSTOMER_UI_ONLY:'true'},
+  {FANMIND_SUPPORT_DIAGNOSTICS_ACCEPTANCE:'true'},
+ ]) assert.throws(()=>customerAcceptanceBoundary({...recovery,...bad},sha),/recovery_binding|dispatch_boundary/u);
  for(const bad of [{GITHUB_REPOSITORY:'foreign/repo'},{GITHUB_EVENT_NAME:'schedule'},{GITHUB_REF:'refs/heads/feature'},{NEXT_PUBLIC_APP_URL:'https://fanmind.ch'},{FANMIND_SUPPORT_REVIEWED_COMMIT:'b'.repeat(40)},{FANMIND_STAGING_E2E_EMAIL:'customer@example.invalid'},{FANMIND_STAGING_E2E_PASSWORD:''},{FANMIND_STAGING_E2E_SECONDARY_WORKSPACE_ID:valid.FANMIND_STAGING_E2E_WORKSPACE_ID},{FANMIND_STAGING_E2E_SECONDARY_EMAIL:valid.FANMIND_STAGING_E2E_EMAIL},{PGSSLMODE:'require'}])assert.throws(()=>customerAcceptanceBoundary({...valid,...bad},sha));
 });
 test('support rollout manifest covers entire base plus operations schema',()=>{const m=sourceManifest();assert.equal(m.tables.length,7);assert.equal(m.functions.length,20);assert.equal(m.triggers.length,2);assert.ok(m.sources.every(s=>/^[a-f0-9]{64}$/.test(s.sha256)));assert.ok(catalogueSql().includes('attacl'));});
