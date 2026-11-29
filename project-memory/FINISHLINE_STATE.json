@@ -24,7 +24,7 @@
       "risk": "R3",
       "state": "ACCEPTED",
       "required_for_sales": true,
-      "evidence": "Retained base-environment acceptance. Live release dd1729de6f067d82bee5ca61f9832453d1194697 was re-read on 2026-11-23 and matches deploy 44909472331. Live Staging was re-read again on 2026-11-29. Candidate f4af6be49fafb12be8e04aa0b0d722039ca0d9d6 has no exact Staging deployment or feature acceptance."
+      "evidence": "Staging deploy 46305815198 and live readback match f4af6be49fafb12be8e04aa0b0d722039ca0d9d6. Read-only Admin and Browser acceptance runs 46306059750 and 46306059895 passed. This confirms the scoped release and browser checks; feature-specific release coverage remains open."
     },
     "restore": {
       "task": "FM-RST-001",
