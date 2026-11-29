@@ -3,11 +3,35 @@ import {test} from 'node:test';
 import {readFile,mkdtemp,lstat,rm,open} from 'node:fs/promises';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {FILES,SOURCE,WORKER,APP,input,metadata,sha,create,INSPECT_SOURCE,INSPECT_APP,INSPECT_CONTRACT_SHA256,EXPECTED_INSTALLED_PREIMAGE_SHA256,inspectCurrent,lockHeld,lockDirectoryMetadata,timerState} from '../scripts/operations/backup-worker-root-bootstrap.mjs';
-import {inspectionRequest,request,INSPECT_WORKER_COMMIT,INSPECT_APP_COMMIT,WORKER_COMMIT,FILES as INSTALL_FILES,EXPECTED_INSTALLED_CONTRACT_SHA256} from '../scripts/operations/backup-worker-install-policy.mjs';
-test('bootstrap allows only inspect/bootstrap for exact main-shaped commit and nonroot sudo invoker',()=>{
+import {FILES,SOURCE,WORKER,APP,input,metadata,sha,create,INSPECT_SOURCE,INSPECT_APP,INSPECT_CONTRACT_SHA256,EXPECTED_INSTALLED_PREIMAGE_SHA256,inspectCurrent,lockHeld,lockDirectoryMetadata,timerState,renewedAuthorization,REPAIR_CONTROL_HASHES} from '../scripts/operations/backup-worker-root-bootstrap.mjs';
+import {authorization,inspectionRequest,request,INSPECT_WORKER_COMMIT,INSPECT_APP_COMMIT,WORKER_COMMIT,FILES as INSTALL_FILES,EXPECTED_INSTALLED_CONTRACT_SHA256} from '../scripts/operations/backup-worker-install-policy.mjs';
+test('bootstrap requires an allowlisted action, exact commit and nonroot sudo invoker',()=>{
  assert.equal(input('inspect',SOURCE,1000).action,'inspect');
  for(const args of [['install',SOURCE,1000],['bootstrap','main',1000],['bootstrap',SOURCE,0],['inspect',SOURCE,NaN]])assert.throws(()=>input(...args));
+});
+test('renewal only rebinds the expired recovery authorization and remains valid for the installed controller',()=>{
+ const now=Date.parse('2026-11-29T19:17:11Z');
+ const prior={
+  schemaVersion:1,repository:'FanMind/FanMind',environment:'backup-production-recovery',
+  project:'drqkpdvtbbrrdwmtrodz',controllerCommit:'eae7461a7aa23ac7d149bdf8bd38fad4f5a3b205',
+  preparationCommit:'c58cf0fc95deccfac60a78dad3805ed049e7d94f',
+  workerCommit:INSPECT_SOURCE,applicationCommit:INSPECT_APP,reviewerId:270165082,adminBypassDisabled:true,
+  actions:['verify','install','rollback'],approvedAt:'2026-11-25T17:56:44.000Z',expiresAt:'2026-11-25T19:56:44.000Z',
+  controllerHashes:REPAIR_CONTROL_HASHES,unitHash:'ae4a16dea717bc407274c1623e9dc5fd1aa9f67c0dcd41465bffa9dba3a50896',
+  releaseHash:'93cf1b697a3140e286c40ea8b020b44955cb9978518de00f958deea6aec214a7',
+  previousHashes:{'database-authorization-contract.mjs':EXPECTED_INSTALLED_PREIMAGE_SHA256},
+ };
+ const next=renewedAuthorization(prior,SOURCE,now);
+ assert.deepEqual(next,{...prior,controllerCommit:SOURCE,approvedAt:'2026-11-29T19:17:11.000Z',expiresAt:'2026-11-29T21:17:11.000Z'});
+ for(const action of prior.actions){
+  assert.deepEqual(authorization(next,request(action,SOURCE,INSPECT_SOURCE,INSPECT_APP),now),next);
+ }
+ for(const args of [[prior,'main',now],[prior,prior.controllerCommit,now],
+  [{...prior,expiresAt:next.expiresAt},SOURCE,now],[{...prior,preparationCommit:SOURCE},SOURCE,now],
+  [next,'a'.repeat(40),Date.parse(next.expiresAt)]]){
+  assert.throws(()=>renewedAuthorization(...args),{code:'renewal_authorization_invalid'});
+ }
+ assert.equal(input('renew-install-authorization',SOURCE,1000).action,'renew-install-authorization');
 });
 test('root source metadata rejects unsafe ownership, links, permissions and oversized files',()=>{
  const s={isFile:()=>true,uid:0,gid:0,nlink:1,mode:0o750,size:10};metadata(s,0o750);
@@ -120,7 +144,7 @@ test('timer diagnostics reject missing, duplicate, foreign or unknown status and
 test('inspection bypasses only the stale read path; legacy mutation sources remain pinned and unreachable from inspect',async()=>{
  const source=await readFile('scripts/operations/backup-worker-root-bootstrap.mjs','utf8');
  assert.match(source,/if\(request.action==='inspect'\)\{await currentInspection\(request\);return;\}/u);
- const inspect=source.slice(source.indexOf('async function currentInspection'),source.indexOf('// Exact existing controller upgrade'));
+ const inspect=source.slice(source.indexOf('async function readCurrentInspection'),source.indexOf('// Exact existing controller upgrade'));
  assert.match(inspect,/database\(content,29\)/u);assert.match(inspect,/inventory\(request,INSPECT_APP\)/u);
  assert.doesNotMatch(inspect,/create\(|mkdir\(|rename\(|unlink\(|\['(?:start|stop|restart)'/u);
  assert.match(inspect,/if\(!result.databaseContractVerified\)process.exitCode=1/u);
