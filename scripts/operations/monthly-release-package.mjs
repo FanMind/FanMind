@@ -198,7 +198,7 @@ async function preparationCheckInventory(checks, candidate, get, currentSuite) {
   return { total_count: check_runs.length, check_runs };
 }
 
-export async function collectEvidence(candidate, deploymentId, acceptanceIds, get, excludedSuite) {
+export async function collectEvidence(candidate, deploymentId, acceptanceIds, get, excludedSuite, { preparation = false } = {}) {
   requireValue(SHA.test(candidate) && Number.isSafeInteger(deploymentId) && deploymentId > 0);
   requireValue(Array.isArray(acceptanceIds) && acceptanceIds.length > 0 && acceptanceIds.length <= 20
     && acceptanceIds.every(id => Number.isSafeInteger(id) && id > 0)
@@ -208,7 +208,9 @@ export async function collectEvidence(candidate, deploymentId, acceptanceIds, ge
     get(`commits/${candidate}/pulls?per_page=100`), get(`actions/runs/${deploymentId}`),
   ]);
   requireValue(branch.protected === true && branch.commit?.sha === candidate);
-  const relevantChecks = await preparationCheckInventory(checks, candidate, get, excludedSuite);
+  const relevantChecks = preparation
+    ? await preparationCheckInventory(checks, candidate, get, excludedSuite)
+    : checks;
   requireValue(completeChecks(relevantChecks, REQUIRED_MAIN_CHECKS, excludedSuite));
   const pr = prs.find(value => value.merge_commit_sha === candidate && value.merged_at
     && value.base?.ref === "main" && value.head?.repo?.full_name === REPO && SHA.test(value.head?.sha));
@@ -281,7 +283,7 @@ async function main() {
       const refs = deployment
         ? { deploymentId: Number(deployment), acceptanceIds: JSON.parse(acceptance) }
         : await discoverStaging(candidate, get);
-      manifest.evidence = await collectEvidence(candidate, refs.deploymentId, refs.acceptanceIds, get, run.check_suite_id);
+      manifest.evidence = await collectEvidence(candidate, refs.deploymentId, refs.acceptanceIds, get, run.check_suite_id, { preparation: true });
     }
     // Exclusive create prevents accidentally replacing an approved package.
     const contents = json(manifest);

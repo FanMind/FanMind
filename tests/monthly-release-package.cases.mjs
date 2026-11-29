@@ -128,7 +128,8 @@ test("preparation can retry after its own failed run without ignoring unrelated 
   payload[jobPath] = { total_count: 1, jobs: [{ id: 101, name: "prepare", status: "completed", conclusion: "failure" }] };
 
   assert.equal(completeChecks(payload[path], REQUIRED_MAIN_CHECKS, 202), false);
-  const evidence = await collectEvidence(candidate, 1, [2], async key => payload[key], 202);
+  await assert.rejects(collectEvidence(candidate, 1, [2], async key => payload[key], 202));
+  const evidence = await collectEvidence(candidate, 1, [2], async key => payload[key], 202, { preparation: true });
   assert.equal(evidence.sourceChecks, "PASS_AT_PREPARATION_ONLY");
   for (const mutate of [
     fixture => { fixture["actions/runs/3"].path = ".github/workflows/deploy-fanmind.yml"; },
@@ -140,7 +141,7 @@ test("preparation can retry after its own failed run without ignoring unrelated 
   ]) {
     const invalid = structuredClone(payload);
     mutate(invalid);
-    await assert.rejects(collectEvidence(candidate, 1, [2], async key => invalid[key], 202));
+    await assert.rejects(collectEvidence(candidate, 1, [2], async key => invalid[key], 202, { preparation: true }));
   }
 });
 
