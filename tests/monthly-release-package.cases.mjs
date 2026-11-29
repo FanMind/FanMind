@@ -36,6 +36,10 @@ test("actual Git/CLI preparation, tamper rejection, abort and repeat preparation
   writeFileSync(join(root, "supabase", "controlled", "fixture.sql"), "select 1;\n");
   mkdirSync(join(root, "docs"));
   writeFileSync(join(root, "docs", "guide.md"), "source-only\n");
+  mkdirSync(join(root, "e2e")); writeFileSync(join(root, "e2e", "fixture.spec.ts"), "test-only\n");
+  mkdirSync(join(root, "src", "lib"), { recursive: true });
+  writeFileSync(join(root, "src", "lib", "support.test.mjs"), "test-only\n");
+  writeFileSync(join(root, "src", "lib", "support.mjs"), "actual runtime\n");
   writeFileSync(join(root, "feature.txt"), "synthetic source\n"); git("add", "."); git("commit", "-qm", "candidate");
   const sha = git("rev-parse", "HEAD");
   const manifest = sourcePlan(root, base, sha);
@@ -80,6 +84,9 @@ test("actual Git/CLI preparation, tamper rejection, abort and repeat preparation
   assert.deepEqual(draft.availableStagingRuns, [{ id: 2, attempt: 1, path: ".github/workflows/browser-e2e-staging.yml" }]);
   assert.equal(draft.coverage.find(row => row.path === "feature.txt").kind, null);
   assert.equal(draft.coverage.find(row => row.path === "docs/guide.md").kind, "source_ci");
+  assert.equal(draft.coverage.find(row => row.path === "e2e/fixture.spec.ts").kind, "source_ci");
+  assert.equal(draft.coverage.find(row => row.path === "src/lib/support.test.mjs").kind, "source_ci");
+  assert.equal(draft.coverage.find(row => row.path === "src/lib/support.mjs").kind, null);
   assert.equal(draft.sql[0].controller, null);
   assert.equal(draft.configuration.supportDisabled, null);
   assert.equal(propose("--draft", output, draftPath).status, 1);

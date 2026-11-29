@@ -116,6 +116,12 @@ export async function verifySqlProvenance(a, receipts, get, getLog) {
   }
 }
 
+export function isReleaseSourceCiPath(path) {
+  return /^(?:docs\/|project-memory\/|tests\/|scripts\/|\.github\/|e2e(?:-chatadmin-staging|-component)?\/)/u.test(path)
+    || /^src\/lib\/[^/]+\.test\.mjs$/u.test(path)
+    || path === 'README.md' || path === 'AGENTS.md';
+}
+
 export function validateAdmission(a, hash, base, candidate, now = Date.now()) {
   assert(a?.version === 1 && HEX.test(hash) && sha256(JSON.stringify(a.source, null, 2) + '\n') === hash, 'package_digest');
   assert(a.source.base === base && a.source.candidate === candidate && SHA.test(base) && SHA.test(candidate), 'package_identity');
@@ -126,7 +132,7 @@ export function validateAdmission(a, hash, base, candidate, now = Date.now()) {
   const runs = a.source.evidence?.acceptances?.map(x => x.id) ?? [];
   for (const change of a.source.changes) {
     const c = a.coverage.find(x => x.path === change.path);
-    assert(c && ((c.kind === 'staging' && runs.includes(c.runId)) || (c.kind === 'source_ci' && /^(?:docs\/|project-memory\/|tests\/|scripts\/|\.github\/)/u.test(c.path))), 'coverage_unverified');
+    assert(c && ((c.kind === 'staging' && runs.includes(c.runId)) || (c.kind === 'source_ci' && isReleaseSourceCiPath(c.path))), 'coverage_unverified');
   }
   assert(Array.isArray(a.sql) && a.sql.length === a.source.sql.length && new Set(a.sql.map(x => x.path)).size === a.sql.length, 'sql_incomplete');
   for (const sql of a.source.sql) {
