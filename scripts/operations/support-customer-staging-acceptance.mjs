@@ -48,7 +48,8 @@ export async function runCustomerAcceptance(env=process.env){
   for(const [i,f]of fixtures.entries()){
    await version();
    const context=await browser.newContext({viewport:{width:i?390:1440,height:i?844:900}});const page=await context.newPage();
-   const actor={...f,context,page,scope:null,token:null,anon:null,id:null};actors.push(actor);
+   const marker=`FMProof${env.GITHUB_RUN_ID}C${i}`;
+   const actor={...f,context,page,marker,scope:null,token:null,anon:null,id:null};actors.push(actor);
    // Zero outbound provider traffic from the test browser; only app and its Auth.
    await page.route('**/*',async route=>{const u=new URL(route.request().url());if(u.origin===APP||u.origin===`https://${REF}.supabase.co`)await route.continue();else await route.abort();});
    await page.goto(APP+'/login');await page.getByRole('textbox',{name:'E-Mail',exact:true}).fill(f.email);await page.locator('input[name="password"]').fill(f.password);
@@ -80,13 +81,14 @@ export async function runCustomerAcceptance(env=process.env){
    requireFact((await request(actor,'/api/support/conversation',{scope:actor.scope,workspace:fixtures[1-i].workspace,question:'synthetic',context:'support',requestId:randomUUID()})).status===409,'workspace_selector');
    requireFact((await request(actor,'/api/support/conversation',{scope:actor.scope,question:'synthetic',context:'support',requestId:randomUUID()},'https://foreign.invalid')).status===403,'foreign_origin');
    actor.first=randomUUID();actor.second=randomUUID();
-   const payload={scope:actor.scope,requestId:actor.first,question:`Synthetic support acceptance ${env.GITHUB_RUN_ID} ${i}`,context:'support'};
+   const payload={scope:actor.scope,requestId:actor.first,question:`${actor.marker} Synthetic support acceptance`,context:'support'};
    r=await request(actor,'/api/support/conversation',payload);requireFact(r.status===200&&r.data?.turns?.length===1,'save_first');
    r=await request(actor,'/api/support/conversation',payload);requireFact(r.status===200&&r.data?.turns?.length===1,'send_replay');
    r=await request(actor,'/api/support/conversation',{...payload,requestId:actor.second,question:'FanMind Funktionen und Hilfe'});requireFact(r.status===200&&r.data?.turns?.length===2,'save_second');
    r=await request(actor,`/api/support/conversation?before=${actor.second}`);requireFact(r.status===200&&r.data.turns.length===1&&r.data.turns[0].request_id===actor.first,'older_page');
    if(!uiOnly){
-   r=await request(actor,`/api/support/privacy?scope=${actor.scope}`);requireFact(r.status===200&&r.data?.turns?.length===2&&r.data.turns.every(t=>[actor.first,actor.second].includes(t.request_id)),'own_export');
+   const legacyExport=await context.request.get(APP+`/api/support/privacy?scope=${actor.scope}`,{maxRedirects:0});
+   requireFact(legacyExport.status()===303&&legacyExport.headers().location==='/settings/profile#gdpr-profile-title','legacy_export_redirect');
    r=await request(actor,`/api/support/privacy?scope=${actor.scope}&preview=erase`);requireFact(r.status===200&&uuid.test(r.data?.state?.thread??''),'own_preview');actor.state=r.data.state;
    requireFact((await request(actor,'/api/support/conversation',{scope:actor.scope,handoff:true})).status===200,'handoff');
    requireFact(query(`SELECT count(*) FROM public.support_chat_threads WHERE id='${actor.state.thread}' AND user_id='${actor.id}' AND handoff_consent AND shared_sequence=${actor.state.sequence}`)==='1','stored_consent');
@@ -101,7 +103,15 @@ export async function runCustomerAcceptance(env=process.env){
   }
   if(!uiOnly){
   const [a,b]=actors;
+  const {extractText,initNodeDecompression_parser}=await import('pdfnative');
+  await initNodeDecompression_parser();
   for(const [own,foreign] of [[a,b],[b,a]]){
+   const pdf=await own.context.request.get(APP+'/settings/profile/data-export',{maxRedirects:0});
+   const headers=pdf.headers();
+   requireFact(pdf.status()===200&&/^application\/pdf(?:;|$)/iu.test(headers['content-type']??'')&&/\bno-store\b/iu.test(headers['cache-control']??''),'own_export_response');
+   // Only this run's synthetic markers are asserted. Never save or log either PDF.
+   const text=extractText(await pdf.body()).map(page=>page.text).join(' ');
+   requireFact(text.includes(own.marker)&&!text.includes(foreign.marker),'own_export_scope');
    requireFact((await request(own,`/api/support/privacy?scope=${foreign.scope}`)).status===400,'foreign_export');
    const page=await request(own,`/api/support/conversation?before=${foreign.first}`);requireFact(page.status!==200||page.data.turns?.length===0,'foreign_cursor');
    const erased=await request(own,'/api/support/privacy',{action:'erase',confirmed:true,scope:own.scope,thread:foreign.state.thread,sequence:foreign.state.sequence});requireFact(erased.status===409,'foreign_erase');
