@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { observeProductionBase, sourcePlan, providerReviewSummary, verifySource, discoverStaging, collectEvidence, stagingRun, evaluateTimeline, BUDGET_SECONDS } from "../scripts/operations/monthly-release-package.mjs";
-import { REQUIRED_MAIN_CHECKS, REQUIRED_PR_CHECKS } from "../scripts/operations/production-release-preflight.mjs";
+import { completeChecks, REQUIRED_MAIN_CHECKS, REQUIRED_PR_CHECKS } from "../scripts/operations/production-release-preflight.mjs";
 
 const candidate = "b".repeat(40), head = "c".repeat(40);
 const repo = { full_name: "FanMind/FanMind" };
@@ -113,6 +113,35 @@ test("GitHub evidence is exact-source, protected-main and subsequent-Staging bou
   await assert.rejects(collectEvidence(candidate, 1, [], async path => payload[path]));
   await assert.rejects(collectEvidence(candidate, 1, [1], async path => payload[path]));
   assert.throws(() => stagingRun({ ...payload["actions/runs/1"], repository: { full_name: "other/repo" } }, candidate, [".github/workflows/deploy-staging.yml"]));
+});
+
+test("preparation can retry after its own failed run without ignoring unrelated failures", async () => {
+  const path = `commits/${candidate}/check-runs?per_page=100&page=1`;
+  const failed = { id: 101, name: "prepare", status: "completed", conclusion: "failure",
+    app: { slug: "github-actions" }, check_suite: { id: 201 },
+    details_url: "https://github.com/FanMind/FanMind/actions/runs/3/job/101" };
+  const jobPath = "actions/runs/3/attempts/1/jobs?per_page=100";
+  const payload = responses();
+  payload[path].check_runs.push(failed, { ...failed, id: 102, check_suite: { id: 202 }, status: "in_progress", conclusion: null });
+  payload[path].total_count += 2;
+  payload["actions/runs/3"] = { ...run(3, ".github/workflows/monthly-release-prepare.yml"), check_suite_id: 201, conclusion: "failure" };
+  payload[jobPath] = { total_count: 1, jobs: [{ id: 101, name: "prepare", status: "completed", conclusion: "failure" }] };
+
+  assert.equal(completeChecks(payload[path], REQUIRED_MAIN_CHECKS, 202), false);
+  const evidence = await collectEvidence(candidate, 1, [2], async key => payload[key], 202);
+  assert.equal(evidence.sourceChecks, "PASS_AT_PREPARATION_ONLY");
+  for (const mutate of [
+    fixture => { fixture["actions/runs/3"].path = ".github/workflows/deploy-fanmind.yml"; },
+    fixture => { fixture["actions/runs/3"].head_sha = head; },
+    fixture => { fixture["actions/runs/3"].check_suite_id = 999; },
+    fixture => { fixture[jobPath].jobs[0].id = 999; },
+    fixture => { fixture[path].check_runs[0].conclusion = "failure"; },
+    fixture => { fixture[path].check_runs.at(-2).details_url = "https://github.com/Other/Repo/actions/runs/3/job/101"; },
+  ]) {
+    const invalid = structuredClone(payload);
+    mutate(invalid);
+    await assert.rejects(collectEvidence(candidate, 1, [2], async key => invalid[key], 202));
+  }
 });
 
 test("budget, incomplete and interrupted writes never assert release acceptance", () => {

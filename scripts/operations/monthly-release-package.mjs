@@ -8,6 +8,7 @@ import { completeChecks, readCompleteCheckRuns, REQUIRED_MAIN_CHECKS, REQUIRED_P
 export const BUDGET_SECONDS = Object.freeze({ preflight: 600, deploy: 1200, tests: 900, closeout: 900 });
 const SHA = /^[a-f0-9]{40}$/u;
 const REPO = "FanMind/FanMind";
+const PREPARATION_PATH = ".github/workflows/monthly-release-prepare.yml";
 const hash = value => createHash("sha256").update(value).digest("hex");
 const json = value => `${JSON.stringify(value, null, 2)}\n`;
 function requireValue(condition) { if (!condition) throw new Error("monthly_release_blocked"); }
@@ -167,6 +168,36 @@ export async function discoverStaging(candidate, get) {
   return { deploymentId: deployment.id, acceptanceIds };
 }
 
+// A prior preparation failure can mean Staging evidence was not available yet.
+// Verify the exact historical run and job before removing it from the prep-only
+// check inventory. Production preflight still uses its original check policy.
+async function preparationCheckInventory(checks, candidate, get, currentSuite) {
+  if (currentSuite === undefined) return checks;
+  const verified = await Promise.all(checks.check_runs.map(async check => {
+    if (check.app?.slug !== "github-actions" || check.name !== "prepare" ||
+      check.status !== "completed" || check.conclusion !== "failure" ||
+      !Number.isSafeInteger(check.check_suite?.id) || check.check_suite.id === currentSuite) return null;
+    const details = /^https:\/\/github\.com\/FanMind\/FanMind\/actions\/runs\/([1-9][0-9]*)\/job\/([1-9][0-9]*)$/u.exec(check.details_url);
+    if (!details) return null;
+    const runId = Number(details[1]), jobId = Number(details[2]);
+    if (!Number.isSafeInteger(runId) || jobId !== check.id) return null;
+    const run = await get(`actions/runs/${runId}`);
+    if (run?.id !== runId || run.path !== PREPARATION_PATH || run.head_sha !== candidate ||
+      run.head_branch !== "main" || run.repository?.full_name !== REPO ||
+      run.event !== "workflow_dispatch" || run.status !== "completed" || run.conclusion !== "failure" ||
+      run.check_suite_id !== check.check_suite.id || !Number.isSafeInteger(run.run_attempt) || run.run_attempt < 1) return null;
+    const response = await get(`actions/runs/${runId}/attempts/${run.run_attempt}/jobs?per_page=100`);
+    if (!Array.isArray(response?.jobs) || response.jobs.length !== response.total_count ||
+      response.total_count > 100) return null;
+    const jobs = response.jobs.filter(job => job.id === jobId && job.name === check.name &&
+      job.status === check.status && job.conclusion === check.conclusion);
+    return jobs.length === 1 ? check.id : null;
+  }));
+  const historical = new Set(verified.filter(id => id !== null));
+  const check_runs = checks.check_runs.filter(check => !historical.has(check.id));
+  return { total_count: check_runs.length, check_runs };
+}
+
 export async function collectEvidence(candidate, deploymentId, acceptanceIds, get, excludedSuite) {
   requireValue(SHA.test(candidate) && Number.isSafeInteger(deploymentId) && deploymentId > 0);
   requireValue(Array.isArray(acceptanceIds) && acceptanceIds.length > 0 && acceptanceIds.length <= 20
@@ -177,7 +208,8 @@ export async function collectEvidence(candidate, deploymentId, acceptanceIds, ge
     get(`commits/${candidate}/pulls?per_page=100`), get(`actions/runs/${deploymentId}`),
   ]);
   requireValue(branch.protected === true && branch.commit?.sha === candidate);
-  requireValue(completeChecks(checks, REQUIRED_MAIN_CHECKS, excludedSuite));
+  const relevantChecks = await preparationCheckInventory(checks, candidate, get, excludedSuite);
+  requireValue(completeChecks(relevantChecks, REQUIRED_MAIN_CHECKS, excludedSuite));
   const pr = prs.find(value => value.merge_commit_sha === candidate && value.merged_at
     && value.base?.ref === "main" && value.head?.repo?.full_name === REPO && SHA.test(value.head?.sha));
   requireValue(!!pr);
@@ -243,7 +275,7 @@ async function main() {
         return response.json();
       };
       const run = await get(`actions/runs/${process.env.GITHUB_RUN_ID}`);
-      requireValue(run.path === ".github/workflows/monthly-release-prepare.yml" && run.head_sha === candidate
+      requireValue(run.path === PREPARATION_PATH && run.head_sha === candidate
         && run.event === "workflow_dispatch" && Number.isSafeInteger(run.check_suite_id));
       requireValue(Boolean(deployment) === Boolean(acceptance));
       const refs = deployment
