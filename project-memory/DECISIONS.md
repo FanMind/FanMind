@@ -252,3 +252,7 @@ Decisions are append-only. If a decision changes, add a new entry that explicitl
 When the artifact preparer counts source checks, GitHub-confirmed failures of its earlier preparation jobs on the exact candidate are excluded from that preparation check. Each exclusion requires the matching workflow, commit, suite, and executed job. Required Main and PR checks, the Staging deploy and acceptance evidence, and the separate Production preflight still apply. The failed runs remain in GitHub's history.
 
 This records the retry failure after the successful Staging deploy and read-only acceptances on `f4af6be49fafb12be8e04aa0b0d722039ca0d9d6`. Evidence: [initial preparation](https://github.com/FanMind/FanMind/actions/runs/46305111921), [blocked retry](https://github.com/FanMind/FanMind/actions/runs/46306240214), [correction](https://github.com/FanMind/FanMind/pull/1565).
+
+## Support Staging disclosure acceptance — 2026-11-29
+
+The controlled customer acceptance checks the central profile PDF introduced by the existing disclosure flow. Verify the old Support export redirects there. Use the existing two isolated fixtures and require each PDF to include its own synthetic Support marker and exclude the other fixture's marker. Keep PDF bytes in memory and retain the existing cleanup. The initial Staging run failed at the retired JSON expectation and independently confirmed cleanup. Evidence: [Support acceptance run](https://github.com/FanMind/FanMind/actions/runs/46309395470).
