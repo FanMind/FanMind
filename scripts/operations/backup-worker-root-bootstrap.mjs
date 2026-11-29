@@ -490,38 +490,52 @@ export function renewedAuthorization(prior,controller,now){
  return {...prior,controllerCommit:controller,approvedAt:new Date(now).toISOString(),
   expiresAt:new Date(now+7200000).toISOString()};
 }
-async function renewInstallAuthorization(request){
+export async function renewInstallAuthorization(request,expectedPriorHash,io){
  const authorizationPath=`${ROOT}/authorization.json`;
  const journal=`${ROOT}/controller-update/${ORIGINAL_CONTROLLER_UPDATE}`;
- const prior=await bytes(authorizationPath,0o600);
- const journalAuthorization=await bytes(`${journal}/next-authorization.json`,0o600);
- if(sha(prior)!==EXPIRED_AUTHORIZATION_SHA256||!prior.equals(journalAuthorization)||
-    !(await bytes(`${journal}/READY`,0o600)).equals(Buffer.from(ORIGINAL_CONTROLLER_UPDATE)))
+ const prior=await io.read(authorizationPath,0o600);
+ const journalAuthorization=await io.read(`${journal}/next-authorization.json`,0o600);
+ if(sha(prior)!==expectedPriorHash||!prior.equals(journalAuthorization)||
+    !(await io.read(`${journal}/READY`,0o600)).equals(Buffer.from(ORIGINAL_CONTROLLER_UPDATE)))
   fail('renewal_authorization_invalid');
- await absent(`${journal}/ROLLED_BACK`);
- await absent(`${ROOT}/rollback/${INSPECT_SOURCE}`);
+ await io.absent(`${journal}/ROLLED_BACK`);
+ await io.absent(`${ROOT}/rollback/${INSPECT_SOURCE}`);
 
- const state=await readCurrentInspection(request);
+ const state=await io.inspect(request);
  repairInventory(state,REPAIR_CONTROL_HASHES);
  if(!state.preparedCopy?.matchesInstalledBytes||state.preparedCopy.sha256!==EXPECTED_INSTALLED_PREIMAGE_SHA256||
-    state.authorization.sha256!==EXPIRED_AUTHORIZATION_SHA256)
+    state.authorization.sha256!==expectedPriorHash)
   fail('renewal_authorization_invalid');
- const bundle=await bytes(`${ROOT}/bundles/${INSPECT_SOURCE}/database-authorization-contract.mjs`,0o750);
+
+ const preparedDir=`${ROOT}/contract-repair/${ORIGINAL_PREPARATION}`;
+ const preparationBytes=await io.read(`${preparedDir}/receipt.json`,0o600);
+ if(preparationBytes.length>16384)fail('renewal_preparation_invalid');
+ const preparation=JSON.parse(preparationBytes);
+ const moduleName='database-authorization-contract.mjs';
+ if(preparation.status!=='COMPLETED'||preparation.operation!=='contract_repair_preparation'||
+    preparation.controllerCommit!==ORIGINAL_PREPARATION||preparation.workerCommit!==INSPECT_SOURCE||
+    preparation.applicationCommit!==INSPECT_APP||preparation.moduleSha256!==INSPECT_CONTRACT_SHA256||
+    preparation.unitHash!==state.unitHash||preparation.releaseHash!==state.releaseHash||
+    preparation.previousHashes?.[moduleName]!==EXPECTED_INSTALLED_PREIMAGE_SHA256||
+    Object.entries(PREPARED_CONTROL_HASHES).some(([name,hash])=>preparation.newControllerHashes?.[name]!==hash))
+  fail('renewal_preparation_invalid');
+
+ const bundle=await io.read(`${ROOT}/bundles/${INSPECT_SOURCE}/${moduleName}`,0o750);
  if(sha(bundle)!==INSPECT_CONTRACT_SHA256)fail('renewal_bundle_invalid');
- const policyBytes=await bytes(FILES[1][1],0o750);
+ const policyBytes=await io.read(FILES[1][1],0o750);
  if(sha(policyBytes)!==REPAIR_CONTROL_HASHES['backup-worker-install-policy.mjs'])fail('renewal_authorization_invalid');
  const policy=await import('data:text/javascript;base64,'+policyBytes.toString('base64'));
- const now=Date.now();
+ const now=io.now();
  const next=renewedAuthorization(JSON.parse(prior),request.controller,now);
  for(const action of ['verify','install','rollback']){
   policy.authorization(next,policy.request(action,request.controller,INSPECT_SOURCE,INSPECT_APP),now);
  }
  const nextBytes=Buffer.from(JSON.stringify(next));
- if(!(await bytes(authorizationPath,0o600)).equals(prior))fail('renewal_authorization_invalid');
+ if(!(await io.read(authorizationPath,0o600)).equals(prior))fail('renewal_authorization_invalid');
  // The original root-only journal already retains the exact previous bytes.
- await replaceControl(authorizationPath,nextBytes,0o600);
- if(!(await bytes(authorizationPath,0o600)).equals(nextBytes))fail('renewal_readback_invalid');
- console.log(`BACKUP_AUTHORIZATION_RENEWAL=COMPLETED controller=${request.controller} expiresAt=${next.expiresAt}`);
+ await io.replace(authorizationPath,nextBytes,0o600);
+ if(!(await io.read(authorizationPath,0o600)).equals(nextBytes))fail('renewal_readback_invalid');
+ return next.expiresAt;
 }
 
 async function main(){
@@ -529,7 +543,13 @@ async function main(){
  const request=input(process.argv[2],process.argv[3],Number(process.argv[4]));
  if(request.action==='inspect'){await currentInspection(request);return;}
  if(request.action==='update-prepared-controllers'){await updatePreparedControllers(request);return;}
- if(request.action==='renew-install-authorization'){await renewInstallAuthorization(request);return;}
+ if(request.action==='renew-install-authorization'){
+  const expiresAt=await renewInstallAuthorization(request,EXPIRED_AUTHORIZATION_SHA256,{
+   read:bytes,absent,inspect:readCurrentInspection,now:Date.now,replace:replaceControl,
+  });
+  console.log(`BACKUP_AUTHORIZATION_RENEWAL=COMPLETED controller=${request.controller} expiresAt=${expiresAt}`);
+  return;
+ }
  if(request.action==='prepare-contract-repair'){await prepareContractRepair(request);return;}
  const content=[];for(const item of FILES)content.push(await download(item));await database(content);const before=await inventory(request);
  // No existing authorization, controller, receipt or bundle is overwritten.
@@ -555,4 +575,4 @@ async function main(){
  try{await create(activated,Buffer.from(JSON.stringify({...authorization,actions:['verify','install','rollback']})),0o600);await rename(activated,`${ROOT}/authorization.json`);await flush(ROOT);}finally{try{await unlink(activated);}catch(e){if(e.code!=='ENOENT')throw e;}}
  console.log(`BACKUP_BOOTSTRAP=COMPLETED controller=${request.controller} worker=${WORKER} app=${APP}`);
 }
-if(process.argv[1]==='-')try{await main();}catch(e){console.error(`BACKUP_BOOTSTRAP=BLOCK:${['existing_bootstrap_state','release_binding_invalid','unit_binding_invalid','inventory_changed','directory_untrusted','file_untrusted','live_app_changed','renewal_authorization_invalid','renewal_bundle_invalid','renewal_readback_invalid'].includes(e.code)?e.code:'preflight_or_io_failed'}`);process.exitCode=1;}
+if(process.argv[1]==='-')try{await main();}catch(e){console.error(`BACKUP_BOOTSTRAP=BLOCK:${['existing_bootstrap_state','release_binding_invalid','unit_binding_invalid','inventory_changed','directory_untrusted','file_untrusted','live_app_changed','renewal_authorization_invalid','renewal_preparation_invalid','renewal_bundle_invalid','renewal_readback_invalid'].includes(e.code)?e.code:'preflight_or_io_failed'}`);process.exitCode=1;}
