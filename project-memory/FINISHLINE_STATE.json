@@ -24,7 +24,7 @@
       "risk": "R3",
       "state": "ACCEPTED",
       "required_for_sales": true,
-      "evidence": "Staging deploy 46305815198 and live readback match f4af6be49fafb12be8e04aa0b0d722039ca0d9d6. Read-only Admin and Browser acceptance runs 46306059750 and 46306059895 passed. This confirms the scoped release and browser checks; feature-specific release coverage remains open."
+      "evidence": "Staging deploy 46307700124 and live readback match 95bf2ac101d1a501132d877243982faeda880d25. Read-only Admin and Browser acceptance runs 46307914106 and 46307914216 passed. Official monthly source preparation 46308070672 passed. This confirms the scoped release and browser checks; feature-specific release coverage remains open."
     },
     "restore": {
       "task": "FM-RST-001",
@@ -51,7 +51,7 @@
       "risk": "R3",
       "state": "PARTIAL",
       "required_for_sales": true,
-      "evidence": "Capacity 99/199/312 Checkout source merged in #1543 with ten green exact-head PR workflows. Staging Web serves f4af6be4 after deploy 46305815198. The last retained schema observation, the November 21 read-only catalog, found both Capacity and prepayment-contract objects absent. Resume the existing #1512 Recovery and Billing scopes: isolated Restore PASS within 30 days, private Staging DB/roles backup within 24 hours, exact-main controller binding, then separate controlled install and prepayment contract apply. Prove Sandbox Checkout, signature/webhook, workspace and entitlement, tax and invoice end to end before activation. The four existing Live top-up prices use a separate paid/refund/dispute evidence scope. Production workspace field protection was confirmed catalog-exact in the prior readback, with original run/data-integrity provenance still open. Do not reapply that ACL."
+      "evidence": "Capacity 99/199/312 Checkout source merged in #1543 with ten green exact-head PR workflows. Staging Web serves 95bf2ac1 after deploy 46307700124. The last retained schema observation, the November 21 read-only catalog, found both Capacity and prepayment-contract objects absent. Resume the existing #1512 Recovery and Billing scopes: isolated Restore PASS within 30 days, private Staging DB/roles backup within 24 hours, exact-main controller binding, then separate controlled install and prepayment contract apply. Prove Sandbox Checkout, signature/webhook, workspace and entitlement, tax and invoice end to end before activation. The four existing Live top-up prices use a separate paid/refund/dispute evidence scope. Production workspace field protection was confirmed catalog-exact in the prior readback, with original run/data-integrity provenance still open. Do not reapply that ACL."
     },
     "meta_security": {
       "task": "FM-META-001",
