@@ -1,4 +1,12 @@
-## EV-PRODUCTION-DATABASE-BACKUP-20261123
+## EV-PRODUCTION-BACKUP-RECOVERY-20261129
+- Status: VERIFIED for Production backup freshness. Protected [installation 46302328844](https://github.com/FanMind/FanMind/actions/runs/46302328844) reported INSTALLED. The [20:09 UTC Production audit](https://github.com/FanMind/FanMind/actions/runs/46304909456/job/141477934486) passed runtime and backup freshness, including Database and Full, with 13 local complete pairs and 404 complete Offsite pairs. The published audit reports aggregate Offsite inventory. The isolated Restore and release admission remain independent.
+- [Protected renewal 46301984829](https://github.com/FanMind/FanMind/actions/runs/46301984829) completed on exact Main. The renewed scope was used for the module-only install.
+
+## EV-CREATOR-REFERENCE-CANDIDATE-20261129
+- Status: PARTIAL. The currently pinned private artifact `13079301340` is no longer available. GitHub metadata from [CI 46301157262](https://github.com/FanMind/FanMind/actions/runs/46301157262) identifies a newer Creator reference artifact `15326326330` with expiry 2027-02-27. Its archive digest is `sha256:570be511881b39ea9b4ba8f21a1468f4e8c4c55a424b8409219ffe4f06cc524a`.
+- Candidate only. Reconcile the tested source, artifact schema/content and all existing workflow pins before any new read-only target diagnosis. The earlier diagnosis receipt remains consumed. No private archive content or target acceptance is recorded here.
+
+## EV-PRODUCTION-DATABASE-BACKUP-20261123 (historical)
 - Status: PARTIAL. [Read-only audit 45197669139 / job 137772374685](https://github.com/FanMind/FanMind/actions/runs/45197669139/job/137772374685) ran at 14:45 UTC against live app `bb799466d2c235195fedcb4d80568f9f0bd56969`. Database 61.26h exceeded 36h. Storage, server config and Full were within their separate thresholds. Runtime login and calculated boot/runner checks passed. The overall verifier failed.
 - A separate READ ONLY Production query at 20:02 UTC confirmed database jobs on 22/23 November and the Full job on 22 November were enqueued and claimed, then failed with `authorization_core_grant_matrix_invalid`. Latest validated DB backup finished 21 November 01:30:28 UTC, 2,560,586 bytes; local checksum and encrypted suffix, upload status and Offsite pair metadata recorded. Fresh local/Offsite acceptance remains open.
 - Read-only direct catalog comparison found 116 core app table grants and no grant options. All differences from the 120-grant backup contract are the four expected Workspace table-level browser INSERT/UPDATE revocations. Effective column restrictions and the restrictive owner RLS policy still match the [field-protection verification](https://github.com/FanMind/FanMind/actions/runs/44949859428).

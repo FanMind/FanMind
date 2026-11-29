@@ -4,15 +4,15 @@ Generated from `FINISHLINE_STATE.json`, `NEXT_BEST_ACTIONS.json`, `DEFERRED_OWNE
 
 - Sales ready: `false`
 - Phase 8 started: `true`
-- Selected action: `NBA-PRODUCTION-DATABASE-BACKUP-TRIAGE`
-- Task: `FM-OPS-001`
-- Gate: `production_ops` (`PARTIAL`)
+- Selected action: `NBA-CREATOR-FOUNDATION-TARGET-TRANSITION-RUNTIME`
+- Task: `FM-CREATOR-001`
+- Gate: `creator_foundation_target_transition_runtime` (`IN_PROGRESS`)
 - Selection status: `OWNER_ACTION_REQUIRED`
-- Title: Backup-Berechtigungsvertrag an bestätigten Workspace-Feldschutz anpassen
+- Title: Creator-PG17-Referenz nach belegtem Drift erneuern
 
 ## Instruction
 
-Production DB and Full backup jobs were enqueued and claimed, then failed with authorization_core_grant_matrix_invalid. The current catalog has 116 direct core grants with no grant options. The four differences from the installed 120-grant profile are the intentional removal of table-level INSERT/UPDATE on workspaces for anon and authenticated. Keep the verified Workspace protection. Continue in the existing #1512 Operations scope: prepare and review an exact hardened authorization profile and protected module install. Reuse prior receipts and confirm current installed bytes/lock before seeking one action-specific approval. After installation, accept one fresh database backup by local artifact and checksum, and confirm the matching Offsite pair independently.
+The Owner-authorized read-only diagnosis was consumed in run 41300503008. It reported DRIFT in authUidFunctions, functions, memberships, policies and roles, with no APPLY or runtime activation. PR #1397 merged the bounded per-section diagnostics. The pin still references the artifact documented to expire on 2026-11-08. Review the existing reference-refresh path and validate a supported private PG17 reference before any new exact-main diagnosis. Limit remediation to evidenced sections. A new protected target observation or transition/runtime requires its own authorization.
 
 ## Why this action
 
@@ -33,7 +33,7 @@ owner/platform action required
 
 ## Candidate evaluation
 
-- `NBA-PRODUCTION-DATABASE-BACKUP-TRIAGE` priority -2: **OWNER_ACTION_REQUIRED** — owner/platform action required
+- `NBA-PRODUCTION-DATABASE-BACKUP-TRIAGE` priority -2: **DONE** — gate production_ops is VERIFIED
 - `NBA-CREATOR-FOUNDATION-TARGET-TRANSITION-RUNTIME` priority -1: **OWNER_ACTION_REQUIRED** — owner/platform action required
 - `NBA-CHATADMIN-STAGING-VERIFY` priority 0: **DONE** — gate chatadmin_staging_verify is VERIFIED
 - `NBA-CHATADMIN-MANUAL-FLOW` priority 1: **DONE** — gate chatadmin_manual_flow is ACCEPTED

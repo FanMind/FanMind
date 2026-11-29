@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated": "2026-11-23",
+  "updated": "2026-11-29",
   "selection_rule": "Choose the lowest-priority-number unresolved action whose prerequisites are satisfied and that is safe under current standing authorization. If an earlier unresolved action is owner-required or DEFERRED_BY_OWNER, only later actions explicitly marked parallel_safe=true may be selected. Deferral never closes or downgrades the earlier gate.",
   "actions": [
     {
@@ -19,7 +19,7 @@
         "ACCEPTED",
         "PRODUCTION_CONFIRMED"
       ],
-      "instruction": "Production DB and Full backup jobs were enqueued and claimed, then failed with authorization_core_grant_matrix_invalid. The current catalog has 116 direct core grants with no grant options. The four differences from the installed 120-grant profile are the intentional removal of table-level INSERT/UPDATE on workspaces for anon and authenticated. Keep the verified Workspace protection. Continue in the existing #1512 Operations scope: prepare and review an exact hardened authorization profile and protected module install. Reuse prior receipts and confirm current installed bytes/lock before seeking one action-specific approval. After installation, accept one fresh database backup by local artifact and checksum, and confirm the matching Offsite pair independently."
+      "instruction": "Completed through protected install 46302328844 and successful read-only audit 46304909456. The scoped Production backup freshness repair is consumed. Use the separate Restore and release gates for further acceptance."
     },
     {
       "id": "NBA-CHATADMIN-STAGING-VERIFY",

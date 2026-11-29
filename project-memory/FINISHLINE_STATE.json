@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated": "2026-11-23",
+  "updated": "2026-11-29",
   "repository": "FanMind/FanMind",
   "master_issue": 874,
   "phase8_started": true,
@@ -15,16 +15,16 @@
     "production_ops": {
       "task": "FM-OPS-001",
       "risk": "R3",
-      "state": "PARTIAL",
+      "state": "VERIFIED",
       "required_for_sales": true,
-      "evidence": "Audit 45197669139 failed database freshness (61.26h vs 36h). Production read-only job/catalog evidence on 2026-11-23 confirms the 120-grant backup authorization contract rejects the approved 116-grant Workspace field-protection profile. Latest validated database backup: 2026-11-21 01:30:28 UTC. Repair and fresh local/offsite acceptance pending."
+      "evidence": "Production module install 46302328844 and read-only audit 46304909456 passed. Database and Full backup freshness recovered, with 13 local complete pairs and 404 complete Offsite pairs in aggregate. Separate Restore and release evidence remain open."
     },
     "staging": {
       "task": "FM-STG-001",
       "risk": "R3",
       "state": "ACCEPTED",
       "required_for_sales": true,
-      "evidence": "Retained base-environment acceptance. Live release dd1729de6f067d82bee5ca61f9832453d1194697 was re-read on 2026-11-23 and matches deploy 44909472331. Current source 8e9f3f6721b36575b228983c180f5e581a3c0d36 is ahead and lacks release acceptance."
+      "evidence": "Retained base-environment acceptance. Live release dd1729de6f067d82bee5ca61f9832453d1194697 was re-read on 2026-11-23 and matches deploy 44909472331. Live Staging was re-read again on 2026-11-29. Candidate f4af6be49fafb12be8e04aa0b0d722039ca0d9d6 has no exact Staging deployment or feature acceptance."
     },
     "restore": {
       "task": "FM-RST-001",

@@ -836,9 +836,9 @@ test("Creator selection stays bounded and the consumed parent cannot reopen", ()
       assert.ok(backupTriage);
       assert.equal(backupTriage.gate, "production_ops");
       assert.ok(backupTriage.priority < targetRuntime.priority);
-      assert.match(nextAction, /- Selected action: `NBA-PRODUCTION-DATABASE-BACKUP-TRIAGE`/u);
+      assert.match(nextAction, new RegExp(`- Selected action: \`${targetRuntime.id}\``, "u"));
       assert.match(nextAction, /- Selection status: `OWNER_ACTION_REQUIRED`/u);
-      assert.match(autoHandoff, /- Next action: `NBA-PRODUCTION-DATABASE-BACKUP-TRIAGE`/u);
+      assert.match(autoHandoff, new RegExp(`- Next action: \`${targetRuntime.id}\``, "u"));
       assert.match(autoHandoff, /- Next action status: `OWNER_ACTION_REQUIRED`/u);
       assert.match(targetRuntime.instruction, /41300503008/u);
       assert.match(targetRuntime.instruction, /private PG17 reference/u);
