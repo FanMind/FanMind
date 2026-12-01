@@ -1,4 +1,8 @@
-## Current handoff — Backup recovery and protected release — 2026-11-29
+## Current paid MVP handoff — 2026-12-01
+
+Use the [paid MVP release evidence in Current State](CURRENT_STATE.md#paid-mvp-release-evidence--2026-12-01) and the existing [release record](https://github.com/FanMind/FanMind/pull/1512). The valid backup and database Restore proofs can be reused. Closing the isolated Storage recovery, current commercial lifecycle evidence and protected release admission remains the next work on their existing paths.
+
+## Historical handoff — Backup recovery and protected release — 2026-11-29
 - Continue via the existing release and Operations scopes in [#1512](https://github.com/FanMind/FanMind/pull/1512), Recovery ticket [#1205176](https://portal.exoscale.com/u/fanmind/tickets/1205176), Support [#1350](https://github.com/FanMind/FanMind/issues/1350), ChatAdmin [#1425](https://github.com/FanMind/FanMind/issues/1425) and Creator [#874](https://github.com/FanMind/FanMind/issues/874).
 - Protected [installation 46302328844](https://github.com/FanMind/FanMind/actions/runs/46302328844) reported INSTALLED. The [20:09 UTC Production audit](https://github.com/FanMind/FanMind/actions/runs/46304909456/job/141477934486) passed runtime and backup freshness, including Database and Full, with 13 local complete pairs and 404 complete Offsite pairs. The published audit reports aggregate Offsite inventory. The isolated Restore and release admission remain independent.
 - The one-time #1543 source merge, #1542 Staging deployment and boot-module installation were consumed. Retain the confirmed Catalog ACL postflight and reconcile its provenance without a second Apply. For a subsequent Staging release, rebind exact main/current Staging, current checks, Billing preserve and any already-enabled Operator session under its own exact authorization.

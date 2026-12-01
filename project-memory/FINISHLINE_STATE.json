@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated": "2026-11-29",
+  "updated": "2026-12-01",
   "repository": "FanMind/FanMind",
   "master_issue": 874,
   "phase8_started": true,
@@ -17,21 +17,21 @@
       "risk": "R3",
       "state": "VERIFIED",
       "required_for_sales": true,
-      "evidence": "Production module install 46302328844 and read-only audit 46304909456 passed. Database and Full backup freshness recovered, with 13 local complete pairs and 404 complete Offsite pairs in aggregate. Separate Restore and release evidence remain open."
+      "evidence": "Production module install 46302328844 passed. Read-only audit 46689967258 on 1 December verified backup freshness, with 11 complete local pairs and 410 complete offsite pairs in aggregate. Separate Restore and release evidence remain open."
     },
     "staging": {
       "task": "FM-STG-001",
       "risk": "R3",
       "state": "ACCEPTED",
       "required_for_sales": true,
-      "evidence": "Staging deploy 46307700124 and live readback match 95bf2ac101d1a501132d877243982faeda880d25. Read-only Admin and Browser acceptance runs 46307914106 and 46307914216 passed. Official monthly source preparation 46308070672 passed. This confirms the scoped release and browser checks; feature-specific release coverage remains open."
+      "evidence": "Staging deploy 46310933511 and 1 December live readback match 7c046c0d809eb5ddfadc42a6f731b035b5a81e8e. Read-only Admin and Browser acceptance runs 46311198042 and 46311198195 passed. Monthly source preparation 46308070672 remains bound to its earlier 95bf2ac1 candidate. Feature-specific release coverage remains open."
     },
     "restore": {
       "task": "FM-RST-001",
       "risk": "R4",
       "state": "PARTIAL",
       "required_for_sales": true,
-      "evidence": "Existing #1512 Recovery scope / Exoscale #1205176. Latest linked console observation remained at the UEFI boot menu. Exoscale reopened the original ticket on 2026-11-27 and confirmed the supported rescue path. No renewed access, qualifying isolated Restore PASS or current private Staging backup receipt is established for Capacity installation."
+      "evidence": "Existing #1512 Recovery scope / Exoscale #1205176. The 1 December observation in issue #874 confirms fanmind-restore-01 and the exported snapshot. The console disconnect leaves host login, isolated Storage/configuration recovery and private admission receipts open. Retain the accepted artifact-bound database Restore postcheck."
     },
     "mobile": {
       "task": "FM-MOB-001",
@@ -51,7 +51,7 @@
       "risk": "R3",
       "state": "PARTIAL",
       "required_for_sales": true,
-      "evidence": "Capacity 99/199/312 Checkout source merged in #1543 with ten green exact-head PR workflows. Staging Web serves 95bf2ac1 after deploy 46307700124. The last retained schema observation, the November 21 read-only catalog, found both Capacity and prepayment-contract objects absent. Resume the existing #1512 Recovery and Billing scopes: isolated Restore PASS within 30 days, private Staging DB/roles backup within 24 hours, exact-main controller binding, then separate controlled install and prepayment contract apply. Prove Sandbox Checkout, signature/webhook, workspace and entitlement, tax and invoice end to end before activation. The four existing Live top-up prices use a separate paid/refund/dispute evidence scope. Production workspace field protection was confirmed catalog-exact in the prior readback, with original run/data-integrity provenance still open. Do not reapply that ACL."
+      "evidence": "Capacity 99/199/312 Checkout source merged in #1543 with ten green exact-head PR workflows. Staging Web serves 7c046c0 after deploy 46310933511. Sandbox catalog read-only run 46310078114 passed. The retained November 21 read-only catalog found both Capacity and prepayment-contract objects absent. Resume the existing #1512 Recovery and Billing scopes: isolated Restore PASS within 30 days, private Staging DB/roles backup within 24 hours, exact-main controller binding, then separate controlled install and prepayment contract apply. Prove Sandbox Checkout, signature/webhook, workspace and entitlement, tax and invoice end to end before activation. The four existing Live top-up prices use a separate paid/refund/dispute evidence scope. Production workspace field protection was confirmed catalog-exact in the prior readback, with original run/data-integrity provenance still open. Do not reapply that ACL."
     },
     "meta_security": {
       "task": "FM-META-001",
