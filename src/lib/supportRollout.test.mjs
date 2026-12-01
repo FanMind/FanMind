@@ -80,6 +80,29 @@ test('customer runtime acceptance cannot target Production, unmarked accounts, o
  ]) assert.throws(()=>customerAcceptanceBoundary({...recovery,...bad},sha),/recovery_binding|dispatch_boundary/u);
  for(const bad of [{GITHUB_REPOSITORY:'foreign/repo'},{GITHUB_EVENT_NAME:'schedule'},{GITHUB_REF:'refs/heads/feature'},{NEXT_PUBLIC_APP_URL:'https://fanmind.ch'},{FANMIND_SUPPORT_REVIEWED_COMMIT:'b'.repeat(40)},{FANMIND_STAGING_E2E_EMAIL:'customer@example.invalid'},{FANMIND_STAGING_E2E_PASSWORD:''},{FANMIND_STAGING_E2E_SECONDARY_WORKSPACE_ID:valid.FANMIND_STAGING_E2E_WORKSPACE_ID},{FANMIND_STAGING_E2E_SECONDARY_EMAIL:valid.FANMIND_STAGING_E2E_EMAIL},{PGSSLMODE:'require'}])assert.throws(()=>customerAcceptanceBoundary({...valid,...bad},sha));
 });
+test('Support recovery requires a failed customer execution in the recorded attempt',async()=>{
+ const {assertFailedCustomerRun}=await import('../../scripts/operations/support-customer-staging-acceptance.mjs');
+ const run={id:123,run_attempt:2,repository:{full_name:'FanMind/FanMind'},path:'.github/workflows/support-customer-staging-acceptance.yml',head_branch:'main',event:'workflow_dispatch',status:'completed',conclusion:'failure'};
+ const failure={status:'completed',conclusion:'failure'};
+ const step={...failure,name:'Test only synthetic customer sessions and prove cleanup'};
+ const job={...failure,name:'acceptance',steps:[step]};
+ const check=jobs=>assertFailedCustomerRun('123',async path=>{
+  if(path==='actions/runs/123')return run;
+  assert.equal(path,'actions/runs/123/attempts/2/jobs?per_page=100');
+  return {jobs,total_count:jobs.length};
+ });
+ await check([job]);
+ for(const jobs of [[],[{...job,name:'Support customer UI-only'}],[{...job,steps:[]}],
+  [{...job,steps:[{...step,conclusion:'skipped'}]}],[{...job,steps:[step,step]}],[job,job]]){
+  await assert.rejects(check(jobs),/recovery_provenance/u);
+ }
+});
+test('Support recovery checks the exact release before arming cleanup and before each erase',()=>{
+ const script=readFileSync('scripts/operations/support-customer-staging-acceptance.mjs','utf8');
+ assert.match(script,/await version\(\);\s*if\(recovery\)recoveryReady=true;\s*\}catch/u);
+ assert.match(script,/if\(actor\.scope&&\(!recovery\|\|recoveryReady\)\)/u);
+ assert.match(script,/if\(recovery\)await version\(\);\s*const erased=await actor\.context\.request\.post\(APP\+'\/api\/support\/privacy'/u);
+});
 test('support rollout manifest covers entire base plus operations schema',()=>{const m=sourceManifest();assert.equal(m.tables.length,7);assert.equal(m.functions.length,20);assert.equal(m.triggers.length,2);assert.ok(m.sources.every(s=>/^[a-f0-9]{64}$/.test(s.sha256)));assert.ok(catalogueSql().includes('attacl'));});
 test('support protected path rejects Production, redirect, missing consent and wrong checkout',()=>{
  for(const mode of Object.keys(CONFIRMATIONS))assert.equal(evaluateSupportEnvironment(env(mode),mode,sha).ok,true,mode);

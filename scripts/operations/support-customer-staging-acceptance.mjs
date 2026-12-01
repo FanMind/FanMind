@@ -13,6 +13,22 @@ const APP='https://staging.fanmind.ch', REF='vshyhvgcmrlagvfnvomc';
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const requireFact=(value,code)=>{if(!value)throw Error(code);};
 const reason=error=>/^[a-z_]+$/.test(error?.message??'')?error.message:'operation_failed';
+
+export async function assertFailedCustomerRun(run, readGitHub){
+ const path=`actions/runs/${run}`;
+ const previous=await readGitHub(path);
+ requireFact(String(previous.id)===run&&previous.repository?.full_name==='FanMind/FanMind'&&
+  previous.path==='.github/workflows/support-customer-staging-acceptance.yml'&&previous.head_branch==='main'&&
+  previous.event==='workflow_dispatch'&&previous.status==='completed'&&previous.conclusion==='failure'&&
+  Number.isSafeInteger(previous.run_attempt)&&previous.run_attempt>0,'recovery_provenance');
+ const {jobs,total_count:total}=await readGitHub(`${path}/attempts/${previous.run_attempt}/jobs?per_page=100`);
+ requireFact(Array.isArray(jobs)&&jobs.length===total&&total<=100,'recovery_provenance');
+ const acceptance=jobs.filter(job=>job.name==='acceptance');
+ const steps=acceptance[0]?.steps?.filter(step=>step.name==='Test only synthetic customer sessions and prove cleanup');
+ requireFact(acceptance.length===1&&acceptance[0].status==='completed'&&acceptance[0].conclusion==='failure'&&
+  steps?.length===1&&steps[0].status==='completed'&&steps[0].conclusion==='failure','recovery_provenance');
+}
+
 export function customerAcceptanceBoundary(env,checkout){
  const fixtures=[['FANMIND_STAGING_E2E_EMAIL','FANMIND_STAGING_E2E_PASSWORD','FANMIND_STAGING_E2E_WORKSPACE_ID'],['FANMIND_STAGING_E2E_SECONDARY_EMAIL','FANMIND_STAGING_E2E_SECONDARY_PASSWORD','FANMIND_STAGING_E2E_SECONDARY_WORKSPACE_ID']].map(([email,password,workspace])=>({email:env[email]?.trim(),password:env[password],workspace:env[workspace]}));
  const recovery=env.FANMIND_SUPPORT_CUSTOMER_RECOVER_RUN||'';
@@ -30,16 +46,14 @@ export async function runCustomerAcceptance(env=process.env){
  const checkout=spawnSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).stdout?.trim();
  const fixtures=customerAcceptanceBoundary(env,checkout);
  const recovery=env.FANMIND_SUPPORT_CUSTOMER_RECOVER_RUN||'';
- if(recovery){
-  const response=await fetch(`https://api.github.com/repos/FanMind/FanMind/actions/runs/${recovery}`,{
+ if(recovery)await assertFailedCustomerRun(recovery,async path=>{
+  const response=await fetch(`https://api.github.com/repos/FanMind/FanMind/${path}`,{
    headers:{Authorization:`Bearer ${env.GITHUB_TOKEN||''}`,Accept:'application/vnd.github+json'},
    redirect:'error',signal:AbortSignal.timeout(10000),
   });
-  const previous=await response.json();
-  requireFact(response.ok&&String(previous.id)===recovery&&previous.repository?.full_name==='FanMind/FanMind'&&
-   previous.path==='.github/workflows/support-customer-staging-acceptance.yml'&&previous.head_branch==='main'&&
-   previous.event==='workflow_dispatch'&&previous.status==='completed'&&previous.conclusion==='failure','recovery_provenance');
- }
+  requireFact(response.ok,'recovery_provenance');
+  return response.json();
+ });
 
  requireFact(spawnSync('git',['rev-parse','origin/main'],{encoding:'utf8'}).stdout?.trim()===checkout,'main_changed');
  async function version(){const r=await fetch(APP+'/api/version',{signal:AbortSignal.timeout(15000),redirect:'error',cache:'no-store'});const d=await r.json();requireFact(r.ok&&d.releaseCommit===checkout&&d.runtimeEnvironment==='staging','release_changed');}
@@ -141,7 +155,6 @@ export async function runCustomerAcceptance(env=process.env){
    }else uiMissing=true;
    console.log(`SUPPORT_CUSTOMER_${i?'MOBILE':'DESKTOP'}_${uiOnly?'UI_RETEST':'API'}=PASS`);
   }
-  if(recovery)recoveryReady=true;
   if(!uiOnly&&!recovery){
   const [a,b]=actors;
   const {extractText,initNodeDecompression_parser}=await import('pdfnative');
@@ -161,6 +174,7 @@ export async function runCustomerAcceptance(env=process.env){
   console.log('SUPPORT_CUSTOMER_TENANT_AND_PRIVACY=PASS');
   }
   await version();
+  if(recovery)recoveryReady=true;
  }catch(error){failure=error;console.error(`SUPPORT_CUSTOMER_ASSERTION=${reason(error)}`);}
  finally{
   let clean=true;
@@ -175,6 +189,7 @@ export async function runCustomerAcceptance(env=process.env){
      }
      if(state){
       requireFact(uuid.test(state.thread),'cleanup_tuple');
+      if(recovery)await version();
       const erased=await actor.context.request.post(APP+'/api/support/privacy',{headers:{Origin:APP},data:{action:'erase',confirmed:true,scope:actor.scope,thread:state.thread,sequence:state.sequence}});
       requireFact(erased.ok(),'cleanup_erase');
      }
@@ -194,7 +209,7 @@ export async function runCustomerAcceptance(env=process.env){
   }catch{clean=false;}
   rmSync(directory,{recursive:true,force:true});
   console.log(`SUPPORT_CUSTOMER_INDEPENDENT_CLEANUP=${clean?'PASS':'FAIL'}`);
-  if(!clean)failure=Error('cleanup_failed');
+  if(!clean&&!failure)failure=Error('cleanup_failed');
  }
  if(failure)throw failure;
  if(recovery){console.log('SUPPORT_CUSTOMER_RECOVERY=PASS');return;}
