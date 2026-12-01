@@ -30,7 +30,7 @@ jobs:
       - id: scope
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: python3 scripts/ci/pr_component_scope.py video
+        run: python3 scripts/ci/pr_video_scope.py
 
   chatadmin_media_catalogue_pg17:
     # FanMind CI runs this exact suite in the required native PR roundtrip.

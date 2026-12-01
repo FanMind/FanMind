@@ -4,7 +4,8 @@ import subprocess
 from tempfile import TemporaryDirectory
 import unittest
 
-from pr_component_scope import changed_paths, mobile_build_required, video_required
+from pr_component_scope import changed_paths, mobile_build_required
+from pr_video_scope import video_required
 
 
 class ComponentScopeTest(unittest.TestCase):
@@ -32,7 +33,7 @@ class ComponentScopeTest(unittest.TestCase):
         self.assertFalse(video_required(independent))
         for dependency in (b"scripts/testing/prefer-hosted-ubuntu-archive.sh",
                            b".github/workflows/chat-admin-media-tests.yml",
-                           b"scripts/ci/pr_component_scope.py",
+                           b"scripts/ci/pr_component_scope.py", b"scripts/ci/pr_video_scope.py",
                            b"src/lib/chatAdminMediaVideo.ts", b"package-lock.json"):
             self.assertTrue(video_required(independent + [dependency]))
 
