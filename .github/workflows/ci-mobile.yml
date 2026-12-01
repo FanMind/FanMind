@@ -18,8 +18,24 @@ on:
       - "src/lib/supabase/server.ts"
       - "src/app/api/ai/reply-suggestions/route.ts"
       - ".github/workflows/ci-mobile.yml"
-  # PR CI is canonical. A diagnostic run is available without a duplicate topic push.
-  workflow_dispatch:
+  push:
+    branches:
+      - "feat/mobile-**"
+      - "p0/**"
+    paths:
+      - "apps/mobile/**"
+      - "docs/mobile/STORE_LISTING.md"
+      - "docs/mobile/STORE_PRIVACY_DECLARATIONS.md"
+      - "docs/mobile/APP_STORE_HANDOFF.md"
+      - "docs/mobile/APP_STORE_CONNECT_WORKSHEET.md"
+      - "docs/mobile/STORE_REVIEW_ACCESS.md"
+      - "docs/mobile/STORE_TESTER_PROGRAM.md"
+      - "scripts/ci/pr_component_scope.py"
+      - "src/lib/requestAccessToken.ts"
+      - "src/lib/workspaceAuthorization.ts"
+      - "src/lib/supabase/server.ts"
+      - "src/app/api/ai/reply-suggestions/route.ts"
+      - ".github/workflows/ci-mobile.yml"
 
 concurrency:
   group: fanmind-mobile-${{ github.ref }}
@@ -39,9 +55,7 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      # The required FanMind CI runs these selector tests on every PR.
-      - if: github.event_name == 'workflow_dispatch'
-        run: python3 scripts/ci/test_pr_component_scope.py
+      - run: python3 scripts/ci/test_pr_component_scope.py
       - id: scope
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
