@@ -138,6 +138,57 @@ test("authorization roundtrip uses two independent digest-pinned PG17 services",
   );
 });
 
+test("parallel PostgreSQL groups wait for both results before publishing evidence", async () => {
+  const workflow = await readFile(".github/workflows/ci-fanmind.yml", "utf8");
+  const creator = workflow.match(/\n  creator_isolation:\n([\s\S]*?)\n  pg17_result:/u)?.[1] ?? "";
+  const commands = creator.match(/run: \|\n([\s\S]*?)\n      - name: Upload/u)?.[1]
+    .replace(/^ {10}/gmu, "") ?? "";
+  assert.ok(commands);
+  assert.match(creator, /CREATOR_CONTAINER_ID: \$\{\{ job\.services\.pg17_source\.id \}\}/u);
+  assert.match(creator, /INTEGRATION_CONTAINER_ID: \$\{\{ job\.services\.pg17_integrations\.id \}\}/u);
+  assert.deepEqual([...creator.matchAll(/^\s+image:\s+(\S+)$/gmu)].map(match => match[1]),
+    [PG17_SERVICE_IMAGE, PG17_SERVICE_IMAGE]);
+  assert.match(creator, /if: \$\{\{ success\(\) && steps\.creator_pg17\.outcome == 'success' \}\}/u);
+  assert.match(workflow, /needs: \[pg17_authorization_roundtrip, workspace_release_fixtures, creator_isolation\]/u);
+  assert.match(workflow, /test "\$BACKUP_RESULT" = success && test "\$WORKSPACE_RESULT" = success && test "\$CREATOR_RESULT" = success/u);
+
+  const fakeCommands = `
+node() {
+  printf 'node:%s:%s\n' "$FANMIND_CREATOR_PG17_CONTAINER_ID" "$FANMIND_CREATOR_RECONCILIATION_EXPORT"
+  test "$FAIL_GROUP" != "$FANMIND_CREATOR_PG17_CONTAINER_ID"
+}
+npm() {
+  printf 'transition:%s\n' "$FANMIND_CREATOR_PG17_CONTAINER_ID"
+  test "$FAIL_GROUP" != transition
+}
+`;
+  function run(creatorId, integrationId, failGroup = "") {
+    return spawnSync("bash", ["-e", "-c", fakeCommands + commands], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        CREATOR_CONTAINER_ID: creatorId,
+        INTEGRATION_CONTAINER_ID: integrationId,
+        FANMIND_CREATOR_RECONCILIATION_EXPORT: "false",
+        FAIL_GROUP: failGroup,
+      },
+    });
+  }
+
+  for (const failGroup of ["", "creator", "integration", "transition"]) {
+    const result = run("creator", "integration", failGroup);
+    assert.equal(result.status, failGroup ? 1 : 0, result.stderr);
+    assert.match(result.stdout, /^node:creator:true$/mu);
+    assert.match(result.stdout, /^node:integration:false$/mu);
+    assert.equal(result.stdout.includes("transition:creator"), failGroup !== "creator");
+  }
+  for (const ids of [["", "integration"], ["creator", ""], ["creator", "creator"]]) {
+    const result = run(...ids);
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(result.stdout, "");
+  }
+});
+
 test("all GitHub workflows use immutable external Action references and explicit permissions", async () => {
   const result = await scanWorkflowPolicy();
 
@@ -407,7 +458,7 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
       (count, workflow) => count + workflow.checkoutShas.length,
       0,
     ),
-    97, // Includes the independent Creator database job checkout.
+    98, // Includes the independent Workspace and Creator database job checkouts.
   );
   assert.equal(
     hostedWorkflows.every((workflow) =>
