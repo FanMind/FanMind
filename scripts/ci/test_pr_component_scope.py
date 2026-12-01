@@ -25,6 +25,17 @@ class ComponentScopeTest(unittest.TestCase):
                      b"scripts/ci/pr_component_scope.py", b"src/lib/shared.ts"):
             self.assertTrue(video_required([route, path]))
 
+    def test_browser_and_execution_policy_do_not_revalidate_video(self):
+        independent = [b".github/workflows/browser-e2e.yml",
+                       b"scripts/testing/install-hosted-chromium.sh",
+                       b"project-memory/EXECUTION_POLICY.md"]
+        self.assertFalse(video_required(independent))
+        for dependency in (b"scripts/testing/prefer-hosted-ubuntu-archive.sh",
+                           b".github/workflows/chat-admin-media-tests.yml",
+                           b"scripts/ci/pr_component_scope.py",
+                           b"src/lib/chatAdminMediaVideo.ts", b"package-lock.json"):
+            self.assertTrue(video_required(independent + [dependency]))
+
     def test_mobile_store_documents_only(self):
         self.assertFalse(mobile_build_required([b"docs/mobile/STORE_LISTING.md"]))
         for paths in ([], [b"docs/mobile/unknown.md"], [b"docs/mobile/STORE_LISTING.md", b"apps/mobile/app.json"]):

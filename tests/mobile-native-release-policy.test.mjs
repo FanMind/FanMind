@@ -395,6 +395,12 @@ test("Mobile CI proves Android and iOS config without claiming release-signed bi
   assert.doesNotMatch(mobileCi, /fanmind-mobile-(?:android|ios)-bundle/u);
   assert.doesNotMatch(mobileCi, /eas (?:build|submit)|EXPO_TOKEN/u);
 
+  for (const workflow of [mobileCi, mobileNativeCi]) {
+    assert.match(workflow, /^  pull_request:/mu);
+    assert.match(workflow, /^  workflow_dispatch:/mu);
+    assert.doesNotMatch(workflow, /^  push:/mu);
+  }
+  assert.match(mobileNativeCi, /if: github\.event_name == 'workflow_dispatch'\s+run: npm run native:prebuild:check/u);
   assert.match(mobileNativeCi, /\.\/gradlew :app:assembleDebug/u);
   assert.match(mobileNativeCi, /xcodebuild/u);
   assert.match(mobileNativeCi, /CODE_SIGNING_ALLOWED=NO/u);

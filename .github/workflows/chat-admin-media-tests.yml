@@ -24,7 +24,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
-      - run: python3 scripts/ci/test_pr_component_scope.py
+      # The required FanMind CI runs these selector tests on every PR.
+      - if: github.event_name == 'workflow_dispatch'
+        run: python3 scripts/ci/test_pr_component_scope.py
       - id: scope
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}

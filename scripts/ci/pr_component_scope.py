@@ -15,6 +15,19 @@ MOBILE_STORE_DOCUMENTS = {
 }
 
 
+# These inputs change repository instructions or other hosted checks.
+# Keep shared tooling, dependency locks and this selector in video scope.
+VIDEO_UNRELATED_FILES = {
+    b"project-memory/EXECUTION_POLICY.md",
+    b".github/workflows/browser-e2e.yml",
+    b".github/workflows/ci-mobile.yml",
+    b".github/workflows/ci-mobile-native.yml",
+    b"scripts/testing/install-hosted-chromium.sh",
+    b"tests/browser-e2e-policy.test.mjs",
+    b"tests/mobile-native-release-policy.test.mjs",
+}
+
+
 # App-facing request handlers for other products do not participate in codec
 # normalization or host-readiness probes. Shared libraries are always tested.
 UNRELATED_API_ROUTE = re.compile(
@@ -30,6 +43,7 @@ PRESENTATION_PATH = re.compile(
 def video_required(paths):
     return not paths or any(
         path not in MOBILE_STORE_DOCUMENTS
+        and path not in VIDEO_UNRELATED_FILES
         and path != b"tests/chat-admin-media-pg17.test.mjs"
         and not UNRELATED_API_ROUTE.fullmatch(path)
         and not PRESENTATION_PATH.fullmatch(path)
