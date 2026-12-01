@@ -18,6 +18,8 @@ on:
       - "src/lib/supabase/server.ts"
       - "src/app/api/ai/reply-suggestions/route.ts"
       - ".github/workflows/ci-mobile.yml"
+      # Native workflow edits also need the canonical isolated prebuild proof.
+      - ".github/workflows/ci-mobile-native.yml"
   # PR CI is canonical. A diagnostic run is available without a duplicate topic push.
   workflow_dispatch:
 
