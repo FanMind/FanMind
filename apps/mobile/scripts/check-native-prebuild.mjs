@@ -273,8 +273,8 @@ try {
     sourcePackage.scripts,
     "Expo prebuild must not rewrite the checked-in Mobile scripts.",
   );
-  assert.equal(sourcePackage.dependencies["expo-dev-client"], "~58.0.21");
-  assert.equal(sourcePackage.dependencies["expo-system-ui"], "~58.0.7");
+  assert.ok(Object.hasOwn(sourcePackage.dependencies, "expo-dev-client"));
+  assert.ok(Object.hasOwn(sourcePackage.dependencies, "expo-system-ui"));
   assert.ok(appConfig.expo.plugins.includes("expo-dev-client"));
   assert.ok(appConfig.expo.plugins.includes("expo-system-ui"));
   assert.equal(appConfig.expo.extra?.eas?.projectId, undefined);

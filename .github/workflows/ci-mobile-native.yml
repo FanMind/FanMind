@@ -17,23 +17,8 @@ on:
       - "apps/mobile/scripts/check-native-prebuild.mjs"
       - "apps/mobile/src/lib/mobilePushRegistration.ts"
       - ".github/workflows/ci-mobile-native.yml"
-  push:
-    branches:
-      - "feat/mobile-**"
-      - "p0/**"
-    paths:
-      - "apps/mobile/app.json"
-      - "apps/mobile/app.config.js"
-      - "apps/mobile/eas.json"
-      - "apps/mobile/package.json"
-      - "apps/mobile/package-lock.json"
-      - "apps/mobile/plugins/**"
-      - "apps/mobile/assets/**"
-      - "apps/mobile/scripts/check-android-fcm-build-prerequisite.mjs"
-      - "apps/mobile/scripts/check-android-fcm-config.mjs"
-      - "apps/mobile/scripts/check-native-prebuild.mjs"
-      - "apps/mobile/src/lib/mobilePushRegistration.ts"
-      - ".github/workflows/ci-mobile-native.yml"
+  # PR CI is canonical. A diagnostic run is available without a duplicate topic push.
+  workflow_dispatch:
 
 concurrency:
   group: fanmind-mobile-native-${{ github.ref }}
@@ -107,7 +92,9 @@ jobs:
             exit 1
           fi
 
+      # Mobile CI owns the isolated cross-platform configuration proof on PRs.
       - name: Verify isolated Android and iOS native configuration
+        if: github.event_name == 'workflow_dispatch'
         run: npm run native:prebuild:check
 
       - name: Generate Android project
