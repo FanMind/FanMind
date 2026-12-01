@@ -41,7 +41,7 @@ const snapshot = () => sql(`select jsonb_build_object('acl',c.relacl::text,'rls'
 
 test("existing Workspace contract closes Billing ACLs on isolated PostgreSQL 17", { skip: !required }, async t => {
   assert.equal(sql("select current_setting('server_version_num')::int/10000;", "postgres"), "17");
-  // Roles are supplied by the preceding existing authorization-roundtrip job.
+  // The isolated CI job initializes these synthetic cluster roles before the test.
   assert.equal(sql("select count(*) from pg_roles where rolname in ('anon','authenticated','service_role');", "postgres"), "3");
   sql(`create database ${database};`, "postgres");
   try {

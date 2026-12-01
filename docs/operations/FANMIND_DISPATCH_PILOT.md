@@ -1,8 +1,18 @@
 # FanMind dispatch pilot
 
-The standalone dispatch pilot is tracked in #1559. Issue #1559 is its only order inbox. The existing Production recovery keeps its owner and commit binding.
+The repository-only pilot completed all ten bounded orders in [#1559](https://github.com/FanMind/FanMind/issues/1559#issuecomment-7225210685). The results and immutable claims remain at [the pilot receipt branch](https://github.com/FanMind/FanMind/tree/ops/pilot-receipts). The caller and probe have been removed from the default branch. The pilot command has no active inbox.
 
-## Provision once after recovery and reviewed merge
+## Regular operations
+
+Use the existing native GitHub workflow for each recurring operation. Repository refresh already runs on an opted-in PR event or on a protected-main update. Production audit already runs on schedule and after a successful deployment. Keep their existing trigger and identity so each operation has one execution path. A repeated check uses the exact successful run and its scope when available. Change-sensitive checks need evidence for the new inputs.
+
+For an operation that still needs a caller, the reusable pilot design is an immutable order key, a durable create-only claim before dispatch, and a terminal receipt bound to the workflow, actor, commit and job result. Reconcile an ambiguous dispatch by reading the run and its claim. A new auth scope or a Production caller needs its own protected admission and review. The ten pilot slots were for a harmless probe and are exhausted.
+
+## Historical setup for the completed pilot
+
+The archived steps below describe the setup used for the pilot and its bounded review. The original source is available in [PR #1560](https://github.com/FanMind/FanMind/pull/1560).
+
+### Original provisioning and verification
 
 1. Register a private organization GitHub App using the settings in scripts/operations/fanmind-pilot-app-manifest.json. Install on FanMind/FanMind only. Record the numeric App ID and the separate numeric bot user ID. Disable webhooks and grant Actions write. Do not grant repository administration or contents write to the App.
 2. Create the fanmind-dispatch-pilot environment, restrict deployments to protected main only, and store the PEM directly as environment secret FANMIND_PILOT_PRIVATE_KEY. Store FANMIND_PILOT_APP_ID as an environment variable. Protect main including workflow changes. Restrict force pushes and deletion of ops/pilot-receipts, and restrict its ordinary writers to the trusted automation where supported. Verify branch protections permit its create-only writes before activation. The job's built-in token requires contents write. GitHub grants this at repository scope; the implementation fixes the branch and file names. Anyone able to alter trusted workflow code, reset the ledger, or administer its settings is inside the trust boundary.
