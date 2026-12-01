@@ -49,6 +49,8 @@ export function extractProductionBody(text) {
 }
 
 export const SQL_PROOFS = Object.freeze({
+  'supabase/controlled/ai_capacity_checkout_contracts.sql': { sqlSha256: 'f5bb83e09443b1b2dcd4034e5288b1f6f5eb45abf53ddbf995641d4d5973e65d', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'checkout_contract' },
+  'supabase/controlled/workspace_provisioning_existing_recovery.sql': { sqlSha256: '93d1cfd9120c2df8c11a8ef7755a72d5385045056702b5cda771c913d5ddd335', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'workspace_provisioning' },
   'supabase/controlled/workspace_server_owned_columns_mvp.sql': { sqlSha256: 'a8fcffc7d473f222129c95a581a3dc8a41460c3f0d8df260835a2821163abc1b', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'workspace_fields' },
   'supabase/controlled/ai_capacity_entitlement_writer.sql': { sqlSha256: '536c15017c53a979d876d3b1174caecfbfb719ff49fc7b0262d174b1bb0128dc', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'capacity_writer' },
   'supabase/controlled/chat_admin_media_catalogue.sql': { sqlSha256: '47220fcf870d70ac6fa9c64c8305c4b9170df374fe0610293d14d274c09a150e', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'media_catalogue' },
@@ -114,6 +116,12 @@ export async function verifySqlProvenance(a, receipts, get, getLog) {
   }
 }
 
+export function isReleaseSourceCiPath(path) {
+  return /^(?:docs\/|project-memory\/|tests\/|scripts\/|\.github\/|e2e(?:-chatadmin-staging|-component)?\/)/u.test(path)
+    || /^src\/lib\/[^/]+\.test\.mjs$/u.test(path)
+    || path === 'README.md' || path === 'AGENTS.md';
+}
+
 export function validateAdmission(a, hash, base, candidate, now = Date.now()) {
   assert(a?.version === 1 && HEX.test(hash) && sha256(JSON.stringify(a.source, null, 2) + '\n') === hash, 'package_digest');
   assert(a.source.base === base && a.source.candidate === candidate && SHA.test(base) && SHA.test(candidate), 'package_identity');
@@ -124,7 +132,7 @@ export function validateAdmission(a, hash, base, candidate, now = Date.now()) {
   const runs = a.source.evidence?.acceptances?.map(x => x.id) ?? [];
   for (const change of a.source.changes) {
     const c = a.coverage.find(x => x.path === change.path);
-    assert(c && ((c.kind === 'staging' && runs.includes(c.runId)) || (c.kind === 'source_ci' && /^(?:docs\/|project-memory\/|tests\/|scripts\/|\.github\/)/u.test(c.path))), 'coverage_unverified');
+    assert(c && ((c.kind === 'staging' && runs.includes(c.runId)) || (c.kind === 'source_ci' && isReleaseSourceCiPath(c.path))), 'coverage_unverified');
   }
   assert(Array.isArray(a.sql) && a.sql.length === a.source.sql.length && new Set(a.sql.map(x => x.path)).size === a.sql.length, 'sql_incomplete');
   for (const sql of a.source.sql) {

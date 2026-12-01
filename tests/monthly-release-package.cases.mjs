@@ -36,6 +36,10 @@ test("actual Git/CLI preparation, tamper rejection, abort and repeat preparation
   writeFileSync(join(root, "supabase", "controlled", "fixture.sql"), "select 1;\n");
   mkdirSync(join(root, "docs"));
   writeFileSync(join(root, "docs", "guide.md"), "source-only\n");
+  mkdirSync(join(root, "e2e")); writeFileSync(join(root, "e2e", "fixture.spec.ts"), "test-only\n");
+  mkdirSync(join(root, "src", "lib"), { recursive: true });
+  writeFileSync(join(root, "src", "lib", "support.test.mjs"), "test-only\n");
+  writeFileSync(join(root, "src", "lib", "support.mjs"), "actual runtime\n");
   writeFileSync(join(root, "feature.txt"), "synthetic source\n"); git("add", "."); git("commit", "-qm", "candidate");
   const sha = git("rev-parse", "HEAD");
   const manifest = sourcePlan(root, base, sha);
@@ -80,6 +84,9 @@ test("actual Git/CLI preparation, tamper rejection, abort and repeat preparation
   assert.deepEqual(draft.availableStagingRuns, [{ id: 2, attempt: 1, path: ".github/workflows/browser-e2e-staging.yml" }]);
   assert.equal(draft.coverage.find(row => row.path === "feature.txt").kind, null);
   assert.equal(draft.coverage.find(row => row.path === "docs/guide.md").kind, "source_ci");
+  assert.equal(draft.coverage.find(row => row.path === "e2e/fixture.spec.ts").kind, "source_ci");
+  assert.equal(draft.coverage.find(row => row.path === "src/lib/support.test.mjs").kind, "source_ci");
+  assert.equal(draft.coverage.find(row => row.path === "src/lib/support.mjs").kind, null);
   assert.equal(draft.sql[0].controller, null);
   assert.equal(draft.configuration.supportDisabled, null);
   assert.equal(propose("--draft", output, draftPath).status, 1);
@@ -113,6 +120,38 @@ test("GitHub evidence is exact-source, protected-main and subsequent-Staging bou
   await assert.rejects(collectEvidence(candidate, 1, [], async path => payload[path]));
   await assert.rejects(collectEvidence(candidate, 1, [1], async path => payload[path]));
   assert.throws(() => stagingRun({ ...payload["actions/runs/1"], repository: { full_name: "other/repo" } }, candidate, [".github/workflows/deploy-staging.yml"]));
+});
+
+test("explicit Support and media evidence requires the executed application exercise and cleanup", async () => {
+  const cases = [
+    ["support-customer-staging-acceptance", "acceptance", ["Test only synthetic customer sessions and prove cleanup"]],
+    ["chat-admin-manual-flow-staging", "media", ["Exercise real synthetic media through application paths",
+      "Recover only this run and independently prove cleanup"]],
+  ];
+  cases.push(["chat-admin-manual-flow-staging", "acceptance", [
+    "Execute actual UI and API acceptance with guaranteed cleanup",
+    "Recover an interrupted exact receipt and independently prove absence",
+  ]]);
+  for (const [workflow, name, stepNames] of cases) {
+    const payload = responses();
+    payload["actions/runs/2"].path = `.github/workflows/${workflow}.yml`;
+    const steps = stepNames.map(name => ({ name, status: "completed", conclusion: "success" }));
+    const job = { name, status: "completed", conclusion: "success", steps };
+    payload["actions/runs/2/attempts/1/jobs?per_page=100"] = { total_count: 1, jobs: [job] };
+    assert.equal((await collectEvidence(candidate, 1, [2], async key => payload[key])).acceptances[0].id, 2);
+    for (const step of steps) {
+      step.conclusion = "skipped";
+      await assert.rejects(collectEvidence(candidate, 1, [2], async key => payload[key]));
+      step.conclusion = "success";
+    }
+    if (workflow === "support-customer-staging-acceptance") {
+      job.name = "Support customer UI-only";
+      await assert.rejects(collectEvidence(candidate, 1, [2], async key => payload[key]));
+      job.name = name;
+    }
+    job.steps = [steps[0], ...steps];
+    await assert.rejects(collectEvidence(candidate, 1, [2], async key => payload[key]));
+  }
 });
 
 test("preparation can retry after its own failed run without ignoring unrelated failures", async () => {

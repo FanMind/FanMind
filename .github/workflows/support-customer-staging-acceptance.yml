@@ -31,18 +31,32 @@ on:
         description: Existing marked synthetic workspace owning a disabled widget installation
         type: string
         required: false
+      recover_failed_run:
+        description: Optional exact failed synthetic Support run to clean through its two customer sessions
+        type: string
+        required: false
       confirmation:
-        description: Type run-staging-support-customer-acceptance
+        description: Confirm the selected Support acceptance, schema check or exact synthetic recovery
         type: string
         required: true
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: fanmind-staging-deploy
   cancel-in-progress: false
 jobs:
   acceptance:
-    if: github.ref == 'refs/heads/main' && inputs.reviewed_commit == github.sha && ((inputs.consent_schema_action == 'none' && inputs.confirmation == 'run-staging-support-customer-acceptance') || (inputs.consent_schema_action != 'none' && inputs.confirmation == 'support-ai-consent-staging-only'))
+    name: ${{ inputs.recover_failed_run != '' && 'Recover synthetic Support fixtures' || inputs.ui_only && 'Support customer UI-only' || 'acceptance' }}
+    if: >-
+      github.ref == 'refs/heads/main' && inputs.reviewed_commit == github.sha &&
+      ((inputs.recover_failed_run != '' && inputs.consent_schema_action == 'none' &&
+        !inputs.ui_only && !inputs.widget_only && !inputs.verify_diagnostics &&
+        inputs.confirmation == 'recover-staging-support-synthetic-run') ||
+       (inputs.recover_failed_run == '' &&
+        ((inputs.consent_schema_action == 'none' && inputs.confirmation == 'run-staging-support-customer-acceptance') ||
+         (inputs.consent_schema_action != 'none' && inputs.confirmation == 'support-ai-consent-staging-only'))))
+
     environment: staging
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -60,6 +74,7 @@ jobs:
       FANMIND_STAGING_WIDGET_WORKSPACE_ID: ${{ inputs.widget_workspace_id }}
       FANMIND_SUPPORT_CUSTOMER_UI_ONLY: ${{ inputs.ui_only }}
       FANMIND_SUPPORT_CUSTOMER_CONFIRM: ${{ inputs.confirmation }}
+      FANMIND_SUPPORT_CUSTOMER_RECOVER_RUN: ${{ inputs.recover_failed_run }}
       FANMIND_ENABLE_NON_PRODUCTION_WRITES: 'true'
       FANMIND_NON_PRODUCTION_WRITE_ACK: I_UNDERSTAND_NON_PRODUCTION_ONLY
       FANMIND_STAGING_E2E_WORKSPACE_ID: ${{ vars.FANMIND_STAGING_E2E_WORKSPACE_ID }}
@@ -105,6 +120,7 @@ jobs:
       - name: Test only synthetic customer sessions and prove cleanup
         if: inputs.consent_schema_action == 'none' && inputs.widget_only != true
         env:
+          GITHUB_TOKEN: ${{ inputs.recover_failed_run != '' && github.token || '' }}
           PGPASSFILE: ${{ runner.temp }}/support-customer.pgpass
           FANMIND_STAGING_E2E_EMAIL: ${{ secrets.FANMIND_STAGING_E2E_EMAIL }}
           FANMIND_STAGING_E2E_PASSWORD: ${{ secrets.FANMIND_STAGING_E2E_PASSWORD }}

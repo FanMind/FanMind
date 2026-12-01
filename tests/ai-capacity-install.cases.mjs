@@ -1,3 +1,4 @@
+import {monthlySqlQueries} from '../scripts/operations/monthly-release-sql-verify.mjs';
 import {proveMonthlySqlNative} from './monthly-release-sql-native.cases.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -106,7 +107,7 @@ export async function exerciseCapacityInstall({sql,select,context}){
    sql(`begin;${setup} set local \"request.jwt.claim.role\"='service_role';select ${call};${mutation};DO $$begin if exists(select from public.ai_capacity_workspace_entitlements where active) then raise exception 'writer_invalidation_failed';end if;end$$;rollback;`);
   }
  });
- await context.test("Capacity checkout binding is owner-bound, private and uses the canonical Price mapping", () => {
+ await context.test("Capacity checkout binding is owner-bound, private and uses the canonical Price mapping", async () => {
   const owner = "11111111-1111-4111-8111-111111111111";
   const foreignOwner = "22222222-2222-4222-8222-222222222222";
   const lookup = userId => `select coalesce(string_agg(eligible::text,','),'missing')
@@ -114,7 +115,18 @@ export async function exerciseCapacityInstall({sql,select,context}){
   const service = query => `begin; set local role service_role;
     set local "request.jwt.claim.role"='service_role'; ${query} rollback;`;
   sql("alter table public.workspaces add column plan_id text, add column commercial_option text, add column stripe_checkout_session_id text;");
+  const [checkoutProof] = monthlySqlQueries('checkout_contract');
+  assert.equal(checkoutProof.accept(select(checkoutProof.query)), false);
   sql(readFileSync("supabase/controlled/ai_capacity_checkout_contracts.sql","utf8"));
+  await proveMonthlySqlNative(sql,'checkout_contract');
+  for (const drift of [
+    'grant select(price_id) on public.workspace_capacity_checkout_contracts to anon;',
+    'alter table public.workspace_capacity_checkout_contracts disable row level security;',
+    'grant execute on function public.read_ai_capacity_checkout_contract(uuid,uuid) to service_role with grant option;',
+    'alter function public.read_ai_capacity_checkout_contract(uuid,uuid) security invoker;',
+  ]) {
+    assert.equal(checkoutProof.accept(select(`begin;${drift}${checkoutProof.query}rollback;`)), false, drift);
+  }
   assert.equal(select("select not has_function_privilege('authenticated','public.read_ai_capacity_checkout_contract(uuid,uuid)','EXECUTE') and not has_table_privilege('service_role','public.workspace_capacity_checkout_contracts','INSERT');"), "t");
   assert.equal(select(service(lookup(owner))), "missing");
   const binding = `insert into fanmind_capacity_private.package_prices values('price_Approved','capacity_199',1,true);
