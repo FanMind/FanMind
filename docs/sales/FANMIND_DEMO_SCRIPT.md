@@ -55,8 +55,8 @@ Pflichtsatz:
 ### 7. Konto und Paket
 
 - getrennte Seiten für Profil, Paket und Rechnungen zeigen;
-- Starter Flex und Starter 12 Monate erklären;
-- KI Plus und Ultra als noch nicht automatisch buchbare Erweiterungen kennzeichnen.
+- FanMind 99, 199 und 312 zu 99 / 199 / 312 € netto pro Monat mit 0 € Einrichtung erklären;
+- Paketwahl in der Registrierung als Präferenz zeigen und die kostenlose Demo als verfügbaren Einstieg anbieten.
 
 ### 8. Abschluss
 
@@ -75,5 +75,5 @@ Pflichtsatz:
 - kein automatischer Versand;
 - keine allgemein freigegebene Social-Vollintegration;
 - Referral-Billing bleibt deaktiviert;
-- KI Plus und Ultra bleiben bis zur Freigabe von Modellen, Limits und Billing-Items Coming Soon;
+- neue entgeltliche Buchungen, Upgrade und Datenpakete erst nach Freigabe zeigen;
 - keine Garantie fehlerfreier KI-Antworten.

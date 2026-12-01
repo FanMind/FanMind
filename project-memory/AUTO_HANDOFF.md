@@ -7,7 +7,7 @@ Generated from current Project Memory. Chat memory is a navigation hint only; ch
 - Phase 8 started: `true`
 - Next action: `NBA-CREATOR-FOUNDATION-TARGET-TRANSITION-RUNTIME`
 - Next action status: `OWNER_ACTION_REQUIRED`
-- Next action title: Creator-Drift nur lesend diagnostizieren; Transition bleibt gesperrt
+- Next action title: Creator-PG17-Referenz nach belegtem Drift erneuern
 
 ## Finishline gates
 

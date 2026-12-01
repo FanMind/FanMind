@@ -8,11 +8,11 @@ Generated from `FINISHLINE_STATE.json`, `NEXT_BEST_ACTIONS.json`, `DEFERRED_OWNE
 - Task: `FM-CREATOR-001`
 - Gate: `creator_foundation_target_transition_runtime` (`IN_PROGRESS`)
 - Selection status: `OWNER_ACTION_REQUIRED`
-- Title: Creator-Drift nur lesend diagnostizieren; Transition bleibt gesperrt
+- Title: Creator-PG17-Referenz nach belegtem Drift erneuern
 
 ## Instruction
 
-PR #1214 source/recovery correction remains ACCEPTED on merge bc85493f8fc25ff90c965208bd20c7dc64641158. Protected attempt 1 run 36321009852 remains RECONCILED_FAIL_CLOSED: exact Staging deploy passed, target classified DRIFT, APPLY was not requested, runtime was skipped and no Production mutation occurred. The next permitted step remains owner/platform-gated: Bernd posts exactly `run-creator-target-drift-diagnosis <then-current-main-sha>` once on issue #874 using the then-current protected main SHA. That command authorizes only one bounded read-only Staging classification with validated differing-section/blocker tokens. Consume the diagnosis, implement and review only the proven drift remediation, and require a distinct fresh transition/runtime authorization before any later APPLY or runtime activation.
+The Owner-authorized read-only diagnosis was consumed in run 41300503008. It reported DRIFT in authUidFunctions, functions, memberships, policies and roles, with no APPLY or runtime activation. PR #1397 merged the bounded per-section diagnostics. The pin still references the artifact documented to expire on 2026-11-08. Review the existing reference-refresh path and validate a supported private PG17 reference before any new exact-main diagnosis. Limit remediation to evidenced sections. A new protected target observation or transition/runtime requires its own authorization.
 
 ## Why this action
 
@@ -33,6 +33,7 @@ owner/platform action required
 
 ## Candidate evaluation
 
+- `NBA-PRODUCTION-DATABASE-BACKUP-TRIAGE` priority -2: **DONE** — gate production_ops is VERIFIED
 - `NBA-CREATOR-FOUNDATION-TARGET-TRANSITION-RUNTIME` priority -1: **OWNER_ACTION_REQUIRED** — owner/platform action required
 - `NBA-CHATADMIN-STAGING-VERIFY` priority 0: **DONE** — gate chatadmin_staging_verify is VERIFIED
 - `NBA-CHATADMIN-MANUAL-FLOW` priority 1: **DONE** — gate chatadmin_manual_flow is ACCEPTED

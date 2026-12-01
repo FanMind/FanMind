@@ -24,7 +24,7 @@ Geprüft werden:
 - Roadmap und öffentliche Rechtsseiten;
 - `/api/version` mit exaktem Release-Commit und `runtimeEnvironment=production`;
 - `/api/health` und alle veröffentlichten Komponenten;
-- öffentliche Starter-Preise;
+- öffentliche FanMind-Preise von 99 / 199 / 312 € netto pro Monat mit 0 € Einrichtung;
 - Ausschluss alter 299-€- und Pilot-CTAs;
 - Kontaktwissen- und Human-in-the-loop-Produktwahrheit.
 
@@ -57,7 +57,7 @@ Erwartung:
 
 ## Gate C – echter Billing-Lifecycle
 
-Nur mit einem eigens dafür vorgesehenen internen Testkonto und dem freigegebenen `internal_daily_test`-Ablauf durchführen. Keine normale Starter-Gebühr von 990 € plus 312 € nur zu Testzwecken auslösen.
+Nur mit einem eigens dafür vorgesehenen internen Testkonto und dem freigegebenen `internal_daily_test`-Ablauf durchführen. Für den Smoke-Test bleibt öffentlicher Checkout ausgeschlossen.
 
 1. internes Testkonto beziehungsweise Test-Workspace anlegen oder auswählen;
 2. im Adminbereich bestätigen, dass es als interner Test gekennzeichnet und vom Referral ausgeschlossen ist;
