@@ -78,7 +78,10 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
       - name: Install bounded video test tooling
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y ffmpeg
+        run: |
+          bash scripts/testing/prefer-hosted-ubuntu-archive.sh
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y ffmpeg
       - name: Prove actual synthetic MP4 and WebM normalization and cleanup
         env:
           FANMIND_MEDIA_HOST_PROBE_TEST_REQUIRED: 'true'

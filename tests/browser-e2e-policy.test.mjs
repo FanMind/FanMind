@@ -180,7 +180,11 @@ test("hosted browser installation retains native dependencies and uses the locke
     read("playwright.config.mts"),
     read("playwright.core-flow.config.mts"),
   ]);
-  assert.match(script, /RUNNER_ENVIRONMENT:[^\n]+github-hosted/u);
+  const mirror = await read("scripts/testing/prefer-hosted-ubuntu-archive.sh");
+  const mediaWorkflow = await read(".github/workflows/chat-admin-media-tests.yml");
+  assert.match(mirror, /RUNNER_ENVIRONMENT:[^\n]+github-hosted/u);
+  assert.match(script, /bash scripts\/testing\/prefer-hosted-ubuntu-archive\.sh/u);
+  assert.match(mediaWorkflow, /bash scripts\/testing\/prefer-hosted-ubuntu-archive\.sh[\s\S]*apt-get install --no-install-recommends -y ffmpeg/u);
   assert.match(script, /exec \.\/node_modules\/\.bin\/playwright install --with-deps --only-shell chromium/u);
   for (const config of configs) {
     assert.doesNotMatch(config, /\b(?:channel|executablePath)\s*:|headless\s*:\s*false/u);
