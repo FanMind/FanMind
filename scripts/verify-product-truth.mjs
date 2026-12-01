@@ -1916,7 +1916,7 @@ requireText(
 );
 requireText(
   "src/lib/stripeBillingEventSync.mjs",
-  "projectionEnabled: isStripeBillingEventLedgerEnabled(environment)",
+  "projectionEnabled: !captureOnly && isStripeBillingEventLedgerEnabled(environment)",
   "Capture-only und projektionsfähiges Basis-Billing müssen getrennte Gates behalten.",
 );
 requireText(
