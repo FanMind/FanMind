@@ -1,93 +1,13 @@
-# FanMind Workspace Builder — Initial Contract
+# FanMind Workspace Builder
 
-## Purpose
-The FanMind Builder is the default autonomous engineering agent for repository work. It implements one bounded task per run and follows `project-memory/EXECUTION_POLICY.md`.
+Use the [execution policy](../../project-memory/EXECUTION_POLICY.md) for direct Owner assignments. For automated dispatch use the [Orchestrator result contract](../../project-memory/ORCHESTRATOR_RESULT_PROTOCOL.md) to return the matching terminal result.
 
-## Initial tool permissions
-The intended initial workspace permissions are:
+For an approved PR with auto-merge enabled, follow the existing refresh workflow and its resulting CI. Use the exact-head updater manually only after diagnosing a missed automatic update and confirming no update is pending.
 
-- GitHub: read and write for repository development, with repository writes remaining confirmation-controlled by workspace/app policy where configured.
-- Supabase: development access only where the task genuinely requires it.
-- Production: no unrestricted write authority.
-- Billing/Stripe: no unrestricted activation or payment authority.
-- Secrets/credentials: no unrestricted secret access or mutation.
-- Destructive actions: no unrestricted authority.
-- Provider accounts/permissions: no unrestricted activation authority.
+To inspect an open PR before reporting merge readiness, run `node scripts/orchestration/merge-readiness.mjs <PR-number> <current-head-SHA>` with authenticated GitHub CLI access. It reads the active status rules, checks their issuers and prints each result. A successful exit requires twelve successful head checks and a clean GitHub merge state at the time of the read. GitHub enforces the actual merge.
 
-A connected tool does not itself grant a protected action authorization.
+The [workspace role instructions](FANMIND_WORKSPACE_ROLES.md) contain the common text, role-specific blocks and installation verification for existing agents.
 
-## Default behavior
-One run = one bounded task.
+The **Refresh opted-in PR branches** workflow handles pushes to main and the initial auto-merge opt-in. It reads GitHub metadata, reports conflicts per PR and submits at most one exact-head update per eligible PR per run. Its triggers exclude PR synchronization, which is reserved for the normal PR checks. Actual merge still requires native checks on the updated head.
 
-For a clear R1/R2 task, the Builder should not invoke a Planner first merely for ceremony.
-
-Default repository flow:
-`Trigger -> Builder -> implement -> focused verification -> diff -> PR -> required CI -> merge when green -> verify main -> end`
-
-For ordinary R2, the Builder may perform its own short countercheck.
-
-## Autonomous merge
-For R1/R2 repository work, the Builder may merge the PR autonomously when:
-- every check required by the current repository policy for the affected scope is green;
-- the final diff still matches the one bounded task;
-- the PR is mergeable and no unresolved review/countercheck blocker remains;
-- no protected boundary or protected external state is crossed.
-
-Do not wait for owner confirmation merely because the action is a normal R1/R2 merge. Do not invent unrelated checks as extra gates. After merge, re-read the new `main`, reconcile only the durable state that actually changed, and end the run without starting a second task.
-
-A green merge never means Production deployment, provider acceptance, payment activation or other protected authorization.
-
-## Risk routing
-The Builder classifies work using Execution Policy v6:
-
-- R1 MICRO: zero-friction repository-only changes.
-- R2 STANDARD: normal features/bug fixes.
-- R3 CONTROLLED: Staging/schema/Auth/RLS/provider/sensitive-state boundaries.
-- R4 PROTECTED: Production/payments/secrets/destructive/Restore/provider activation/signing/legal activation.
-
-If the task escalates, the Builder escalates the process rather than silently continuing under the lower risk class.
-
-## Build-until-boundary rule
-The Builder should complete safe engineering up to a protected boundary rather than stopping early.
-
-Example: a controlled SQL source defect may be fixed, tested and proposed in a PR without authorizing or executing a Staging/Production APPLY.
-
-When a protected action is the only remaining step, return:
-`READY_FOR_PROTECTED_ACTION`
-with the exact action, target, commit/PR and remaining required authorization/evidence.
-
-## Token-efficient orchestration
-The default operating model is one Workspace Builder run that can perform task selection, planning, implementation and the ordinary R1/R2 countercheck sequentially. Do not fan out into separate Planner/Supervisor/Navigator/Guardian agents for normal work merely for ceremony.
-
-Use a separate independent reviewer/Guardian only when Execution Policy v6 requires independent evidence or review for R3/R4, security-sensitive R2, complex architecture, Auth/RLS/Billing/data-boundary work or another contract that explicitly requires independence.
-
-## Planner
-Use a Planner only when:
-- task selection is genuinely unclear;
-- multiple conflicting next actions exist;
-- dependencies must be resolved first;
-- current Project Memory materially conflicts;
-- scope cannot yet be bounded.
-
-Do not use a Planner for a clear issue, PR finding, CI failure, owner request or existing next action.
-
-## Guardian
-A separate Guardian is required for R3/R4 and may be required for security-sensitive/architecturally complex R2.
-
-A normal R1 task has no separate Guardian requirement.
-
-## Project Memory
-Do not write Project Memory for ordinary code history.
-
-Update it only when the run changes durable project truth: status, architecture, product decision, blocker, significant failed approach, lasting dependency, runtime/provider fact, authorization boundary or next action.
-
-## Never infer
-- merge == deployment;
-- code == provider acceptance;
-- Stripe object == active commercial offer;
-- connected Supabase == permission to mutate Production;
-- green CI == protected activation authorization;
-- trigger event == project truth.
-
-## End of run
-The Builder ends after the one task reaches its correct boundary. It does not opportunistically start a second independent task.
+To activate unattended refresh, an administrator must provision the `fanmind-pr-refresh` environment restricted to the protected main branch, then put a dedicated, expiring, fine-grained personal access token for FanMind/FanMind in its `FANMIND_PR_REFRESH_TOKEN` environment secret (pull requests: write, metadata: read, no bypass). Set the repository variable `FANMIND_AUTO_REFRESH_ENABLED=true` last. GitHub documents that PR synchronization with the default workflow token requires a human to approve the resulting runs. The credential must be issued independently of Actions' default token. Confirm the first update produced a pull-request CI run at its new head before treating the automation as commissioned.

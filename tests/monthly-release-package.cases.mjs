@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { sourcePlan, verifySource, collectEvidence, stagingRun, evaluateTimeline, BUDGET_SECONDS } from "../scripts/operations/monthly-release-package.mjs";
-import { REQUIRED_MAIN_CHECKS, REQUIRED_PR_CHECKS } from "../scripts/operations/production-release-preflight.mjs";
+import { observeProductionBase, sourcePlan, providerReviewSummary, verifySource, discoverStaging, collectEvidence, stagingRun, evaluateTimeline, BUDGET_SECONDS } from "../scripts/operations/monthly-release-package.mjs";
+import { completeChecks, REQUIRED_MAIN_CHECKS, REQUIRED_PR_CHECKS } from "../scripts/operations/production-release-preflight.mjs";
 
 const candidate = "b".repeat(40), head = "c".repeat(40);
 const repo = { full_name: "FanMind/FanMind" };
-const run = (id, path, start = "2026-11-14T11:00:00Z", end = "2026-11-14T11:02:00Z") => ({ id, path, repository: repo, head_sha: candidate, run_attempt: 1, event: "workflow_dispatch", status: "completed", conclusion: "success", run_started_at: start, updated_at: end });
+const run = (id, path, start = "2026-11-14T11:00:00Z", end = "2026-11-14T11:02:00Z") => ({ id, path, repository: repo, head_sha: candidate, head_branch: "main", run_attempt: 1, event: "workflow_dispatch", status: "completed", conclusion: "success", run_started_at: start, updated_at: end });
 const checks = names => ({ total_count: names.length, check_runs: names.map((name, i) => ({ id: i + 1, name, status: "completed", conclusion: "success", app: { slug: "github-actions" } })) });
 function responses() {
   return {
@@ -24,7 +25,7 @@ function responses() {
   };
 }
 
-test("actual Git/CLI preparation, tamper rejection, abort and repeat preparation", t => {
+test("actual Git/CLI preparation, tamper rejection, abort and repeat preparation", async t => {
   const root = mkdtempSync(join(tmpdir(), "fanmind-monthly-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const git = (...args) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
@@ -33,6 +34,8 @@ test("actual Git/CLI preparation, tamper rejection, abort and repeat preparation
   const base = git("rev-parse", "HEAD");
   mkdirSync(join(root, "supabase", "controlled"), { recursive: true });
   writeFileSync(join(root, "supabase", "controlled", "fixture.sql"), "select 1;\n");
+  mkdirSync(join(root, "docs"));
+  writeFileSync(join(root, "docs", "guide.md"), "source-only\n");
   writeFileSync(join(root, "feature.txt"), "synthetic source\n"); git("add", "."); git("commit", "-qm", "candidate");
   const sha = git("rev-parse", "HEAD");
   const manifest = sourcePlan(root, base, sha);
@@ -56,6 +59,32 @@ test("actual Git/CLI preparation, tamper rejection, abort and repeat preparation
   assert.equal(invoke("plan", base, sha, output).status, 0);
   assert.equal(readFileSync(output, "utf8"), frozen);
   assert.equal(git("rev-parse", "HEAD"), sha);
+
+  // Use the same admission entry point and artifact bytes as the preparation workflow.
+  const generator = resolve("scripts/operations/monthly-release-admission.mjs");
+  const draftPath = join(root, "draft.json");
+  const propose = (...args) => spawnSync(process.execPath, [generator, ...args], { cwd: root, encoding: "utf8" });
+  assert.equal(propose("--draft", output, draftPath).status, 1);
+  const fixture = responses();
+  manifest.evidence = await collectEvidence(candidate, 1, [2], async path => fixture[path]);
+  writeFileSync(output, JSON.stringify(manifest, null, 2) + "\n");
+  assert.equal(propose("--draft", output, draftPath).status, 1);
+  for (const ref of [manifest.evidence.staging, ...manifest.evidence.acceptances]) ref.candidate = sha;
+  const bytes = JSON.stringify(manifest, null, 2) + "\n";
+  writeFileSync(output, bytes);
+  assert.equal(propose("--draft", output, draftPath).status, 0);
+  const draft = JSON.parse(readFileSync(draftPath));
+  assert.equal(draft.sourcePackageSha256, createHash("sha256").update(bytes).digest("hex"));
+  assert.equal(draft.candidate, sha);
+  assert.equal(draft.base, base);
+  assert.deepEqual(draft.availableStagingRuns, [{ id: 2, attempt: 1, path: ".github/workflows/browser-e2e-staging.yml" }]);
+  assert.equal(draft.coverage.find(row => row.path === "feature.txt").kind, null);
+  assert.equal(draft.coverage.find(row => row.path === "docs/guide.md").kind, "source_ci");
+  assert.equal(draft.sql[0].controller, null);
+  assert.equal(draft.configuration.supportDisabled, null);
+  assert.equal(propose("--draft", output, draftPath).status, 1);
+  assert.equal(propose(output, draftPath, join(root, "admission")).status, 1);
+
 });
 
 test("GitHub evidence is exact-source, protected-main and subsequent-Staging bound", async () => {
@@ -67,6 +96,8 @@ test("GitHub evidence is exact-source, protected-main and subsequent-Staging bou
     p => { p["branches/main"].protected = false; },
     p => { p["branches/main"].commit.sha = head; },
     p => { p["actions/runs/1"].head_sha = head; },
+    p => { p["actions/runs/1"].head_branch = "other"; },
+    p => { p["actions/runs/2"].head_branch = "other"; },
     p => { p["actions/runs/2"].conclusion = "failure"; },
     p => { p["actions/runs/2"].path = ".github/workflows/deploy-fanmind.yml"; },
     p => { p["actions/runs/2"].run_started_at = "2026-11-14T10:00:00Z"; },
@@ -84,6 +115,36 @@ test("GitHub evidence is exact-source, protected-main and subsequent-Staging bou
   assert.throws(() => stagingRun({ ...payload["actions/runs/1"], repository: { full_name: "other/repo" } }, candidate, [".github/workflows/deploy-staging.yml"]));
 });
 
+test("preparation can retry after its own failed run without ignoring unrelated failures", async () => {
+  const path = `commits/${candidate}/check-runs?per_page=100&page=1`;
+  const failed = { id: 101, name: "prepare", status: "completed", conclusion: "failure",
+    app: { slug: "github-actions" }, check_suite: { id: 201 },
+    details_url: "https://github.com/FanMind/FanMind/actions/runs/3/job/101" };
+  const jobPath = "actions/runs/3/attempts/1/jobs?per_page=100";
+  const payload = responses();
+  payload[path].check_runs.push(failed, { ...failed, id: 102, check_suite: { id: 202 }, status: "in_progress", conclusion: null });
+  payload[path].total_count += 2;
+  payload["actions/runs/3"] = { ...run(3, ".github/workflows/monthly-release-prepare.yml"), check_suite_id: 201, conclusion: "failure" };
+  payload[jobPath] = { total_count: 1, jobs: [{ id: 101, name: "prepare", status: "completed", conclusion: "failure" }] };
+
+  assert.equal(completeChecks(payload[path], REQUIRED_MAIN_CHECKS, 202), false);
+  await assert.rejects(collectEvidence(candidate, 1, [2], async key => payload[key], 202));
+  const evidence = await collectEvidence(candidate, 1, [2], async key => payload[key], 202, { preparation: true });
+  assert.equal(evidence.sourceChecks, "PASS_AT_PREPARATION_ONLY");
+  for (const mutate of [
+    fixture => { fixture["actions/runs/3"].path = ".github/workflows/deploy-fanmind.yml"; },
+    fixture => { fixture["actions/runs/3"].head_sha = head; },
+    fixture => { fixture["actions/runs/3"].check_suite_id = 999; },
+    fixture => { fixture[jobPath].jobs[0].id = 999; },
+    fixture => { fixture[path].check_runs[0].conclusion = "failure"; },
+    fixture => { fixture[path].check_runs.at(-2).details_url = "https://github.com/Other/Repo/actions/runs/3/job/101"; },
+  ]) {
+    const invalid = structuredClone(payload);
+    mutate(invalid);
+    await assert.rejects(collectEvidence(candidate, 1, [2], async key => invalid[key], 202, { preparation: true }));
+  }
+});
+
 test("budget, incomplete and interrupted writes never assert release acceptance", () => {
   const events = Object.entries(BUDGET_SECONDS).map(([phase, elapsedSeconds]) => ({ phase, elapsedSeconds, outcome: "success" }));
   assert.deepEqual(evaluateTimeline(events), { state: "TIMING_ONLY_WITHIN_BUDGET", totalSeconds: 3600, releaseAccepted: false });
@@ -98,4 +159,76 @@ test("budget, incomplete and interrupted writes never assert release acceptance"
   // Recovery of preparation restarts from the same exact immutable inputs;
   // this function cannot resume an actual migration or attest a live rollback.
   assert.equal(evaluateTimeline(events).releaseAccepted, false);
+});
+
+test("discover unambiguous existing Staging evidence and reject incomplete or conflicting inventories", async () => {
+  const payload = responses();
+  const deployment = { ...payload["actions/runs/1"], head_branch: "main" };
+  const acceptance = { ...payload["actions/runs/2"], head_branch: "main" };
+  const discover = (rows, partial = false) => discoverStaging(candidate, async path => {
+    assert.ok(path.endsWith(`?head_sha=${candidate}&branch=main&event=workflow_dispatch&per_page=100`));
+    const workflow_runs = rows.filter(run => path.startsWith(`actions/workflows/${run.path.split("/").at(-1)}/runs?`));
+    return { total_count: workflow_runs.length + Number(partial), workflow_runs };
+  });
+  assert.deepEqual(await discover([deployment, acceptance]), { deploymentId: 1, acceptanceIds: [2] });
+  for (const rows of [
+    [deployment], [acceptance], [deployment, deployment, acceptance],
+    [deployment, acceptance, { ...acceptance, id: 3 }],
+    [deployment, { ...acceptance, run_started_at: null }],
+    [deployment, { ...acceptance, conclusion: "failure" }],
+    [deployment, { ...acceptance, head_sha: head }],
+    [deployment, { ...acceptance, run_started_at: deployment.run_started_at }],
+  ]) await assert.rejects(discover(rows));
+  await assert.rejects(discover([deployment, acceptance], true));
+});
+
+test("provider review uses canonical changed paths including deletions without granting or disclosing data", () => {
+  const changes = [
+    { status: "D", path: "src/app/api/stripe/webhook/route.ts" },
+    { status: "A", path: "src/lib/stripeClient.ts" },
+    { status: "M", path: "src/app/api/webhooks/meta/route.ts" },
+    { status: "M", path: "src/lib/socialProviderPolicy.mjs" },
+    { status: "M", path: "src/app/api/webhooks/whatsapp/route.ts" },
+    { status: "M", path: "src/lib/telegramWebhook.ts" },
+    { status: "M", path: "src/lib/stagingEmailProviderAcceptancePolicy.mjs" },
+    { status: "M", path: "shared/unclassified-sensitive-name" },
+  ];
+  const summary = providerReviewSummary({ base: head, candidate, changes });
+  assert.match(summary, /Stripe\*\* \(2 changed paths\)/u);
+  for (const label of ["Facebook / Instagram", "TikTok / X", "WhatsApp", "Telegram", "Staging email"]) {
+    assert.ok(summary.includes(label));
+  }
+  for (const [, contract] of summary.matchAll(/blob\/[a-f0-9]{40}\/(docs\/[^)]+)\)/gu)) {
+    assert.ok(readFileSync(contract, "utf8").length > 0);
+  }
+  assert.doesNotMatch(summary, /unclassified-sensitive-name|PASS/u);
+  assert.match(providerReviewSummary({ base: head, candidate, changes: changes.slice(-1) }), /No direct provider matches/u);
+});
+
+test("public Production base observation is fresh, scoped, size-limited and credential-free", async () => {
+  const now = Date.UTC(2026, 10, 25, 12);
+  const version = { application: "fanmind", runtimeEnvironment: "production", releaseCommit: candidate,
+    checkedAt: new Date(now).toISOString() };
+  const observe = (data, status = 200, contentType = "application/json") =>
+    observeProductionBase(async (url, options) => {
+      assert.equal(url, "https://fanmind.ch/api/version");
+      assert.equal(options.method, "GET");
+      assert.equal(options.redirect, "error");
+      assert.equal(options.credentials, "omit");
+      assert.equal(options.cache, "no-store");
+      assert.deepEqual(options.headers, { Accept: "application/json" });
+      assert.ok(options.signal instanceof AbortSignal);
+      return new Response(typeof data === "string" ? data : JSON.stringify(data), {
+        status, headers: { "content-type": contentType },
+      });
+    }, () => now);
+  assert.equal(await observe(version), candidate);
+  for (const modifications of [
+    { application: "other" }, { runtimeEnvironment: "staging" }, { releaseCommit: "main" },
+    { releaseCommit: [candidate] }, { checkedAt: null },
+    { checkedAt: new Date(now - 120001).toISOString() }, { checkedAt: new Date(now + 30001).toISOString() },
+  ]) await assert.rejects(observe({ ...version, ...modifications }));
+  await assert.rejects(observe(version, 302));
+  await assert.rejects(observe(version, 200, "text/html"));
+  await assert.rejects(observe(" ".repeat(4096) + JSON.stringify(version)));
 });

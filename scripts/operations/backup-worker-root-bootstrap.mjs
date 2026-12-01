@@ -8,9 +8,14 @@ import {spawnSync} from 'node:child_process';
 export const SOURCE='e3cfbf73d2ed30b5a6ecd5ccfd3bff6aded0169f';
 export const WORKER='8e5dcbdca844972fb2f133c188ecfee5d5252273';
 export const APP='707d22702a784e3b9999d1c9ae9c1e11c096a1bc';
-export const INSPECT_SOURCE='6bc209851b4a54609747099ec34264318dc7f4c4';
+// Immutable source containing the independently tested 116/29 contract; the
+// historical worker provenance remains in FILES and host inventory receipts.
+export const INSPECT_SOURCE='690ab046d537d6cb910496302208e722054e0d80';
 export const INSPECT_APP='bb799466d2c235195fedcb4d80568f9f0bd56969';
-export const INSPECT_CONTRACT_SHA256='2f8e2d82f5f0eb2c070f22a7c035feaf1e4112a918853bea76b9fa769be8b441';
+export const INSPECT_CONTRACT_SHA256='2a3203b46dd72d114c73ed006bbf637bffd2c9dcc46657493273fd62b90478bc';
+// Historical #1515 INSTALLED receipt is a candidate, not a substitute for an
+// actual root-owned preimage readback before a protected preparation.
+export const EXPECTED_INSTALLED_PREIMAGE_SHA256='2f8e2d82f5f0eb2c070f22a7c035feaf1e4112a918853bea76b9fa769be8b441';
 const ROOT='/var/lib/fanmind-backup-install',OPS='/usr/local/lib/fanmind-ops';
 export const FILES=Object.freeze([
  ['scripts/operations/backup-worker-install-control.mjs',`${OPS}/backup-worker-install-control.mjs`,'db47a5bc6ccbba8bde7c6b9148596dbe4a33dfb58ff05545f749402f1a21021d',SOURCE],
@@ -27,7 +32,7 @@ const ENV={PATH:'/usr/bin:/bin',LANG:'C',LC_ALL:'C'};
 export function sha(bytes){return createHash('sha256').update(bytes).digest('hex');}
 function fail(code){throw Object.assign(new Error(code),{code});}
 export function input(action,controller,runnerUid){
- if(!['inspect','bootstrap','prepare-contract-repair'].includes(action)||!/^[a-f0-9]{40}$/.test(controller??'')||!Number.isSafeInteger(runnerUid)||runnerUid<=0)fail('invocation_invalid');
+ if(!['inspect','bootstrap','prepare-contract-repair','update-prepared-controllers','renew-install-authorization'].includes(action)||!/^[a-f0-9]{40}$/.test(controller??'')||!Number.isSafeInteger(runnerUid)||runnerUid<=0)fail('invocation_invalid');
  return {action,controller,runnerUid};
 }
 export function metadata(s,mode){
@@ -71,7 +76,8 @@ async function database(content,restrictedCount=13){
   pass.fill(0);ca.fill(0);
   const env={...ENV,PGPASSFILE:`${privatePath}/pgpass`,PGSSLROOTCERT:`${privatePath}/ca.pem`,PGSSLMODE:'verify-full',PGGSSENCMODE:'disable',PGCONNECT_TIMEOUT:'10'};
   const c=await contract.captureDatabaseAuthorizationContract({psqlBin:'/usr/lib/postgresql/17/bin/psql',...connection,env});
-  if(c.restrictedSecurityDefinerFunctionCount!==restrictedCount)fail('current_contract_required');
+  if(c.restrictedSecurityDefinerFunctionCount!==restrictedCount||
+      (restrictedCount===29&&c.coreTableAppGrantTupleCount!==116))fail('current_contract_required');
   const r=spawnSync('/usr/lib/postgresql/17/bin/psql',['--no-psqlrc','--no-password','--quiet','--tuples-only','--no-align','--set=ON_ERROR_STOP=1','--host',connection.host,'--port',connection.port,'--username',connection.username,'--dbname',connection.database],{env,input:policy.BACKUP_ACTIVE_JOBS_SQL,encoding:'utf8',timeout:30000,maxBuffer:4096});
   if(r.error||r.status!==0||r.stdout.trim()!=='0')fail('backup_jobs_active');
   const afterPass=await bytes(config.FANMIND_BACKUP_PGPASSFILE,0o600);try{if(sha(afterPass)!==passHash||sha(await bytes(config.FANMIND_BACKUP_DB_CA_CERT_PATH,0o644))!==caHash)fail('connection_changed');}finally{afterPass.fill(0);}
@@ -133,6 +139,13 @@ async function extraInventory(){
   ['control',`${OPS}/backup-worker-install-control.mjs`],['policy',`${OPS}/backup-worker-install-policy.mjs`],
   ['wrapper','/usr/local/sbin/fanmind-backup-worker-control']])controllers[name]=await optionalHash(path,0o750);
  const authorization=await optionalHash(`${ROOT}/authorization.json`,0o600);
+ const copyPath=`${ROOT}/contract-repair/c58cf0fc95deccfac60a78dad3805ed049e7d94f/database-authorization-contract.mjs`;
+ let preparedCopy;
+ try {
+  const saved=await bytes(copyPath,0o600);
+  const current=await bytes(`${OPS}/database-authorization-contract.mjs`,0o750);
+  preparedCopy={state:'present',sha256:sha(saved),matchesInstalledBytes:saved.equals(current)};
+ } catch(e) {if(e.code!=='ENOENT')throw e;preparedCopy={state:'absent'};}
  const bootstrapReceipt=await optionalHash(`${ROOT}/bootstrap-receipt.json`,0o600);
  const rollback=[];
  const root=`${ROOT}/rollback`;let rollbackPresent=true;
@@ -152,7 +165,7 @@ async function extraInventory(){
  }
  const workerBytes=await bytes(`${OPS}/backup-worker.mjs`,0o750);
  const workerVersion=workerBytes.toString().match(/const VERSION = '(phase5-backup-worker-[1-9][0-9]{0,2})';/u)?.[1]??'unverified';
- return {controllers,authorization,bootstrapReceipt,rollbackDirectoryPresent:rollbackPresent,rollback,timers,installedWorkerVersion:workerVersion,lock:await lockState(),activeTools:await processCounts()};
+ return {controllers,authorization,bootstrapReceipt,preparedCopy,rollbackDirectoryPresent:rollbackPresent,rollback,timers,installedWorkerVersion:workerVersion,lock:await lockState(),activeTools:await processCounts()};
 }
 export async function inspectCurrent(request,io){
  // No historical install permission is inferred from a successful inspection.
@@ -162,7 +175,7 @@ export async function inspectCurrent(request,io){
  const before=await io.inventory();const extra=await io.extra();const after=await io.inventory();const extraAfter=await io.extra();
  if(before.unitHash!==after.unitHash||before.releaseHash!==after.releaseHash||before.workerPid!==after.workerPid||before.workerArgvHash!==after.workerArgvHash||
     JSON.stringify(before.previousHashes)!==JSON.stringify(after.previousHashes))fail('inventory_changed');
- for(const key of ['controllers','authorization','bootstrapReceipt','rollbackDirectoryPresent','rollback','installedWorkerVersion'])
+ for(const key of ['controllers','authorization','bootstrapReceipt','preparedCopy','rollbackDirectoryPresent','rollback','installedWorkerVersion'])
   if(JSON.stringify(extra[key])!==JSON.stringify(extraAfter[key]))fail('inventory_changed');
  return {schemaVersion:1,operation:'inspection_only',controllerCommit:request.controller,
   reviewedContractSource:INSPECT_SOURCE,reviewedContractSha256:INSPECT_CONTRACT_SHA256,
@@ -171,39 +184,50 @@ export async function inspectCurrent(request,io){
   workerArgvHash:before.workerArgvHash,...extra,databaseContractVerified,
   observedAt:new Date().toISOString(),hostWorkloadExclusivityVerified:false,installationAuthorized:false};
 }
-async function currentInspection(request){
+async function readCurrentInspection(request){
  // Reuse the existing verified policy, frozen private connection and exact
  // source-backed 39/29 contract. No installed module is imported as root.
  const content=[];content[1]=await download(FILES[1]);
  content[3]=await download(['scripts/operations/database-authorization-contract.mjs','',INSPECT_CONTRACT_SHA256,INSPECT_SOURCE]);
- const result=await inspectCurrent(request,{database:()=>database(content,29),
+ return inspectCurrent({...request,action:'inspect'},{database:()=>database(content,29),
   inventory:()=>inventory(request,INSPECT_APP),extra:extraInventory});
+}
+async function currentInspection(request){
+ const result=await readCurrentInspection(request);
  console.log(`BACKUP_CURRENT_HOST_INVENTORY=${JSON.stringify(result)}`);
  if(!result.databaseContractVerified)process.exitCode=1;
 }
 // Exact existing controller upgrade; no service/worker/DB mutation in preparation.
 export const REPAIR_CONTROL_HASHES=Object.freeze({
+ 'backup-worker-install-control.mjs':'a37e7304be60702e59fb251824dbdd9eded52e516908a0904d3a4062f131d25d',
+ 'backup-worker-install-policy.mjs':'d6cb694b920bbbc60d4ebd1f6f1ea10985a2ae1c18f9809a9c0d28ad8170d46b',
+ 'fanmind-backup-worker-control':'cd3d53e02f8997e8e9fa7dd89d182bb18a75f28cd5d1387e338a7e9455c41306',
+});
+// Separately evidenced post-bootstrap, pre-repair controller generation. The
+// immutable FILES manifest retains original bootstrap provenance only.
+// All actual root-owned controller bytes must be re-read and compared to these
+// exact candidates before any snapshot, replacement or rollback.
+export const OBSERVED_CONTROL_HASHES=Object.freeze({
  'backup-worker-install-control.mjs':'0a6e78430ad353136c1091f7160f05c9b5208f89dca55a2843e2987a922437db',
  'backup-worker-install-policy.mjs':'5f8eacb558f45bad8901b30cfb58ee50de39d2311decef6da71dd3b180ade416',
  'fanmind-backup-worker-control':'cd3d53e02f8997e8e9fa7dd89d182bb18a75f28cd5d1387e338a7e9455c41306',
 });
-export const OBSERVED_CONTROL_HASHES=Object.freeze(Object.fromEntries(FILES.slice(0,3).map(x=>[x[1].split('/').at(-1),x[2]])));
-export function repairInventory(value){
+export function repairInventory(value,expectedControllers=OBSERVED_CONTROL_HASHES){
  if(value.expectedApplicationCommit!==INSPECT_APP||value.databaseContractVerified!==true||
     value.unitHash!=='ae4a16dea717bc407274c1623e9dc5fd1aa9f67c0dcd41465bffa9dba3a50896'||
     value.releaseHash!=='93cf1b697a3140e286c40ea8b020b44955cb9978518de00f958deea6aec214a7'||
     Object.keys(value.installedWorkerHashes??{}).sort().join('|')!==OLD.slice().sort().join('|')||
-    FILES.slice(3).some(([,dest,hash])=>value.installedWorkerHashes[dest.split('/').at(-1)]!==hash)||
-    Object.entries(OBSERVED_CONTROL_HASHES).some(([key,hash])=>value.controllers?.[key==='backup-worker-install-control.mjs'?'control':key==='backup-worker-install-policy.mjs'?'policy':'wrapper']?.sha256!==hash)||
+    FILES.slice(3).some(([,dest,hash],index)=>value.installedWorkerHashes[dest.split('/').at(-1)]!==(index===0?EXPECTED_INSTALLED_PREIMAGE_SHA256:hash))||
+    Object.entries(expectedControllers).some(([key,hash])=>value.controllers?.[key==='backup-worker-install-control.mjs'?'control':key==='backup-worker-install-policy.mjs'?'policy':'wrapper']?.sha256!==hash)||
     value.lock?.state!=='present'||value.lock.held!==true||
     Object.keys(value.activeTools??{}).sort().join('|')!==ACTIVE_TOOLS.slice().sort().join('|')||
     Object.values(value.activeTools).some(x=>x!==0)||
     Object.keys(value.timers??{}).sort().join('|')!=='database|full|server_config|storage'||
     Object.values(value.timers).some(x=>x.activeState!=='active'||x.unitFileState!=='enabled'))fail('repair_inventory_changed');
 }
-async function replaceControl(path,data){
+async function replaceControl(path,data,mode=0o750){
  const temp=`${dirname(path)}/.contract-repair-${randomUUID()}`;
- try{await create(temp,data,0o750);await rename(temp,path);await flush(dirname(path));}
+ try{await create(temp,data,mode);await rename(temp,path);await flush(dirname(path));}
  finally{try{await unlink(temp);}catch(e){if(e.code!=='ENOENT')throw e;}}
 }
 export async function repairPreparation(io){
@@ -229,7 +253,8 @@ export async function repairPreparation(io){
 async function prepareContractRepair(request){
  const dir=`${ROOT}/contract-repair/${request.controller}`;
  const bundle=`${ROOT}/bundles/${INSPECT_SOURCE}`;
- const controls=FILES.slice(0,3);
+ const controls=FILES.slice(0,3).map(([path,dest])=>
+  [path,dest,OBSERVED_CONTROL_HASHES[dest.split('/').at(-1)]]);
  const replacements=[];
  for(const [path,dest]of controls){
   const hash=REPAIR_CONTROL_HASHES[dest.split('/').at(-1)];
@@ -263,7 +288,11 @@ async function prepareContractRepair(request){
     if(sha(await bytes(`${dir}/${name}`,0o600))!==sha(data))fail('repair_snapshot_invalid');
     hashes[name]=sha(data);
    }
-   if(hashes['database-authorization-contract.mjs']!==FILES[3][2]||hashes['release.env']!==measured.releaseHash)fail('repair_snapshot_invalid');
+   if(controls.some(([,dest,hash])=>hashes[dest.split('/').at(-1)]!==hash)||
+      controls.some(([,dest,hash])=>hashes[dest.split('/').at(-1)]!==measured.controllers[dest.endsWith('/fanmind-backup-worker-control')?'wrapper':dest.endsWith('/backup-worker-install-control.mjs')?'control':'policy'].sha256)||
+      hashes['database-authorization-contract.mjs']!==EXPECTED_INSTALLED_PREIMAGE_SHA256||
+       hashes['database-authorization-contract.mjs']!==measured.installedWorkerHashes['database-authorization-contract.mjs']||
+       hashes['release.env']!==measured.releaseHash)fail('repair_snapshot_invalid');
    receipt={schemaVersion:1,operation:'contract_repair_preparation',controllerCommit:request.controller,
     workerCommit:INSPECT_SOURCE,applicationCommit:INSPECT_APP,previousHashes:hashes,newControllerHashes:REPAIR_CONTROL_HASHES,
     moduleSha256:INSPECT_CONTRACT_SHA256,unitHash:measured.unitHash,releaseHash:measured.releaseHash,createdAt:new Date().toISOString()};
@@ -319,10 +348,208 @@ async function prepareContractRepair(request){
  });
  console.log(`BACKUP_CONTRACT_REPAIR=${result}`);
 }
+const ORIGINAL_PREPARATION='c58cf0fc95deccfac60a78dad3805ed049e7d94f';
+const PREPARED_AUTH_HASH='3a3b8741477b60659b3f4379398edf0c1c9384f05a70053c325b016830dfa338';
+const PREPARED_CONTROL_HASHES=Object.freeze({
+ 'backup-worker-install-control.mjs':'aca8951b2a4751fdc9dfa58254814eb5feeeaf30b8dd99b9f436fd0695d80f8a',
+ 'backup-worker-install-policy.mjs':'5623572e5433a121c692e45d9dc2d757bf66688557ab9d984ed35b9e4dda66e6',
+ 'fanmind-backup-worker-control':REPAIR_CONTROL_HASHES['fanmind-backup-worker-control'],
+});
+
+// Reconcile only from the completed, private snapshot of this exact update.
+// Check every participant before writing any old bytes. Restore authorization
+// first so the new installer cannot run against a partially restored policy.
+export async function restoreControllerUpdate(items,read,replace){
+ const states=[];
+ for(const item of items){
+  const data=await read(item);
+  if(!data.equals(item.old)&&!data.equals(item.next))fail('update_unknown_bytes');
+  states.push(data);
+ }
+ for(let i=items.length-1;i>=0;i--){
+  const item=items[i];
+  if(!(await read(item)).equals(states[i]))fail('update_unknown_bytes');
+  if(!states[i].equals(item.old))await replace(item,item.old);
+  if(!(await read(item)).equals(item.old))fail('update_readback_invalid');
+ }
+}
+export async function applyControllerUpdate(items,read,replace,rolledBack){
+ try{
+  for(const item of items){
+   if(!(await read(item)).equals(item.old))fail('update_unknown_bytes');
+   await replace(item,item.next);
+   if(!(await read(item)).equals(item.next))fail('update_readback_invalid');
+  }
+  for(const item of items)if(!(await read(item)).equals(item.next))fail('update_readback_invalid');
+ }catch(e){
+  await restoreControllerUpdate(items,read,replace);await rolledBack();
+  throw e;
+ }
+}
+
+export async function recoverControllerUpdate(items,read,replace,commit,rolledBack){
+ const auth=items.at(-1);
+ if((await read(auth)).equals(auth.next)){
+  for(const item of items)if(!(await read(item)).equals(item.next))fail('update_unknown_bytes');
+  await commit();return 'ALREADY_COMPLETED';
+ }
+ await restoreControllerUpdate(items,read,replace);await rolledBack();
+ fail('update_rolled_back');
+}
+
+async function updatePreparedControllers(request){
+ const controls=FILES.slice(0,2);
+ const preparedDir=`${ROOT}/contract-repair/${ORIGINAL_PREPARATION}`;
+ const updateParent=`${ROOT}/controller-update`,dir=`${updateParent}/${request.controller}`;
+ const authPath=`${ROOT}/authorization.json`;
+ const receipt=JSON.parse(await bytes(`${preparedDir}/receipt.json`,0o600));
+ const modulePath='database-authorization-contract.mjs';
+ const oldModule=await bytes(`${preparedDir}/${modulePath}`,0o600);
+ if(receipt.status!=='COMPLETED'||receipt.operation!=='contract_repair_preparation'||
+    receipt.controllerCommit!==ORIGINAL_PREPARATION||receipt.workerCommit!==INSPECT_SOURCE||
+    receipt.applicationCommit!==INSPECT_APP||receipt.moduleSha256!==INSPECT_CONTRACT_SHA256||
+    receipt.previousHashes?.[modulePath]!==EXPECTED_INSTALLED_PREIMAGE_SHA256||
+    sha(oldModule)!==EXPECTED_INSTALLED_PREIMAGE_SHA256||
+    Object.entries(PREPARED_CONTROL_HASHES).some(([k,v])=>receipt.newControllerHashes?.[k]!==v))fail('update_preparation_invalid');
+ const staged=await Promise.all(controls.map(([path,dest])=>
+  download([path,dest,REPAIR_CONTROL_HASHES[dest.split('/').at(-1)],request.controller])));
+ const bundle=await bytes(`${ROOT}/bundles/${INSPECT_SOURCE}/${modulePath}`,0o750);
+ if(sha(bundle)!==INSPECT_CONTRACT_SHA256)fail('update_bundle_invalid');
+ const policy=await download(FILES[1]);
+ const preflight=async()=>{
+  await absent(`${ROOT}/rollback/${INSPECT_SOURCE}`);
+  const state=await inspectCurrent({...request,action:'inspect'},{database:()=>database([null,policy,null,bundle],29),
+   inventory:()=>inventory(request,INSPECT_APP),extra:extraInventory});
+  if(!state.preparedCopy?.matchesInstalledBytes||!oldModule.equals(await bytes(`${OPS}/${modulePath}`,0o750)))fail('update_preimage_invalid');
+  // On recovery each of the two replaceable controllers is checked against
+  // the individually journalled old/new bytes before any restoration.
+  const measured={...PREPARED_CONTROL_HASHES};
+  for(const [i,[,dest]]of controls.entries()){
+   const name=dest.split('/').at(-1),hash=state.controllers[i===0?'control':'policy']?.sha256;
+   if(hash!==PREPARED_CONTROL_HASHES[name]&&hash!==REPAIR_CONTROL_HASHES[name])fail('update_unknown_bytes');
+   measured[name]=hash;
+  }
+  repairInventory(state,measured);
+ };
+ await preflight();
+ const prior=await optionalHash(`${dir}/READY`,0o600);
+ const recovering=prior.state==='present';
+ if(recovering){
+  if(prior.sha256!==sha(Buffer.from(request.controller)))fail('update_journal_invalid');
+  await absent(`${dir}/ROLLED_BACK`);
+ }else{
+  await make(updateParent);await absent(dir);
+ }
+ const items=[];
+ for(const [i,[,dest]]of controls.entries()){
+  const name=dest.split('/').at(-1),old=await bytes(recovering?`${dir}/${name}`:dest,recovering?0o600:0o750);
+  if(sha(old)!==PREPARED_CONTROL_HASHES[name])fail('update_preimage_invalid');
+  items.push({name,dest,mode:0o750,old,next:staged[i]});
+ }
+ const old=await bytes(recovering?`${dir}/authorization.json`:authPath,0o600);
+ if(sha(old)!==PREPARED_AUTH_HASH)fail('update_authorization_changed');
+ const auth=JSON.parse(old);
+ const now=recovering?JSON.parse(await bytes(`${dir}/next-authorization.json`,0o600)).approvedAt:new Date().toISOString();
+ const next=Buffer.from(JSON.stringify({...auth,controllerCommit:request.controller,preparationCommit:ORIGINAL_PREPARATION,
+  controllerHashes:REPAIR_CONTROL_HASHES,approvedAt:now,expiresAt:new Date(Date.parse(now)+7200000).toISOString()}));
+ items.push({name:'authorization.json',dest:authPath,mode:0o600,old,next});
+ const read=item=>bytes(item.dest,item.mode);
+ const replace=(item,data)=>replaceControl(item.dest,data,item.mode);
+ const markRolledBack=()=>replaceControl(`${dir}/ROLLED_BACK`,Buffer.from(request.controller),0o600);
+ if(recovering){
+  if(!(await bytes(`${dir}/next-authorization.json`,0o600)).equals(next))fail('update_journal_invalid');
+  // Authorization is the last atomic rename and is the transaction commit point.
+  // A crash after publication must not manufacture a second authorization.
+  const result=await recoverControllerUpdate(items,read,replace,()=>flush(ROOT),markRolledBack);
+  console.log(`BACKUP_CONTROLLER_UPDATE=${result}`);return;
+ }
+ // Incomplete staging directories cannot be mistaken for a published journal.
+ const staging=`${updateParent}/.staging-${randomUUID()}`;
+ await mkdir(staging,{mode:0o700});
+ for(const item of items){
+  await create(`${staging}/${item.name}`,item.old,0o600);
+  if(!(await bytes(`${staging}/${item.name}`,0o600)).equals(item.old))fail('update_snapshot_invalid');
+ }
+ await create(`${staging}/next-authorization.json`,next,0o600);
+ if(!(await bytes(`${staging}/next-authorization.json`,0o600)).equals(next))fail('update_snapshot_invalid');
+ await preflight();await create(`${staging}/READY`,Buffer.from(request.controller),0o600);
+ await flush(staging);await absent(dir);await rename(staging,dir);await flush(updateParent);
+ await applyControllerUpdate(items,read,replace,markRolledBack);
+ console.log('BACKUP_CONTROLLER_UPDATE=COMPLETED');
+}
+
+const ORIGINAL_CONTROLLER_UPDATE='eae7461a7aa23ac7d149bdf8bd38fad4f5a3b205';
+const EXPIRED_AUTHORIZATION_SHA256='38b8793aff7b5327b859c6b323f8fbd212ec96e4313b6a61a1cb59e53b0445d6';
+
+// Retain the installation scope and only refresh its current-main binding and clock.
+export function renewedAuthorization(prior,controller,now){
+ if(!/^[a-f0-9]{40}$/.test(controller)||controller===ORIGINAL_CONTROLLER_UPDATE||
+    prior.controllerCommit!==ORIGINAL_CONTROLLER_UPDATE||prior.preparationCommit!==ORIGINAL_PREPARATION||
+    !Number.isSafeInteger(now)||!Number.isFinite(Date.parse(prior.expiresAt))||Date.parse(prior.expiresAt)>now)
+  fail('renewal_authorization_invalid');
+ return {...prior,controllerCommit:controller,approvedAt:new Date(now).toISOString(),
+  expiresAt:new Date(now+7200000).toISOString()};
+}
+export async function renewInstallAuthorization(request,expectedPriorHash,io){
+ const authorizationPath=`${ROOT}/authorization.json`;
+ const journal=`${ROOT}/controller-update/${ORIGINAL_CONTROLLER_UPDATE}`;
+ const prior=await io.read(authorizationPath,0o600);
+ const journalAuthorization=await io.read(`${journal}/next-authorization.json`,0o600);
+ if(sha(prior)!==expectedPriorHash||!prior.equals(journalAuthorization)||
+    !(await io.read(`${journal}/READY`,0o600)).equals(Buffer.from(ORIGINAL_CONTROLLER_UPDATE)))
+  fail('renewal_authorization_invalid');
+ await io.absent(`${journal}/ROLLED_BACK`);
+ await io.absent(`${ROOT}/rollback/${INSPECT_SOURCE}`);
+
+ const state=await io.inspect(request);
+ repairInventory(state,REPAIR_CONTROL_HASHES);
+ if(!state.preparedCopy?.matchesInstalledBytes||state.preparedCopy.sha256!==EXPECTED_INSTALLED_PREIMAGE_SHA256||
+    state.authorization.sha256!==expectedPriorHash)
+  fail('renewal_authorization_invalid');
+
+ const preparedDir=`${ROOT}/contract-repair/${ORIGINAL_PREPARATION}`;
+ const preparationBytes=await io.read(`${preparedDir}/receipt.json`,0o600);
+ if(preparationBytes.length>16384)fail('renewal_preparation_invalid');
+ const preparation=JSON.parse(preparationBytes);
+ const moduleName='database-authorization-contract.mjs';
+ if(preparation.status!=='COMPLETED'||preparation.operation!=='contract_repair_preparation'||
+    preparation.controllerCommit!==ORIGINAL_PREPARATION||preparation.workerCommit!==INSPECT_SOURCE||
+    preparation.applicationCommit!==INSPECT_APP||preparation.moduleSha256!==INSPECT_CONTRACT_SHA256||
+    preparation.unitHash!==state.unitHash||preparation.releaseHash!==state.releaseHash||
+    preparation.previousHashes?.[moduleName]!==EXPECTED_INSTALLED_PREIMAGE_SHA256||
+    Object.entries(PREPARED_CONTROL_HASHES).some(([name,hash])=>preparation.newControllerHashes?.[name]!==hash))
+  fail('renewal_preparation_invalid');
+
+ const bundle=await io.read(`${ROOT}/bundles/${INSPECT_SOURCE}/${moduleName}`,0o750);
+ if(sha(bundle)!==INSPECT_CONTRACT_SHA256)fail('renewal_bundle_invalid');
+ const policyBytes=await io.read(FILES[1][1],0o750);
+ if(sha(policyBytes)!==REPAIR_CONTROL_HASHES['backup-worker-install-policy.mjs'])fail('renewal_authorization_invalid');
+ const policy=await import('data:text/javascript;base64,'+policyBytes.toString('base64'));
+ const now=io.now();
+ const next=renewedAuthorization(JSON.parse(prior),request.controller,now);
+ for(const action of ['verify','install','rollback']){
+  policy.authorization(next,policy.request(action,request.controller,INSPECT_SOURCE,INSPECT_APP),now);
+ }
+ const nextBytes=Buffer.from(JSON.stringify(next));
+ if(!(await io.read(authorizationPath,0o600)).equals(prior))fail('renewal_authorization_invalid');
+ // The original root-only journal already retains the exact previous bytes.
+ await io.replace(authorizationPath,nextBytes,0o600);
+ if(!(await io.read(authorizationPath,0o600)).equals(nextBytes))fail('renewal_readback_invalid');
+ return next.expiresAt;
+}
+
 async function main(){
  if(process.getuid?.()!==0||process.argv.length!==5)fail('invocation_invalid');
  const request=input(process.argv[2],process.argv[3],Number(process.argv[4]));
  if(request.action==='inspect'){await currentInspection(request);return;}
+ if(request.action==='update-prepared-controllers'){await updatePreparedControllers(request);return;}
+ if(request.action==='renew-install-authorization'){
+  const expiresAt=await renewInstallAuthorization(request,EXPIRED_AUTHORIZATION_SHA256,{
+   read:bytes,absent,inspect:readCurrentInspection,now:Date.now,replace:replaceControl,
+  });
+  console.log(`BACKUP_AUTHORIZATION_RENEWAL=COMPLETED controller=${request.controller} expiresAt=${expiresAt}`);
+  return;
+ }
  if(request.action==='prepare-contract-repair'){await prepareContractRepair(request);return;}
  const content=[];for(const item of FILES)content.push(await download(item));await database(content);const before=await inventory(request);
  // No existing authorization, controller, receipt or bundle is overwritten.
@@ -348,4 +575,4 @@ async function main(){
  try{await create(activated,Buffer.from(JSON.stringify({...authorization,actions:['verify','install','rollback']})),0o600);await rename(activated,`${ROOT}/authorization.json`);await flush(ROOT);}finally{try{await unlink(activated);}catch(e){if(e.code!=='ENOENT')throw e;}}
  console.log(`BACKUP_BOOTSTRAP=COMPLETED controller=${request.controller} worker=${WORKER} app=${APP}`);
 }
-if(process.argv[1]==='-')try{await main();}catch(e){console.error(`BACKUP_BOOTSTRAP=BLOCK:${['existing_bootstrap_state','release_binding_invalid','unit_binding_invalid','inventory_changed','directory_untrusted','file_untrusted','live_app_changed'].includes(e.code)?e.code:'preflight_or_io_failed'}`);process.exitCode=1;}
+if(process.argv[1]==='-')try{await main();}catch(e){console.error(`BACKUP_BOOTSTRAP=BLOCK:${['existing_bootstrap_state','release_binding_invalid','unit_binding_invalid','inventory_changed','directory_untrusted','file_untrusted','live_app_changed','renewal_authorization_invalid','renewal_preparation_invalid','renewal_bundle_invalid','renewal_readback_invalid'].includes(e.code)?e.code:'preflight_or_io_failed'}`);process.exitCode=1;}

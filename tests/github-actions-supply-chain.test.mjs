@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { access, readdir, readFile } from "node:fs/promises";
 import test from "node:test";
+import { spawnSync } from "node:child_process";
 
-import { scanWorkflowPolicy } from "../scripts/verify-actions-pinned.mjs";
+import { workflowPolicyErrors } from "../scripts/verify-actions-pinned.mjs";
 
 const CODEQL_V4_37_9_SHA = "cdf488f595d80d6e07e03d4674febd5ab45fa938";
 const SETUP_JAVA_V6_0_1_SHA =
@@ -137,18 +138,81 @@ test("authorization roundtrip uses two independent digest-pinned PG17 services",
   );
 });
 
-test("all GitHub workflows use immutable external Action references and explicit permissions", async () => {
-  const result = await scanWorkflowPolicy();
+test("parallel PostgreSQL groups wait for both results before publishing evidence", async () => {
+  const workflow = await readFile(".github/workflows/ci-fanmind.yml", "utf8");
+  const creator = workflow.match(/\n  creator_isolation:\n([\s\S]*?)\n  pg17_result:/u)?.[1] ?? "";
+  const commands = creator.match(/run: \|\n([\s\S]*?)\n      - name: Upload/u)?.[1]
+    .replace(/^ {10}/gmu, "") ?? "";
+  assert.ok(commands);
+  assert.match(creator, /CREATOR_CONTAINER_ID: \$\{\{ job\.services\.pg17_source\.id \}\}/u);
+  assert.match(creator, /INTEGRATION_CONTAINER_ID: \$\{\{ job\.services\.pg17_integrations\.id \}\}/u);
+  assert.deepEqual([...creator.matchAll(/^\s+image:\s+(\S+)$/gmu)].map(match => match[1]),
+    [PG17_SERVICE_IMAGE, PG17_SERVICE_IMAGE]);
+  assert.match(creator, /if: \$\{\{ success\(\) && steps\.creator_pg17\.outcome == 'success' \}\}/u);
+  assert.match(workflow, /needs: \[pg17_authorization_roundtrip, workspace_release_fixtures, creator_isolation\]/u);
+  assert.match(workflow, /test "\$BACKUP_RESULT" = success && test "\$WORKSPACE_RESULT" = success && test "\$CREATOR_RESULT" = success/u);
 
-  assert.equal(result.errors.length, 0, result.errors.join("\n"));
-  assert.ok(result.workflowCount >= 9);
-  assert.ok(result.externalActionCount > 0);
-  assert.equal(
-    result.references
-      .filter((reference) => reference.kind === "external")
-      .every((reference) => /^[0-9a-f]{40}$/u.test(reference.ref)),
-    true,
-  );
+  const fakeCommands = `
+node() {
+  printf 'node:%s:%s\n' "$FANMIND_CREATOR_PG17_CONTAINER_ID" "$FANMIND_CREATOR_RECONCILIATION_EXPORT"
+  test "$FAIL_GROUP" != "$FANMIND_CREATOR_PG17_CONTAINER_ID"
+}
+npm() {
+  printf 'transition:%s\n' "$FANMIND_CREATOR_PG17_CONTAINER_ID"
+  test "$FAIL_GROUP" != transition
+}
+`;
+  function run(creatorId, integrationId, failGroup = "") {
+    return spawnSync("bash", ["-e", "-c", fakeCommands + commands], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        CREATOR_CONTAINER_ID: creatorId,
+        INTEGRATION_CONTAINER_ID: integrationId,
+        FANMIND_CREATOR_RECONCILIATION_EXPORT: "false",
+        FAIL_GROUP: failGroup,
+      },
+    });
+  }
+
+  for (const failGroup of ["", "creator", "integration", "transition"]) {
+    const result = run("creator", "integration", failGroup);
+    assert.equal(result.status, failGroup ? 1 : 0, result.stderr);
+    assert.match(result.stdout, /^node:creator:true$/mu);
+    assert.match(result.stdout, /^node:integration:false$/mu);
+    assert.equal(result.stdout.includes("transition:creator"), failGroup !== "creator");
+  }
+  for (const ids of [["", "integration"], ["creator", ""], ["creator", "creator"]]) {
+    const result = run(...ids);
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(result.stdout, "");
+  }
+});
+
+test("workflow pin verifier rejects mutable references and missing permissions", () => {
+  const file = "fixture.yml";
+  const pinned = `permissions: read-all\n      - uses: actions/checkout@${HOSTED_CHECKOUT_V7_0_1_SHA}`;
+  assert.deepEqual(workflowPolicyErrors({ file, source: pinned }).errors, []);
+  const mutable = "jobs:\n      - uses: actions/checkout@v7";
+  const { errors } = workflowPolicyErrors({ file, source: mutable });
+  assert.equal(errors.length, 2);
+  assert.match(errors[0], /permissions block is missing/u);
+  assert.match(errors[1], /immutable full commit SHA/u);
+  assert.match(workflowPolicyErrors({ file, source: "permissions: write-all" }).errors[0], /write-all is forbidden/u);
+});
+
+test("PR truth and required supply-chain coverage partition the full standalone checks", async () => {
+  const [ci, supply, manifest] = await Promise.all([
+    readFile(".github/workflows/ci-fanmind.yml", "utf8"),
+    readFile(".github/workflows/supply-chain-security.yml", "utf8"),
+    readFile("package.json", "utf8"),
+  ]);
+  const prTruth = ci.match(/if \[\[ "\$GITHUB_EVENT_NAME" == pull_request \]\]; then([\s\S]*?)else\s+npm run verify:truth 2>&1 \| tee truth-report\.txt/u)?.[1];
+  assert.ok(prTruth);
+  const prCommands = prTruth.match(/node scripts\/[\w.-]+\.mjs/gu);
+  const scripts = JSON.parse(manifest).scripts;
+  assert.deepEqual([...prCommands, scripts["verify:actions-pinned"]], scripts["verify:truth"].split(" && "));
+  assert.match(supply, /run: npm run verify:actions-pinned/u);
 });
 
 test("workflow environment maps avoid the known GitHub registration hazards", async () => {
@@ -396,13 +460,17 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
   assert.doesNotMatch(mediaStorage.source, /SERVICE_ROLE|permissions:\s*write-all|pull_request:|nginx|production:/u);
   const mediaFlow = hostedWorkflows.find(workflow => workflow.file === 'chat-admin-manual-flow-staging.yml');
   assert.deepEqual(mediaFlow?.checkoutShas, [HOSTED_CHECKOUT_V7_0_1_SHA, HOSTED_CHECKOUT_V7_0_1_SHA]);
-  assert.equal(hostedWorkflows.length, 81);
+  const refresh = hostedWorkflows.find(workflow => workflow.file === "refresh-automerge-branches.yml");
+  assert.deepEqual(refresh?.checkoutShas, [HOSTED_CHECKOUT_V7_0_1_SHA]);
+  assert.equal(await exists(".github/workflows/fanmind-dispatch-pilot.yml"), false);
+  assert.equal(await exists(".github/workflows/fanmind-dispatch-probe.yml"), false);
+  assert.equal(hostedWorkflows.length, 82);
   assert.equal(
     hostedWorkflows.reduce(
       (count, workflow) => count + workflow.checkoutShas.length,
       0,
     ),
-    92, // Includes the second Hosted checkout in the existing Staging media job.
+    97, // The completed dispatch pilot no longer starts a caller job.
   );
   assert.equal(
     hostedWorkflows.every((workflow) =>
@@ -531,4 +599,43 @@ test("required supply-chain check runs for every main PR merge candidate", async
   assert.match(pullRequest, /branches:\n\s+- main/u);
   assert.doesNotMatch(pullRequest, /\bpaths(?:-ignore)?:/u);
   assert.match(source, /name: Immutable Actions, dependency audit and CycloneDX SBOM/u);
+});
+
+
+test("required CI and media acceptance avoid duplicate branch-push runs", async () => {
+  for (const file of ["ci-fanmind.yml", "chat-admin-media-tests.yml"]) {
+    const source = await readFile(`.github/workflows/${file}`, "utf8");
+    const triggers = source.split("\non:\n")[1]?.split(/\n\S/u)[0] ?? "";
+    assert.match(triggers, /^  pull_request:/mu);
+    assert.match(triggers, /main/u);
+    assert.match(triggers, /^  workflow_dispatch:/mu);
+    assert.doesNotMatch(triggers, /^  push:/mu);
+    assert.match(source, /cancel-in-progress: true/u);
+  }
+});
+
+
+test("memory guard exempts routine presentation work and requires durable records for protected or unknown paths", async () => {
+  const source = await readFile(".github/workflows/project-memory-guard.yml", "utf8");
+  assert.match(source, /git diff --no-renames --name-only -z/);
+  const cases = source.slice(source.indexOf('case "$file" in'), source.indexOf("esac") + 4);
+  for (const [file, expected] of [
+    ["src/components/FanMindLogo.tsx", "0 0"],
+    ["src/components/landing/ProductShowcaseSection.module.css", "0 0"],
+    ["docs/operations/FANMIND_WORKSPACE_BUILDER.md", "0 0"],
+    ["tests/workspace-sidebar-icons.test.mjs", "0 0"],
+    ["src/lib/inboxMetricFormatting.mjs", "0 0"],
+    ["project-memory/DECISIONS.md", "0 1"],
+    ["src/components/marketing/marketing-consent.module.css", "1 0"],
+    ["src/components/FanMindLogo.secret.tsx", "1 0"],
+    ["supabase/migrations/controlled.sql", "1 0"],
+    ["src/app/api/unknown/route.ts", "1 0"],
+  ]) {
+    const script = 'meaningful=0; memory_changed=0; file=$1; ' + cases
+      + '; echo "$meaningful $memory_changed"';
+    const result = spawnSync("bash", ["-c", script, "_", file], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), expected, file);
+  }
+  assert.match(source, /meaningful.*-eq 1.*memory_changed.*-ne 1/);
 });

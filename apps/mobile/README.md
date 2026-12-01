@@ -1,15 +1,12 @@
 # FanMind Mobile
 
-## Expo-SDK-58-Quellstand - 28. Oktober 2026
+## Expo-SDK-58-Quellstand – 1. Dezember 2026
 
-Der aktuelle Mobile-Kandidat verwendet Expo 58.0.21, React Native 0.88.0,
-React 19.3.0 und die offizielle SDK-58-Modulmatrix. Dazu gehoeren insbesondere
-Notifications 58.1.7, Reanimated 4.7.1, Worklets 0.13.0, Safe Area 5.10.1
-und Screens 4.30.0. Dieser Quellstand ersetzt SDK 57 erst nach den
-vollstaendigen exakten PR-Checks; die vorhandenen signierten Android-Artefakte
-bleiben unveraenderte Belege ihrer aelteren Revision und enthalten das Upgrade
-nicht. Der Task fuehrt weder Signing noch Store-, Provider-, Datenbank-,
-Staging- oder Production-Aktionen aus.
+Der Mobile-Quellstand verwendet Expo 58.1.0, React Native 0.88.1, React 19.3.0
+und die offizielle SDK-58-Modulmatrix. Dazu gehören Notifications 58.1.10,
+Reanimated 4.7.1, Worklets 0.13.0, Safe Area 5.11.1 und Screens 4.30.1.
+Vorhandene signierte Android-Artefakte belegen ihre jeweilige ältere Revision.
+Die persönliche Mobile-Live-Abnahme bleibt gemäß Owner-Vorgabe zurückgestellt.
 
 ## Mobile-Paketstand und signierte Artefakte — 10. September 2026
 

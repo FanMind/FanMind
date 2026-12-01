@@ -4,12 +4,9 @@ on:
   pull_request:
     branches:
       - main
-  push:
-    branches:
-      - "fix/**"
-      - "feat/**"
-      - "chore/**"
-      - "p0/**"
+  # PR CI is canonical; open a draft PR for early feedback.
+  # Explicit diagnostic runs remain available without duplicate push runs.
+  workflow_dispatch:
 
 concurrency:
   group: fanmind-ci-${{ github.ref }}
@@ -57,7 +54,16 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          npm run verify:truth 2>&1 | tee truth-report.txt
+          # The required Supply Chain workflow owns Action pin verification on PRs.
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            {
+              node scripts/verify-product-truth.mjs &&
+                node scripts/verify-referral-sandbox-truth.mjs &&
+                node scripts/verify-legal-external-evidence.mjs
+            } 2>&1 | tee truth-report.txt
+          else
+            npm run verify:truth 2>&1 | tee truth-report.txt
+          fi
 
       - name: Upload truth report
         if: always()
@@ -93,6 +99,12 @@ jobs:
           set -o pipefail
           { npm run test:operations && node --test src/lib/supportOwnerAcceptance.test.mjs; } 2>&1 | tee operations-test-report.txt
 
+      - name: Test changed-component selection
+        run: python3 scripts/ci/test_pr_component_scope.py
+
+      - name: Test PR refresh and merge readiness
+        run: node --test scripts/orchestration/*.test.mjs
+
       - name: Staging Stripe catalog policy tests
         id: staging_stripe_catalog
         continue-on-error: true
@@ -109,7 +121,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          npm run test:release-integrations 2>&1 | tee release-integration-report.txt
+          { npm run test:website-chat && node --test tests/inbox-human-handoff-policy.test.mjs && npm run test:production-controls && node --test tests/whatsapp-cloud-inbound.test.mjs; } 2>&1 | tee release-integration-report.txt
 
       - name: Upload release integration report
         if: always()
@@ -195,7 +207,7 @@ jobs:
           exit 1
 
   pg17_authorization_roundtrip:
-    name: PostgreSQL 17 authorization roundtrip
+    name: PostgreSQL backup authorization roundtrip
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -241,6 +253,46 @@ jobs:
           FANMIND_PG17_REQUIRE_SERVICE_CONTAINERS: "true"
         run: npm run test:database-authorization:pg17
 
+  workspace_release_fixtures:
+    name: PostgreSQL Workspace ACL, capacity and release rehearsal
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      pg17_source:
+        image: postgres:17.11-trixie@sha256:e38411452a464af89e5adadb8d223bf53b898d47d6ef918b2d58c08707350449
+        env:
+          POSTGRES_PASSWORD: fanmind-ci-only-pg17
+          POSTGRES_INITDB_ARGS: >-
+            --encoding=UTF8 --locale-provider=icu
+            --icu-locale=en-US --locale=en_US.UTF-8
+        options: >-
+          --health-cmd "pg_isready --username=postgres --dbname=postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22.13.1
+
+      - name: Initialize synthetic Workspace roles on the isolated cluster
+        env:
+          WORKSPACE_CONTAINER_ID: ${{ job.services.pg17_source.id }}
+        run: |
+          [[ "$WORKSPACE_CONTAINER_ID" =~ ^[0-9a-f]{12,64}$ ]]
+          docker exec -i "$WORKSPACE_CONTAINER_ID" psql -X -U postgres -d postgres -v ON_ERROR_STOP=1 <<'SQL'
+          BEGIN;
+          CREATE ROLE anon NOLOGIN NOINHERIT NOBYPASSRLS;
+          CREATE ROLE authenticated NOLOGIN NOINHERIT NOBYPASSRLS;
+          CREATE ROLE service_role NOLOGIN NOINHERIT BYPASSRLS;
+          COMMIT;
+          SQL
+
       - name: Prove existing Workspace Billing ACL contract and rollback in PostgreSQL 17
         env:
           FANMIND_CREATOR_PG17_CONTAINER_ID: ${{ job.services.pg17_source.id }}
@@ -251,18 +303,7 @@ jobs:
         env:
           FANMIND_CREATOR_PG17_CONTAINER_ID: ${{ job.services.pg17_source.id }}
           FANMIND_CAPACITY_PG17_REQUIRED: "true"
-        run: npm run test:ai-capacity
-
-      - name: Prove Creator workspace isolation and rollback in PostgreSQL 17
-        id: creator_pg17
-        env:
-          FANMIND_CREATOR_PG17_CONTAINER_ID: ${{ job.services.pg17_source.id }}
-          FANMIND_CREATOR_PG17_REQUIRED: "true"
-          FANMIND_CREATOR_RECONCILIATION_EXPORT: "true"
-          FANMIND_CREATOR_RECONCILIATION_REVIEWED_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          node --test --test-concurrency=1 tests/creator-intelligence-pg17.test.mjs tests/creator-foundation-reconciliation-pg17.test.mjs tests/social-provider-pg17.test.mjs tests/social-provider-schema-pg17.test.mjs tests/chat-admin-manual-flow-pg17.test.mjs tests/chat-admin-media-pg17.test.mjs
-          npm run test:creator-foundation-transition
+        run: node --test --test-concurrency=1 tests/ai-capacity-lifecycle-pg17.test.mjs tests/ai-capacity-staging-preflight.test.mjs
 
       - name: Prove full monthly release rehearsal with PostgreSQL 17
         env:
@@ -280,6 +321,76 @@ jobs:
           if-no-files-found: error
           retention-days: 35
 
+  creator_isolation:
+    name: PostgreSQL Creator and provider isolation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      pg17_source:
+        image: postgres:17.11-trixie@sha256:e38411452a464af89e5adadb8d223bf53b898d47d6ef918b2d58c08707350449
+        env:
+          POSTGRES_PASSWORD: fanmind-ci-only-pg17
+          POSTGRES_INITDB_ARGS: >-
+            --encoding=UTF8 --locale-provider=icu
+            --icu-locale=en-US --locale=en_US.UTF-8
+        options: >-
+          --health-cmd "pg_isready --username=postgres --dbname=postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
+      pg17_integrations:
+        image: postgres:17.11-trixie@sha256:e38411452a464af89e5adadb8d223bf53b898d47d6ef918b2d58c08707350449
+        env:
+          POSTGRES_PASSWORD: fanmind-ci-only-pg17
+          POSTGRES_INITDB_ARGS: >-
+            --encoding=UTF8 --locale-provider=icu
+            --icu-locale=en-US --locale=en_US.UTF-8
+        options: >-
+          --health-cmd "pg_isready --username=postgres --dbname=postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 22.13.1
+
+      - name: Prove Creator workspace isolation and rollback in PostgreSQL 17
+        id: creator_pg17
+        env:
+          FANMIND_CREATOR_PG17_REQUIRED: "true"
+          CREATOR_CONTAINER_ID: ${{ job.services.pg17_source.id }}
+          INTEGRATION_CONTAINER_ID: ${{ job.services.pg17_integrations.id }}
+          FANMIND_CREATOR_RECONCILIATION_REVIEWED_SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # These suites create cluster-global roles. Keep each group serial
+          # inside its own container and wait for both groups before publishing.
+          test -n "$CREATOR_CONTAINER_ID"
+          test -n "$INTEGRATION_CONTAINER_ID"
+          test "$CREATOR_CONTAINER_ID" != "$INTEGRATION_CONTAINER_ID"
+
+          (
+            export FANMIND_CREATOR_PG17_CONTAINER_ID="$CREATOR_CONTAINER_ID"
+            export FANMIND_CREATOR_RECONCILIATION_EXPORT=true
+            node --test --test-concurrency=1 tests/creator-intelligence-pg17.test.mjs tests/creator-foundation-reconciliation-pg17.test.mjs &&
+              npm run test:creator-foundation-transition
+          ) &
+          creator_pid=$!
+
+          FANMIND_CREATOR_PG17_CONTAINER_ID="$INTEGRATION_CONTAINER_ID" \
+            node --test --test-concurrency=1 tests/social-provider-pg17.test.mjs tests/social-provider-schema-pg17.test.mjs tests/chat-admin-manual-flow-pg17.test.mjs tests/chat-admin-media-pg17.test.mjs &
+          integration_pid=$!
+
+          result=0
+          wait "$creator_pid" || result=1
+          wait "$integration_pid" || result=1
+          exit "$result"
+
       - name: Upload verified isolated Creator foundation references
         if: ${{ success() && steps.creator_pg17.outcome == 'success' }}
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
@@ -288,3 +399,16 @@ jobs:
           path: ${{ runner.temp }}/fanmind-creator-foundation-reference-${{ github.run_id }}-${{ github.run_attempt }}/*.json
           if-no-files-found: error
           retention-days: 90
+
+  pg17_result:
+    name: PostgreSQL 17 authorization roundtrip
+    needs: [pg17_authorization_roundtrip, workspace_release_fixtures, creator_isolation]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all isolated database suites
+        env:
+          BACKUP_RESULT: ${{ needs.pg17_authorization_roundtrip.result }}
+          WORKSPACE_RESULT: ${{ needs.workspace_release_fixtures.result }}
+          CREATOR_RESULT: ${{ needs.creator_isolation.result }}
+        run: test "$BACKUP_RESULT" = success && test "$WORKSPACE_RESULT" = success && test "$CREATOR_RESULT" = success

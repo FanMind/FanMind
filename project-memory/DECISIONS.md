@@ -208,6 +208,7 @@ Decisions are append-only. If a decision changes, add a new entry that explicitl
 - Status: ACTIVE
 - Source: Bernd explicitly chose the higher-autonomy model after validating the Workspace Builder in real runs.
 - Decision: Normal FanMind automation defaults to one Workspace Builder/Manager run that sequentially performs task selection, planning, implementation, relevant verification and the ordinary R1/R2 countercheck. Separate Planner/Supervisor/Navigator/Guardian agents are not mandatory default workers and are invoked only when the applicable risk class or contract requires true independence.
+- Current dispatch interpretation: the Orchestrator selects each new independent task. The Builder owns planning, implementation, verification and permitted merge within the assigned task. The current [transport contract](../docs/operations/FANMIND_EVENT_MANAGER_DISPATCH.md) controls automated dispatch.
 - Merge rule: for R1/R2 repository work, the Builder may autonomously merge when all checks required for the affected scope are green, the PR is mergeable, the final diff matches the bounded task, no unresolved review/countercheck blocker remains and no Protected Boundary is crossed. Green required CI is the default merge signal; unrelated/non-applicable checks are not added as extra blockers.
 - Post-merge rule: verify the new main, reconcile only durable project/task/lock/next-action state that changed, then end the run. One run still handles exactly one bounded development task.
 - Protected-state boundary: a merge never authorizes Production deployment, payment/Billing activation, provider activation, secrets/credentials, permission grants, destructive/irreversible data actions, Restore writes or other R3/R4 protected actions.
@@ -234,3 +235,24 @@ Decisions are append-only. If a decision changes, add a new entry that explicitl
 - Decision: Public FanMind landing roadmap contains only FanMind product features. ChatAdmin development status belongs to a separate internal roadmap. The two workstreams retain their shared repository, existing authorized code access, interfaces and reusable components; this is planning/documentation separation, not technical isolation.
 - Evidence: PR #1349 changes `AGENTS.md` and `docs/roadmaps/PRODUCT_ROADMAP_SEPARATION_2026-10-21.md`. Track completion independently as implemented, tested, live and sales-ready; do not infer public FanMind completion from ChatAdmin changes.
 - Boundary: No Production activation, schema, permissions, provider, billing, deployment or customer-data change authorized by this decision.
+
+## FM-DEC-LEAN-CI-20261124
+- Date: 2026-11-24; Status: CONFIRMED; Source: Owner request for Lean Execution reform.
+- Decision: PR-triggered FanMind CI and ChatAdmin media acceptance are the canonical automatic checks; manual diagnostics remain available. Remove redundant branch-push triggers, not test coverage or required check identities.
+- Scope: PR #1550; source only. No Production, Staging, database, provider, payment or permission changes. Runtime and release acceptance requirements remain unchanged.
+
+## FM-DEC-LEAN-CI-LEGACY-20261124
+- Date: 2026-11-24; Decision: legacy reconciliation regression tests run once in required FanMind CI on PRs, and remain in Project Memory Quality on scheduled/manual runs. Live reconciliation validation remains mandatory in both paths where currently defined. No change to protected admission, package manifest, required check names or test assertions.
+
+## FM-DEC-LEAN-CI-INTEGRATIONS-20261125
+- Date: 2026-11-25; Decision: required PR CI executes the release integration suite minus the three tests already owned by Operations; coverage regression binds actual workflow command to the complete manifest suite. Standalone integration and deployment commands, native PostgreSQL execution, package bytes and protected admission remain unchanged.
+
+## Monthly release preparation retries — 2026-11-29
+
+When the artifact preparer counts source checks, GitHub-confirmed failures of its earlier preparation jobs on the exact candidate are excluded from that preparation check. Each exclusion requires the matching workflow, commit, suite, and executed job. Required Main and PR checks, the Staging deploy and acceptance evidence, and the separate Production preflight still apply. The failed runs remain in GitHub's history.
+
+This records the retry failure after the successful Staging deploy and read-only acceptances on `f4af6be49fafb12be8e04aa0b0d722039ca0d9d6`. Evidence: [initial preparation](https://github.com/FanMind/FanMind/actions/runs/46305111921), [blocked retry](https://github.com/FanMind/FanMind/actions/runs/46306240214), [correction](https://github.com/FanMind/FanMind/pull/1565).
+
+## Support Staging disclosure acceptance — 2026-11-29
+
+The controlled customer acceptance checks the central profile PDF introduced by the existing disclosure flow. Verify the old Support export redirects there. Use the existing two isolated fixtures and require each PDF to include its own synthetic Support marker and exclude the other fixture's marker. Keep PDF bytes in memory and retain the existing cleanup. The initial Staging run failed at the retired JSON expectation and independently confirmed cleanup. Evidence: [Support acceptance run](https://github.com/FanMind/FanMind/actions/runs/46309395470).
