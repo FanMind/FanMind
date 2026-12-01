@@ -55,11 +55,15 @@ jobs:
         run: |
           set -o pipefail
           # The required Supply Chain workflow owns Action pin verification on PRs.
-          truth_script=verify:truth
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
-            truth_script=verify:truth:content
+            {
+              node scripts/verify-product-truth.mjs &&
+                node scripts/verify-referral-sandbox-truth.mjs &&
+                node scripts/verify-legal-external-evidence.mjs
+            } 2>&1 | tee truth-report.txt
+          else
+            npm run verify:truth 2>&1 | tee truth-report.txt
           fi
-          npm run "$truth_script" 2>&1 | tee truth-report.txt
 
       - name: Upload truth report
         if: always()

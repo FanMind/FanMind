@@ -201,6 +201,20 @@ test("workflow pin verifier rejects mutable references and missing permissions",
   assert.match(workflowPolicyErrors({ file, source: "permissions: write-all" }).errors[0], /write-all is forbidden/u);
 });
 
+test("PR truth and required supply-chain coverage partition the full standalone checks", async () => {
+  const [ci, supply, manifest] = await Promise.all([
+    readFile(".github/workflows/ci-fanmind.yml", "utf8"),
+    readFile(".github/workflows/supply-chain-security.yml", "utf8"),
+    readFile("package.json", "utf8"),
+  ]);
+  const prTruth = ci.match(/if \[\[ "\$GITHUB_EVENT_NAME" == pull_request \]\]; then([\s\S]*?)else\s+npm run verify:truth 2>&1 \| tee truth-report\.txt/u)?.[1];
+  assert.ok(prTruth);
+  const prCommands = prTruth.match(/node scripts\/[\w.-]+\.mjs/gu);
+  const scripts = JSON.parse(manifest).scripts;
+  assert.deepEqual([...prCommands, scripts["verify:actions-pinned"]], scripts["verify:truth"].split(" && "));
+  assert.match(supply, /run: npm run verify:actions-pinned/u);
+});
+
 test("workflow environment maps avoid the known GitHub registration hazards", async () => {
   const workflowFiles = (await readdir(".github/workflows"))
     .filter((file) => /\.ya?ml$/u.test(file))
