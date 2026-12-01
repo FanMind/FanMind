@@ -3,7 +3,7 @@ import { access, readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
 
-import { workflowPolicyErrors } from "../scripts/verify-actions-pinned.mjs";
+import { scanWorkflowPolicy } from "../scripts/verify-actions-pinned.mjs";
 
 const CODEQL_V4_37_9_SHA = "cdf488f595d80d6e07e03d4674febd5ab45fa938";
 const SETUP_JAVA_V6_0_1_SHA =
@@ -189,16 +189,18 @@ npm() {
   }
 });
 
-test("workflow pin verifier rejects mutable references and missing permissions", () => {
-  const file = "fixture.yml";
-  const pinned = `permissions: read-all\n      - uses: actions/checkout@${HOSTED_CHECKOUT_V7_0_1_SHA}`;
-  assert.deepEqual(workflowPolicyErrors({ file, source: pinned }).errors, []);
-  const mutable = "jobs:\n      - uses: actions/checkout@v7";
-  const { errors } = workflowPolicyErrors({ file, source: mutable });
-  assert.equal(errors.length, 2);
-  assert.match(errors[0], /permissions block is missing/u);
-  assert.match(errors[1], /immutable full commit SHA/u);
-  assert.match(workflowPolicyErrors({ file, source: "permissions: write-all" }).errors[0], /write-all is forbidden/u);
+test("all GitHub workflows use immutable external Action references and explicit permissions", async () => {
+  const result = await scanWorkflowPolicy();
+
+  assert.equal(result.errors.length, 0, result.errors.join("\n"));
+  assert.ok(result.workflowCount >= 9);
+  assert.ok(result.externalActionCount > 0);
+  assert.equal(
+    result.references
+      .filter((reference) => reference.kind === "external")
+      .every((reference) => /^[0-9a-f]{40}$/u.test(reference.ref)),
+    true,
+  );
 });
 
 test("workflow environment maps avoid the known GitHub registration hazards", async () => {

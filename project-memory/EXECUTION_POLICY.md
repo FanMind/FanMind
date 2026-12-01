@@ -18,16 +18,6 @@ One executor owns the outcome through implementation, verification and authorize
 
 Compare the final diff with the assignment. Run required CI. Repeat a successful discretionary test only when changed inputs, a regression, evidence expiry or contradictory results justify it. Reuse evidence only when its relevant inputs, dependencies and target still match and mutable evidence is fresh under the affected contract. Report skipped checks and reused evidence accurately. The technical evidence reference is [Quality Control](QUALITY_CONTROL.md).
 
-## Select checks and reuse proof
-
-Start with the exact repository revision and intended target. Read the existing PR, task receipt, workflow runs and protected grants before starting a new run. One executor owns each verification scope. A resumed Work or Codex session adopts its in-progress run or successful evidence. Route any required independent review to its distinct acceptance criterion, and share the existing run and artifacts. Poll an in-progress job only when follow-up depends on its terminal outcome. After an ambiguous effect, read the authoritative state before retry.
-
-Use the smallest required local checks that prove the change. PR CI owns repository-wide required checks. A focused test is selected from the exact tested diff and its transitive dependencies, including shared code, lockfiles, runtime flags, tools and workflow definitions. With unknown, mixed, unbound or sensitive inputs, retain the applicable wider proof. An out-of-scope job records its selection as out of scope. A passing selector does not establish a test result.
-
-Reuse a successful authoritative run only after checking its test contract, exact relevant inputs, build or artifact provenance, environment and freshness. Cite the run or receipt and state the scope it proves. Local, PR and post-merge proofs can be equivalent for immutable source checks only when the exact relevant inputs and trusted provenance match. Keep target-bound preflights, isolation, security and privacy, fresh backups, recovery tests, protected approvals and independent acceptance where their contracts require them.
-
-For a confirmed runner or infrastructure failure on the same input, rerun only failed jobs and their affected dependencies through the approved workflow. After a source correction use its new required checks and any focused regression proof. Preserve terminal failure evidence and investigate ambiguous effects before any retry. Diagnostic full runs remain manual where applicable. Open a draft PR for canonical hosted feedback instead of relying on duplicate topic-branch push runs.
-
 ## Merge and protected execution
 
 Use regular merge or auto-merge when the current PR is mergeable, required checks and reviews have passed, the bounded diff is correct, blockers are resolved and the authorization covers the merge. Verify the resulting main commit. Report implementation, verification, merge, deployment and target acceptance separately.
