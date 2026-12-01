@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync, realpathSync } from 'no
 import { execFileSync } from 'node:child_process';
 import { resolve, join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sha256, SQL_PROOFS, validateAdmission, validateSqlReceipt } from './monthly-release-control.mjs';
+import { sha256, SQL_PROOFS, validateAdmission, validateSqlReceipt, isReleaseSourceCiPath } from './monthly-release-control.mjs';
 import { verifySource } from './monthly-release-package.mjs';
 function writePlanDraft(sourcePath, output) {
   const raw = readFileSync(sourcePath);
@@ -21,7 +21,7 @@ function writePlanDraft(sourcePath, output) {
     base: source.base, candidate: source.candidate, target: 'production', controller: source.controller,
     availableStagingRuns: source.evidence.acceptances.map(({ id, attempt, path }) => ({ id, attempt, path })),
     coverage: source.changes.map(({ path }) => ({
-      path, kind: /^(?:docs|tests)\//u.test(path) ? 'source_ci' : null,
+      path, kind: isReleaseSourceCiPath(path) ? 'source_ci' : null,
     })),
     configuration: { supportDisabled: null, supportHelp: null },
     restoreFiles: { evidence: null, full: null, runner: null, postcheck: null },

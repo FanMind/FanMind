@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { monthlySqlQueries } from "../scripts/operations/monthly-release-sql-verify.mjs";
+import { proveMonthlySqlNative } from "./monthly-release-sql-native.cases.mjs";
 import { buildWorkspaceRecoverySql, recoveryFunctionSql, recoveryPostflightSql, RECOVERY_PATH } from "../scripts/operations/workspace-provisioning-recovery.mjs";
 
 const required = process.env.FANMIND_WORKSPACE_ACL_PG17_REQUIRED === "true";
@@ -111,10 +113,14 @@ test("structural recovery executes against existing contracts in isolated Postgr
       assert.equal(sql("select to_regclass('public.workspaces_owner_user_id_uidx') is null;"),"t");
       sql("drop index public.fixture_existing_owner_unique;");
     });
-    await t.test("actual recovery changes only schema, preserves incomplete evidence and is verified exactly", () => {
+    await t.test("actual recovery changes only schema, preserves incomplete evidence and is verified exactly", async () => {
       sql(recovery);assert.equal(data(),baseline);assert.equal(ownerIndexCount(),"1");assert.equal(memberIndexCount(),memberIndexes);
       assert.equal(sql("select count(*) from pg_proc where pronamespace='public'::regnamespace and prosecdef;"),"0");
       assert.deepEqual(state(),{owner_unique:true,membership_unique:true,rpc_exact:true});
+      await proveMonthlySqlNative(sql, "workspace_provisioning");
+      const [rpcProof,boundaryProof] = monthlySqlQueries("workspace_provisioning");
+      assert.equal(rpcProof.accept(sql(`begin;grant execute on function public.ensure_current_user_workspace(text,text,boolean) to anon;${rpcProof.query}rollback;`)), false);
+      assert.equal(boundaryProof.accept(sql(`begin;alter table public.workspace_members disable row level security;${boundaryProof.query}rollback;`)), false);
       denied(() => sql(recovery),"workspace_recovery_rpc_already_present");assert.equal(data(),baseline);
       sql(contract.replace(/commit;\s*$/u,"rollback;"));assert.equal(data(),baseline);
     });

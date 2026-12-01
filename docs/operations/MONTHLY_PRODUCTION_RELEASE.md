@@ -96,6 +96,9 @@ Danach ist der monatliche Bedienablauf:
    Deployments oder mehrdeutigen nachfolgenden Abnahmen beide Referenzen
    angeben (`staging_deployment_run` und JSON-Liste `staging_acceptance_runs`).
    Beide Wege prüfen Run, Attempt und tatsächlich ausgeführten Job erneut gegen GitHub.
+   Fachliche Support- und Medienläufe mit mehreren Modi über die explizite
+   Run-Liste auswählen. Verifikation, UI-only und Medien-Preflight ersetzen
+   die fachliche Ausführung und ihre Bereinigung nicht.
    Die Jobzusammenfassung nennt anhand des vollständigen Dateidiffs direkt erkennbare
    Providerbereiche und verlinkt deren Prüfvoraussetzungen am Kandidaten. Sie steht
    schon vor der Staging-Nachweisprüfung bereit. Gemeinsame Abhängigkeiten und
@@ -351,6 +354,8 @@ The four earlier Production adapters keep their existing strict semantics.
 | `chat_admin_media_prices.sql` | Exact extended media prerequisite and full price postflight/structure | source-pinned function body/ACL/RLS checker plus strict columns, constraints, indexes, schema objects and grant-option checks |
 | `support_ai_consent.sql` | Full source-reference EXACT | existing consent + base Support catalogue/classifier, role boundary, confirmed allowlisted Owner and disabled activation; ABSENT/DRIFT reject |
 | `chat_admin_media_storage_finalization.sql` | Exact ready post-repair catalogue | existing guard-state query; pending rejects |
+| `ai_capacity_checkout_contracts.sql` | Exact private RLS table and service-only Checkout read RPC | pinned function body, column/constraint catalogue and effective execution permissions |
+| `workspace_provisioning_existing_recovery.sql` | Exact existing-only provisioning RPC and both RLS relations | existing recovery postflight plus relation and function attributes |
 
 Four specialist controllers are Staging-only. Their target guards remain
 unchanged; Staging PASS cannot become Production evidence. The existing

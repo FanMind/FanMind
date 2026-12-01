@@ -11,6 +11,7 @@ import {storageGuardStateSql} from './chat-admin-media-storage-control.mjs';
 import {priceSchemaPostflight} from './chat-admin-media-prices-schema.mjs';
 import {consentCatalogueSql,classifyConsent} from './support-ai-consent-contract.mjs';
 import {assertReference,catalogueSql as supportCatalogueSql,roleBoundarySql,classify as classifySupport,REFERENCE_PATH as SUPPORT_REFERENCE} from './support-centre-schema.mjs';
+import {recoveryPostflightSql} from './workspace-provisioning-recovery.mjs';
 import {targetFor,readProductionFile} from './support-production-control.mjs';
 const SHA=/^[a-f0-9]{40}$/u;
 const fail=()=>{throw Error('monthly_sql_verification_blocked');};
@@ -86,9 +87,89 @@ export function workspaceFieldProtectionStateSql(){
   AND pg_get_expr(p.polwithcheck,p.polrelid)='admin_crm_read_allowed(id)')
  );`;
 }
+const exactPostgresFunction = `p.proowner=to_regrole('postgres') AND p.prokind='f'
+  AND NOT p.proleakproof AND NOT p.proisstrict AND p.proparallel='u'
+  AND p.pronargdefaults=0 AND p.provariadic=0 AND p.prosupport=0 AND p.proretset`;
+
+function checkoutContractStateSql(source) {
+ const functionBody = source.match(/as \$contract\$([^]*?)\$contract\$;/u)?.[1];
+ if (!functionBody) fail();
+ const columns = [
+  ['workspace_id','uuid',null], ['owner_user_id','uuid',null],
+  ['billing_contract_version','text',null], ['package_id','text',null],
+  ['price_id','text',null], ['admitted_at','timestamp with time zone','statement_timestamp()'],
+  ['admitted_until','timestamp with time zone',null],
+ ];
+ const constraints = [
+  "CHECK (((admitted_until > admitted_at) AND (admitted_until <= (admitted_at + '12:00:00'::interval))))",
+  "CHECK ((billing_contract_version = 'capacity_v2'::text))",
+  "CHECK ((package_id = ANY (ARRAY['capacity_99'::text, 'capacity_199'::text, 'capacity_312'::text])))",
+  'FOREIGN KEY (price_id) REFERENCES fanmind_capacity_private.package_prices(price_id)',
+  'FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE',
+  'PRIMARY KEY (workspace_id)',
+ ].sort();
+ return `WITH target AS (
+  SELECT to_regclass('public.workspace_capacity_checkout_contracts') AS relation,
+         to_regprocedure('public.read_ai_capacity_checkout_contract(uuid,uuid)') AS rpc
+ )
+ SELECT coalesce((
+  EXISTS(SELECT FROM pg_class c WHERE c.oid=target.relation AND c.relkind='r'
+   AND c.relowner=to_regrole('postgres') AND c.relpersistence='p' AND c.relrowsecurity
+   AND NOT c.relforcerowsecurity AND NOT c.relispartition AND c.reloptions IS NULL
+   AND NOT EXISTS(SELECT FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) acl WHERE acl.grantee<>c.relowner))
+  AND (SELECT jsonb_agg(jsonb_build_array(a.attname,format_type(a.atttypid,a.atttypmod),pg_get_expr(d.adbin,d.adrelid)) ORDER BY a.attnum)
+   FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+   WHERE a.attrelid=target.relation AND a.attnum>0 AND NOT a.attisdropped)=${literal(columns)}
+  AND NOT EXISTS(SELECT FROM pg_attribute WHERE attrelid=target.relation AND attnum>0
+   AND (attisdropped OR NOT attnotnull OR attacl IS NOT NULL OR attidentity<>'' OR attgenerated<>''))
+  AND (SELECT jsonb_agg(pg_get_constraintdef(oid) ORDER BY pg_get_constraintdef(oid) COLLATE "C")
+   FROM pg_constraint WHERE conrelid=target.relation)=${literal(constraints)}
+  AND NOT EXISTS(SELECT FROM pg_constraint WHERE conrelid=target.relation AND (NOT convalidated OR condeferrable))
+  AND (SELECT count(*)=1 AND bool_and(indisprimary AND indisvalid AND indisready AND indislive)
+   FROM pg_index WHERE indrelid=target.relation)
+  AND NOT EXISTS(SELECT FROM pg_policy WHERE polrelid=target.relation)
+  AND NOT EXISTS(SELECT FROM pg_trigger WHERE tgrelid=target.relation AND NOT tgisinternal)
+  AND NOT EXISTS(SELECT FROM pg_rewrite WHERE ev_class=target.relation)
+  AND NOT EXISTS(SELECT FROM pg_inherits WHERE inhrelid=target.relation OR inhparent=target.relation)
+  AND (SELECT count(*)=1 FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname='read_ai_capacity_checkout_contract')
+  AND EXISTS(SELECT FROM pg_proc p WHERE p.oid=target.rpc AND ${exactPostgresFunction}
+   AND p.prosecdef AND p.provolatile='s' AND p.prolang=(SELECT oid FROM pg_language WHERE lanname='sql')
+   AND p.proconfig=ARRAY['search_path=""']
+   AND p.proargnames=ARRAY['p_workspace_id','p_owner_user_id','package_id','price_id','eligible']
+   AND pg_get_function_result(p.oid)='TABLE(package_id text, price_id text, eligible boolean)'
+   AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='${sha256(functionBody)}'
+   AND has_function_privilege('service_role',p.oid,'EXECUTE')
+   AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
+   AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')
+   AND NOT EXISTS(SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl
+    WHERE acl.grantee<>p.proowner AND (acl.grantee<>to_regrole('service_role') OR acl.is_grantable)))
+ ),false) FROM target;`;
+}
+
+function workspaceProvisioningBoundarySql() {
+ return `SELECT (
+  (SELECT count(*)=2 FROM pg_class c
+    WHERE c.oid IN(to_regclass('public.workspaces'),to_regclass('public.workspace_members'))
+    AND c.relkind='r' AND c.relpersistence='p' AND c.relrowsecurity AND c.relowner=to_regrole('postgres'))
+  AND NOT has_schema_privilege('anon','public','CREATE')
+  AND NOT has_schema_privilege('authenticated','public','CREATE')
+  AND EXISTS(SELECT FROM pg_proc p WHERE p.oid=to_regprocedure('public.ensure_current_user_workspace(text,text,boolean)')
+   AND ${exactPostgresFunction} AND p.provolatile='v')
+ );`;
+}
+
 export function monthlySqlQueries(id){
  const adapter=sqlAdapter(id);
- if(sha256(readFileSync(adapter.path))!==adapter.sqlSha256)fail();
+ const source=readFileSync(adapter.path,'utf8');
+ if(sha256(source)!==adapter.sqlSha256)fail();
+ if(id==='checkout_contract')return [{query:checkoutContractStateSql(source),accept:raw=>raw==='t'}];
+ if(id==='workspace_provisioning')return [
+  {query:recoveryPostflightSql(),accept:raw=>{
+   const state=JSON.parse(raw);
+   return state?.owner_unique===true && state.membership_unique===true && state.rpc_exact===true;
+  }},
+  {query:workspaceProvisioningBoundarySql(),accept:raw=>raw==='t'},
+ ];
  if(id==='workspace_fields')return [{query:workspaceFieldProtectionStateSql(),accept:raw=>raw==='t'}];
  if(id==='capacity_writer'){
   sourcePackage();const ref=JSON.parse(readFileSync(REFERENCE,'utf8'));
