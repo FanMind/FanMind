@@ -450,15 +450,15 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
   assert.deepEqual(mediaFlow?.checkoutShas, [HOSTED_CHECKOUT_V7_0_1_SHA, HOSTED_CHECKOUT_V7_0_1_SHA]);
   const refresh = hostedWorkflows.find(workflow => workflow.file === "refresh-automerge-branches.yml");
   assert.deepEqual(refresh?.checkoutShas, [HOSTED_CHECKOUT_V7_0_1_SHA]);
-  const pilot = hostedWorkflows.find(workflow => workflow.file === "fanmind-dispatch-pilot.yml");
-  assert.deepEqual(pilot?.checkoutShas, [HOSTED_CHECKOUT_V7_0_1_SHA]);
-  assert.equal(hostedWorkflows.length, 83);
+  assert.equal(await exists(".github/workflows/fanmind-dispatch-pilot.yml"), false);
+  assert.equal(await exists(".github/workflows/fanmind-dispatch-probe.yml"), false);
+  assert.equal(hostedWorkflows.length, 82);
   assert.equal(
     hostedWorkflows.reduce(
       (count, workflow) => count + workflow.checkoutShas.length,
       0,
     ),
-    98, // Includes the independent Workspace and Creator database job checkouts.
+    97, // The completed dispatch pilot no longer starts a caller job.
   );
   assert.equal(
     hostedWorkflows.every((workflow) =>

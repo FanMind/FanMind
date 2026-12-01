@@ -130,7 +130,7 @@ test("Browser E2E runs the local core flow without environments, provider secret
   assert.match(jobSource, /NEXT_PUBLIC_SUPABASE_URL: http:\/\/127\.0\.0\.1:54321/u);
   assert.match(jobSource, /FANMIND_CORE_FLOW_FIXTURE_ACK: fanmind-local-synthetic-core-flow/u);
   assert.match(jobSource, /npm run test:e2e:core-flow/u);
-  assert.match(jobSource, /npx playwright install --with-deps chromium/u);
+  assert.match(jobSource, /bash scripts\/testing\/install-hosted-chromium\.sh/u);
   assert.match(jobSource, /playwright-report-core-flow/u);
   assert.match(jobSource, /retention-days: 7/u);
   assert.doesNotMatch(jobSource, /environment:|\$\{\{ secrets\.|OPENAI_API_KEY|STRIPE_SECRET_KEY|https:\/\/fanmind\.ch/u);
@@ -168,10 +168,23 @@ test("public Browser E2E workflow is immutable, Chromium-only and read-only", as
   );
   assert.match(source, /permissions:\s*\n\s*contents: read/u);
   assert.doesNotMatch(source, /contents: write|write-all/u);
-  assert.match(source, /npx playwright install --with-deps chromium/u);
+  assert.match(source, /bash scripts\/testing\/install-hosted-chromium\.sh/u);
   assert.doesNotMatch(source, /install[^\n]*(?:firefox|webkit)/iu);
   assert.match(source, /npm run test:e2e/u);
   assert.match(source, /retention-days: 7/u);
+});
+
+test("hosted browser installation retains native dependencies and uses the locked headless binary", async () => {
+  const script = await read("scripts/testing/install-hosted-chromium.sh");
+  const configs = await Promise.all([
+    read("playwright.config.mts"),
+    read("playwright.core-flow.config.mts"),
+  ]);
+  assert.match(script, /RUNNER_ENVIRONMENT:[^\n]+github-hosted/u);
+  assert.match(script, /exec \.\/node_modules\/\.bin\/playwright install --with-deps --only-shell chromium/u);
+  for (const config of configs) {
+    assert.doesNotMatch(config, /\b(?:channel|executablePath)\s*:|headless\s*:\s*false/u);
+  }
 });
 
 test("public browser spec uses synthetic responses and cannot create a demo or account", async () => {
