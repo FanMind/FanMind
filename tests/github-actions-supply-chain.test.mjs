@@ -323,6 +323,7 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
       "staging-media-catalogue-runtime.yml",
       "staging-media-toolchain.yml",
       "staging-meta-runtime.yml",
+      "staging-private-database-backup.yml",
       STAGING_PUSH_RUNTIME_WORKFLOW,
       STAGING_SUPPORT_MEDIA_RUNTIME_WORKFLOW,
       "support-ai-consent-production.yml",
@@ -333,6 +334,14 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
   const mediaProxyJob=mediaProxyWorkflow.source.split('  media-upload-proxy:')[1];
   for(const binding of ["github.ref == 'refs/heads/main'","github.actor == 'Bernds-tech'","inputs.reviewed_commit == github.sha","inputs.expected_staging_commit == github.sha","environment: staging","group: fanmind-staging-deploy","staging-media-upload-proxy.mjs"] )assert.ok(mediaProxyJob.includes(binding));
   assert.doesNotMatch(mediaProxyJob,/secrets\.|certbot|provision-staging-host|systemctl restart|sudoers/);
+  const stagingBackup = selfHostedWorkflows.find(workflow => workflow.file === "staging-private-database-backup.yml");
+  assert.deepEqual(stagingBackup?.checkoutShas, [HOSTED_CHECKOUT_V7_0_1_SHA]);
+  for (const binding of [
+    "environment: staging", "github.actor_id == '270165082'", "github.run_attempt == 1",
+    "refs/heads/main", "inputs.reviewed_controller_commit == github.sha", "group: fanmind-staging-deploy",
+    "runs-on: [self-hosted, fanmind-staging, exoscale, linux, x64]", "staging-private-database-backup.sh",
+  ]) assert.ok(stagingBackup.source.includes(binding));
+  assert.doesNotMatch(stagingBackup.source, /upload-artifact|pull_request:|workflow_call|schedule:|sudo|fanmind-prod/u);
   const backupControl = selfHostedWorkflows.find(workflow => workflow.file === "backup-worker-production-control.yml");
   const mediaHost = selfHostedWorkflows.find(workflow => workflow.file === CHAT_ADMIN_MEDIA_HOST_WORKFLOW);
   assert.deepEqual(mediaHost?.checkoutShas, [HOSTED_CHECKOUT_V7_0_1_SHA]);
