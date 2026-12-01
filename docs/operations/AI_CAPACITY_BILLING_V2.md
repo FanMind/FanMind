@@ -350,3 +350,21 @@ grant/reversal pipeline. The Live Price/Product tax setup, live/test
 isolation, paid event reconciliation, tax completion, invoice handling,
 and paid/refund/dispute acceptance must be confirmed for that scope before
 changing its existing sandbox boundary.
+
+## Isolated Sandbox customer flow
+
+The source-only flow uses the existing confirmed Auth user, Workspace membership,
+Capacity checkout contract, hosted Stripe test Checkout and canonical Billing
+ledger. An operator-controlled Auth app-metadata marker admits a synthetic user.
+After the user confirms a package and the existing test terms, the server creates
+one pending Workspace. The existing payment and processing controls apply.
+
+On a signed Stripe event, the existing ledger captures evidence before the
+provider snapshot is read. The separate controlled SQL file
+`supabase/controlled/ai_capacity_sandbox_customer_chain.sql` commits the canonical
+Billing receipt, the existing entitlement update and the included-period credit
+together. The scope is bound to the existing isolated Staging project and test
+credentials. The new `FANMIND_STAGING_CAPACITY_CUSTOMER_CHAIN_ENABLED` flag defaults
+to off. Protected controlled SQL installation, flag configuration, test fixture
+admission and provider-backed Sandbox acceptance require their own exact scope.
+A local PostgreSQL result does not attest those runtime steps.
