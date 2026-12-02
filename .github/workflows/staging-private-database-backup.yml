@@ -1,0 +1,46 @@
+name: FanMind Staging private database backup
+run-name: Staging database backup · ${{ inputs.expected_live }} · ${{ github.run_number }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_controller_commit:
+        description: Exact protected Main commit containing this workflow
+        required: true
+      expected_live:
+        description: Exact Owner-authorized Staging release
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fanmind-staging-deploy
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: >-
+      github.repository == 'FanMind/FanMind' && github.ref == 'refs/heads/main' &&
+      github.actor_id == '270165082' && github.run_attempt == 1 &&
+      inputs.reviewed_controller_commit == github.sha &&
+      inputs.expected_live == 'c3746dc9554e428e2229319258b1858266d6b982'
+    environment: staging
+    runs-on: [self-hosted, fanmind-staging, exoscale, linux, x64]
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Save and verify the private Staging database and role archives
+        env:
+          BASH_ENV: ''
+          CONTROLLER_COMMIT: ${{ inputs.reviewed_controller_commit }}
+          EXPECTED_LIVE: ${{ inputs.expected_live }}
+          SOURCE_PROJECT: ${{ vars.FANMIND_STAGING_SUPABASE_PROJECT_REF }}
+          SOURCE_URL: ${{ secrets.FANMIND_STAGING_SUPABASE_URL }}
+          SOURCE_HOST: ${{ secrets.FANMIND_STAGING_DB_HOST }}
+          SOURCE_PASSWORD: ${{ secrets.FANMIND_STAGING_DB_PASSWORD }}
+        shell: /usr/bin/bash --noprofile --norc -p -euo pipefail {0}
+        run: /usr/bin/bash --noprofile --norc -p scripts/operations/staging-private-database-backup.sh
