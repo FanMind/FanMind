@@ -9,3 +9,16 @@ export function matchesInboxView(item, view) {
     ? item.sourceType === "comment" || item.sourceType === "post"
     : item.sourceType === "dm";
 }
+
+/** @param {unknown} value @returns {"all" | "facebook" | "instagram"} */
+export function normalizeInboxChannel(value) {
+  return value === "facebook" || value === "instagram" ? value : "all";
+}
+
+/**
+ * @param {{conversationPlatform?: string | null}} item
+ * @param {"all" | "facebook" | "instagram"} channel
+ */
+export function matchesInboxChannel(item, channel) {
+  return channel === "all" || item.conversationPlatform === channel;
+}
