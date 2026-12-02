@@ -21,6 +21,7 @@ import { resolveWorkspaceLocale } from "@/lib/workspaceLocale";
 import { FANMIND_BRIGHTNESS_COOKIE, getUserMetadataBrightness, normalizeFanMindBrightness, type FanMindBrightness } from "@/lib/userPreferences";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
 import { getWorkspaceKpiStatsFromContacts } from "@/lib/workspaceKpiStats";
+import { readCapacityPackageManagement, type CapacityPackageManagement } from "@/lib/capacityPackageManagement";
 import dashboardStyles from "../dashboard/dashboard.module.css";
 import profileStyles from "./profile/profile.module.css";
 import {
@@ -58,6 +59,8 @@ type AccountWorkspaceProps = {
   taxError?: string | null;
   cancelError?: string | null;
   cancelSaved?: string | null;
+  capacityManagement?: CapacityPackageManagement | null;
+  capacityChangeResult?: string | null;
 };
 
 const EMPTY_VALUE = "Noch nicht hinterlegt";
@@ -78,7 +81,7 @@ function getSidebarUserLabel(userDisplayName: string, userEmail: string | undefi
   return userDisplayName !== EMPTY_VALUE ? userDisplayName : userEmail || workspaceName || "Nutzer";
 }
 
-function AccountWorkspace({ workspace, user, activePage, userDisplayName, contactCount, openFollowupCount, showAdminArea, invoices, invoiceError, taxNote, locale, brightness, preferencesError, profileSaved, workspaceSaved, taxSaved, personalError, workspaceError, taxError, cancelError, cancelSaved }: AccountWorkspaceProps) {
+function AccountWorkspace({ workspace, user, activePage, userDisplayName, contactCount, openFollowupCount, showAdminArea, invoices, invoiceError, taxNote, locale, brightness, preferencesError, profileSaved, workspaceSaved, taxSaved, personalError, workspaceError, taxError, cancelError, cancelSaved, capacityManagement, capacityChangeResult }: AccountWorkspaceProps) {
   const { mainNavigation, settingsNavigation, savedViews } = getWorkspaceNavigation("settings", locale, 0, showAdminArea);
   const fields = getProfileFields(user, workspace, userDisplayName, locale);
   const hasOnlyRealValues = fields.every((field) => field.source === "real");
@@ -113,7 +116,7 @@ function AccountWorkspace({ workspace, user, activePage, userDisplayName, contac
         {activePage === "profile" ? <a href="/settings/support">Support-KI und Datenschutz verwalten</a> : null}
         <SettingsHeaderBar activePage={activePage} locale={locale} />
         {activePage === "profile" ? <ProfileSettingsSection fields={fields} hasOnlyRealValues={hasOnlyRealValues} preferencesAction={saveAppearancePreferences} locale={locale} brightness={brightness} preferencesError={preferencesError} personalAction={savePersonalProfileData} workspaceAction={saveWorkspaceMasterData} taxAction={saveTaxMasterData} profileSaved={profileSaved} workspaceSaved={workspaceSaved} taxSaved={taxSaved} personalError={personalError} workspaceError={workspaceError} taxError={taxError} /> : null}
-        {activePage === "package" ? <PackageSettingsSection workspace={workspace} cancelAction={requestSubscriptionCancellation} revokeCancelAction={revokeSubscriptionCancellation} cancelError={cancelError} cancelSaved={cancelSaved} /> : null}
+        {activePage === "package" ? <PackageSettingsSection workspace={workspace} cancelAction={requestSubscriptionCancellation} revokeCancelAction={revokeSubscriptionCancellation} cancelError={cancelError} cancelSaved={cancelSaved} capacityManagement={capacityManagement} capacityChangeResult={capacityChangeResult} /> : null}
         {activePage === "invoices" ? <InvoicesSettingsSection invoices={invoices} invoiceError={invoiceError} taxNote={taxNote} /> : null}
       </div>
     </WorkspaceShell>
@@ -121,7 +124,7 @@ function AccountWorkspace({ workspace, user, activePage, userDisplayName, contac
   );
 }
 
-export async function renderSettingsAccountPage(activePage: SettingsAccountPage, searchParams?: { preferences_error?: string; profile_saved?: string; workspace_saved?: string; tax_saved?: string; personal_error?: string; workspace_error?: string; tax_error?: string; profile_error?: string; cancel_error?: string; cancel_saved?: string }) {
+export async function renderSettingsAccountPage(activePage: SettingsAccountPage, searchParams?: { preferences_error?: string; profile_saved?: string; workspace_saved?: string; tax_saved?: string; personal_error?: string; workspace_error?: string; tax_error?: string; profile_error?: string; cancel_error?: string; cancel_saved?: string; capacity_change?: string }) {
   const { data, error: userError } = await getSupabaseServerUser();
   if (!data.user) redirect("/login");
 
@@ -142,6 +145,7 @@ export async function renderSettingsAccountPage(activePage: SettingsAccountPage,
   const contactsResult = workspace ? await getWorkspaceContacts(workspace.id) : null;
   const openFollowupCountResult = workspace ? await getOpenFollowupCount(workspace.id) : null;
   const invoiceResult = workspace && activePage === "invoices" ? await listCustomerInvoicesForWorkspace(workspace) : { invoices: [], error: null };
+  const capacityManagement = workspace && activePage === "package" ? await readCapacityPackageManagement({ user:data.user, workspace }) : null;
 
   return (
     <main className={dashboardStyles.page}>
@@ -168,6 +172,8 @@ export async function renderSettingsAccountPage(activePage: SettingsAccountPage,
           taxError={searchParams?.tax_error ?? null}
           cancelError={searchParams?.cancel_error ?? null}
           cancelSaved={searchParams?.cancel_saved ?? null}
+          capacityManagement={capacityManagement}
+          capacityChangeResult={searchParams?.capacity_change ?? null}
         />
       ) : (
         <section className={dashboardStyles.fallbackCard} aria-label="FanMind Profil-Einstellungen">

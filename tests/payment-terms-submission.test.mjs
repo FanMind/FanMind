@@ -42,6 +42,7 @@ function compile(path, suffix = "") {
 const compiledTrusted = compile("src/lib/trustedWorkspaceProvisioning.ts");
 const compiledRoute = compile("src/app/api/register/workspace/route.ts");
 const compiledCapacityWorkspace = compile("src/lib/capacitySandboxWorkspace.ts");
+const compiledCapacityPackageAction = compile("src/app/settings/package/actions.ts");
 // Expose the actual private action only in the test VM; production exports stay unchanged.
 const compiledPage = compile("src/app/workspace/setup/page.tsx", "\nexport { provisionWorkspace, prepareCapacityWorkspace };\n");
 
@@ -60,6 +61,38 @@ test("Capacity admission reads only a strict marker in server-owned Auth metadat
     assert.equal(exports.canPrepareCapacitySandboxWorkspace({ ...user, app_metadata }), false);
   }
   assert.equal(exports.canPrepareCapacitySandboxWorkspace({ ...user, app_metadata: { capacity_checkout_synthetic: true } }), true);
+});
+
+test("Package change action checks Sandbox admission and confirmation before safe owner mutation", async () => {
+  const exports = {};
+  const actor = { id: "synthetic-owner" };
+  let admitted = false;
+  const submissions = [];
+  runInNewContext(compiledCapacityPackageAction, {
+    exports,
+    require(name) {
+      if (name === "next/navigation") return { redirect: path => { throw Error(path); } };
+      if (name === "@/lib/supabase/server") return { getSupabaseServerUser: async () => ({ data: { user: actor } }) };
+      if (name === "@/lib/capacityPackageManagement") return {
+        canManageCapacityPackageChanges: user => admitted && user === actor,
+        changeCapacityPackage: async (...args) => { submissions.push(args); return "scheduled"; },
+      };
+      throw Error(name);
+    },
+  });
+  const form = new FormData();
+  form.set("changeAction","schedule");
+  form.set("capacityPackage","capacity_199");
+  form.set("confirmChange","on");
+  await assert.rejects(exports.submitCapacityPackageChange(form),/unavailable/u);
+  assert.deepEqual(submissions,[]);
+  admitted = true;
+  form.delete("confirmChange");
+  await assert.rejects(exports.submitCapacityPackageChange(form),/unavailable/u);
+  assert.deepEqual(submissions,[]);
+  form.set("confirmChange","on");
+  await assert.rejects(exports.submitCapacityPackageChange(form),/capacity_change=scheduled/u);
+  assert.deepEqual(submissions,[[actor,"capacity_199",false]]);
 });
 
 const readyStripeConfig = {

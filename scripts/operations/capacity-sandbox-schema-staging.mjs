@@ -27,6 +27,7 @@ const rpc = [
   ['prepare_capacity_sandbox_workspace', 'uuid,text,text,text,text', 'p_user,p_name,p_package,p_price,p_terms', 'uuid', true, 'v'],
   ['read_capacity_sandbox_billing_context', 'uuid,text,text,jsonb', 'p_workspace,p_customer,p_subscription,p_references', 'jsonb', true, 's'],
   ['finish_capacity_sandbox_billing', 'text,text', 'p_snapshot,p_envelope', 'bigint', true, 'v'],
+  ['capacity_sandbox_package_change','uuid,uuid,text,text,uuid,text','p_workspace,p_user,p_action,p_price,p_request,p_schedule','jsonb',true,'v'],
   ['guard_capacity_sandbox_billing', '', '', 'trigger', false, 'v'],
 ];
 const triggerName = 'guard_capacity_sandbox_billing';
@@ -107,7 +108,50 @@ const statement = query => query.trim().replace(/;$/u, '');
 const definedFunctions = names => `SELECT count(*) FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN(${names.map(literal).join(',')})`;
 const triggers = `SELECT * FROM pg_trigger WHERE NOT tgisinternal AND tgrelid='public.workspaces'::regclass AND tgname='${triggerName}'`;
 const checkoutAbsent = `to_regclass('public.workspace_capacity_checkout_contracts') IS NULL AND (${definedFunctions(['read_ai_capacity_checkout_contract'])})=0`;
-const chainAbsent = `(${definedFunctions(rpc.map(([name]) => name))})=0 AND NOT EXISTS(${triggers})`;
+const changesRelation = `to_regclass('public.workspace_capacity_package_changes')`;
+const chainAbsent = `(${definedFunctions(rpc.map(([name]) => name))})=0 AND NOT EXISTS(${triggers}) AND ${changesRelation} IS NULL`;
+
+function exactChangesRelation() {
+  const columns = [
+    ['id','uuid',true,'gen_random_uuid()'],['workspace_id','uuid',true,null],['owner_user_id','uuid',true,null],
+    ['from_price_id','text',true,null],['to_price_id','text',true,null],['period_start','bigint',true,null],
+    ['effective_at','bigint',true,null],['stripe_schedule_id','text',false,null],['status','text',true,null],
+    ['created_at','timestamp with time zone',true,'statement_timestamp()'],
+  ];
+  const constraints = [
+    'PRIMARY KEY (id)','UNIQUE (stripe_schedule_id)',
+    'FOREIGN KEY (workspace_id) REFERENCES workspace_capacity_checkout_contracts(workspace_id) ON DELETE CASCADE',
+    'FOREIGN KEY (from_price_id) REFERENCES fanmind_capacity_private.package_prices(price_id)',
+    'FOREIGN KEY (to_price_id) REFERENCES fanmind_capacity_private.package_prices(price_id)',
+    "CHECK ((stripe_schedule_id ~ '^sub_sched_[A-Za-z0-9_]+$'::text))",
+    "CHECK ((status = ANY (ARRAY['preparing'::text, 'scheduled'::text, 'withdrawing'::text, 'withdrawn'::text, 'applied'::text, 'ended'::text])))",
+    'CHECK (((from_price_id <> to_price_id) AND (period_start > 0) AND (effective_at > period_start)))',
+    "CHECK (((status <> ALL (ARRAY['scheduled'::text, 'withdrawing'::text, 'withdrawn'::text, 'applied'::text])) OR (stripe_schedule_id IS NOT NULL)))",
+  ].sort();
+  const indexes = [
+    "CREATE UNIQUE INDEX capacity_package_change_applied ON public.workspace_capacity_package_changes USING btree (workspace_id, effective_at DESC) WHERE (status = 'applied'::text)",
+    "CREATE UNIQUE INDEX capacity_package_change_pending ON public.workspace_capacity_package_changes USING btree (workspace_id) WHERE (status = ANY (ARRAY['preparing'::text, 'scheduled'::text, 'withdrawing'::text]))",
+    'CREATE UNIQUE INDEX workspace_capacity_package_changes_pkey ON public.workspace_capacity_package_changes USING btree (id)',
+    'CREATE UNIQUE INDEX workspace_capacity_package_changes_stripe_schedule_id_key ON public.workspace_capacity_package_changes USING btree (stripe_schedule_id)',
+  ].sort();
+  return `EXISTS(SELECT FROM pg_class c WHERE c.oid=${changesRelation} AND c.relkind='r' AND c.relowner=to_regrole('postgres')
+    AND c.relrowsecurity AND NOT c.relforcerowsecurity AND c.relpersistence='p' AND NOT c.relispartition AND c.reloptions IS NULL
+    AND NOT EXISTS(SELECT FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a WHERE a.grantee<>c.relowner)
+    AND NOT EXISTS(SELECT FROM pg_policy WHERE polrelid=c.oid)
+    AND NOT EXISTS(SELECT FROM pg_trigger WHERE tgrelid=c.oid AND NOT tgisinternal)
+    AND NOT EXISTS(SELECT FROM pg_rewrite WHERE ev_class=c.oid)
+    AND NOT EXISTS(SELECT FROM pg_inherits WHERE inhrelid=c.oid OR inhparent=c.oid)
+    AND NOT EXISTS(SELECT FROM pg_attribute WHERE attrelid=c.oid AND attnum>0
+      AND (attisdropped OR attacl IS NOT NULL OR attidentity<>'' OR attgenerated<>''))
+    AND (SELECT jsonb_agg(jsonb_build_array(a.attname,format_type(a.atttypid,a.atttypmod),a.attnotnull,pg_get_expr(d.adbin,d.adrelid)) ORDER BY a.attnum)
+      FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+      WHERE a.attrelid=c.oid AND a.attnum>0)=${literal(JSON.stringify(columns))}::jsonb
+    AND NOT EXISTS(SELECT FROM pg_constraint WHERE conrelid=c.oid AND (NOT convalidated OR condeferrable))
+    AND (SELECT jsonb_agg(pg_get_constraintdef(oid) ORDER BY pg_get_constraintdef(oid) COLLATE "C") FROM pg_constraint WHERE conrelid=c.oid)
+      =${literal(JSON.stringify(constraints))}::jsonb
+    AND (SELECT jsonb_agg(pg_get_indexdef(indexrelid) ORDER BY pg_get_indexdef(indexrelid) COLLATE "C")
+      FROM pg_index WHERE indrelid=c.oid AND indisvalid AND indisready AND indislive)=${literal(JSON.stringify(indexes))}::jsonb)`;
+}
 
 export function sandboxSchemaQueries(marker) {
   if (!digest.test(marker ?? '')) fail();
@@ -117,7 +161,7 @@ export function sandboxSchemaQueries(marker) {
   if (hash(JSON.stringify(reference.catalogue)) !== reference.catalogue_sha256) fail();
   const [checkoutProof] = monthlySqlQueries('checkout_contract');
   const checkoutExact = statement(checkoutProof.query);
-  const exact = `(${checkoutExact}) AND (${definedFunctions(rpc.map(([name]) => name))})=${rpc.length}
+  const exact = `(${checkoutExact}) AND ${exactChangesRelation()} AND (${definedFunctions(rpc.map(([name]) => name))})=${rpc.length}
     AND ${chainExactSql(chain)} AND EXISTS(SELECT FROM (${triggers}) t
       WHERE t.tgenabled='O' AND pg_get_triggerdef(t.oid,true)=${literal(triggerShape)})`;
   const state = `SELECT CASE WHEN ${exact} THEN 'EXACT' WHEN ${chainAbsent} AND (${checkoutExact}) THEN 'CHECKOUT_ONLY'

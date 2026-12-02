@@ -2,6 +2,7 @@ import { capacityEntitlementCommand } from './aiCapacityEntitlementWriter.mjs';
 import { buildStripeBillingLedgerCommand } from './stripeBillingEventLedger.mjs';
 import { readCanonicalStripeBillingSnapshot, prepareCanonicalStripeBillingCommand } from './stripeBillingCanonicalSnapshot.mjs';
 import { buildStripeBillingReconciliation } from './stripeBillingReconciliation.mjs';
+import { AI_CAPACITY_PUBLIC_PACKAGES } from '../config/aiCapacityPackages.mjs';
 
 const result = (status) => ({ status });
 
@@ -47,16 +48,19 @@ export async function processCapacitySandboxBilling(input, { rpc, capture, strip
       !ledger.pendingEvents.some(row => row.type.startsWith('checkout.session.') && row.reason === 'reconciliation_pending'))) return result('retry');
     if (ledger.pendingEvents.some(row => !['reconciliation_pending','tenant_binding_missing','object_binding_missing'].includes(row.reason))) return result('handled');
 
+    const change = ledger.packageChange;
+    const amount = AI_CAPACITY_PUBLIC_PACKAGES[change?.toPackage]?.monthlyPriceCents;
+    if (change && !amount) return result('retry');
     const observation = await readCanonicalStripeBillingSnapshot({ stripe, target: {
       workspaceId: ledger.workspaceId, customerId: ledger.customerId, subscriptionId: ledger.subscriptionId,
-      basePriceId: ledger.basePriceId, aiPriceIds: [],
+      basePriceId: ledger.basePriceId, aiPriceIds: [], ...(change ? {packageChange:{...change,amount}} : {}),
     }, testSecretKey, clock });
     if (observation.status !== 'read') return result('retry');
     if (!ledger.bound && observation.snapshot.status !== 'active') return result('handled');
     const paymentEvents = ledger.pendingEvents.filter(row => row.type.startsWith('payment_intent.'));
     if (paymentEvents.length && !await verifyInvoicePaymentIntents(stripe, observation.snapshot, paymentEvents)) return result('handled');
     const supportedEvents = ledger.pendingEvents.filter(row => !row.type.startsWith('payment_intent.'));
-    const next = prepareCanonicalStripeBillingCommand({ observation, basePriceId: ledger.basePriceId, now: clock(), ledger: { ...ledger, pendingEvents: supportedEvents } });
+    const next = prepareCanonicalStripeBillingCommand({ observation, basePriceId: observation.snapshot.basePriceId, now: clock(), ledger: { ...ledger, pendingEvents: supportedEvents } });
     if (next.status !== 'prepared') return result('retry');
     // PaymentIntent events are covered only by the explicit provider invoice
     // lookup above. The canonical SQL still enforces the full pending set and cutoff.

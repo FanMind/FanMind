@@ -103,6 +103,128 @@ before update of billing_status, workspace_access_mode, billing_current_period_e
   test_access_flags
 on public.workspaces for each row execute function public.guard_capacity_sandbox_billing();
 
+-- Keep initial Checkout admission immutable. Store each authorized transition
+-- beside it and retain applied history as the recurring Price authority.
+create table public.workspace_capacity_package_changes (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null references public.workspace_capacity_checkout_contracts(workspace_id) on delete cascade,
+  owner_user_id uuid not null,
+  from_price_id text not null references fanmind_capacity_private.package_prices(price_id),
+  to_price_id text not null references fanmind_capacity_private.package_prices(price_id),
+  period_start bigint not null,
+  effective_at bigint not null,
+  stripe_schedule_id text unique check (stripe_schedule_id ~ '^sub_sched_[A-Za-z0-9_]+$'),
+  status text not null check (status in ('preparing','scheduled','withdrawing','withdrawn','applied','ended')),
+  created_at timestamptz not null default statement_timestamp(),
+  check (from_price_id <> to_price_id and period_start > 0 and effective_at > period_start),
+  check (status not in ('scheduled','withdrawing','withdrawn','applied') or stripe_schedule_id is not null)
+);
+alter table public.workspace_capacity_package_changes enable row level security;
+revoke all on public.workspace_capacity_package_changes from public, anon, authenticated, service_role;
+create unique index capacity_package_change_pending on public.workspace_capacity_package_changes(workspace_id)
+  where status in ('preparing','scheduled','withdrawing');
+create unique index capacity_package_change_applied on public.workspace_capacity_package_changes(workspace_id,effective_at desc)
+  where status='applied';
+
+create function public.capacity_sandbox_package_change(
+  p_workspace uuid,p_user uuid,p_action text,p_price text,p_request uuid,p_schedule text
+) returns jsonb language plpgsql security definer set search_path = '' as $fn$
+declare
+  w public.workspaces%rowtype;
+  initial public.workspace_capacity_checkout_contracts%rowtype;
+  entitlement public.ai_capacity_workspace_entitlements%rowtype;
+  change public.workspace_capacity_package_changes%rowtype;
+  previous public.workspace_capacity_package_changes%rowtype;
+  current_price text;
+  target_package text;
+  current_package text;
+  started bigint;
+  boundary bigint;
+  owner_targets uuid[];
+begin
+  if auth.role() is distinct from 'service_role' or p_action is null or p_user is null then
+    raise exception 'capacity_package_change_denied';
+  end if;
+  if p_workspace is null then
+    select array_agg(c.workspace_id) into owner_targets from public.workspace_capacity_checkout_contracts c
+      join public.workspaces ws on ws.id=c.workspace_id and ws.owner_user_id=p_user
+      where c.owner_user_id=p_user and ws.test_access_flags->'capacity_checkout_synthetic'='true'::jsonb;
+    if cardinality(owner_targets) is distinct from 1 then raise exception 'capacity_package_change_denied'; end if;
+    p_workspace:=owner_targets[1];
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended(p_workspace::text,41001));
+  select * into w from public.workspaces where id=p_workspace and owner_user_id=p_user for share;
+  if not found or w.test_access_flags->'capacity_checkout_synthetic' is distinct from 'true'::jsonb
+    or w.billing_manual_override is distinct from false or w.stripe_customer_id is null or w.stripe_subscription_id is null
+    or not exists(select 1 from public.workspace_members where workspace_id=p_workspace and user_id=p_user and role='owner')
+    or not exists(select 1 from auth.users where id=p_user and email_confirmed_at is not null and deleted_at is null
+      and raw_app_meta_data->'capacity_checkout_synthetic'='true'::jsonb) then
+    raise exception 'capacity_package_change_denied';
+  end if;
+  select * into strict initial from public.workspace_capacity_checkout_contracts where workspace_id=p_workspace and owner_user_id=p_user;
+  select * into change from public.workspace_capacity_package_changes where workspace_id=p_workspace
+    and status in ('preparing','scheduled','withdrawing') for update;
+  if change.id is not null and change.owner_user_id<>p_user then raise exception 'capacity_package_change_denied'; end if;
+  select * into previous from public.workspace_capacity_package_changes
+    where workspace_id=p_workspace and status='applied' order by effective_at desc limit 1;
+  current_price:=coalesce(previous.to_price_id,initial.price_id);
+  select package_id into strict current_package from fanmind_capacity_private.package_prices where price_id=current_price and active;
+
+  if p_action='begin' then
+    if change.id is not null and (change.to_price_id is distinct from p_price or change.status='withdrawing'
+      or change.effective_at<=extract(epoch from clock_timestamp())) then
+      raise exception 'capacity_package_change_pending';
+    end if;
+    if change.id is null then
+      select * into strict entitlement from public.ai_capacity_workspace_entitlements where workspace_id=p_workspace;
+      select package_id into strict target_package from fanmind_capacity_private.package_prices where price_id=p_price and active;
+      started:=extract(epoch from entitlement.period_start)::bigint;
+      boundary:=extract(epoch from entitlement.period_end)::bigint;
+      if p_price is null or p_price=current_price or not entitlement.active or entitlement.package_id<>current_package
+        or w.billing_status is distinct from 'active' or w.workspace_access_mode is distinct from 'active'
+        or w.billing_suspended_at is not null or w.subscription_cancel_at_period_end is not false
+        or w.subscription_effective_end_at is not null or entitlement.period_end is distinct from w.billing_current_period_end_at
+        or entitlement.period_start>clock_timestamp() or entitlement.period_end<=clock_timestamp()+interval '2 minutes'
+        or not exists(select 1 from public.ai_capacity_admin_policy where singleton_id=1 and global_capacity_enabled
+          and not emergency_spend_freeze and package_sales_activation_ready
+          and case target_package when 'capacity_99' then package_99_sales_enabled
+            when 'capacity_199' then package_199_sales_enabled when 'capacity_312' then package_312_sales_enabled end) then
+        raise exception 'capacity_package_change_denied';
+      end if;
+      insert into public.workspace_capacity_package_changes
+        (workspace_id,owner_user_id,from_price_id,to_price_id,period_start,effective_at,status)
+        values(p_workspace,p_user,current_price,p_price,started,boundary,'preparing') returning * into change;
+    end if;
+  elsif p_action<>'status' then
+    if change.id is null or change.id is distinct from p_request or change.effective_at<=extract(epoch from clock_timestamp())
+      or (p_action in ('bind','schedule','withdraw') and w.subscription_cancel_at_period_end is not false) then
+      raise exception 'capacity_package_change_conflict';
+    end if;
+    if p_action='bind' and change.status='preparing' and p_schedule ~ '^sub_sched_[A-Za-z0-9_]+$'
+      and (change.stripe_schedule_id is null or change.stripe_schedule_id=p_schedule) then
+      update public.workspace_capacity_package_changes set stripe_schedule_id=p_schedule where id=change.id returning * into change;
+    elsif p_action='schedule' and change.status in ('preparing','scheduled') and change.stripe_schedule_id=p_schedule then
+      update public.workspace_capacity_package_changes set status='scheduled' where id=change.id returning * into change;
+    elsif p_action='withdraw' and change.status in ('scheduled','withdrawing') and change.stripe_schedule_id is not null
+      and change.effective_at>extract(epoch from clock_timestamp()+interval '2 minutes') then
+      update public.workspace_capacity_package_changes set status='withdrawing' where id=change.id returning * into change;
+    elsif p_action='withdrawn' and change.status='withdrawing' and change.stripe_schedule_id=p_schedule then
+      update public.workspace_capacity_package_changes set status='withdrawn' where id=change.id returning * into change;
+    else raise exception 'capacity_package_change_conflict';
+    end if;
+  end if;
+  return jsonb_build_object('customerId',w.stripe_customer_id,'subscriptionId',w.stripe_subscription_id,
+    'workspaceId',w.id,'currentPackage',current_package,'currentPrice',current_price,'cancellationPending',w.subscription_cancel_at_period_end,
+    'previousScheduleId',previous.stripe_schedule_id,'previousRequestId',previous.id,
+    'change',case when change.id is not null and change.status <> 'withdrawn' then jsonb_build_object(
+      'id',change.id,'fromPrice',change.from_price_id,'toPrice',change.to_price_id,'status',change.status,
+      'startsAt',change.period_start,'effectiveAt',change.effective_at,'scheduleId',change.stripe_schedule_id,
+      'createdAt',floor(extract(epoch from change.created_at))::bigint,
+      'toPackage',(select package_id from fanmind_capacity_private.package_prices where price_id=change.to_price_id)) else null end);
+end $fn$;
+revoke all on function public.capacity_sandbox_package_change(uuid,uuid,text,text,uuid,text) from public, anon, authenticated, service_role;
+grant execute on function public.capacity_sandbox_package_change(uuid,uuid,text,text,uuid,text) to service_role;
+
 -- Return only the existing authority and ledger evidence for an admitted test Workspace.
 -- A signed Checkout may propose an unbound Workspace; other events require a known
 -- Workspace, or remain in the canonical event ledger until Checkout supplies a binding.
@@ -111,6 +233,7 @@ create function public.read_capacity_sandbox_billing_context(
 ) returns jsonb language plpgsql stable security definer set search_path = '' as $fn$
 declare ids uuid[]; w public.workspaces%rowtype; a public.workspace_capacity_checkout_contracts%rowtype;
   s public.workspace_stripe_billing_streams%rowtype; pending jsonb; bindings jsonb;
+  current_price text; change public.workspace_capacity_package_changes%rowtype;
 begin
   if auth.role() is distinct from 'service_role' then raise exception 'capacity_sandbox_context_denied'; end if;
   select array_agg(distinct ws.id) into ids from public.workspaces ws
@@ -137,6 +260,9 @@ begin
     raise exception 'capacity_sandbox_context_conflict';
   end if;
   select * into s from public.workspace_stripe_billing_streams where workspace_id=w.id and event_stream='lifecycle';
+  select coalesce((select to_price_id from public.workspace_capacity_package_changes
+    where workspace_id=w.id and status='applied' order by effective_at desc limit 1),a.price_id) into current_price;
+  select * into change from public.workspace_capacity_package_changes where workspace_id=w.id and status='scheduled';
   if (p_customer is not null and coalesce(w.stripe_customer_id,s.stripe_customer_id,p_customer)<>p_customer)
      or (p_subscription is not null and coalesce(w.stripe_subscription_id,s.stripe_subscription_id,p_subscription)<>p_subscription) then
     raise exception 'capacity_sandbox_context_conflict';
@@ -161,7 +287,10 @@ begin
       and stripe_checkout_session_id is not null and processing_state='reconciliation_needed'
   ) b;
   return jsonb_build_object('workspaceId',w.id,'customerId',coalesce(w.stripe_customer_id,s.stripe_customer_id),
-    'subscriptionId',coalesce(w.stripe_subscription_id,s.stripe_subscription_id), 'basePriceId',a.price_id,
+    'subscriptionId',coalesce(w.stripe_subscription_id,s.stripe_subscription_id), 'basePriceId',current_price,
+    'packageChange',case when change.id is not null then jsonb_build_object('id',change.id,'fromPrice',change.from_price_id,
+      'toPrice',change.to_price_id,'effectiveAt',change.effective_at,'scheduleId',change.stripe_schedule_id,
+      'toPackage',(select package_id from fanmind_capacity_private.package_prices where price_id=change.to_price_id)) else null end,
     'revision',coalesce(s.projection_revision,0),'lastEventCreatedAt',s.last_event_created_at,
     'bound',w.stripe_customer_id is not null, 'pendingEvents',pending,'objectBindings',bindings,
     'protectedWorkspace',false);
@@ -176,6 +305,8 @@ returns bigint language plpgsql security definer set search_path = '' as $fn$
 declare snapshot jsonb; command jsonb; target uuid; workspace public.workspaces%rowtype;
   admission public.workspace_capacity_checkout_contracts%rowtype; receipt record;
   entitlement public.ai_capacity_workspace_entitlements%rowtype; budget bigint; revision bigint; v_grant_key text;
+  current_price text; expected_package text; applied_change boolean;
+  change public.workspace_capacity_package_changes%rowtype; paid_line jsonb;
 begin
   if auth.role() is distinct from 'service_role' or p_snapshot is null or p_envelope is null
      or octet_length(p_snapshot)>65536 or octet_length(p_envelope)>65536 then
@@ -188,11 +319,17 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(target::text,41001));
   select * into strict workspace from public.workspaces where id=target;
   select * into strict admission from public.workspace_capacity_checkout_contracts where workspace_id=target;
+  select coalesce((select to_price_id from public.workspace_capacity_package_changes
+    where workspace_id=target and status='applied' order by effective_at desc limit 1),admission.price_id) into current_price;
+  select * into change from public.workspace_capacity_package_changes where workspace_id=target
+    and status in ('preparing','scheduled','withdrawing') for update;
+  applied_change:=current_price is distinct from snapshot->>'basePriceId';
+  select package_id into strict expected_package from fanmind_capacity_private.package_prices
+    where price_id=snapshot->>'basePriceId' and active for share;
   if workspace.test_access_flags->'capacity_checkout_synthetic' is distinct from 'true'::jsonb
      or workspace.billing_manual_override is distinct from false or admission.owner_user_id<>workspace.owner_user_id
      or not exists(select 1 from auth.users u where u.id=workspace.owner_user_id and u.deleted_at is null
        and u.raw_app_meta_data->'capacity_checkout_synthetic'='true'::jsonb)
-     or admission.price_id is distinct from snapshot->>'basePriceId'
      or command->>'p_event_stream' is distinct from 'lifecycle'
      or cardinality(array(select jsonb_array_elements_text(command->'p_resolved_event_ids')))=0
      or (snapshot->>'status'='active' and (coalesce((snapshot->'latestInvoice'->>'amountPaid')::bigint,0)<=0
@@ -204,6 +341,23 @@ begin
            and e.binding_mode='checkout' and e.workspace_id_candidate=target and not e.workspace_candidate_conflict
            and e.signature_verified_at<=admission.admitted_until))) then
     raise exception 'capacity_sandbox_finish_denied';
+  end if;
+  if applied_change then
+    paid_line:=snapshot->'transitionInvoice';
+    if change.id is null or change.status<>'scheduled' or change.owner_user_id<>workspace.owner_user_id
+      or change.from_price_id<>current_price or change.to_price_id is distinct from snapshot->>'basePriceId'
+      or change.id::text is distinct from snapshot->>'transitionId' or snapshot->'items'->0->>'start' is distinct from change.effective_at::text
+      or (snapshot->>'observedAt')::timestamptz<to_timestamp(change.effective_at)
+      or (snapshot->>'status'='active' and (not coalesce((paid_line->>'verified')::boolean,false)
+        or paid_line->>'invoiceId' is distinct from snapshot->'latestInvoice'->>'id'
+        or paid_line->>'priceId' is distinct from change.to_price_id
+        or paid_line->>'periodStart' is distinct from change.effective_at::text
+        or paid_line->>'periodEnd' is distinct from snapshot->'items'->0->>'end')) then
+      raise exception 'capacity_sandbox_package_change_unconfirmed';
+    end if;
+  elsif change.id is not null and snapshot->>'status'='active'
+    and (snapshot->'items'->0->>'start')::bigint>=change.effective_at then
+    raise exception 'capacity_sandbox_package_change_unresolved';
   end if;
   perform set_config('fanmind.capacity_sandbox_finish',target::text,true);
   select * into strict receipt from public.reconcile_workspace_stripe_billing_projection(
@@ -233,9 +387,20 @@ begin
     -- the writer again against a possibly newer lifecycle for a replay.
     return receipt.result_revision;
   end if;
+  if snapshot->>'status' in ('canceled','incomplete_expired') and change.id is not null then
+    update public.workspace_capacity_package_changes set status='ended' where id=change.id;
+  end if;
+  if applied_change and snapshot->>'status'<>'active' then
+    -- Billing records dunning, but the new package has not been paid for.
+    if entitlement.active is distinct from false then raise exception 'capacity_sandbox_entitlement_unconfirmed'; end if;
+    return receipt.result_revision;
+  end if;
+  if applied_change and entitlement.period_end is distinct from to_timestamp(change.effective_at) then
+    raise exception 'capacity_sandbox_package_change_unconfirmed';
+  end if;
   revision:=public.sync_ai_capacity_entitlement(p_snapshot,p_envelope,coalesce(entitlement.revision,0));
   select * into strict entitlement from public.ai_capacity_workspace_entitlements where workspace_id=target;
-  if revision<>entitlement.revision or entitlement.package_id<>admission.package_id
+  if revision<>entitlement.revision or entitlement.package_id<>expected_package
      or (command->'p_projection'->>'billing_status'='active' and not entitlement.active) then
     raise exception 'capacity_sandbox_entitlement_unconfirmed';
   end if;
@@ -250,6 +415,9 @@ begin
     end if;
     perform public.ai_capacity_grant_credit(target,'included_period',v_grant_key,
       entitlement.package_id,entitlement.billing_period_key,entitlement.period_start,entitlement.period_end,null,budget,'{}'::jsonb);
+  end if;
+  if applied_change then
+    update public.workspace_capacity_package_changes set status='applied' where id=change.id;
   end if;
   return receipt.result_revision;
 end $fn$;
