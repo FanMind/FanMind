@@ -2001,3 +2001,15 @@ merge and actual Staging acceptance remain separate. Aurela appears as
 Owner confirmed this is the intended Aurela persona in the current session.
 Existing prices are retained; new proposed strengths must stay visibly labeled.
 No Production, provider-image activation, new project or public roadmap change.
+
+## Stripe-Kundenportal – vorbereiteter Staging-Zugang, 08.11.2026
+
+Der Rechnungsbereich besitzt einen geschützten Zugang zum bestehenden Stripe
+Customer Portal. Quelle und negative Route-/Providerprüfungen sind implementiert;
+eine echte Portal-Sitzung ist noch nicht auf Staging abgenommen. Zugang nur für
+den authentifizierten Workspace-Owner, mit Testschlüssel, passendem vorhandenen
+Customer und expliziter eingeschränkter Testkonfiguration. Kein Default-Fallback,
+keine Production-/Live-Freigabe, keine Abo-/Stammdaten-/Zahlungsmitteländerung.
+Rechnungshistorie kann Stripe-Zahlungslinks enthalten; der Testmodus bleibt deshalb
+auch unabhängig von den gesperrten Portal-Änderungsfunktionen zwingend.
+Vertrag und offene Voraussetzungen: `docs/operations/STRIPE_CUSTOMER_PORTAL.md`.
