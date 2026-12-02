@@ -393,7 +393,64 @@ export function classifyCreatorTargetSnapshot(snapshot, referenceJson) {
   });
 }
 
-export function formatCreatorTransitionVerification(classification) {
+const providerDimensionGroups = {
+  authUidFunctions: {
+    auth_uid_identity: ["schema", "name", "identity"],
+    auth_uid_owner: ["owner"],
+    auth_uid_body: ["bodySha256", "language", "binary", "sqlBodyPresent"],
+    auth_uid_direct_acl: ["directAcl"],
+    auth_uid_effective_acl: ["effectiveAcl"],
+    auth_uid_configuration: ["config"],
+    auth_uid_metadata: ["kind", "securityDefiner", "leakproof", "strict", "returnsSet", "volatility", "parallel", "cost", "rows", "inputCount", "defaultCount", "returnType", "argTypes", "allArgTypes", "argModes", "argNames", "defaults", "variadicType", "support", "transformTypes"],
+  },
+  roles: {
+    roles_flags: ["superuser", "inherit", "createRole", "createDb", "canLogin", "replication", "bypassRls"],
+    roles_limits: ["connectionLimit", "validUntil"],
+    roles_configuration: ["config"],
+  },
+  memberships: {
+    memberships_admin: ["adminOption"],
+    memberships_inherit: ["inheritOption"],
+    memberships_set: ["setOption"],
+  },
+};
+const providerDimensionNames = new Set([
+  ...Object.values(providerDimensionGroups).flatMap(Object.keys),
+  "roles_inventory", "roles_metadata", "memberships_edges", "memberships_grantors", "memberships_metadata",
+]);
+
+export function describeCreatorProviderDrift(classification, catalog, profile) {
+  if (classification.status !== "DRIFT") return [];
+  const expected = {authUidFunctions: profile.providerContract.authUidFunctions, roles: profile.roles, memberships: profile.memberships};
+  const dimensions = new Set();
+  const keys = (rows, fields) => new Set(rows.map(row => JSON.stringify(fields.map(field => row[field]))));
+  const sameKeys = (left, right) => left.size === right.size && [...left].every(key => right.has(key));
+  const sharedRows = (rows, others, fields) => {
+    const shared = keys(others, fields);
+    return rows.filter(row => shared.has(JSON.stringify(fields.map(field => row[field]))));
+  };
+  for (const [section, groups] of Object.entries(providerDimensionGroups)) {
+    if (classification.sectionStates[section] !== "DRIFT") continue;
+    const initialSize = dimensions.size;
+    const observed = catalog[section], approved = expected[section];
+    const identity = section === "roles" ? ["name"] : section === "memberships" ? ["role", "member", "grantor"] : [];
+    if (section === "roles" && !sameKeys(keys(observed, identity), keys(approved, identity))) dimensions.add("roles_inventory");
+    if (section === "memberships") {
+      const edge = ["role", "member"];
+      if (!sameKeys(keys(observed, edge), keys(approved, edge))) dimensions.add("memberships_edges");
+      if (!sameKeys(keys(sharedRows(observed, approved, edge), identity), keys(sharedRows(approved, observed, edge), identity))) dimensions.add("memberships_grantors");
+    }
+    for (const [code, fields] of Object.entries(groups)) {
+      const select = (rows, other) => sharedRows(rows, other, identity)
+        .map(row => Object.fromEntries([...identity, ...fields].map(field => [field, row[field]])));
+      if (compareCreatorFoundationCatalogs({[section]: select(observed, approved)}, {[section]: select(approved, observed)}).includes(section)) dimensions.add(code);
+    }
+    if (dimensions.size === initialSize) dimensions.add(section === "authUidFunctions" ? "auth_uid_metadata" : `${section}_metadata`);
+  }
+  return [...dimensions].sort();
+}
+
+export function formatCreatorTransitionVerification(classification, providerDimensions) {
   const status = clean(classification?.status);
   const differingSections = classification?.differingSections;
   const sectionStates = classification?.sectionStates;
@@ -416,7 +473,7 @@ export function formatCreatorTransitionVerification(classification) {
         !/^[a-f0-9]{64}$/u.test(differingSectionSha256[key] ?? ""))) {
     fail("diagnostic_invalid");
   }
-  return [
+  const lines = [
     `CREATOR_TARGET_TRANSITION_STATE=${status}`,
     `CREATOR_TARGET_TRANSITION_DIFFERING_SECTIONS=${differingSections.join(",") || "none"}`,
     `CREATOR_TARGET_TRANSITION_SECTION_STATES=${differingSections.map(key => `${key}:${sectionStates[key]}`).join(",") || "none"}`,
@@ -424,7 +481,14 @@ export function formatCreatorTransitionVerification(classification) {
     `CREATOR_TARGET_TRANSITION_BLOCKERS=${blockers.join(",") || "none"}`,
     "CREATOR_TARGET_TRANSITION_APPLY=not_requested",
     "CREATOR_TARGET_TRANSITION_RUNTIME_ACTIVATED=false",
-  ].join("\n");
+  ];
+  if (providerDimensions !== undefined) {
+    if (!Array.isArray(providerDimensions) || providerDimensions.some(value => !providerDimensionNames.has(value)) ||
+        (providerDimensions.length > 0 && status !== "DRIFT") ||
+        [...new Set(providerDimensions)].sort().join(",") !== providerDimensions.join(",")) fail("diagnostic_invalid");
+    lines.push(`CREATOR_TARGET_TRANSITION_PROVIDER_DIMENSIONS=${providerDimensions.join(",") || "none"}`);
+  }
+  return lines.join("\n");
 }
 
 function verifyAdmissionClosedTarget(environment, trusted, variant = "current") {
@@ -449,6 +513,8 @@ function verifyTarget(environment, trusted) {
 
 export async function main(args = process.argv.slice(2), environment = process.env) {
   const mode = args[0] ?? "--check";
+  const includeProviderDimensions = mode === "--verify" && args.length === 2 && args[1] === "--provider-dimensions";
+  if (args.length > 1 && !includeProviderDimensions) fail("mode_invalid");
   const referenceDirectory = clean(environment.FANMIND_CREATOR_TRANSITION_REFERENCE_DIR);
   if (mode === "--check") {
     buildCreatorFoundationTransitionSource();
@@ -484,8 +550,9 @@ export async function main(args = process.argv.slice(2), environment = process.e
   const trusted = buildTrustedCreatorTransitionReference(referenceDirectory);
   const before = verifyTarget(environment, trusted);
   if (mode === "--verify") {
+    const dimensions = includeProviderDimensions ? describeCreatorProviderDrift(before.classification, before.snapshot.catalog, trusted.reference.roleProfile) : undefined;
     return {exitCode: before.classification.status.endsWith("_EXACT") ? 0 : 2,
-      output: formatCreatorTransitionVerification(before.classification)};
+      output: formatCreatorTransitionVerification(before.classification, dimensions)};
   }
   if (before.classification.status === "CURRENT_EXACT") {
     const gated = runPsql(buildCreatorRpcAdmissionCloseSql({current: trusted.current}), environment, "admission_gate_failed");

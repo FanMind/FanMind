@@ -11,10 +11,12 @@ import {
   buildCreatorTargetSafetySql,
   buildTrustedCreatorTransitionReference,
   CREATOR_TARGET_TRANSITION_REFERENCE,
+  describeCreatorProviderDrift,
   evaluateCreatorTargetEnvironment,
   formatCreatorTransitionVerification,
 } from "../scripts/operations/creator-foundation-transition-staging-runner.mjs";
 import * as creatorTransitionRunner from "../scripts/operations/creator-foundation-transition-staging-runner.mjs";
+import {creatorFoundationHostedPg17RoleProfile} from "../scripts/operations/creator-foundation-reconciliation-provider.mjs";
 
 const baseEnvironment = {
   GITHUB_REF: "refs/heads/main",
@@ -167,6 +169,44 @@ test("Creator target verification reports only bounded drift metadata", () => {
     }),
     /CREATOR_TARGET_TRANSITION_ERROR=diagnostic_invalid/u,
   );
+});
+
+test("Creator provider drift quarantines values and distinguishes ACL, role and membership dimensions", () => {
+  const profile = creatorFoundationHostedPg17RoleProfile();
+  const catalog = structuredClone({authUidFunctions: profile.providerContract.authUidFunctions, roles: profile.roles, memberships: profile.memberships});
+  const sections = ["authUidFunctions", "memberships", "roles"];
+  const classification = {
+    status: "DRIFT", differingSections: sections,
+    sectionStates: Object.fromEntries(sections.map(name => [name, "DRIFT"])),
+    differingSectionSha256: Object.fromEntries(sections.map(name => [name, "a".repeat(64)])),
+    blockers: ["catalog_differs_from_pinned_reference"],
+  };
+  const auth = catalog.authUidFunctions[0];
+  auth.directAcl = auth.directAcl.filter(grant => grant.grantee !== "postgres");
+  catalog.roles[0].config = ["private_value=hidden_config"];
+  catalog.roles[0].superuser = true;
+  catalog.roles.push({...catalog.roles[0], name: "secret_additional_role"});
+  catalog.memberships[0].adminOption = true;
+  catalog.memberships[1].inheritOption = true;
+  catalog.memberships[2].setOption = false;
+  catalog.memberships[3].grantor = "secret_grantor";
+  catalog.memberships.push({...catalog.memberships[4], member: "secret_additional_role"});
+
+  const dimensions = describeCreatorProviderDrift(classification, catalog, profile);
+  assert.deepEqual(dimensions, ["auth_uid_direct_acl", "memberships_admin", "memberships_edges", "memberships_grantors", "memberships_inherit", "memberships_set", "roles_configuration", "roles_flags", "roles_inventory"]);
+  const result = formatCreatorTransitionVerification(classification, dimensions);
+  assert.match(result, /CREATOR_TARGET_TRANSITION_PROVIDER_DIMENSIONS=auth_uid_direct_acl,memberships_admin/mu);
+  assert.doesNotMatch(result, /hidden_config|secret_grantor|secret_additional_role|postgres/u);
+  assert.deepEqual(describeCreatorProviderDrift({...classification, status: "INCOMPLETE"}, {}, profile), []);
+  assert.throws(() => formatCreatorTransitionVerification(classification, ["roles_secret_grantor"]), /diagnostic_invalid/u);
+  assert.throws(() => formatCreatorTransitionVerification(classification, ["roles_flags", "roles_flags"]), /diagnostic_invalid/u);
+  assert.throws(() => formatCreatorTransitionVerification({...classification, status: "CURRENT_EXACT"}, ["roles_flags"]), /diagnostic_invalid/u);
+});
+
+test("Creator provider dimensions cannot enter an apply or admission recovery mode", async () => {
+  for (const mode of ["--apply", "--restore-admission", "--verify-closed"]) {
+    await assert.rejects(creatorTransitionRunner.main([mode, "--provider-dimensions"], {}), /mode_invalid/u);
+  }
 });
 
 test("Atomic Creator target SQL rechecks Legacy under lock and Current before commit", () => {
