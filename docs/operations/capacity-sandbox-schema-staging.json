@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "target": "vshyhvgcmrlagvfnvomc",
+  "production": "drqkpdvtbbrrdwmtrodz",
+  "sha256": {
+    ".github/workflows/capacity-sandbox-schema-staging.yml": "24d9ef0d25ddc6705af25c80acb6b79e1d33e90c20995a197217dbb65ebb8df9",
+    "config/certificates/supabase-root-2021-ca.crt": "700723581420dd1ac98fd7e9ac529f0ef210eadcaf87fc868a3ad7d114c2f3b7",
+    "scripts/operations/capacity-sandbox-schema-staging.mjs": "1dfdbec83ca86ce40e09f1e8cff8c8cb41d851a9c94c60159ef169021222cf80",
+    "scripts/operations/monthly-release-control.mjs": "7223d906b93af6ec8717e9aac4e163545318fec51a472a599a8a8aeab6d98ed4",
+    "scripts/operations/monthly-release-sql-verify.mjs": "e2c8185bc23455e8eff96df3bc457bdaf577ad8b9e33fe508ccc613baf355a05",
+    "scripts/operations/production-release-preflight.mjs": "59ba5bb53fe4e03be5ba76ac19aff6fa0b5e68fb7c242f5be553b640426fede7",
+    "scripts/operations/website-chat-retention-staging-runner.mjs": "6c6904690ed071a629181fa78949bc520c46f1eea791331f7168d959b1290f80",
+    "supabase/controlled/20260816210000_workspace_stripe_billing_event_ledger.sql": "2df73a07d9358d1465e900594eceb31123b7b5655e956c45a230386b895137cb",
+    "supabase/controlled/ai_capacity_checkout_contracts.sql": "f5bb83e09443b1b2dcd4034e5288b1f6f5eb45abf53ddbf995641d4d5973e65d",
+    "supabase/controlled/ai_capacity_sandbox_customer_chain.sql": "4ed29a56692607bc5ae766e3e74822e1aedd824436914c773f6637cdcc41d833"
+  }
+}

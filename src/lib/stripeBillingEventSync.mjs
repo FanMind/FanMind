@@ -52,6 +52,7 @@ export async function syncStripeBillingEvent({
   projection,
   referralBillingStatus = null,
   signedEventVerified = false,
+  captureOnly = false,
   environment = process.env,
   fetchImplementation = fetch,
 } = {}) {
@@ -86,7 +87,7 @@ export async function syncStripeBillingEvent({
       },
       body: JSON.stringify(
         buildStripeBillingLedgerRpcBody(prepared.command, {
-          projectionEnabled: isStripeBillingEventLedgerEnabled(environment),
+          projectionEnabled: !captureOnly && isStripeBillingEventLedgerEnabled(environment),
         }),
       ),
       cache: "no-store",

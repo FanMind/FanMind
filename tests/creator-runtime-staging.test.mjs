@@ -138,13 +138,18 @@ test("Creator protected workflow binds deploy, owner workspace, service unit and
     /name: fanmind-creator-foundation-reference-\$\{\{ github\.sha \}\}[\s\S]*retention-days: 90/u,
   );
   const refreshedReferencePin = [
-    "const id = 13079301340;",
-    "fanmind-creator-foundation-reference-96332518aba47b0fac0825b56dfd3eb2ebc6a3d8",
-    "meta.workflow_run?.id !== 41295151183",
-    'meta.workflow_run?.head_sha !== "36b17e16fc2bb7b145fa9aa9a518cd202f8fc362"',
+    "const id = 15326326330;",
+    "fanmind-creator-foundation-reference-a36219bc30479ca4220b33225b89516139c26fed",
+    "meta.workflow_run?.id !== 46301157262",
+    'meta.workflow_run?.head_sha !== "bf91ebdc445acc00d3a3b521826c5fa57903d5ed"',
   ];
-  const refreshedReferenceDigest = "287c0a1e6a0015dbe67353da640503227c7f6be958f8c5d51497a1a9c91b1ac1";
+  const refreshedReferenceDigest = "570be511881b39ea9b4ba8f21a1468f4e8c4c55a424b8409219ffe4f06cc524a";
   const retiredReferencePin = [
+    "13079301340",
+    "96332518aba47b0fac0825b56dfd3eb2ebc6a3d8",
+    "41295151183",
+    "36b17e16fc2bb7b145fa9aa9a518cd202f8fc362",
+    "287c0a1e6a0015dbe67353da640503227c7f6be958f8c5d51497a1a9c91b1ac1",
     "10916053961",
     "fanmind-creator-foundation-reference-b323361cafc3829e470f6da611c7ab7d8c8664f6",
     "36273161074",

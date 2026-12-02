@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isCapacityRegistrationPackage } from "@/lib/capacityRegistrationPolicy.mjs";
+import { prepareCapacitySandboxWorkspace } from "@/lib/capacitySandboxWorkspace";
 import {
   isTrustedFanMindMutationRequest,
   readBoundedJsonRequest,
@@ -72,7 +74,8 @@ export async function POST(request: NextRequest) {
   }
 
   const selection = parseTrustedProvisioningSelection(payload);
-  if (!selection || payload.paymentTermsAccepted !== true) {
+  const capacity = payload.commercialOption === "capacity_v2" && isCapacityRegistrationPackage(payload.planId);
+  if ((!selection && !capacity) || payload.paymentTermsAccepted !== true) {
     return jsonNoStore({ ok: false, code: "payment_terms_required" }, 400);
   }
 
@@ -96,6 +99,13 @@ export async function POST(request: NextRequest) {
   if (!termsSubmission.ready) {
     return jsonNoStore({ ok: false, code: "payment_terms_changed" }, 409);
   }
+
+  if (capacity) {
+    return await prepareCapacitySandboxWorkspace(data.user, payload)
+      ? jsonNoStore({ ok: true }, 200)
+      : jsonNoStore({ ok: false, code: "capacity_sandbox_unavailable" }, 409);
+  }
+  if (!selection) return jsonNoStore({ ok: false, code: "invalid_request" }, 400);
 
   const trustedUser = buildTrustedProvisioningUser(
     data.user,

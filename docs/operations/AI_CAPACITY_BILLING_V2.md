@@ -350,3 +350,49 @@ grant/reversal pipeline. The Live Price/Product tax setup, live/test
 isolation, paid event reconciliation, tax completion, invoice handling,
 and paid/refund/dispute acceptance must be confirmed for that scope before
 changing its existing sandbox boundary.
+
+## Isolated Sandbox customer flow
+
+The source-only flow uses the existing confirmed Auth user, Workspace membership,
+Capacity checkout contract, hosted Stripe test Checkout and canonical Billing
+ledger. An operator-controlled Auth app-metadata marker admits a synthetic user.
+After the user confirms a package and the existing test terms, the server creates
+one pending Workspace. The existing payment and processing controls apply.
+
+On a signed Stripe event, the existing ledger captures evidence before the
+provider snapshot is read. The separate controlled SQL file
+`supabase/controlled/ai_capacity_sandbox_customer_chain.sql` commits the canonical
+Billing receipt, the existing entitlement update and the included-period credit
+together. The scope is bound to the existing isolated Staging project and test
+credentials. The new `FANMIND_STAGING_CAPACITY_CUSTOMER_CHAIN_ENABLED` flag defaults
+to off. Protected controlled SQL installation, flag configuration, test fixture
+admission and provider-backed Sandbox acceptance require their own exact scope.
+A local PostgreSQL result does not attest those runtime steps.
+
+Use the protected [Capacity Sandbox Checkout Schema workflow](../../.github/workflows/capacity-sandbox-schema-staging.yml)
+after the existing base Capacity installation has passed on Staging. Its
+[`capacity-sandbox-schema-staging.json`](capacity-sandbox-schema-staging.json)
+binds both controlled SQL layers and the reused source and verifier inputs.
+Read-only `verify` requires the current Main and Staging release, manifest
+SHA-256 and reviewed Capacity migration-history SHA-256. It can report `ABSENT`,
+`CHECKOUT_ONLY` or `EXACT` against the installed base and canonical Billing ledger.
+Package sales must stay disabled throughout schema verification and install.
+
+A separate Owner authorization for one Staging `apply` must name those same
+identities, the reviewed source PR merged as current Main, and the private
+Staging database/roles and isolated Restore receipt SHA-256. Enter the reviewed
+public GitHub Restore run ID separately as `restore_run_id`. The controller
+matches it to the private receipt before reading that run from GitHub. The existing receipt
+requires at most 24 hours since the backup and 30 days since isolated Restore
+verification. The action validates the successful Restore run and exact required
+source checks. It installs both absent layers together, or adds only the customer
+chain when the existing Checkout contract passes its exact verifier. Any partial
+or drifting state blocks. Body, ACL and trigger verification run before commit.
+Apply can run only on attempt one. After an ambiguous outcome, use read-only
+`verify` before any fresh Owner decision. Keep installed schema for forward repair.
+
+Schema installation creates no synthetic identities, does not admit a Stripe
+Price and does not change application flags or call Stripe. Scope fixture admission,
+Sandbox configuration, payment, invoice and first-use acceptance separately.
+The legacy terms version is a test marker in the admitted synthetic flow.
+Commercial payment consent requires the approved Capacity terms.
