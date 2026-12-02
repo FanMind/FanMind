@@ -4,8 +4,10 @@ The Inbox and fan workbench use the same Instagram link policy as the webhook
 and the existing own-media reconciliation. A post or Reel permalink and the
 selected comment's numeric ID are required. The link opens Instagram for a
 manual reply. Absent or mismatched link evidence leaves the comment readable
-without a reply target. A conversation synopsis uses only the latest comment's
-link. No new permission, endpoint or provider request is needed for this change.
+without a reply target. When both Instagram URLs are present, their post or
+Reel paths must agree and any explicit comment ID must match the selected
+comment. A conversation synopsis uses only the latest comment's link. No new
+permission, endpoint or provider request is needed for this change.
 
 The existing App Review package and its outstanding requirements remain in
 [Meta App Review](META_APP_REVIEW_READINESS_20261114.md). During the next

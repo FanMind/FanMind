@@ -145,9 +145,8 @@ export function extractMetaWebhookEvents(payload: unknown): MetaWebhookEvent[] {
       const commentId =
         stringValue(value?.comment_id) ?? stringValue(value?.id);
       const mediaPermalink = isRecord(value?.media) ? stringValue(value.media.permalink) : null;
-      const permalink = validUrl(
-        stringValue(value?.permalink_url) ?? stringValue(value?.link) ?? mediaPermalink,
-      );
+      const explicitPermalink = stringValue(value?.permalink_url) ?? stringValue(value?.link);
+      const permalink = validUrl(explicitPermalink ?? mediaPermalink);
       const postId =
         stringValue(value?.post_id) ??
         stringValue(value?.media_id) ??
@@ -173,7 +172,7 @@ export function extractMetaWebhookEvents(payload: unknown): MetaWebhookEvent[] {
           postId.split("_")[0] !== entryPageId)) continue;
       if (isInstagram && (field !== "comments" || !entryPageId || !senderId || senderId === entryPageId || !commentId || !postId || !content)) continue;
       const replyTarget = isInstagram
-        ? instagramCommentTarget(mediaPermalink ?? permalink, commentId)
+        ? instagramCommentTarget(explicitPermalink, commentId, mediaPermalink)
         : facebookCommentTarget({ permalink, postId, commentId });
       const isFeedField =
         field === "feed" || field === "comments" || field === "mentions";

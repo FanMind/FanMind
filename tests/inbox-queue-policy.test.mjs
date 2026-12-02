@@ -203,6 +203,16 @@ test("Instagram Inbox and fan workbench use the selected comment and strip unrel
   const expected = "https://www.instagram.com/reel/Own_12/?comment_id=303";
   assert.equal(buildReplyTargetAction(comment).href, expected);
   assert.equal(getMessageSourceContext(comment).contextUrl, expected);
+  const post = "https://www.instagram.com/reel/Own_12/";
+  assert.equal(buildReplyTargetAction({ ...comment, reply_target_url: null, source_url: post }).href, expected);
+  for (const badTarget of [
+    "https://www.instagram.com/reel/Own_12/?comment_id=404",
+    "https://www.instagram.com/reel/Another_12/?comment_id=303",
+  ]) {
+    const conflicting = { ...comment, reply_target_url: badTarget, source_url: post };
+    assert.equal(buildReplyTargetAction(conflicting).href, null);
+    assert.equal(getMessageSourceContext(conflicting).contextUrl, null);
+  }
   for (const badTarget of [
     "https://example.invalid/reel/Own_12/",
     "https://www.instagram.com/reel/Own_12/outside-path",

@@ -412,8 +412,7 @@ export function buildReplyTargetAction(
 }
 
 function getInstagramCommentTarget(source: SourceContextMessage | null | undefined): string | null {
-  return instagramCommentTarget(source?.reply_target_url, source?.external_comment_id) ??
-    instagramCommentTarget(source?.source_url, source?.external_comment_id);
+  return instagramCommentTarget(source?.reply_target_url, source?.external_comment_id, source?.source_url);
 }
 
 function isMessengerSource(sourceType: string): boolean {

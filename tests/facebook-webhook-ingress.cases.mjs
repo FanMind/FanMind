@@ -57,19 +57,25 @@ test('real parser/processor keeps two posts and private messages in distinct sou
 });
 test('Instagram comments keep own post context and an optional bounded comment link', async () => {
   const h = processor();
-  const event = (id, media) => ({ object: 'instagram', entry: [{ id: PAGE, changes: [
-    { field: 'comments', value: { id, media, from: { id: FAN }, text: 'synthetic comment' } },
+  const event = (id, media, permalink_url) => ({ object: 'instagram', entry: [{ id: PAGE, changes: [
+    { field: 'comments', value: { id, media, permalink_url, from: { id: FAN }, text: 'synthetic comment' } },
   ] }] });
   await h.processMetaWebhookPayload(event('1', { id: '10', permalink: 'https://www.instagram.com/p/First_1/?private=remove' }));
   await h.processMetaWebhookPayload(event('2', { id: '20' }));
   await h.processMetaWebhookPayload(event('3', { id: '30', permalink: 'https://example.invalid/p/Outside_3/' }));
+  await h.processMetaWebhookPayload(event('4', { id: '40', permalink: 'https://www.instagram.com/p/Fourth_4/' },
+    'https://www.instagram.com/p/Fourth_4/?comment_id=5'));
+  await h.processMetaWebhookPayload(event('5', { id: '50', permalink: 'https://www.instagram.com/p/Fifth_5/' },
+    'https://www.instagram.com/p/Other/?comment_id=5'));
 
   assert.deepEqual(h.calls.writes.map(write => [write.externalThreadId, write.sourceUrl, write.replyTargetUrl]), [
     [`10:${FAN}`, 'https://www.instagram.com/p/First_1/', 'https://www.instagram.com/p/First_1/?comment_id=1'],
     [`20:${FAN}`, null, null],
     [`30:${FAN}`, null, null],
+    [`40:${FAN}`, null, null],
+    [`50:${FAN}`, null, null],
   ]);
-  assert.deepEqual(h.calls.lookup.map(([platform]) => platform), ['instagram', 'instagram', 'instagram']);
+  assert.ok(h.calls.lookup.every(([platform]) => platform === 'instagram'));
 });
 test('invalid envelopes, cross-Page endpoints, receipts and incomplete identities never touch CRM or page lookup',async()=>{
  const invalid=[{...dm(),object:'user'},dm({recipient:{id:'foreign-page'}}),dm({sender:{id:PAGE}}),dm({message:{text:'missing mid'}}),dm({message:undefined,delivery:{mids:['receipt']}}),{object:'page',entry:[{messaging:dm().entry[0].messaging}]}];
