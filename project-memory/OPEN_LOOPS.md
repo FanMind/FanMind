@@ -113,8 +113,9 @@ This register contains started, partially completed or follow-up work that could
 ## FM-LOOP-006
 - Related: FM-SOC3-001
 - Status: OPEN
-- Updated: 2026-10-31
+- Updated: 2026-12-02
 - Gap: Phase 3 foundations exist but Facebook, Instagram and WhatsApp have not all passed real external E2E acceptance.
+- [Instagram source #1580](https://github.com/FanMind/FanMind/pull/1580) binds manual comment links to the selected comment and supported same-post URL evidence. Verify the original-link action during the already pending protected Instagram ingress acceptance. [Account subscription and automatic delivery remain open](https://github.com/FanMind/FanMind/issues/1480#issuecomment-7355536863).
 - Close when: all three required channels pass tenant/idempotency/auth/revocation/reconnect/no-auto-send acceptance.
 - Next check: do not start until earlier non-Social gates are sufficiently closed per #874.
 
