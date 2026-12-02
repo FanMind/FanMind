@@ -1,3 +1,10 @@
+## RECEIPT-FM-CREATOR-PROVIDER-DRIFT-20261202
+
+- The [approved read-only diagnosis](https://github.com/FanMind/FanMind/actions/runs/46962703900/job/143755064728) on Main `7489d6367b1f4d9da78def9bac13ca4b82c809f6` consumed its one-shot command and returned `DRIFT`. Creator functions and policies match `LEGACY_EXACT`. The provider `authUidFunctions`, `roles` and `memberships` sections returned `DRIFT`.
+- The `authUidFunctions` fingerprint is `c5a39ed1626013089318597beeeeeb54023abddf55baadd63318fc5bea090368`. Removing only the direct `postgres` EXECUTE grant from the pinned Auth UID row and applying the existing canonical section digest reproduced that exact fingerprint. This localizes the individual ACL difference. The function body and the effective browser ACL fields match the pinned row. No approval to change provider grants follows from this comparison.
+- Independent Supabase project metadata reports Hosted GA PostgreSQL release `17.6.1.155`. The [provider release](https://github.com/supabase/postgres/releases/tag/17.6.1.155) points to `b366f345c4fa5c3e1974f7ddedd1d18326120f45`, 93 commits behind the existing [provider source pin](https://github.com/supabase/postgres/commit/ff04e1233f2b545a8223652786d459de46aba816). Their published `roles.out` bytes match. The PostgreSQL 17 fixture diff is limited to unrelated `pg_catalog` index-verifier EXECUTE entries. The published fixtures do not establish which Hosted role or membership fields differ for this project.
+- Source preparation reuses the same privileged read-only query and exact owner command. It adds fixed redacted dimension codes only to the diagnosis output and preserves the existing reference pin, classification and Apply/activation gates. Reconcile any remaining dimensions against independent provider provenance before accepting any new reference. The earlier command remains consumed and any new protected observation requires exact fresh authority.
+
 ## RECEIPT-FM-CREATOR-TARGET-DRIFT-EVIDENCE-20261101
 - Task: FM-CREATOR-001 / creator-target-drift-section-evidence
 - Risk/Status: R3 / SOURCE_VERIFIED; repository worker lock released
