@@ -48,7 +48,7 @@ const ledgerEnv = {
   NEXT_PUBLIC_SUPABASE_URL: 'http://localhost', SUPABASE_SERVICE_ROLE_KEY: 'synthetic-only',
 };
 
-test('Capacity Sandbox provisions, reconciles signed Checkout and grants once through the real PG17 controllers',
+test('Capacity Sandbox provisions, reconciles payment and cancellation, and grants once through the real PG17 controllers',
   { skip: process.env.FANMIND_CAPACITY_PG17_REQUIRED !== 'true' }, async (t) => {
     const container = process.env.FANMIND_CREATOR_PG17_CONTAINER_ID;
     assert.match(container ?? '', /^[a-f0-9]{12,64}$/u);
@@ -86,7 +86,7 @@ test('Capacity Sandbox provisions, reconciles signed Checkout and grants once th
       error => error.stderr.includes('capacity_sandbox_requires_atomic_finish'));
     const currentWorkspace = () => JSON.parse(sql(`select row_to_json(w) from public.workspaces w where id='${w}'`));
     assert.equal(evaluateWorkspaceProcessingEntitlement(currentWorkspace()).allowed,false);
-    const now = Date.now();
+    const now = Date.now() - 20_000;
     const seconds = Math.floor(now / 1000);
     const event = { id:'evt_SandboxCheckout', type:'checkout.session.completed', livemode:false, created:seconds-10,
       data:{object:{id:'cs_test_Sandbox',customer:'cus_Sandbox',subscription:'sub_Sandbox',metadata:{workspace_id:w},client_reference_id:w}} };
@@ -151,5 +151,59 @@ test('Capacity Sandbox provisions, reconciles signed Checkout and grants once th
       data:{object:subscription.latest_invoice}},projection:{billing_status:'active',last_invoice_id:'in_Sandbox'}};
     assert.deepEqual(await processCapacitySandboxBilling(capturedInput,{...adapters,clock:()=>now+1000}),{status:'handled'});
     assert.equal(finishes,3);
+    assert.equal(sql('select granted_eur_microcents from public.ai_capacity_grants'),originalBudget);
+
+    async function deliver(id, type, created, object, projection) {
+      subscription.lastResponse.requestId = `req_${id}`;
+      capturedInput = {...input, event:{id:`evt_${id}`,type,livemode:false,created,data:{object}},projection};
+      return processCapacitySandboxBilling(capturedInput,{...adapters,clock:()=>1000*(created+1)});
+    }
+
+    const price = subscription.items.data[0].price;
+    subscription.items.data[0].price = {...price,id:'price_Sandbox199'};
+    assert.deepEqual(await deliver('SandboxOtherPackage','customer.subscription.updated',seconds,subscription,
+      {billing_status:'active'}),{status:'retry'});
+    assert.equal(currentWorkspace().billing_suspended_reason,'stripe_reconciliation_required');
+    assert.equal(evaluateWorkspaceProcessingEntitlement(currentWorkspace()).allowed,false);
+    assert.equal(sql(`select package_id||':'||active from public.ai_capacity_workspace_entitlements where workspace_id='${w}'`),'capacity_99:false');
+    assert.equal(sql('select granted_eur_microcents from public.ai_capacity_grants'),originalBudget);
+    subscription.items.data[0].price = price;
+
+    const paidInvoice = subscription.latest_invoice;
+    subscription.status = 'past_due';
+    subscription.latest_invoice = {...paidInvoice,id:'in_SandboxRenewal',status:'open',
+      amount_remaining:9900,amount_paid:0,created:seconds,attempt_count:2,
+      status_transitions:{paid_at:null}};
+    assert.deepEqual(await deliver('SandboxFailed','invoice.payment_failed',seconds+1,subscription.latest_invoice,
+      {billing_status:'payment_failed',last_invoice_id:'in_SandboxRenewal'}),{status:'handled'});
+    assert.equal(currentWorkspace().billing_status,'payment_failed');
+    assert.equal(evaluateWorkspaceProcessingEntitlement(currentWorkspace()).reason,'billing_grace');
+    assert.equal(sql(`select active from public.ai_capacity_workspace_entitlements where workspace_id='${w}'`),'f');
+
+    subscription.status = 'active';
+    subscription.latest_invoice = {...subscription.latest_invoice,status:'paid',amount_remaining:0,
+      amount_paid:9900,status_transitions:{paid_at:seconds+2}};
+    assert.deepEqual(await deliver('SandboxRecovered','invoice.paid',seconds+2,subscription.latest_invoice,
+      {billing_status:'active',last_invoice_id:'in_SandboxRenewal'}),{status:'handled'});
+    assert.equal(evaluateWorkspaceProcessingEntitlement(currentWorkspace()).allowed,true);
+    assert.equal(sql(`select active from public.ai_capacity_workspace_entitlements where workspace_id='${w}'`),'t');
+
+    const periodEnd = subscription.items.data[0].current_period_end;
+    subscription.cancel_at_period_end = true;
+    subscription.canceled_at = seconds+3;
+    assert.deepEqual(await deliver('SandboxCancelScheduled','customer.subscription.updated',seconds+3,subscription,
+      {billing_status:'active',subscription_cancel_at_period_end:true}),{status:'handled'});
+    assert.equal(currentWorkspace().subscription_cancel_at_period_end,true);
+    assert.equal(evaluateWorkspaceProcessingEntitlement(currentWorkspace()).allowed,true);
+    assert.equal(evaluateWorkspaceProcessingEntitlement(currentWorkspace(),new Date(periodEnd*1000)).allowed,false);
+
+    subscription.status = 'canceled';
+    subscription.cancel_at_period_end = false;
+    subscription.ended_at = seconds+4;
+    assert.deepEqual(await deliver('SandboxCancelled','customer.subscription.deleted',seconds+4,subscription,
+      {billing_status:'cancelled',workspace_access_mode:'archived_readonly'}),{status:'handled'});
+    assert.equal(currentWorkspace().billing_status,'cancelled');
+    assert.equal(evaluateWorkspaceProcessingEntitlement(currentWorkspace()).reason,'workspace_archived');
+    assert.equal(sql(`select active from public.ai_capacity_workspace_entitlements where workspace_id='${w}'`),'f');
     assert.equal(sql('select granted_eur_microcents from public.ai_capacity_grants'),originalBudget);
 });

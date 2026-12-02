@@ -7,10 +7,15 @@ Billing, Workspace, Entitlement and Capacity components.
 
 The synthetic PostgreSQL 17 case exercises registration-side admission, owner
 membership, canonical Billing receipt, invoice projection, processing
-entitlement, transaction rollback, and same-period grant idempotency. Provider
-reads use a test double. Source evidence does not establish a completed hosted
-Stripe Checkout or authorize deployment, database installation, billing
-configuration or real transactions.
+entitlement, transaction rollback, and same-period grant idempotency. It also
+checks a late payment and its recovery, paid-period access after scheduled
+cancellation, and access and Capacity denial after terminal cancellation.
+The initial admission pins the Stripe Price, so a different Price is captured
+for reconciliation. The billing guard suspends processing and Capacity and
+preserves the prior package and grant.
+Package changes still need an approved effective-time and allowance policy and
+a corresponding protected implementation and acceptance. Provider reads use a
+test double. Hosted Stripe Checkout and protected runtime steps remain open.
 
 Capacity install verification run 46734782570 reported
 `RECONCILIATION_REQUIRED_RUNTIME_OFF`. The protected install requires a private
