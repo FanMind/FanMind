@@ -24,8 +24,12 @@ Dieses Dokument trennt bestätigte öffentliche Fakten von Angaben, die noch dur
 - [ ] etwaiger künftiger Rechtsformzusatz nach einer bestätigten Firmenbucheintragung
 - [x] UID ATU66320126 amtlich über EU-VIES am 08.11.2026 gültig und Brigitte Erika Guggenberger an der Geschäftsanschrift zugeordnet; Veröffentlichung im vorbereiteten Impressum. Dies bestätigt keine Stripe-Identitäts- oder Steuerfreigabe.
 - [ ] etwaige Firmenbuchnummer und Firmenbuchgericht
-- [ ] finale AGB-Fassung für Pilot, Starter Flex und Starter 12 Monate
+- [ ] finale B2B-AGB für die Capacity-Monatspakete und Einordnung bestehender
+      Legacy-Verträge
 - [ ] finale Zahlungs-, Kündigungs- und Referral-Bedingungen
+- [ ] Vertrags- und Zustimmungsversion sowie steuerliche Behandlung von
+      Paketwechseln gemäß der
+      [externen Prüfliste](legal/EXTERNAL_APPROVAL_REGISTER.md#capacity-monatspakete-und-paketwechsel)
 - [x] technische und fachliche AVV-Arbeitsfassung mit Rollen, Gegenstand,
       Dauer, Weisungen, Datenarten, Personengruppen, TOM, Löschung/Rückgabe
       und Unterstützungspflichten vorbereitet

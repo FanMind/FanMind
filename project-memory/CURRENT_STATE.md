@@ -1,3 +1,8 @@
+## Functional package execution — 2026-12-02
+
+- The Owner assigned five functional packages. Customer and Billing covers registration through paid renewal and ongoing service. Creator Workspace covers the connected CRM, ChatAdmin, AI, media and privacy flows. Social covers the existing Meta integrations. Operations and Recovery owns Restore, Backup, CI and release readiness. Pilot Integration ties these packages to the existing finishline and commercial readiness. Use the existing [Execution Policy](EXECUTION_POLICY.md) and [technical pilot issue](https://github.com/FanMind/FanMind/issues/1258).
+- The Owner approved the Capacity package-change rule for the next regular Stripe billing period. It covers technical implementation and authorized Sandbox tests. Retain the independent protected installation, paid activation and legal and tax release gates. See [the decision log](DECISIONS.md#fm-dec-capacity-package-change-20261202).
+
 ## Technical pilot evidence — 2026-12-02
 
 - Main was `a88b783172c28b7197f94f413a7cd0d9a947a44c` after [backup controller PR #1576](https://github.com/FanMind/FanMind/pull/1576). The [Staging version](https://staging.fanmind.ch/api/version) returned `c3746dc9554e428e2229319258b1858266d6b982` after the [authorized rollout](https://github.com/FanMind/FanMind/actions/runs/46732764899). The [Production version](https://fanmind.ch/api/version) returned `bb799466d2c235195fedcb4d80568f9f0bd56969`. Use these as dated observations for the [technical pilot](https://github.com/FanMind/FanMind/issues/1258).
