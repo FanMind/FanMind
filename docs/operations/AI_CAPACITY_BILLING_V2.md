@@ -379,6 +379,15 @@ Price and unbound customer/subscription state. A regular manually assigned
 Checkout contract alone cannot enter this flow. The independent manual Checkout
 path continues to require the general canonical gate.
 
+Before hosted Sandbox acceptance, bind the protected Staging release and exact
+Supabase project to a successful schema readback, durable signed capture proof
+and reviewed Billing unfreeze. Reuse the [Stripe catalog](STAGING_STRIPE_CATALOG_READINESS.md)
+and [webhook readiness](STAGING_STRIPE_WEBHOOK_READINESS.md) checks, with the
+same Staging test account and matching runtime Prices, signing secret and tax
+configuration. Fixture admission and feature configuration remain separately
+authorized, using explicit confirmed synthetic Auth identities and the server-owned
+marker. Readiness checks do not authorize any setup or provider writes.
+
 Use the protected [Capacity Sandbox Checkout Schema workflow](../../.github/workflows/capacity-sandbox-schema-staging.yml)
 after the existing base Capacity installation has passed on Staging. Its
 [`capacity-sandbox-schema-staging.json`](capacity-sandbox-schema-staging.json)

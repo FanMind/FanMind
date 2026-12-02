@@ -36,7 +36,6 @@ import {
 import { evaluateStripeTaxConfiguration } from "@/lib/stripeTaxPolicy.mjs";
 import {
   capacityCheckoutSandboxEnabled,
-  capacitySandboxCustomerChainEnabled,
   readCapacityCheckoutPlan,
   type CapacityCheckoutPlan,
 } from "@/lib/stripeCapacityCheckout";
@@ -234,8 +233,7 @@ export async function resolveWorkspaceCheckoutPlan(
 ): Promise<CheckoutPlan | null> {
   if (workspace.owner_user_id !== userId) return null;
   const synthetic = workspace.test_access_flags?.capacity_checkout_synthetic === true;
-  if (synthetic && !capacitySandboxCustomerChainEnabled()) return null;
-  const decision = await readCapacityCheckoutPlan(workspace.id, userId);
+  const decision = await readCapacityCheckoutPlan(workspace.id, userId, synthetic);
   if (decision.kind === "capacity") return decision.plan;
   if (decision.kind === "blocked" || synthetic) return null;
   return resolveCheckoutPlan(workspace.plan_id, workspace.commercial_option);
@@ -280,8 +278,9 @@ export async function createStripeCheckoutSession(input: {
     let plan = input.plan;
     let idempotencyKey: string | undefined;
     if (plan.billingContract === "capacity_v2") {
-      const decision = await readCapacityCheckoutPlan(input.workspaceId, input.userId);
+      const decision = await readCapacityCheckoutPlan(input.workspaceId, input.userId, plan.syntheticChain === true);
       if (decision.kind !== "capacity" || decision.plan.planId !== plan.planId ||
+        decision.plan.syntheticChain !== plan.syntheticChain ||
         decision.plan.priceIds[0] !== plan.priceIds[0] ||
         !(await hasCurrentWorkspacePaymentTermsEvidence(input.workspaceId, input.userId))) {
         return { error: "Die Paketzuordnung ist nicht mehr gültig." };

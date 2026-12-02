@@ -9,6 +9,7 @@ import { getSupabaseApiKeyHeaders, getSupabaseRestUrl } from "@/lib/supabase/con
 
 export type CapacityCheckoutPlan = {
   billingContract: "capacity_v2";
+  syntheticChain?: true;
   planId: "capacity_99" | "capacity_199" | "capacity_312";
   commercialOption: "capacity_v2";
   mode: "subscription";
@@ -32,8 +33,7 @@ function capacitySandboxTargetConfigured() {
 }
 
 export function capacityCheckoutSandboxEnabled() {
-  return capacitySandboxTargetConfigured() &&
-    (isStripeBillingEventLedgerEnabled() || capacitySandboxCustomerChainEnabled());
+  return capacitySandboxTargetConfigured() && isStripeBillingEventLedgerEnabled();
 }
 
 export function capacitySandboxCustomerChainEnabled() {
@@ -55,15 +55,17 @@ async function readCheckoutEvidence(key: string, rpc: string, values: object): P
   return response.json();
 }
 
-export async function readCapacityCheckoutPlan(workspaceId: string, userId: string): Promise<Decision> {
-  if (!capacityCheckoutSandboxEnabled()) return { kind: "legacy" };
+export async function readCapacityCheckoutPlan(workspaceId: string, userId: string, syntheticChain = false): Promise<Decision> {
+  if (syntheticChain ? !capacitySandboxCustomerChainEnabled() : !capacityCheckoutSandboxEnabled()) {
+    return { kind: syntheticChain ? "blocked" : "legacy" };
+  }
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   if (!key) return { kind: "blocked" };
 
   try {
     const rows = await readCheckoutEvidence(key,"read_ai_capacity_checkout_contract",{p_workspace_id:workspaceId,p_owner_user_id:userId});
     if (!Array.isArray(rows) || rows.length > 1) return { kind: "blocked" };
-    if (rows.length === 0) return { kind: "legacy" };
+    if (rows.length === 0) return { kind: syntheticChain ? "blocked" : "legacy" };
 
     const row = rows[0];
     const packageId: unknown = row?.package_id;
@@ -77,7 +79,7 @@ export async function readCapacityCheckoutPlan(workspaceId: string, userId: stri
       return { kind: "blocked" };
     }
 
-    if (capacitySandboxCustomerChainEnabled()) {
+    if (syntheticChain) {
       // The generic contract verifies the request Owner. This second check
       // proves the same Workspace is admitted to the synthetic finish path.
       const evidence = await readCheckoutEvidence(key,"read_capacity_sandbox_billing_context",{
@@ -97,6 +99,7 @@ export async function readCapacityCheckoutPlan(workspaceId: string, userId: stri
 
     return { kind: "capacity", plan: {
       billingContract: "capacity_v2",
+      ...(syntheticChain ? { syntheticChain: true as const } : {}),
       planId: packageId,
       commercialOption: "capacity_v2",
       mode: "subscription",
