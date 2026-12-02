@@ -1,7 +1,8 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { canManageCapacityPackageChanges, changeCapacityPackage } from "@/lib/capacityPackageManagement";
+import { canManageCapacityPackageChanges, changeCapacityCancellation, changeCapacityPackage } from "@/lib/capacityPackageManagement";
+import { canPrepareCapacitySandboxWorkspace } from "@/lib/capacitySandboxWorkspace";
 import { getSupabaseServerUser } from "@/lib/supabase/server";
 
 export async function submitCapacityPackageChange(formData: FormData) {
@@ -18,4 +19,25 @@ export async function submitCapacityPackageChange(formData: FormData) {
     result = "unavailable";
   }
   redirect(`/settings/package?capacity_change=${result}`);
+}
+
+async function setSandboxCancellation(desired: boolean) {
+  const { data } = await getSupabaseServerUser();
+  if (!data.user) redirect("/login");
+  if (!canPrepareCapacitySandboxWorkspace(data.user)) redirect("/settings/package?capacity_cancel=unavailable");
+  let result: string;
+  try {
+    result=await changeCapacityCancellation(data.user,desired);
+  } catch {
+    result="unavailable";
+  }
+  redirect(`/settings/package?capacity_cancel=${result}`);
+}
+
+export async function requestCapacitySandboxCancellation() {
+  await setSandboxCancellation(true);
+}
+
+export async function revokeCapacitySandboxCancellation() {
+  await setSandboxCancellation(false);
 }

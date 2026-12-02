@@ -22,7 +22,7 @@ import type { FanMindBrightness } from "@/lib/userPreferences";
 import { AccountTabs, SETTINGS_ACCOUNT_TABS, type SettingsAccountPage } from "./AccountTabs";
 export type { SettingsAccountPage } from "./AccountTabs";
 import { SettingsPreferenceForm } from "./SettingsPreferenceForm";
-import { submitCapacityPackageChange } from "./package/actions";
+import { requestCapacitySandboxCancellation, revokeCapacitySandboxCancellation, submitCapacityPackageChange } from "./package/actions";
 import dashboardStyles from "../dashboard/dashboard.module.css";
 import profileStyles from "./profile/profile.module.css";
 import { isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
@@ -516,6 +516,7 @@ export function PackageSettingsSection({
   cancelSaved,
   capacityManagement,
   capacityChangeResult,
+  capacityCancellationResult,
 }: {
   workspace: WorkspaceDashboardRow;
   cancelAction: () => Promise<void>;
@@ -524,10 +525,13 @@ export function PackageSettingsSection({
   cancelSaved?: string | null;
   capacityManagement?: CapacityPackageManagement | null;
   capacityChangeResult?: string | null;
+  capacityCancellationResult?: string | null;
 }) {
   const packageCards = capacityManagement ? [] : getPackageCards(workspace).filter(card => card.badge === "Aktuell");
   const cancellation = resolveSubscriptionCancellation(workspace);
-  const hasCancellation = Boolean(workspace.subscription_cancel_requested_at);
+  const hasCancellation = capacityManagement?.cancellationPending ?? Boolean(workspace.subscription_cancel_requested_at);
+  const cancellationInProgress = capacityManagement && capacityManagement.cancellationIntent !== null;
+  const withdrawingCancellation = cancellationInProgress ? capacityManagement.cancellationIntent === false : hasCancellation;
 
   return (
     <section aria-labelledby="package-profile-title">
@@ -544,6 +548,11 @@ export function PackageSettingsSection({
         </div>
         {cancelError ? <p className={dashboardStyles.error}>{cancelError}</p> : null}
         {cancelSaved ? <p className={profileStyles.successNotice}>{cancelSaved}</p> : null}
+        {capacityManagement && capacityCancellationResult === "unavailable" ? <p role="alert" className={dashboardStyles.error}>Die Abo-Änderung konnte nicht bestätigt werden. Prüfe den Status, bevor du es erneut versuchst.</p> : null}
+        {capacityManagement && capacityCancellationResult === "scheduled" ? <p role="status">Stripe hat die Kündigung zum Periodenende bestätigt.</p> : null}
+        {capacityManagement && capacityCancellationResult === "continued" ? <p role="status">Stripe hat die Fortsetzung des Abos bestätigt.</p> : null}
+        {capacityManagement?.pending || capacityCancellationResult === "withdraw_required" ? <p role="status">Nimm den vorgemerkten Paketwechsel zurück, bevor du die Kündigung änderst.</p> : null}
+        {cancellationInProgress ? <p role="status">Der Abrechnungsstatus wird abgeglichen. Bis dahin kannst du denselben Auftrag erneut prüfen.</p> : null}
         <dl className={profileStyles.subscriptionGrid}>
           <div><dt>Aktuelles Paket</dt><dd>{capacityRegistrationPackages("de").find(plan=>plan.id===capacityManagement?.currentPackage)?.name ?? cancellation.currentPackage}</dd></div>
           <div><dt>Vertragsstatus</dt><dd>{hasCancellation ? "Kündigung vorgemerkt" : getBillingStatusLabel(workspace.billing_status)}</dd></div>
@@ -553,15 +562,15 @@ export function PackageSettingsSection({
           <div><dt>Wirksames Vertragsende</dt><dd>{formatDate(workspace.subscription_effective_end_at ?? cancellation.effectiveEndAt)}</dd></div>
         </dl>
         <p className={profileStyles.headerCopy}>Account und Login bleiben erhalten. Keine sofortige Abschaltung während bezahlter oder gebundener Zeiträume; nach Vertragsende wird der Workspace in einen Archiv-/Lesemodus versetzt.</p>
-        {hasCancellation ? (
-          <form action={revokeCancelAction} className={profileStyles.actionRow}>
-            <button type="submit" className={profileStyles.packageButton}>Kündigung zurücknehmen</button>
+        {withdrawingCancellation ? (
+          <form action={capacityManagement ? revokeCapacitySandboxCancellation : revokeCancelAction} className={profileStyles.actionRow}>
+            <button type="submit" className={profileStyles.packageButton} disabled={capacityManagement ? !capacityManagement.canCancel : undefined}>Kündigung zurücknehmen</button>
           </form>
         ) : (
           <details className={profileStyles.cancelBox}>
             <summary>Zum Vertragsende kündigen</summary>
             <p>Bestätigung: FanMind kündigt dieses Abo zum wirksamen Vertragsende {formatDate(cancellation.effectiveEndAt)}. Der Account wird nicht gelöscht; DSGVO-Löschung ist ein separater Prozess.</p>
-            <form action={cancelAction}><button type="submit" className={profileStyles.dangerButton} disabled={!cancellation.canSelfService}>Zum Vertragsende kündigen</button></form>
+            <form action={capacityManagement ? requestCapacitySandboxCancellation : cancelAction}><button type="submit" className={profileStyles.dangerButton} disabled={!(capacityManagement?.canCancel ?? cancellation.canSelfService)}>Zum Vertragsende kündigen</button></form>
           </details>
         )}
       </div>

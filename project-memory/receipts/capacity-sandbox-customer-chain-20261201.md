@@ -31,6 +31,12 @@ dunning, payment recovery, one included grant despite duplicate deliveries, and
 unchanged purchased credit. Protected Staging install, authorized hosted renewal
 and actual SaaS access remain open. See [renewal operations](../../docs/operations/AI_CAPACITY_BILLING_V2.md#package-changes-at-the-next-renewal).
 
+The follow-up also provides Capacity Sandbox period-end cancellation and
+continuation through the existing Abo area. It requires explicit withdrawal of
+any pending package change. The isolated provider and PG17 tests cover response
+loss, repeat requests, canonical cancellation and continuation confirmation,
+unrelated schedules, and terminal cancellation. [Cancellation evidence scope](../../docs/operations/AI_CAPACITY_BILLING_V2.md#sandbox-cancellation-and-continuation)
+
 Capacity install verification run 46734782570 reported
 `RECONCILIATION_REQUIRED_RUNTIME_OFF`. The protected install requires a private
 Staging DB and role receipt within 24 hours and a conforming isolated database

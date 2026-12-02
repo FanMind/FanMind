@@ -7,6 +7,7 @@ export type CapacityPackageChangeContext = {
   currentPackage: string;
   currentPrice: string;
   cancellationPending: boolean;
+  cancellationIntent: { id: string; desired: boolean; startsAt: number; effectiveAt: number } | null;
   previousScheduleId: string | null;
   previousRequestId: string | null;
   change: {
@@ -32,3 +33,4 @@ type Input = {
 
 export function scheduleCapacityPackageChange(input: Input): Promise<'scheduled'>;
 export function withdrawCapacityPackageChange(input: Input): Promise<'withdrawn'>;
+export function setCapacityCancellation(input: Omit<Input,'persist'> & { desired: boolean }): Promise<void>;

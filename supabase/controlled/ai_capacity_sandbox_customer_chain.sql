@@ -126,6 +126,20 @@ create unique index capacity_package_change_pending on public.workspace_capacity
 create unique index capacity_package_change_applied on public.workspace_capacity_package_changes(workspace_id,effective_at desc)
   where status='applied';
 
+-- Serialize the two provider commands against pending package changes. This
+-- record coordinates retries; the signed Billing receipt owns Workspace state.
+create table public.workspace_capacity_cancellation_requests (
+  workspace_id uuid primary key references public.workspace_capacity_checkout_contracts(workspace_id) on delete cascade,
+  id uuid not null default gen_random_uuid(),
+  desired boolean not null,
+  period_start bigint not null,
+  effective_at bigint not null,
+  reconciled_at timestamptz,
+  check (period_start > 0 and effective_at > period_start)
+);
+alter table public.workspace_capacity_cancellation_requests enable row level security;
+revoke all on public.workspace_capacity_cancellation_requests from public, anon, authenticated, service_role;
+
 create function public.capacity_sandbox_package_change(
   p_workspace uuid,p_user uuid,p_action text,p_price text,p_request uuid,p_schedule text
 ) returns jsonb language plpgsql security definer set search_path = '' as $fn$
@@ -135,6 +149,8 @@ declare
   entitlement public.ai_capacity_workspace_entitlements%rowtype;
   change public.workspace_capacity_package_changes%rowtype;
   previous public.workspace_capacity_package_changes%rowtype;
+  cancellation public.workspace_capacity_cancellation_requests%rowtype;
+  desired_cancellation boolean;
   current_price text;
   target_package text;
   current_package text;
@@ -169,8 +185,33 @@ begin
     where workspace_id=p_workspace and status='applied' order by effective_at desc limit 1;
   current_price:=coalesce(previous.to_price_id,initial.price_id);
   select package_id into strict current_package from fanmind_capacity_private.package_prices where price_id=current_price and active;
+  select * into cancellation from public.workspace_capacity_cancellation_requests where workspace_id=p_workspace and reconciled_at is null for update;
 
-  if p_action='begin' then
+  if p_action in ('cancel_request','cancel_revoke') then
+    if change.id is not null then raise exception 'capacity_package_change_withdraw_required'; end if;
+    desired_cancellation:=p_action='cancel_request';
+    select * into strict entitlement from public.ai_capacity_workspace_entitlements where workspace_id=p_workspace;
+    started:=extract(epoch from entitlement.period_start)::bigint;
+    boundary:=extract(epoch from entitlement.period_end)::bigint;
+    if w.billing_status is distinct from 'active' or w.workspace_access_mode is distinct from 'active'
+      or w.billing_suspended_at is not null or entitlement.package_id<>current_package
+      or w.billing_current_period_end_at is distinct from entitlement.period_end
+      or entitlement.period_start>clock_timestamp() or entitlement.period_end<=clock_timestamp()+interval '2 minutes'
+      or (w.subscription_effective_end_at is not null and w.subscription_effective_end_at is distinct from entitlement.period_end) then
+      raise exception 'capacity_sandbox_cancellation_denied';
+    end if;
+    if cancellation.id is not null then
+      if cancellation.desired is distinct from desired_cancellation or cancellation.effective_at<>boundary
+        or cancellation.period_start<>started then raise exception 'capacity_sandbox_cancellation_pending'; end if;
+    elsif w.subscription_cancel_at_period_end is distinct from desired_cancellation then
+      insert into public.workspace_capacity_cancellation_requests(workspace_id,desired,period_start,effective_at)
+        values(p_workspace,desired_cancellation,started,boundary)
+        on conflict (workspace_id) do update set id=excluded.id,desired=excluded.desired,
+          period_start=excluded.period_start,effective_at=excluded.effective_at,reconciled_at=null
+        returning * into cancellation;
+    end if;
+  elsif p_action='begin' then
+    if cancellation.id is not null then raise exception 'capacity_sandbox_cancellation_pending'; end if;
     if change.id is not null and (change.to_price_id is distinct from p_price or change.status='withdrawing'
       or change.effective_at<=extract(epoch from clock_timestamp())) then
       raise exception 'capacity_package_change_pending';
@@ -216,6 +257,8 @@ begin
   return jsonb_build_object('customerId',w.stripe_customer_id,'subscriptionId',w.stripe_subscription_id,
     'workspaceId',w.id,'currentPackage',current_package,'currentPrice',current_price,'cancellationPending',w.subscription_cancel_at_period_end,
     'previousScheduleId',previous.stripe_schedule_id,'previousRequestId',previous.id,
+    'cancellationIntent',case when cancellation.id is not null then jsonb_build_object('id',cancellation.id,
+      'desired',cancellation.desired,'startsAt',cancellation.period_start,'effectiveAt',cancellation.effective_at) else null end,
     'change',case when change.id is not null and change.status <> 'withdrawn' then jsonb_build_object(
       'id',change.id,'fromPrice',change.from_price_id,'toPrice',change.to_price_id,'status',change.status,
       'startsAt',change.period_start,'effectiveAt',change.effective_at,'scheduleId',change.stripe_schedule_id,
@@ -387,6 +430,12 @@ begin
     -- the writer again against a possibly newer lifecycle for a replay.
     return receipt.result_revision;
   end if;
+  update public.workspace_capacity_cancellation_requests c set reconciled_at=statement_timestamp()
+    where c.workspace_id=target and c.reconciled_at is null and (
+      snapshot->>'status' in ('canceled','incomplete_expired')
+      or c.effective_at<(snapshot->'items'->0->>'end')::bigint
+      or (c.effective_at=(snapshot->'items'->0->>'end')::bigint and c.desired=(snapshot->>'cancelAtPeriodEnd')::boolean
+        and (snapshot->>'cancelAt' is null or (c.desired and (snapshot->>'cancelAt')::bigint=c.effective_at))));
   if snapshot->>'status' in ('canceled','incomplete_expired') and change.id is not null then
     update public.workspace_capacity_package_changes set status='ended' where id=change.id;
   end if;

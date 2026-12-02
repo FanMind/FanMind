@@ -73,9 +73,11 @@ test("Package change action checks Sandbox admission and confirmation before saf
     require(name) {
       if (name === "next/navigation") return { redirect: path => { throw Error(path); } };
       if (name === "@/lib/supabase/server") return { getSupabaseServerUser: async () => ({ data: { user: actor } }) };
+      if (name === "@/lib/capacitySandboxWorkspace") return { canPrepareCapacitySandboxWorkspace: user => admitted && user === actor };
       if (name === "@/lib/capacityPackageManagement") return {
         canManageCapacityPackageChanges: user => admitted && user === actor,
         changeCapacityPackage: async (...args) => { submissions.push(args); return "scheduled"; },
+        changeCapacityCancellation: async (...args) => { submissions.push(args); return args[1] ? "scheduled" : "continued"; },
       };
       throw Error(name);
     },
@@ -85,6 +87,7 @@ test("Package change action checks Sandbox admission and confirmation before saf
   form.set("capacityPackage","capacity_199");
   form.set("confirmChange","on");
   await assert.rejects(exports.submitCapacityPackageChange(form),/unavailable/u);
+  await assert.rejects(exports.requestCapacitySandboxCancellation(),/capacity_cancel=unavailable/u);
   assert.deepEqual(submissions,[]);
   admitted = true;
   form.delete("confirmChange");
@@ -92,7 +95,9 @@ test("Package change action checks Sandbox admission and confirmation before saf
   assert.deepEqual(submissions,[]);
   form.set("confirmChange","on");
   await assert.rejects(exports.submitCapacityPackageChange(form),/capacity_change=scheduled/u);
-  assert.deepEqual(submissions,[[actor,"capacity_199",false]]);
+  await assert.rejects(exports.requestCapacitySandboxCancellation(),/capacity_cancel=scheduled/u);
+  await assert.rejects(exports.revokeCapacitySandboxCancellation(),/capacity_cancel=continued/u);
+  assert.deepEqual(submissions,[[actor,"capacity_199",false],[actor,true],[actor,false]]);
 });
 
 const readyStripeConfig = {

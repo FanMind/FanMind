@@ -4,12 +4,15 @@ const scheduleId = value => typeof value === 'string' && /^sub_sched_[A-Za-z0-9_
 const noValues = value => value == null || (Array.isArray(value) && value.length === 0);
 const selfTax = value => !value || (value.type === 'self' && !value.account);
 
-function exactSubscription(subscription, target, change) {
+function exactSubscription(subscription, target, change, allowCancellation = false) {
   const [item] = subscription?.items?.data ?? [];
   if (subscription?.object !== 'subscription' || subscription.livemode !== false ||
     subscription.id !== target.subscriptionId || id(subscription.customer) !== target.customerId ||
     subscription.metadata?.workspace_id !== target.workspaceId || subscription.status !== 'active' ||
-    subscription.cancel_at_period_end !== false || subscription.cancel_at !== null || subscription.pending_update ||
+    typeof subscription.cancel_at_period_end !== 'boolean' ||
+    (!allowCancellation && (subscription.cancel_at_period_end || subscription.cancel_at !== null)) ||
+    (allowCancellation && subscription.cancel_at !== null &&
+      (!subscription.cancel_at_period_end || subscription.cancel_at !== change.effectiveAt)) || subscription.pending_update ||
     subscription.pause_collection || subscription.collection_method !== 'charge_automatically' ||
     subscription.currency !== 'eur' || subscription.items?.has_more !== false || subscription.items.data.length !== 1 ||
     item.quantity !== 1 || id(item.price) !== change.fromPrice || item.price?.livemode !== false ||
@@ -76,6 +79,17 @@ function scheduleUpdate(schedule, change, subscription) {
   };
 }
 
+async function releaseAppliedSchedule(stripe, target, change, allowed) {
+  const previous = exactSchedule(await stripe.subscriptionSchedules.retrieve(target.previousScheduleId),target,target.previousScheduleId);
+  const last = previous.phases.at(-1);
+  if (previous.status!=='active' || previous.end_behavior!=='release' ||
+    previous.metadata?.fanmind_capacity_change!==target.previousRequestId || !phaseHasPrice(last,change.fromPrice) ||
+    last.start_date!==change.startsAt || last.end_date!==change.effectiveAt ||
+    previous.current_phase?.start_date!==last.start_date || previous.current_phase.end_date!==last.end_date || !allowed()) deny();
+  await stripe.subscriptionSchedules.release(previous.id,{preserve_cancel_date:true},
+    {idempotencyKey:`fanmind:capacity-change:${change.id}:detach-prior`});
+}
+
 // Every provider mutation uses an idempotency key derived from the durable DB
 // intent. The create retry retrieves the same Stripe response when a first
 // response was lost. After the bounded retry window defer to reconciliation.
@@ -94,14 +108,7 @@ export async function scheduleCapacityPackageChange({ stripe, target, persist, a
   } else {
     if (!allowed()) deny();
     if (sub.schedule && id(sub.schedule)===target.previousScheduleId) {
-      const previous = exactSchedule(await stripe.subscriptionSchedules.retrieve(target.previousScheduleId),target,target.previousScheduleId);
-      const last = previous.phases.at(-1);
-      if (previous.status!=='active' || previous.end_behavior!=='release' ||
-        previous.metadata?.fanmind_capacity_change!==target.previousRequestId || !phaseHasPrice(last,change.fromPrice) ||
-        last.start_date!==change.startsAt || last.end_date!==change.effectiveAt ||
-        previous.current_phase?.start_date!==last.start_date || previous.current_phase.end_date!==last.end_date || !allowed()) deny();
-      await stripe.subscriptionSchedules.release(previous.id,{preserve_cancel_date:true},
-        {idempotencyKey:`fanmind:capacity-change:${change.id}:detach-prior`});
+      await releaseAppliedSchedule(stripe,target,change,allowed);
       sub = exactSubscription(await stripe.subscriptions.retrieve(target.subscriptionId),target,change);
     }
     // A provider idempotency replay may return the schedule already attached
@@ -138,4 +145,29 @@ export async function withdrawCapacityPackageChange({ stripe, target, persist, a
     !Number.isSafeInteger(schedule.released_at) || schedule.released_at>=change.effectiveAt) deny();
   await persist('withdrawn',change.id,schedule.id);
   return 'withdrawn';
+}
+
+export async function setCapacityCancellation({ stripe, target, desired, allowed, clock = Date.now }) {
+  const intent=target.cancellationIntent;
+  if (target.change || !allowed()) deny();
+  if (!intent && target.cancellationPending===desired) return;
+  const canWrite = () => allowed() && Math.floor(clock()/1000)+120<intent.effectiveAt;
+  if (!intent || intent.desired!==desired || !canWrite()) deny();
+  const change={...intent,fromPrice:target.currentPrice};
+  const read = async () => exactSubscription(await stripe.subscriptions.retrieve(target.subscriptionId),target,change,true);
+  let subscription=await read();
+  if (subscription.cancel_at_period_end===desired) return;
+  if (subscription.schedule) {
+    if (id(subscription.schedule)!==target.previousScheduleId) deny();
+    await releaseAppliedSchedule(stripe,target,change,canWrite);
+    subscription=await read();
+    if (subscription.schedule) deny();
+  }
+  if (subscription.cancel_at_period_end!==desired) {
+    if (!canWrite()) deny();
+    await stripe.subscriptions.update(target.subscriptionId,{cancel_at_period_end:desired,proration_behavior:'none'},
+      {idempotencyKey:`fanmind:capacity-cancellation:${intent.id}`});
+    subscription=await read();
+  }
+  if (subscription.schedule || subscription.cancel_at_period_end!==desired || (!desired&&subscription.cancel_at!==null)) deny();
 }

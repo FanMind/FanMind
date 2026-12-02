@@ -109,7 +109,8 @@ const definedFunctions = names => `SELECT count(*) FROM pg_proc WHERE pronamespa
 const triggers = `SELECT * FROM pg_trigger WHERE NOT tgisinternal AND tgrelid='public.workspaces'::regclass AND tgname='${triggerName}'`;
 const checkoutAbsent = `to_regclass('public.workspace_capacity_checkout_contracts') IS NULL AND (${definedFunctions(['read_ai_capacity_checkout_contract'])})=0`;
 const changesRelation = `to_regclass('public.workspace_capacity_package_changes')`;
-const chainAbsent = `(${definedFunctions(rpc.map(([name]) => name))})=0 AND NOT EXISTS(${triggers}) AND ${changesRelation} IS NULL`;
+const cancellationsRelation = `to_regclass('public.workspace_capacity_cancellation_requests')`;
+const chainAbsent = `(${definedFunctions(rpc.map(([name]) => name))})=0 AND NOT EXISTS(${triggers}) AND ${changesRelation} IS NULL AND ${cancellationsRelation} IS NULL`;
 
 function exactChangesRelation() {
   const columns = [
@@ -134,7 +135,22 @@ function exactChangesRelation() {
     'CREATE UNIQUE INDEX workspace_capacity_package_changes_pkey ON public.workspace_capacity_package_changes USING btree (id)',
     'CREATE UNIQUE INDEX workspace_capacity_package_changes_stripe_schedule_id_key ON public.workspace_capacity_package_changes USING btree (stripe_schedule_id)',
   ].sort();
-  return `EXISTS(SELECT FROM pg_class c WHERE c.oid=${changesRelation} AND c.relkind='r' AND c.relowner=to_regrole('postgres')
+  return exactPrivateRelation(changesRelation,columns,constraints,indexes);
+}
+
+function exactCancellationsRelation() {
+  return exactPrivateRelation(cancellationsRelation,[
+    ['workspace_id','uuid',true,null],['id','uuid',true,'gen_random_uuid()'],['desired','boolean',true,null],
+    ['period_start','bigint',true,null],['effective_at','bigint',true,null],['reconciled_at','timestamp with time zone',false,null],
+  ],[
+    'CHECK (((period_start > 0) AND (effective_at > period_start)))',
+    'FOREIGN KEY (workspace_id) REFERENCES workspace_capacity_checkout_contracts(workspace_id) ON DELETE CASCADE',
+    'PRIMARY KEY (workspace_id)',
+  ],['CREATE UNIQUE INDEX workspace_capacity_cancellation_requests_pkey ON public.workspace_capacity_cancellation_requests USING btree (workspace_id)']);
+}
+
+function exactPrivateRelation(relation,columns,constraints,indexes) {
+  return `EXISTS(SELECT FROM pg_class c WHERE c.oid=${relation} AND c.relkind='r' AND c.relowner=to_regrole('postgres')
     AND c.relrowsecurity AND NOT c.relforcerowsecurity AND c.relpersistence='p' AND NOT c.relispartition AND c.reloptions IS NULL
     AND NOT EXISTS(SELECT FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a WHERE a.grantee<>c.relowner)
     AND NOT EXISTS(SELECT FROM pg_policy WHERE polrelid=c.oid)
@@ -161,7 +177,7 @@ export function sandboxSchemaQueries(marker) {
   if (hash(JSON.stringify(reference.catalogue)) !== reference.catalogue_sha256) fail();
   const [checkoutProof] = monthlySqlQueries('checkout_contract');
   const checkoutExact = statement(checkoutProof.query);
-  const exact = `(${checkoutExact}) AND ${exactChangesRelation()} AND (${definedFunctions(rpc.map(([name]) => name))})=${rpc.length}
+  const exact = `(${checkoutExact}) AND ${exactChangesRelation()} AND ${exactCancellationsRelation()} AND (${definedFunctions(rpc.map(([name]) => name))})=${rpc.length}
     AND ${chainExactSql(chain)} AND EXISTS(SELECT FROM (${triggers}) t
       WHERE t.tgenabled='O' AND pg_get_triggerdef(t.oid,true)=${literal(triggerShape)})`;
   const state = `SELECT CASE WHEN ${exact} THEN 'EXACT' WHEN ${chainAbsent} AND (${checkoutExact}) THEN 'CHECKOUT_ONLY'

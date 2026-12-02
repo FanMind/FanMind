@@ -425,8 +425,7 @@ hours and before cutover. Withdrawal uses the same bound schedule and release
 key. If the provider state is
 indeterminate outside that interval, reconcile the existing schedule rather than
 submitting a replacement. A pending cancellation or unresolved schedule blocks a
-conflicting package action. Sandbox customers without an applicable self-service
-cancellation route may still need the existing approved operator path.
+conflicting package action.
 
 Signed lifecycle events are captured by the existing Billing ledger. At the
 exact new period boundary, Stripe readback must confirm the pending schedule and
@@ -447,3 +446,22 @@ new manifest under the same protected controller. A target that already has an
 earlier checkout-chain revision requires its own controlled schema reconciliation
 before enablement. The isolated native tests use synthetic observations. Hosted
 Stripe, browser and release-target acceptance have their own approval and evidence.
+
+## Sandbox cancellation and continuation
+
+The existing Abo management area resolves a Capacity Sandbox Owner using the
+private Checkout contract. It allows cancellation at the end of the current
+paid period and withdrawal of the cancellation before that period ends. A
+pending package change must first be explicitly withdrawn. The same Workspace
+lock reserves a single cancellation or continuation intent and blocks conflicting
+package actions until signed Stripe evidence has been reconciled. A failed
+provider response is recoverable by checking the same Subscription and retrying
+the same pending intent if necessary.
+
+The action changes only `cancel_at_period_end` on the bound test Subscription,
+with proration disabled. A previously applied FanMind schedule can be detached
+only after reading back its ownership, final active phase and absence of future
+phases. Detached schedules preserve the cancellation date and unrelated schedules
+block. Terminal cancellation and dunning continue through the existing canonical
+Billing webhook. This path does not reopen ended subscriptions or issue a refund,
+new payment, or new Capacity grant. Protected hosted verification remains open.

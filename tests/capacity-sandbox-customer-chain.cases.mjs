@@ -7,7 +7,7 @@ import { syncStripeBillingEvent } from '../src/lib/stripeBillingEventSync.mjs';
 import { evaluateWorkspaceProcessingEntitlement } from '../src/lib/workspaceProcessingPolicy.mjs';
 import { markerSql, reconcileSql } from '../scripts/operations/ai-capacity-install-contract.mjs';
 import { assertSandboxSchemaRequest, sandboxSchemaPackage, sandboxSchemaQueries } from '../scripts/operations/capacity-sandbox-schema-staging.mjs';
-import { scheduleCapacityPackageChange, withdrawCapacityPackageChange } from '../src/lib/capacityPackageChange.mjs';
+import { scheduleCapacityPackageChange, setCapacityCancellation, withdrawCapacityPackageChange } from '../src/lib/capacityPackageChange.mjs';
 
 const owner = '11111111-1111-4111-8111-111111111111';
 const confirmedUser = '22222222-2222-4222-8222-222222222222';
@@ -166,6 +166,68 @@ test('Sandbox schedules next-period price, recovers ambiguous requests, and rele
   assert.deepEqual(actions,['bind','schedule','withdrawn']);
 });
 
+test('Capacity cancellation and continuation mutate only the verified Stripe test period and replay a lost response', async () => {
+  const now=100000;
+  const target={workspaceId:owner,subscriptionId:'sub_Synthetic',customerId:'cus_Synthetic',currentPrice:'price_Sandbox99',
+    cancellationPending:false,cancellationIntent:{id:confirmedUser,desired:true,startsAt:95000,effectiveAt:105000},change:{},
+    previousScheduleId:'sub_sched_Applied',previousRequestId:owner};
+  const subscription={object:'subscription',livemode:false,id:target.subscriptionId,customer:target.customerId,
+    metadata:{workspace_id:owner},status:'active',cancel_at_period_end:false,cancel_at:null,collection_method:'charge_automatically',
+    automatic_tax:{enabled:true,liability:null},currency:'eur',schedule:'sub_sched_Foreign',items:{has_more:false,data:[
+      {quantity:1,price:{id:target.currentPrice,livemode:false},current_period_start:95000,current_period_end:105000},
+    ]}};
+  const applied={object:'subscription_schedule',livemode:false,id:target.previousScheduleId,customer:target.customerId,
+    subscription:target.subscriptionId,end_behavior:'release',status:'active',metadata:{fanmind_capacity_change:owner},
+    current_phase:{start_date:95000,end_date:105000},phases:[{start_date:95000,end_date:105000,items:[{price:target.currentPrice,quantity:1}]}]};
+  let allowed=true;
+  let reads=0;
+  let loseUpdate=true;
+  const writes=[];
+  const stripe={subscriptions:{retrieve:async()=>{reads++;return structuredClone(subscription);},update:async(id,params,options)=>{
+    assert.equal(id,target.subscriptionId);
+    assert.deepEqual(params,{cancel_at_period_end:target.cancellationIntent.desired,proration_behavior:'none'});
+    assert.equal(options.idempotencyKey,`fanmind:capacity-cancellation:${target.cancellationIntent.id}`);
+    writes.push(params.cancel_at_period_end?'cancel':'continue');
+    subscription.cancel_at_period_end=params.cancel_at_period_end;
+    subscription.cancel_at=params.cancel_at_period_end?105000:null;
+    if(loseUpdate){loseUpdate=false;throw Error('response_lost');}
+  }},subscriptionSchedules:{
+    retrieve:async id=>{assert.equal(id,applied.id);return structuredClone(applied);},
+    release:async(id,params)=>{
+      assert.equal(id,applied.id);
+      assert.deepEqual(params,{preserve_cancel_date:true});
+      writes.push('release_previous');subscription.schedule=null;
+    },
+  }};
+  const input={stripe,target,desired:true,allowed:()=>allowed,clock:()=>now*1000};
+  await assert.rejects(setCapacityCancellation(input),/unavailable/u);
+  assert.equal(reads,0);
+  target.change=null;
+  await assert.rejects(setCapacityCancellation(input),/unavailable/u);
+  assert.deepEqual(writes,[]);
+  subscription.schedule=applied.id;
+  applied.phases.push({start_date:105000,end_date:106000,items:[{price:'price_Foreign',quantity:1}]});
+  await assert.rejects(setCapacityCancellation(input),/unavailable/u);
+  assert.deepEqual(writes,[]);
+  applied.phases.pop();
+  await assert.rejects(setCapacityCancellation(input),/response_lost/u);
+  await setCapacityCancellation(input);
+  assert.deepEqual(writes,['release_previous','cancel']);
+  target.cancellationIntent={...target.cancellationIntent,desired:false,id:owner};
+  allowed=false;
+  await assert.rejects(setCapacityCancellation({...input,desired:false}),/unavailable/u);
+  allowed=true;
+  await setCapacityCancellation({...input,desired:false});
+  await setCapacityCancellation({...input,desired:false});
+  assert.deepEqual(writes,['release_previous','cancel','continue']);
+  subscription.status='canceled';
+  await assert.rejects(setCapacityCancellation({...input,desired:false}),/unavailable/u);
+  subscription.status='active';
+  subscription.livemode=true;
+  await assert.rejects(setCapacityCancellation({...input,desired:false}),/unavailable/u);
+  assert.deepEqual(writes,['release_previous','cancel','continue']);
+});
+
 test('Capacity Sandbox provisions, reconciles payment and cancellation, and grants once through the real PG17 controllers',
   { skip: process.env.FANMIND_CAPACITY_PG17_REQUIRED !== 'true' }, async (t) => {
     const container = process.env.FANMIND_CREATOR_PG17_CONTAINER_ID;
@@ -208,7 +270,7 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     sql(`DROP TRIGGER guard_capacity_sandbox_billing ON public.workspaces;
       DROP FUNCTION public.guard_capacity_sandbox_billing(),public.prepare_capacity_sandbox_workspace(uuid,text,text,text,text),
         public.read_capacity_sandbox_billing_context(uuid,text,text,jsonb),public.capacity_sandbox_package_change(uuid,uuid,text,text,uuid,text);
-      DROP TABLE public.workspace_capacity_package_changes;`);
+      DROP TABLE public.workspace_capacity_package_changes,public.workspace_capacity_cancellation_requests;`);
     assert.equal(state(),'CHECKOUT_ONLY');
     sql(schema.apply('CHECKOUT_ONLY'));
     assert.equal(state(),'EXACT');
@@ -352,9 +414,16 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     changeRpc(owner,'bind',null,pending.id,'sub_sched_Synthetic');
     assert.throws(()=>changeRpc(owner,'bind',null,pending.id,'sub_sched_Unrelated'));
     assert.equal(changeRpc(owner,'schedule',null,pending.id,'sub_sched_Synthetic').change.status,'scheduled');
+    assert.throws(()=>changeRpc(owner,'cancel_request'),/capacity_package_change_withdraw_required/u);
     assert.equal(changeRpc(owner,'withdraw',null,pending.id).change.status,'withdrawing');
     assert.equal(changeRpc(owner,'withdrawn',null,pending.id,'sub_sched_Synthetic').change,null);
     assert.equal(sql('select granted_eur_microcents from public.ai_capacity_grants'),originalBudget);
+
+    const cancellation=changeRpc(owner,'cancel_request').cancellationIntent;
+    assert.equal(cancellation.desired,true);
+    assert.equal(changeRpc(owner,'cancel_request').cancellationIntent.id,cancellation.id);
+    assert.throws(()=>changeRpc(owner,'cancel_revoke'),/capacity_sandbox_cancellation_pending/u);
+    assert.throws(()=>changeRpc(owner,'begin','price_Sandbox199'),/capacity_sandbox_cancellation_pending/u);
 
     const periodEnd = subscription.items.data[0].current_period_end;
     subscription.cancel_at_period_end = true;
@@ -362,13 +431,24 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     assert.deepEqual(await deliver('SandboxCancelScheduled','customer.subscription.updated',seconds+3,subscription,
       {billing_status:'active',subscription_cancel_at_period_end:true}),{status:'handled'});
     assert.equal(currentWorkspace().subscription_cancel_at_period_end,true);
+    assert.equal(changeRpc(owner,'status').cancellationIntent,null);
     assert.equal(evaluateWorkspaceProcessingEntitlement(currentWorkspace()).allowed,true);
     assert.equal(evaluateWorkspaceProcessingEntitlement(currentWorkspace(),new Date(periodEnd*1000)).allowed,false);
 
+    const continuation=changeRpc(owner,'cancel_revoke').cancellationIntent;
+    assert.equal(continuation.desired,false);
+    assert.notEqual(continuation.id,cancellation.id);
+    subscription.cancel_at_period_end=false;
+    subscription.canceled_at=null;
+    assert.deepEqual(await deliver('SandboxContinued','customer.subscription.updated',seconds+4,subscription,
+      {billing_status:'active',subscription_cancel_at_period_end:false}),{status:'handled'});
+    assert.equal(changeRpc(owner,'status').cancellationIntent,null);
+    assert.equal(currentWorkspace().subscription_cancel_at_period_end,false);
+
     subscription.status = 'canceled';
     subscription.cancel_at_period_end = false;
-    subscription.ended_at = seconds+4;
-    assert.deepEqual(await deliver('SandboxCancelled','customer.subscription.deleted',seconds+4,subscription,
+    subscription.ended_at = seconds+5;
+    assert.deepEqual(await deliver('SandboxCancelled','customer.subscription.deleted',seconds+5,subscription,
       {billing_status:'cancelled',workspace_access_mode:'archived_readonly'}),{status:'handled'});
     assert.equal(currentWorkspace().billing_status,'cancelled');
     assert.equal(evaluateWorkspaceProcessingEntitlement(currentWorkspace()).reason,'workspace_archived');

@@ -1,7 +1,7 @@
 import "server-only";
 
 import { canPrepareCapacitySandboxWorkspace, capacitySandboxRpc } from "@/lib/capacitySandboxWorkspace";
-import { scheduleCapacityPackageChange, withdrawCapacityPackageChange, type CapacityPackageChangeContext } from "@/lib/capacityPackageChange.mjs";
+import { scheduleCapacityPackageChange, setCapacityCancellation, withdrawCapacityPackageChange, type CapacityPackageChangeContext } from "@/lib/capacityPackageChange.mjs";
 import { hasCurrentWorkspacePaymentTermsEvidence } from "@/lib/paymentTermsServerEvidence";
 import { consumeSharedRateLimit } from "@/lib/sharedRateLimit";
 import { isStripeBillingWriteFrozen } from "@/lib/stripeBillingWriteFreeze.mjs";
@@ -32,24 +32,44 @@ async function changeRpc({ user, workspace }: OwnerContext, action: string, pric
 export type CapacityPackageManagement = {
   currentPackage: string;
   cancellationPending: boolean;
+  cancellationIntent: boolean | null;
+  canCancel: boolean;
   canRequest: boolean;
   pending: { packageId: string; effectiveAt: number; status: string } | null;
 };
 
 export async function readCapacityPackageManagement(owner: { user: SupabaseServerUser; workspace: WorkspaceDashboardRow }): Promise<CapacityPackageManagement | null> {
-  if (!canManageCapacityPackageChanges(owner.user) || owner.workspace.owner_user_id !== owner.user.id ||
+  if (!canPrepareCapacitySandboxWorkspace(owner.user) || owner.workspace.owner_user_id !== owner.user.id ||
     owner.workspace.test_access_flags?.capacity_checkout_synthetic !== true) return null;
   try {
     const context = await changeRpc(owner, "status");
     return {
       currentPackage: context.currentPackage,
       cancellationPending: context.cancellationPending,
-      canRequest: !isStripeBillingWriteFrozen() && !context.cancellationPending && owner.workspace.billing_status === "active",
+      cancellationIntent: context.cancellationIntent?.desired ?? null,
+      canCancel: !isStripeBillingWriteFrozen() && !context.change && owner.workspace.billing_status === "active",
+      canRequest: canManageCapacityPackageChanges(owner.user) && !isStripeBillingWriteFrozen() &&
+        !context.cancellationPending && !context.cancellationIntent && owner.workspace.billing_status === "active",
       pending: context.change ? { packageId: context.change.toPackage, effectiveAt: context.change.effectiveAt, status: context.change.status } : null,
     };
   } catch {
     return null;
   }
+}
+
+export async function changeCapacityCancellation(user: SupabaseServerUser, desired: boolean) {
+  const allowed = () => canPrepareCapacitySandboxWorkspace(user) && !isStripeBillingWriteFrozen();
+  if (!allowed()) throw Error("capacity_cancellation_unavailable");
+  const current = await changeRpc({user},"status");
+  if (current.change) return "withdraw_required";
+  const stripe = getStripeClient();
+  if (!stripe) throw Error("capacity_cancellation_unavailable");
+  const limit = await consumeSharedRateLimit({ scope:"stripe_capacity_cancellation",subject:current.workspaceId,maxRequests:6,windowMs:60000 });
+  if (!limit.allowed || !allowed()) throw Error("capacity_cancellation_unavailable");
+  const owner = {user,workspace:{id:current.workspaceId,stripe_customer_id:current.customerId,stripe_subscription_id:current.subscriptionId}};
+  const target = await changeRpc(owner,desired ? "cancel_request" : "cancel_revoke");
+  await setCapacityCancellation({stripe,target,desired,allowed});
+  return desired ? "scheduled" : "continued";
 }
 
 export async function changeCapacityPackage(user: SupabaseServerUser, selection: FormDataEntryValue | null, withdraw: boolean) {
