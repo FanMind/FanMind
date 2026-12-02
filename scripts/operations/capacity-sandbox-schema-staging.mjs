@@ -159,13 +159,15 @@ export function assertSandboxSchemaRequest(e, packageSha) {
     e.PGPORT !== '5432' || e.PGDATABASE !== 'postgres' || e.PGUSER !== `postgres.${target}` ||
     e.PGSSLMODE !== 'verify-full' || realpathSync(e.PGSSLROOTCERT ?? '') !== resolve(ca)) fail();
   const apply = e.CAPACITY_ACTION === 'apply';
-  if ((apply && e.GITHUB_RUN_ATTEMPT !== '1') || e.FANMIND_ENABLE_NON_PRODUCTION_WRITES !== String(apply) ||
+  if ((apply && (e.GITHUB_RUN_ATTEMPT !== '1' || !/^[1-9][0-9]{0,15}$/u.test(e.REVIEWED_RESTORE_RUN_ID ?? '') ||
+    !Number.isSafeInteger(Number(e.REVIEWED_RESTORE_RUN_ID)))) || e.FANMIND_ENABLE_NON_PRODUCTION_WRITES !== String(apply) ||
     e.FANMIND_NON_PRODUCTION_WRITE_ACK !== (apply ? 'I_UNDERSTAND_NON_PRODUCTION_ONLY' : '')) fail();
 }
 
 async function assertSandboxApplySource(e) {
   if (!/^[1-9][0-9]*$/u.test(e.INSTALL_SOURCE_PR ?? '') || !e.GITHUB_TOKEN) fail();
   const backup = backupReceipt(e);
+  if (String(backup.restore_run_id) !== e.REVIEWED_RESTORE_RUN_ID) fail();
   const get = async path => {
     const response = await fetch(`https://api.github.com/repos/${repository}/${path}`, {
       headers: { Authorization: `Bearer ${e.GITHUB_TOKEN}`, Accept: 'application/vnd.github+json' },
@@ -176,7 +178,7 @@ async function assertSandboxApplySource(e) {
   };
   const [branch, run, pr, checks, restore] = await Promise.all([
     get('branches/main'), get(`actions/runs/${e.GITHUB_RUN_ID}`), get(`pulls/${e.INSTALL_SOURCE_PR}`),
-    readCompleteCheckRuns(get, e.GITHUB_SHA), get(`actions/runs/${backup.restore_run_id}`),
+    readCompleteCheckRuns(get, e.GITHUB_SHA), get(`actions/runs/${e.REVIEWED_RESTORE_RUN_ID}`),
   ]);
   if (branch.protected !== true || branch.commit?.sha !== e.GITHUB_SHA || run.id !== Number(e.GITHUB_RUN_ID) ||
     run.head_sha !== e.GITHUB_SHA || run.event !== 'workflow_dispatch' || run.path !== workflow || run.run_attempt !== 1 ||
@@ -184,7 +186,8 @@ async function assertSandboxApplySource(e) {
     pr.merge_commit_sha !== e.GITHUB_SHA || !pr.merged_at || pr.base?.ref !== 'main' || pr.head?.repo?.full_name !== repository ||
     !completeChecks(checks, REQUIRED_MAIN_CHECKS, run.check_suite_id) ||
     !completeChecks(await readCompleteCheckRuns(get, pr.head.sha), REQUIRED_PR_CHECKS) ||
-    restore.repository?.full_name !== repository || restore.path !== '.github/workflows/restore-drill-database.yml' ||
+    restore.id !== Number(e.REVIEWED_RESTORE_RUN_ID) || restore.repository?.full_name !== repository ||
+    restore.path !== '.github/workflows/restore-drill-database.yml' ||
     restore.status !== 'completed' || restore.conclusion !== 'success' || !Number.isFinite(Date.parse(restore.updated_at)) ||
     Date.parse(restore.updated_at) < Date.parse(backup.restore_verified_at) - 60000) fail();
 }
