@@ -24,6 +24,10 @@ Die vorgesehenen Pakete liegen bei 99 / 199 / 312 € netto pro Monat mit 0 € 
 
 Für Bestandskunden gelten die vereinbarten Vertragsbedingungen. Bei Neugeschäft erläutern wir Laufzeit und Kündigung anhand der für die Buchung freigegebenen Vertragsfassung.
 
+## „Können wir das Paket wechseln?“
+
+Für die neuen Monatspakete sind Upgrades und Downgrades zur nächsten regulären Abrechnungsperiode vorgesehen. Bis dahin gilt das bereits bezahlte Paket. Die Buchung und Vertragsbedingungen für den Paketwechsel werden nach der technischen Abnahme und der Rechts- und Steuerfreigabe bestätigt.
+
 ## „Was passiert mit unseren Daten?“
 
 Zugriffe sind workspace-bezogen und serverseitig geschützt. Secrets bleiben serverseitig. Demo-Workspaces enthalten keine echten Kundendaten. Konkrete Datenschutz-, Aufbewahrungs- und AVV-Fragen werden anhand der freigegebenen Unterlagen beantwortet; pauschale Garantien werden nicht gegeben.

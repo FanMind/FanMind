@@ -264,3 +264,16 @@ The existing read-only monthly SQL workflow can verify the pinned Capacity check
 Monthly release evidence distinguishes full Support and media exercises from their UI-only, schema, probe and recovery modes. Check the successful application and cleanup steps from the exact workflow attempt. The Support test keeps its original failure code through cleanup and reuses the actor's validated erase snapshot. Its recovery mode checks the failed workflow, fixture ownership, exact synthetic turns and sequence before using the existing authenticated erase route. It cannot create conversations or provide a functional acceptance result.
 
 The draft uses the admission allowlist for source-only evidence, including the existing browser test directories and exact library test suffix. Runtime source, SQL and package manifests still require explicit evidence.
+
+## FM-DEC-FUNCTIONAL-PACKAGES-20261202
+- Date: 2026-12-02
+- Status: ACCEPTED
+- Source: Owner assignment for the five FanMind functional packages.
+- Decision: run Customer and Billing, Creator Workspace, Social, Operations and Recovery, and Pilot Integration as outcome-based assignments. Assign a single accountable executor for each package. Reuse existing work and evidence, continue independent steps around blockers, and retain the established authorization and target controls. The existing Execution Policy governs this work.
+
+## FM-DEC-CAPACITY-PACKAGE-CHANGE-20261202
+- Date: 2026-12-02
+- Status: ACCEPTED
+- Source: Owner approval of the FanMind package-change rule.
+- Decision: upgrades and downgrades take effect in the next regular Stripe billing period. The current paid package remains effective until that boundary. The agreed 99, 199 and 312 EUR net packages are billed at their full price on renewal, with no proration or setup fee. Included credit expires with its period and the next paid period grants its new included budget once. Purchased credit retains its original terms, and in-flight reservations settle against their original allocations. Payment failure keeps the new package unavailable until payment is confirmed.
+- Scope: repository implementation and authorized Sandbox tests. External contract approval, protected installation, paid Production activation and real charges retain their separate requirements.
