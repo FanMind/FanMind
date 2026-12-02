@@ -9,8 +9,11 @@ import { getStripeConfigStatus } from "@/lib/stripeBilling";
 import { isTemporaryDemoUser } from "@/lib/demoMode";
 
 export function canPrepareCapacitySandboxWorkspace(user: SupabaseServerUser) {
+  const metadata = "app_metadata" in user ? user.app_metadata : undefined;
   return capacitySandboxCustomerChainEnabled() &&
-    user.app_metadata?.capacity_checkout_synthetic === true && !isTemporaryDemoUser(user);
+    typeof metadata === "object" && metadata !== null &&
+    "capacity_checkout_synthetic" in metadata && metadata.capacity_checkout_synthetic === true &&
+    !isTemporaryDemoUser(user);
 }
 
 export async function capacitySandboxRpc(name: string, values: object): Promise<unknown> {

@@ -41,8 +41,26 @@ function compile(path, suffix = "") {
 
 const compiledTrusted = compile("src/lib/trustedWorkspaceProvisioning.ts");
 const compiledRoute = compile("src/app/api/register/workspace/route.ts");
+const compiledCapacityWorkspace = compile("src/lib/capacitySandboxWorkspace.ts");
 // Expose the actual private action only in the test VM; production exports stay unchanged.
 const compiledPage = compile("src/app/workspace/setup/page.tsx", "\nexport { provisionWorkspace, prepareCapacityWorkspace };\n");
+
+test("Capacity admission reads only a strict marker in server-owned Auth metadata", () => {
+  const exports = {};
+  runInNewContext(compiledCapacityWorkspace, {
+    exports,
+    require(name) {
+      if (name === "@/lib/stripeCapacityCheckout") return { capacitySandboxCustomerChainEnabled: () => true };
+      if (name === "@/lib/demoMode") return { isTemporaryDemoUser: () => false };
+      return {};
+    },
+  });
+  const user = { id: "synthetic-owner", user_metadata: { capacity_checkout_synthetic: true } };
+  for (const app_metadata of [undefined, null, true, "true", {}, { capacity_checkout_synthetic: "true" }]) {
+    assert.equal(exports.canPrepareCapacitySandboxWorkspace({ ...user, app_metadata }), false);
+  }
+  assert.equal(exports.canPrepareCapacitySandboxWorkspace({ ...user, app_metadata: { capacity_checkout_synthetic: true } }), true);
+});
 
 const readyStripeConfig = {
   hasSecretKey: true,
