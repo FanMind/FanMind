@@ -5,12 +5,14 @@ import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';
 import {normalizeChatAdminSalesPlaybook} from '../../src/lib/chatAdminSalesPlaybook.mjs';
+import {isChatAdminStorageObjectAbsent} from '../../src/lib/chatAdminStorageAbsence.mjs';
 import {privatePassfileSnapshot} from './website-chat-retention-staging-runner.mjs';
 import {storageGuardStateSql} from './chat-admin-media-storage-control.mjs';
-import {MEDIA_ACCEPTANCE_MODEL,MEDIA_ACCEPTANCE_ORIGIN as APP,MEDIA_ACCEPTANCE_REF,mediaAcceptanceBinding,assertMediaWriteApproval,assertMediaFixture,ownsMediaResource,originalState,mediaRequestAllowed,block,digest,mediaOwnerMappingSql,assertMediaStoragePresent,singleMediaUpload,mediaExerciseWithCleanup} from './chat-admin-media-acceptance-policy.mjs';
+import {MEDIA_ACCEPTANCE_MODEL,MEDIA_ACCEPTANCE_ORIGIN as APP,MEDIA_ACCEPTANCE_REF,MEDIA_ACCEPTANCE_VIDEO_SHA256,MEDIA_DELETION_MODE,mediaDeletionStorageUrl,mediaAcceptanceBinding,assertMediaWriteApproval,assertMediaFixture,ownsMediaResource,originalState,mediaRequestAllowed,block,digest,mediaOwnerMappingSql,assertMediaStoragePresent,singleMediaUpload,mediaExerciseWithCleanup} from './chat-admin-media-acceptance-policy.mjs';
 const sources=['scripts/operations/chat-admin-media-acceptance.mjs','scripts/operations/chat-admin-media-acceptance-policy.mjs','.github/workflows/chat-admin-manual-flow-staging.yml','src/lib/stagingOperatorIdentity.mjs'];
-const sourceHash=()=>createHash('sha256').update(Buffer.concat(sources.map(f=>readFileSync(f)))).digest('hex');
-const fixtureHashes={png:'9422141015adb7dd3fd44443c1bc03f25d7755f6b3f0049f4fa076f20c8da08f',mp4:'68cc1c8984f7388ecd79a54ff7c94869ae305ff9f41158b455a7f12b909287f2'};
+const deletionSources=['.github/workflows/chat-admin-media-deletion-staging.yml','src/lib/chatAdminStorageAbsence.mjs'];
+const sourceHash=b=>createHash('sha256').update(Buffer.concat([...sources,...(b.mode===MEDIA_DELETION_MODE?deletionSources:[])].map(f=>readFileSync(f)))).digest('hex');
+const fixtureHashes={png:'9422141015adb7dd3fd44443c1bc03f25d7755f6b3f0049f4fa076f20c8da08f',mp4:MEDIA_ACCEPTANCE_VIDEO_SHA256};
 function fixture(ext){const bytes=readFileSync(`tests/fixtures/chat-admin-media/neutral.${ext}`);if(createHash('sha256').update(bytes).digest('hex')!==fixtureHashes[ext])block('fixture_hash');return bytes;}
 function receiptPath(e){if(!isAbsolute(e.RUNNER_TEMP??''))block('receipt_path');return join(e.RUNNER_TEMP,'fanmind-chatadmin-media-recovery.json');}
 export function saveMediaRecovery(e,value){const p=receiptPath(e),tmp=`${p}.tmp`;writeFileSync(tmp,JSON.stringify(value),{mode:0o600,flag:'wx'});renameSync(tmp,p);}
@@ -19,7 +21,8 @@ export function loadMediaRecovery(e,b){
  let fd;let r;
  try{fd=openSync(p,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);const stat=fstatSync(fd);if(!stat.isFile()||stat.nlink!==1||(stat.mode&0o777)!==0o600||stat.uid!==process.getuid()||stat.size>16384)block('receipt_file');r=JSON.parse(readFileSync(fd,'utf8'));}
  catch(error){if(error?.code==='ENOENT')block('receipt_missing');if(error?.code==='ELOOP')block('receipt_file');throw error;}finally{if(fd!==undefined)closeSync(fd);}
- if(!r||digest(r.binding)!==digest(b)||r.source!==sourceHash()||!Array.isArray(r.offerIds)||r.offerIds.length>5||new Set(r.offerIds).size!==r.offerIds.length||r.offerIds.some(id=>!/^media_[a-f0-9]{32}$/u.test(id))||!Array.isArray(r.assetIds)||r.assetIds.length>2||r.assetIds.some(id=>!/^[a-f0-9-]{36}$/u.test(id))||!Array.isArray(r.folderIds)||r.folderIds.length!==3||new Set(r.folderIds).size!==3||r.folderIds.some(id=>!/^[a-f0-9-]{36}$/u.test(id))||!/^[a-f0-9]{64}$/u.test(r.baseline??'')||!/^\d+:[a-f0-9]{32}$/u.test(r.storage??''))block('receipt_binding');return r;
+ const deletionOnly=b.mode===MEDIA_DELETION_MODE,folderCount=deletionOnly?0:3;
+ if(!r||digest(r.binding)!==digest(b)||r.source!==sourceHash(b)||!Array.isArray(r.offerIds)||r.offerIds.length>(deletionOnly?0:5)||new Set(r.offerIds).size!==r.offerIds.length||r.offerIds.some(id=>!/^media_[a-f0-9]{32}$/u.test(id))||!Array.isArray(r.assetIds)||r.assetIds.length>(deletionOnly?1:2)||r.assetIds.some(id=>!/^[a-f0-9-]{36}$/u.test(id))||!Array.isArray(r.folderIds)||r.folderIds.length!==folderCount||new Set(r.folderIds).size!==folderCount||r.folderIds.some(id=>!/^[a-f0-9-]{36}$/u.test(id))||!/^[a-f0-9]{64}$/u.test(r.baseline??'')||!/^\d+:[a-f0-9]{32}$/u.test(r.storage??''))block('receipt_binding');return r;
 }
 
 function database(e,b){
@@ -30,7 +33,7 @@ function database(e,b){
  return {query,close:()=>rmSync(frozen.directory,{force:true,recursive:true}),
   preflight(){if(query(storageGuardStateSql())!=='ready')block('guard_not_ready');
    if(query(mediaOwnerMappingSql(b))!=='1')block('synthetic_owner_model_mapping');
-   if(query(`SELECT count(*) FROM public.workspaces w JOIN auth.users u ON u.id=w.owner_user_id WHERE w.id='${b.ids.SECOND_WORKSPACE_ID}' AND u.id='${b.ids.FOREIGN_OWNER_ID}' AND w.test_access_flags->>'staging_synthetic_fixture'='true' AND u.raw_user_meta_data->>'fanmind_staging_fixture_version'='1'`)!=='1')block('secondary_fixture_mapping');},
+   if(b.mode!==MEDIA_DELETION_MODE&&query(`SELECT count(*) FROM public.workspaces w JOIN auth.users u ON u.id=w.owner_user_id WHERE w.id='${b.ids.SECOND_WORKSPACE_ID}' AND u.id='${b.ids.FOREIGN_OWNER_ID}' AND w.test_access_flags->>'staging_synthetic_fixture'='true' AND u.raw_user_meta_data->>'fanmind_staging_fixture_version'='1'`)!=='1')block('secondary_fixture_mapping');},
   storage(){return query(`SELECT count(*)::text||':'||md5(coalesce(string_agg(name||':'||coalesce(owner_id,''),',' ORDER BY name),'')) FROM storage.objects WHERE bucket_id='chat-character-media' AND name LIKE '${w}/${c}/%'`);},
   present(asset){assertMediaStoragePresent(query,b,asset);}
  };
@@ -44,10 +47,15 @@ async function session(browser,e,b,secondary=false){
  try{for(const suffix of ['EMAIL','PASSWORD'])if(typeof e[`${prefix}_${suffix}`]!=='string'||!e[`${prefix}_${suffix}`]||/[\r\n]/u.test(e[`${prefix}_${suffix}`]))block('credentials_missing');
  await page.goto('/login');await page.getByRole('textbox',{name:'E-Mail',exact:true}).fill(e[`${prefix}_EMAIL`]);await page.locator('input[name="password"]').fill(e[`${prefix}_PASSWORD`]);
  const pending=page.waitForResponse(r=>new URL(r.url()).origin===`https://${MEDIA_ACCEPTANCE_REF}.supabase.co`&&new URL(r.url()).pathname==='/auth/v1/token',{timeout:30000});await page.getByRole('button',{name:/Einloggen/u}).click();const response=await pending;if(response.status()!==200)block('login');auth=await response.json();auth.apikey=response.request().headers().apikey;if(auth.user?.id!==b.ids[secondary?'FOREIGN_OWNER_ID':'OWNER_ID']||typeof auth.access_token!=='string')block('login_identity');await expect(page).toHaveURL(/\/dashboard(?:\?|$)/u,{timeout:30000});
- return {context,page,check(){if(violation)block('network_boundary');},async close(){try{if(auth?.access_token){const r=await context.request.post(`https://${MEDIA_ACCEPTANCE_REF}.supabase.co/auth/v1/logout?scope=local`,{headers:{apikey:auth.apikey,Authorization:`Bearer ${auth.access_token}`},maxRedirects:0,timeout:15000});if(!r.ok())block('session_cleanup');}}finally{await context.close();}}};
+ return {context,page,check(){if(violation)block('network_boundary');},
+  readDeletionStorage(asset,signal){
+   if(secondary||typeof auth.apikey!=='string'||!auth.apikey)block('deletion_storage_session');
+   return fetch(mediaDeletionStorageUrl(b,asset),{headers:{apikey:auth.apikey,Authorization:`Bearer ${auth.access_token}`},cache:'no-store',redirect:'error',signal});
+  },
+  async close(){try{if(auth?.access_token){const r=await context.request.post(`https://${MEDIA_ACCEPTANCE_REF}.supabase.co/auth/v1/logout?scope=local`,{headers:{apikey:auth.apikey,Authorization:`Bearer ${auth.access_token}`},maxRedirects:0,timeout:15000});if(!r.ok())block('session_cleanup');}}finally{await context.close();}}};
  }catch(error){try{if(auth?.access_token)await context.request.post(`https://${MEDIA_ACCEPTANCE_REF}.supabase.co/auth/v1/logout?scope=local`,{headers:{apikey:auth.apikey,Authorization:`Bearer ${auth.access_token}`},maxRedirects:0,timeout:15000});}finally{await context.close();}throw error;}
 }
-async function appRequest(actor,b,path,method='GET',body){if(!mediaRequestAllowed(`${APP}${path}`,method,b,body))block('request_boundary');const r=await actor.context.request.fetch(`${APP}${path}`,{method,data:body,headers:{Origin:APP},maxRedirects:0,timeout:45000});return r;}
+async function appRequest(actor,b,path,method='GET',body,expectedDeletionAsset){if(!mediaRequestAllowed(`${APP}${path}`,method,b,body,expectedDeletionAsset))block('request_boundary');const r=await actor.context.request.fetch(`${APP}${path}`,{method,data:body,headers:{Origin:APP},maxRedirects:0,timeout:45000});return r;}
 async function library(actor,b){const r=await appRequest(actor,b,`/api/chatadmin/media?character_id=${b.ids.MEDIA_CHARACTER_ID}`);if(r.status()!==200)block('library_unavailable');const value=await r.json();assertMediaFixture(value,b);return value;}
 function preserved(l,b,offerIds=[]){const value=originalState(l,b);value.character.sales_playbook.offers=value.character.sales_playbook.offers.filter(o=>!offerIds.includes(o.id));return digest(value);}
 async function catalogue(actor,b,body){const l=await library(actor,b);const r=await appRequest(actor,b,'/api/chatadmin/media/catalogue','PATCH',{...body,character_id:b.ids.MEDIA_CHARACTER_ID,character_revision:l.character.revision});if(r.status()!==200)block('catalogue_mutation');return library(actor,b);}
@@ -74,7 +82,7 @@ export function assertMediaUploadRevision(loaded,current,b){
  assertMediaFixture(loaded,b);assertMediaFixture(current,b);
  if(loaded.character.revision!==current.character.revision)block('upload_revision');
 }
-const uploadErrorCodes=new Set(['stale_media_context','unauthenticated','resource_forbidden','untrusted_origin','invalid_media_body','invalid_media_binding','invalid_media_file','invalid_media_kind','media_rights_required','media_library_limit','media_folder_binding_invalid','media_video_not_enabled','media_catalogue_not_enabled','media_not_enabled','invalid_video','invalid_video_size','invalid_image','invalid_image_size','media_processing_busy','rate_limited','media_store_unavailable','media_object_unavailable','media_catalogue_unavailable','media_upload_incomplete','media_cleanup_unverified']);
+const uploadErrorCodes=new Set(['stale_media_context','unauthenticated','resource_forbidden','untrusted_origin','invalid_media_body','invalid_media_binding','invalid_media_file','invalid_media_kind','media_rights_required','media_library_limit','media_folder_binding_invalid','media_video_not_enabled','media_catalogue_not_enabled','media_not_enabled','invalid_video','invalid_video_size','invalid_image','invalid_image_size','media_processing_busy','rate_limited','media_store_unavailable','media_object_unavailable','media_catalogue_unavailable','media_upload_incomplete','media_cleanup_unverified','media_deleted']);
 export async function mediaUploadFailureDiagnostic(response,measuredDuration=-1){
  const result={status:0,error:'unclassified',duration_ms:-1};
  if(!response)return result;
@@ -126,21 +134,169 @@ async function exercise(owner,foreign,b,e,db,receipt){
  const folderPrice=price(`${b.marker}-category`);l=await library(owner,b);folder=l.folders.find(f=>f.id===child);await catalogue(owner,b,{action:'save_folder',folder,price:folderPrice});assertMediaFixture(await library(owner,b),b);
  owner.check();foreign.check();
 }
+function videoCacheStatus(response){
+ if(response.status!==200||response.headers.get('content-type')?.split(';')[0].trim()!=='video/mp4')return null;
+ return response.headers.get('cf-cache-status')?.toUpperCase();
+}
+
+export async function warmDeletionCdn(read){
+ for(let attempt=0;attempt<3;attempt++){
+  const response=await read(AbortSignal.timeout(5_000));
+  const status=videoCacheStatus(response);
+  if(!response.body)return false;
+  if(!['HIT','MISS','EXPIRED','DYNAMIC'].includes(status)){
+   await response.body.cancel();
+   return false;
+  }
+  // A hosted runner may be routed to a different cache than the app. Consume
+  // the small synthetic response completely to warm that cache without keeping bytes.
+  const body=response.body.getReader();
+  let length=0;
+  try{
+   while(true){
+    const chunk=await body.read();
+    if(chunk.done)break;
+    length+=chunk.value.byteLength;
+    if(length>256*1024)return false;
+   }
+  }finally{await body.cancel().catch(()=>{});}
+  if(length===0)return false;
+  if(status==='HIT')return true;
+ }
+ return false;
+}
+
+export async function observeDeletionCdnAbsence(read,{now=()=>performance.now(),sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms))}={}){
+ // Supabase's documented invalidation window is 60 seconds. This observer is
+ // read-only and does not change the application's independent DELETE deadline.
+ const start=now(),deadline=start+60_000;
+ for(const offset of [0,1_000,3_000,7_000,15_000,30_000,45_000,59_000]){
+  const pause=start+offset-now();
+  if(pause>0)await sleep(pause);
+  const remaining=Math.floor(deadline-now());
+  if(remaining<=0)return false;
+  const response=await read(AbortSignal.timeout(Math.min(5_000,remaining)));
+  if(await isChatAdminStorageObjectAbsent(response))return now()<=deadline;
+  if(videoCacheStatus(response)!=='HIT')return false;
+ }
+ return false;
+}
+
+function deletionFixture(l,b,receipt){
+ const candidates=l.assets.filter(asset=>asset.original_filename===`${b.marker}.mp4`);
+ if(candidates.length>1||candidates.some(asset=>!ownsMediaResource(asset,b,'asset')||
+  receipt.assetIds.length>0&&receipt.assetIds[0]!==asset.id))block('deletion_fixture_binding');
+ return candidates[0];
+}
+
+function deleteFixture(owner,b,l,asset){
+ return appRequest(owner,b,'/api/chatadmin/media','DELETE',{
+  character_id:b.ids.MEDIA_CHARACTER_ID,character_revision:l.character.revision,id:asset.id,revision:asset.revision,
+ },asset.id);
+}
+
+export async function exerciseDeletion(owner,b,e,db,receipt){
+ const before=await library(owner,b);
+ if(receipt.assetIds.length||deletionFixture(before,b,receipt)||preserved(before,b)!==receipt.baseline||db.storage()!==receipt.storage)block('prewrite_drift');
+ const upload=await appRequest(owner,b,'/api/chatadmin/media/catalogue','POST',{
+  character_id:b.ids.MEDIA_CHARACTER_ID,character_revision:before.character.revision,
+  data:fixture('mp4').toString('base64'),original_name:`${b.marker}.mp4`,media_type:'video',folder_id:null,rights_confirmed:true,
+ });
+ if(upload.status()!==200)block('deletion_fixture_upload');
+ const current=await library(owner,b);
+ const asset=singleMediaUpload(current,b,'mp4','video',null);
+ receipt.assetIds.push(asset.id);saveMediaRecovery(e,receipt);db.present(asset);
+ if(preserved(current,b)!==receipt.baseline)block('baseline_drift');
+
+ const previewPath=`/api/chatadmin/media?character_id=${b.ids.MEDIA_CHARACTER_ID}&id=${asset.id}&revision=${asset.revision}`;
+ const preview=await appRequest(owner,b,previewPath);
+ if(preview.status()!==200||preview.headers()['content-type']!=='video/mp4'||(await preview.body()).length===0)block('deletion_app_preview');
+ const read=signal=>owner.readDeletionStorage(asset,signal);
+ if(!await warmDeletionCdn(read))block('deletion_cdn_not_warmed');
+
+ await version(owner.context.request,b);
+ const deletion=await deleteFixture(owner,b,current,asset);
+ const immediate=deletion.status()===200;
+ if(!immediate){
+  const failure=await mediaUploadFailureDiagnostic(deletion);
+  if(failure.status!==400||failure.error!=='media_cleanup_unverified')block('deletion_app_unconfirmed');
+ }
+ const withdrawal=await mediaUploadFailureDiagnostic(await appRequest(owner,b,previewPath));
+ if(immediate?(withdrawal.status!==403||withdrawal.error!=='resource_forbidden'):
+  (withdrawal.status!==400||withdrawal.error!=='media_deleted'))block('deletion_app_withdrawal');
+ if(!await observeDeletionCdnAbsence(read))block('deletion_cdn_absence');
+ if(db.storage()!==receipt.storage)block('deletion_storage_absence');
+ owner.check();
+ console.log(`CHATADMIN_MEDIA_DELETION_INITIAL=${immediate?'CONFIRMED':'UNVERIFIED_TOMBSTONE'}`);
+}
+
+export async function cleanupDeletion(owner,b,e,db,receipt){
+ await version(owner.context.request,b);db.preflight();
+ const current=await library(owner,b);
+ const asset=deletionFixture(current,b,receipt);
+ if(preserved(current,b)!==receipt.baseline)block('baseline_drift');
+ if(asset){
+  if(!receipt.assetIds.length){receipt.assetIds.push(asset.id);saveMediaRecovery(e,receipt);}
+  const response=await deleteFixture(owner,b,current,asset);
+  if(response.status()!==200)block('deletion_cleanup');
+ }
+ const after=await library(owner,b);
+ if(deletionFixture(after,b,receipt)||preserved(after,b)!==receipt.baseline||db.storage()!==receipt.storage)block('deletion_cleanup_postflight');
+ owner.check();receipt.cleaned=true;saveMediaRecovery(e,receipt);
+}
+
 export async function runMediaAcceptance(action,e=process.env){
- if(!['--prepare','--run','--cleanup'].includes(action))block('action');const b=mediaAcceptanceBinding(e);fixture('png');fixture('mp4');if(b.mode==='media-acceptance')assertMediaWriteApproval(e);const db=database(e,b);let browser,owner,foreign;let result;
- try{db.preflight();const {chromium}=await import('@playwright/test');browser=await chromium.launch({headless:true});owner=await session(browser,e,b);foreign=await session(browser,e,b,true);await version(owner.context.request,b);const l=await library(owner,b);await denied(foreign,b);owner.check();foreign.check();
- if(action==='--prepare'){
-  if(l.assets.length>98||l.folders.length>97||l.character.sales_playbook.offers.length>18)block('fixture_capacity');
-  if(digest(normalizeChatAdminSalesPlaybook(l.character.sales_playbook))!==digest(l.character.sales_playbook))block('playbook_normalization_required');
-  if(l.assets.some(a=>a.original_filename?.startsWith('FM1425-E2E-'))||l.folders.some(f=>f.name.startsWith('FM1425-E2E-'))||l.character.sales_playbook.offers.some(o=>o.name.startsWith('FM1425-E2E-')))block('unfinished_previous_run');
-  const receipt={binding:b,source:sourceHash(),baseline:preserved(l,b),storage:db.storage(),folderIds:[randomUUID(),randomUUID(),randomUUID()],assetIds:[],offerIds:[],cleaned:false};saveMediaRecovery(e,receipt);result='PREFLIGHT';
- }else{
- assertMediaWriteApproval(e);const receipt=loadMediaRecovery(e,b);
- if(action==='--cleanup'){await cleanup(owner,b,e,db,receipt);result='CLEANUP';}else{
- if(!e.FANMIND_CHAT_ADMIN_MEDIA_RECOVERY_ARTIFACT_ID?.match(/^\d+$/u)||!e.FANMIND_CHAT_ADMIN_MEDIA_RECOVERY_ARTIFACT_DIGEST?.match(/^(?:sha256:)?[a-f0-9]{64}$/u))block('durable_receipt_required');
- await mediaExerciseWithCleanup(async()=>{try{await exercise(owner,foreign,b,e,db,receipt);console.log('CHATADMIN_MEDIA_EXERCISE=PASS');}catch(error){const code=/^MEDIA_ACCEPTANCE_BLOCKED=([a-z_]+)$/u.exec(error?.message??'')?.[1]??'runner_failure';console.error(`CHATADMIN_MEDIA_EXERCISE=BLOCKED:${code}`);throw error;}},async()=>{try{await cleanup(owner,b,e,db,receipt);}catch(error){const code=/^MEDIA_ACCEPTANCE_BLOCKED=([a-z_]+)$/u.exec(error?.message??'')?.[1]??'runner_failure';console.error(`CHATADMIN_MEDIA_INITIAL_CLEANUP=BLOCKED:${code}`);throw error;}});result='E2E';
- }}
- }finally{let failed=false;for(const s of [foreign,owner])if(s)try{await s.close();}catch{failed=true;}try{await browser?.close();}finally{db.close();}if(failed)block('session_cleanup');}
+ if(!['--prepare','--run','--cleanup'].includes(action))block('action');
+ const b=mediaAcceptanceBinding(e),deletionOnly=b.mode===MEDIA_DELETION_MODE;
+ if(!deletionOnly)fixture('png');
+ fixture('mp4');
+ if(b.mode!=='media-probe'||action!=='--prepare')assertMediaWriteApproval(e);
+ const db=database(e,b);
+ let browser,owner,foreign,result;
+ try{
+  db.preflight();
+  const {chromium}=await import('@playwright/test');
+  browser=await chromium.launch({headless:true});
+  owner=await session(browser,e,b);
+  if(!deletionOnly)foreign=await session(browser,e,b,true);
+  await version(owner.context.request,b);
+  const l=await library(owner,b);
+  if(foreign){await denied(foreign,b);foreign.check();}
+  owner.check();
+
+  if(action==='--prepare'){
+   if(l.assets.length>(deletionOnly?99:98)||!deletionOnly&&(l.folders.length>97||l.character.sales_playbook.offers.length>18))block('fixture_capacity');
+   if(!deletionOnly&&digest(normalizeChatAdminSalesPlaybook(l.character.sales_playbook))!==digest(l.character.sales_playbook))block('playbook_normalization_required');
+   if(l.assets.some(a=>a.original_filename?.startsWith('FM1425-E2E-'))||l.folders.some(f=>f.name.startsWith('FM1425-E2E-'))||l.character.sales_playbook.offers.some(o=>o.name.startsWith('FM1425-E2E-')))block('unfinished_previous_run');
+   const receipt={binding:b,source:sourceHash(b),baseline:preserved(l,b),storage:db.storage(),
+    folderIds:deletionOnly?[]:[randomUUID(),randomUUID(),randomUUID()],assetIds:[],offerIds:[],cleaned:false};
+   saveMediaRecovery(e,receipt);
+   result=deletionOnly?'DELETION_PREFLIGHT':'PREFLIGHT';
+  }else if(action==='--cleanup'){
+   const receipt=loadMediaRecovery(e,b);
+   if(deletionOnly){await cleanupDeletion(owner,b,e,db,receipt);result='DELETION_CLEANUP';}
+   else{await cleanup(owner,b,e,db,receipt);result='CLEANUP';}
+  }else{
+   const receipt=loadMediaRecovery(e,b);
+   if(!e.FANMIND_CHAT_ADMIN_MEDIA_RECOVERY_ARTIFACT_ID?.match(/^\d+$/u)||!e.FANMIND_CHAT_ADMIN_MEDIA_RECOVERY_ARTIFACT_DIGEST?.match(/^(?:sha256:)?[a-f0-9]{64}$/u))block('durable_receipt_required');
+   if(deletionOnly){await exerciseDeletion(owner,b,e,db,receipt);result='DELETION_WITHDRAWAL';}
+   else{
+    await mediaExerciseWithCleanup(async()=>{
+     try{await exercise(owner,foreign,b,e,db,receipt);console.log('CHATADMIN_MEDIA_EXERCISE=PASS');}
+     catch(error){const code=/^MEDIA_ACCEPTANCE_BLOCKED=([a-z_]+)$/u.exec(error?.message??'')?.[1]??'runner_failure';console.error(`CHATADMIN_MEDIA_EXERCISE=BLOCKED:${code}`);throw error;}
+    },async()=>{
+     try{await cleanup(owner,b,e,db,receipt);}
+     catch(error){const code=/^MEDIA_ACCEPTANCE_BLOCKED=([a-z_]+)$/u.exec(error?.message??'')?.[1]??'runner_failure';console.error(`CHATADMIN_MEDIA_INITIAL_CLEANUP=BLOCKED:${code}`);throw error;}
+    });
+    result='E2E';
+   }
+  }
+ }finally{
+  let failed=false;
+  for(const s of [foreign,owner])if(s)try{await s.close();}catch{failed=true;}
+  try{await browser?.close();}finally{db.close();}
+  if(failed)block('session_cleanup');
+ }
  console.log(`CHATADMIN_MEDIA_${result}=PASS`);
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){try{await runMediaAcceptance(process.argv[2]);}catch(error){const code=/^MEDIA_ACCEPTANCE_BLOCKED=([a-z_]+)$/u.exec(error?.message??'')?.[1]??'runner_failure';console.error(`CHATADMIN_MEDIA_E2E=BLOCKED:${code}`);process.exitCode=1;}}

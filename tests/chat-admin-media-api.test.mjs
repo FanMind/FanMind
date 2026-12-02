@@ -29,7 +29,7 @@ function harness(options={}){
    loadCharacterMedia:async()=>({assets:[{...asset}],policy:{enabled:false,revision:0}}),
    mediaScope:(workspaceId,characterId)=>`workspace_id=eq.${workspaceId}&character_id=eq.${characterId}`,
    mediaRest:async(path,init)=>{calls.writes.push({path,body:JSON.parse(init.body??"{}"),headers:init.headers});revision++;if(init.method==="DELETE"&&options.emptyMetadataDelete)return [];if(options.minimalPolicyResponse&&path==="chat_character_media_policies"&&init.headers?.Prefer!=="return=representation")throw new SyntaxError("Empty PostgREST 201 response is not JSON");return [{...asset}];},
-   mediaObject:async(...args)=>{calls.objects.push(args);if(options.objectFails)throw new mediaPolicy.ChatAdminMediaError("media_object_unavailable");return Buffer.from("synthetic-private-image");},
+   mediaObject:async(...args)=>{calls.objects.push(args);if(options.objectFails)throw new mediaPolicy.ChatAdminMediaError("media_object_unavailable");return options.storageObject?.(...args)??Buffer.from("synthetic-private-image");},
    updateMediaAsset:async(workspaceId,characterId,previous,patch)=>{calls.writes.push({patch,workspaceId,characterId});Object.assign(asset,patch,{revision:asset.revision+1});revision++;return {...asset};},
   },
   "@/lib/chatAdminMediaImage":{normalizeMediaImage:async bytes=>bytes},
@@ -63,6 +63,37 @@ test("private preview reauthorizes, denies tombstones and disables browser cachi
 test("deletion revokes availability before deleting the file and preserves metadata after a failed file delete",async()=>{
  const h=harness({objectFails:true});const result=await h.route.DELETE(h.request({},"DELETE"));assert.equal(result.status,503);assert.equal(h.calls.writes.length,1);assert.equal(h.calls.writes[0].patch.deleted,true);assert.equal(h.calls.writes[0].patch.available,false);
  const retry=harness({asset:{deleted:true}});assert.equal((await retry.route.DELETE(retry.request({},"DELETE"))).status,200);assert.equal(retry.calls.objects[0][3],"DELETE");assert.ok(retry.calls.writes.some(call=>call.path));
+});
+test("an unresolved CDN deletion blocks fresh and already-in-flight private video previews",async()=>{
+ const cachedReadStarted=Promise.withResolvers();
+ const cachedRead=Promise.withResolvers();
+ const h=harness({asset:{media_type:"video"},storageObject:async(_workspace,_character,_asset,method)=>{
+  if(method==="DELETE")throw new mediaPolicy.ChatAdminMediaError("media_cleanup_unverified");
+  assert.equal(method,"GET");
+  cachedReadStarted.resolve();
+  return cachedRead.promise;
+ }});
+ const videoUrl=`&id=${id}`;
+ const inFlight=h.route.GET(h.get(videoUrl));
+ try{
+  await Promise.race([cachedReadStarted.promise,inFlight.then(()=>assert.fail("preview never reached Storage"))]);
+  const deletion=await h.route.DELETE(h.request({},"DELETE"));
+  assert.equal(deletion.status,400);
+  assert.equal((await deletion.json()).error,"media_cleanup_unverified");
+  assert.equal(h.asset.deleted,true);
+  assert.equal(h.calls.writes.some(call=>call.path),false);
+
+  const freshPreview=await h.route.GET(h.get(videoUrl));
+  assert.equal(freshPreview.status,400);
+  assert.equal((await freshPreview.json()).error,"media_deleted");
+  assert.deepEqual(h.calls.objects.map(call=>call[3]),["GET","DELETE"]);
+ }finally{
+  cachedRead.resolve(Buffer.from("synthetic-stale-cdn-video"));
+ }
+ const stalePreview=await inFlight;
+ assert.equal(stalePreview.status,409);
+ assert.equal(stalePreview.headers.get("cache-control"),"private, no-store");
+ assert.equal((await stalePreview.json()).error,"stale_media_context");
 });
 test("analysis requires explicit consent, rate budget and authority, then stores unreviewed output",async()=>{
  for(const [options,body,status] of [[{}, {analysis_consent:false},400],[{analysisDisabled:true},{analysis_consent:true},400],[{rateDenied:true},{analysis_consent:true},429],[{denied:true},{analysis_consent:true},403]]){
