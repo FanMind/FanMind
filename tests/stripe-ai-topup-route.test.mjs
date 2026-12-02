@@ -72,6 +72,8 @@ test("actual webhook verifies signature first and isolates topup fulfillment fro
     "@/lib/stripeBillingWriteFreeze.mjs":{isStripeBillingWriteFrozen:()=>false},
     "@/lib/aiTierStripeEntitlementSync.mjs":{},"@/lib/aiTierStripeLifecycle.mjs":{},"@/lib/referralAutomation":{},
     "@/lib/stripeBillingEventLedger.mjs":{isStripeBillingEventLedgerCaptureEnabled:()=>false},
+    "@/lib/stripeCapacityCheckout":{capacitySandboxCustomerChainEnabled:()=>false},
+    "@/lib/capacitySandboxBilling.mjs":{},"@/lib/capacitySandboxWorkspace":{},"@/lib/stripeClient":{},
     "@/lib/stripeBillingEventSync.mjs":{syncStripeBillingEvent:()=>{projections++;}},
     "@/lib/referralLifecyclePolicy.mjs":{referralBillingStatusFromStripeEvent:()=>{projections++;}},
     "@/lib/stripeBilling":{verifyStripeSignature:(rawBody,signatureHeader)=>verifyStripeWebhookSignature({rawBody,signatureHeader,configuredSecret:secret}),
