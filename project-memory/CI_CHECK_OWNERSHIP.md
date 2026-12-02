@@ -19,6 +19,8 @@ Mobile CI and Mobile Native CI run automatically on their existing relevant PR p
 
 The original [Expo Doctor report](https://github.com/FanMind/FanMind/actions/runs/46717920279/job/142895124730) recorded five mismatches. [Dependabot #1569](https://github.com/FanMind/FanMind/pull/1569) supplied matching versions for four Expo packages. The consolidation uses those four versions and Expo `58.1.0`, while keeping both React packages at `19.3.0`, as required by the SDK matrix. Expo Doctor owns SDK version compatibility. The prebuild and policy tests check that the required modules are declared and that their native configuration still works. The protected Production preflight still enforces the reviewed release source checks. The Owner's personal Mobile live acceptance stays deferred.
 
+On 2 December the [Expo Doctor run selected by Social #1580](https://github.com/FanMind/FanMind/actions/runs/46955988689/job/143730476793) identified three later patch requirements. This correction aligns Expo `58.1.1`, Expo Notifications `58.1.11` and Expo Router `58.0.34`. React and React DOM stay at `19.3.0`. The existing Mobile CI verifies the updated SDK matrix and native boundaries.
+
 GitHub recorded both a topic push and a PR job for the same source head in each example. The PR workflow checks its test-merge context. These samples measure historical runner workload, and the push and PR test trees may differ.
 
 | Matching source head | Topic-push runner time observed | Canonical PR retained |

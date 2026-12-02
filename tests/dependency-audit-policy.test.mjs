@@ -119,10 +119,8 @@ test("Mobile review contracts the exact residual set after supported remediation
     "metro-transform-worker": "0.87.1",
     ob1: "0.87.1",
   };
-  const expectedNestedMetroVersions = {
-    "metro-config": "0.87.1",
-    "metro-runtime": "0.87.1",
-  };
+  assert.equal(lock.packages["node_modules/@expo/metro"].version, "58.1.0");
+  const expectedExpoMetroVersion = "0.88.1";
   for (const [packageName, expectedVersion] of Object.entries(
     expectedMetroVersions,
   )) {
@@ -134,7 +132,7 @@ test("Mobile review contracts the exact residual set after supported remediation
       lock.packages[
         `node_modules/@expo/metro/node_modules/${packageName}`
       ]?.version,
-      expectedNestedMetroVersions[packageName],
+      expectedExpoMetroVersion,
     );
   }
   assert.equal(lock.packages["node_modules/image-size"], undefined);
