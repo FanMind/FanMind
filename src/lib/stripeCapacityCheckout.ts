@@ -32,6 +32,11 @@ export function capacityCheckoutSandboxEnabled() {
     isStripeBillingEventLedgerEnabled();
 }
 
+export function capacitySandboxCustomerChainEnabled() {
+  return capacityCheckoutSandboxEnabled() &&
+    process.env.FANMIND_STAGING_CAPACITY_CUSTOMER_CHAIN_ENABLED === "true";
+}
+
 type Decision = { kind: "legacy" | "blocked" } | { kind: "capacity"; plan: CapacityCheckoutPlan };
 
 export async function readCapacityCheckoutPlan(workspaceId: string, userId: string): Promise<Decision> {

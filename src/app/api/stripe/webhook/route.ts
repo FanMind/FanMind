@@ -30,6 +30,10 @@ import {
 } from "@/lib/stripeWorkspacePolicy.mjs";
 import { isHandledStripeWebhookEventType } from "@/lib/stripeWebhookEventPolicy.mjs";
 import { processStripeTopupEvent } from "@/lib/stripeAiTopup";
+import { getStripeClient } from "@/lib/stripeClient";
+import { capacitySandboxRpc } from "@/lib/capacitySandboxWorkspace";
+import { capacitySandboxCustomerChainEnabled } from "@/lib/stripeCapacityCheckout";
+import { processCapacitySandboxBilling } from "@/lib/capacitySandboxBilling.mjs";
 
 type StripeObject = Record<string, unknown>;
 type StripeEvent = {
@@ -240,6 +244,28 @@ async function updateOrWarn(input: {
 }): Promise<void> {
   let workspaceId: string;
   if (isStripeBillingEventLedgerCaptureEnabled()) {
+    if (capacitySandboxCustomerChainEnabled()) {
+      const capacity = await processCapacitySandboxBilling({
+        event: input.event,
+        projection: input.fields,
+        referralBillingStatus: input.referralBillingStatus,
+        signedEventVerified: true,
+      }, {
+        rpc: capacitySandboxRpc,
+        capture: () => syncStripeBillingEvent({
+          event: input.event,
+          projection: input.fields,
+          referralBillingStatus: input.referralBillingStatus,
+          signedEventVerified: true,
+          captureOnly: true,
+        }),
+        stripe: getStripeClient(),
+        testSecretKey: process.env.STRIPE_SECRET_KEY,
+        finishAllowed: () => !isStripeBillingWriteFrozen(),
+      });
+      if (capacity.status === "handled") return;
+      if (capacity.status === "retry") throw new StripeWebhookRetryableError();
+    }
     const ledgerResult = await syncStripeBillingEvent({
       event: input.event,
       projection: input.fields,
@@ -425,6 +451,9 @@ export async function POST(request: NextRequest) {
   const event = JSON.parse(rawBody) as StripeEvent;
   if (!isHandledStripeWebhookEventType(event.type)) {
     return NextResponse.json({ received: true });
+  }
+  if (capacitySandboxCustomerChainEnabled() && event.livemode !== false) {
+    return NextResponse.json({ error: "stripe_test_event_required" }, { status: 400 });
   }
   // Preserve durable capture during cutover; freeze only the legacy path.
   if (isStripeBillingWriteFrozen() && !isStripeBillingEventLedgerCaptureEnabled()) {

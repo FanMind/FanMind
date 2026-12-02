@@ -499,7 +499,10 @@ test("existing Stripe workspaces seed into canonical cutover, not in-sync", asyn
 
 test("route enters ledger before legacy lookup only behind the dormant gate", async () => {
   const route = await readFile(ROUTE_PATH, "utf8");
-  assert.match(route, /if \(isStripeBillingEventLedgerCaptureEnabled\(\)\) \{\s+const ledgerResult = await syncStripeBillingEvent/su);
+  assert.match(
+    route,
+    /if \(isStripeBillingEventLedgerCaptureEnabled\(\)\) \{\s+if \(capacitySandboxCustomerChainEnabled\(\)\) \{\s+const capacity = await processCapacitySandboxBilling\([\s\S]*capture: \(\) => syncStripeBillingEvent\(\{[\s\S]*captureOnly: true,[\s\S]*\n    \}\n    const ledgerResult = await syncStripeBillingEvent/u,
+  );
   assert.match(
     route,
     /syncStripeBillingEvent\(\{\s+event: input\.event,\s+projection: input\.fields,\s+referralBillingStatus: input\.referralBillingStatus,\s+signedEventVerified: true,\s+\}\);/u,

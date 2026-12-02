@@ -41,8 +41,26 @@ function compile(path, suffix = "") {
 
 const compiledTrusted = compile("src/lib/trustedWorkspaceProvisioning.ts");
 const compiledRoute = compile("src/app/api/register/workspace/route.ts");
+const compiledCapacityWorkspace = compile("src/lib/capacitySandboxWorkspace.ts");
 // Expose the actual private action only in the test VM; production exports stay unchanged.
-const compiledPage = compile("src/app/workspace/setup/page.tsx", "\nexport { provisionWorkspace };\n");
+const compiledPage = compile("src/app/workspace/setup/page.tsx", "\nexport { provisionWorkspace, prepareCapacityWorkspace };\n");
+
+test("Capacity admission reads only a strict marker in server-owned Auth metadata", () => {
+  const exports = {};
+  runInNewContext(compiledCapacityWorkspace, {
+    exports,
+    require(name) {
+      if (name === "@/lib/stripeCapacityCheckout") return { capacitySandboxCustomerChainEnabled: () => true };
+      if (name === "@/lib/demoMode") return { isTemporaryDemoUser: () => false };
+      return {};
+    },
+  });
+  const user = { id: "synthetic-owner", user_metadata: { capacity_checkout_synthetic: true } };
+  for (const app_metadata of [undefined, null, true, "true", {}, { capacity_checkout_synthetic: "true" }]) {
+    assert.equal(exports.canPrepareCapacitySandboxWorkspace({ ...user, app_metadata }), false);
+  }
+  assert.equal(exports.canPrepareCapacitySandboxWorkspace({ ...user, app_metadata: { capacity_checkout_synthetic: true } }), true);
+});
 
 const readyStripeConfig = {
   hasSecretKey: true,
@@ -60,6 +78,7 @@ function harness({
   workspaceProvisioningReady = true,
   stripeConfig = readyStripeConfig,
   dailyEnabled = true,
+  capacitySandboxAdmitted = false,
   existingWorkspaceResult = { workspace: null },
   userMetadata = {
     plan: "ultra", commercial_option: "forged-option",
@@ -68,6 +87,7 @@ function harness({
   },
 } = {}) {
   const calls = [];
+  const capacityCalls = [];
   const user = {
     id: "synthetic-owner",
     email: "synthetic@example.invalid",
@@ -83,6 +103,14 @@ function harness({
   }
   const dependencies = {
     "@/lib/capacityRegistrationPolicy.mjs": capacityPolicy,
+    "@/lib/capacitySandboxWorkspace": {
+      canPrepareCapacitySandboxWorkspace: () => capacitySandboxAdmitted,
+      prepareCapacitySandboxWorkspace: async (account, payload) => {
+        if (!capacitySandboxAdmitted || account !== user || !policy.evaluatePaymentTermsSubmission(payload).ready) return false;
+        capacityCalls.push(payload.planId);
+        return true;
+      },
+    },
     "@/components/CapacityPackageSelection": { CapacityPackageSelection: "capacity-selection" },
     "server-only": {},
     "next/server": { NextResponse: { json: (body, init) => Response.json(body, init) } },
@@ -123,7 +151,7 @@ function harness({
   dependencies["@/lib/trustedWorkspaceProvisioning"] = trusted;
   const route = load(compiledRoute);
   const page = load(compiledPage);
-  return { calls, user, trusted, route, page, Redirect };
+  return { calls, capacityCalls, user, trusted, route, page, Redirect };
 }
 
 function request(payload, origin = "https://fanmind.invalid") {
@@ -260,6 +288,26 @@ test("new registrations cannot provision legacy Starter or Capacity through eith
     assert.equal(nodesMatching(tree, node => node.type === "capacity-selection").length, 1);
     assert.doesNotMatch(text, /990|Starter Flex|Starter 12/u);
   }
+});
+
+test("only admitted Sandbox accounts can prepare a selected Capacity package with current consent", async () => {
+  const capacity = { planId: "capacity_199", commercialOption: "capacity_v2" };
+  const publicAccount = harness();
+  assert.equal((await publicAccount.route.POST(request({ ...capacity, ...accepted }))).status, 409);
+  assert.equal(publicAccount.capacityCalls.length, 0);
+  const admitted = harness({ capacitySandboxAdmitted: true });
+  const tree = await admitted.page.default({ searchParams: Promise.resolve({}) });
+  assert.equal(nodesMatching(tree, (node) => node.type === "form" && node.props.action === admitted.page.prepareCapacityWorkspace).length, 1);
+  assert.deepEqual(admitted.capacityCalls, []);
+  assert.equal((await admitted.route.POST(request({ ...capacity, ...accepted, paymentTermsVersion: "stale" }))).status, 409);
+  await assert.rejects(admitted.page.prepareCapacityWorkspace(form({ capacityPackagePreference: "capacity_312" }, "stale")),
+    (error) => error.location === "/workspace/setup?error=capacity_sandbox_unavailable");
+  assert.deepEqual(admitted.capacityCalls, []);
+  assert.equal((await admitted.route.POST(request({ ...capacity, ...accepted }))).status, 200);
+  await assert.rejects(admitted.page.prepareCapacityWorkspace(form({ capacityPackagePreference: "capacity_312" })),
+    (error) => error.location === "/billing/start");
+  assert.deepEqual(admitted.capacityCalls, ["capacity_199", "capacity_312"]);
+  assert.deepEqual(admitted.calls, []);
 });
 
 test("Daily stays visible in DE and EN while each existing activation prerequisite is unavailable", async () => {

@@ -36,6 +36,7 @@ import {
 import { evaluateStripeTaxConfiguration } from "@/lib/stripeTaxPolicy.mjs";
 import {
   capacityCheckoutSandboxEnabled,
+  capacitySandboxCustomerChainEnabled,
   readCapacityCheckoutPlan,
   type CapacityCheckoutPlan,
 } from "@/lib/stripeCapacityCheckout";
@@ -228,10 +229,11 @@ export function resolveCheckoutPlan(
 }
 
 export async function resolveWorkspaceCheckoutPlan(
-  workspace: { id: string; owner_user_id: string; plan_id: unknown; commercial_option: unknown },
+  workspace: { id: string; owner_user_id: string; plan_id: unknown; commercial_option: unknown; test_access_flags?: Record<string, unknown> | null },
   userId: string,
 ): Promise<CheckoutPlan | null> {
   if (workspace.owner_user_id !== userId) return null;
+  if (workspace.test_access_flags?.capacity_checkout_synthetic === true && !capacitySandboxCustomerChainEnabled()) return null;
   const decision = await readCapacityCheckoutPlan(workspace.id, userId);
   if (decision.kind === "capacity") return decision.plan;
   if (decision.kind === "blocked") return null;

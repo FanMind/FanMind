@@ -16,6 +16,7 @@ export function syncStripeBillingEvent(input?: {
   projection?: Record<string, unknown>;
   referralBillingStatus?: string | null;
   signedEventVerified?: boolean;
+  captureOnly?: boolean;
   environment?: Record<string, string | undefined>;
   fetchImplementation?: typeof fetch;
 }): Promise<StripeBillingEventSyncResult>;
