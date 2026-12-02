@@ -7,6 +7,7 @@ import ts from 'typescript';
 import * as security from '../src/lib/webhookSecurityPolicy.mjs';
 import * as dataPolicy from '../src/lib/metaDataHandlingPolicy.mjs';
 import { facebookCommentTarget } from '../src/lib/facebookCommentTarget.mjs';
+import * as instagramLinks from '../src/lib/instagramCommentTarget.mjs';
 
 const PAGE='1208778912321696', FAN='123456789', WORKSPACE='synthetic-workspace', CONTACT='synthetic-contact';
 const compile = source => ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
@@ -33,6 +34,7 @@ function processor(options={}) {
     '@/lib/webhookSecurityPolicy.mjs':security,'@/lib/metaDataHandlingPolicy.mjs':dataPolicy,
     '@/lib/metaCatchupQueuePolicy.mjs':{isMetaCatchupQueueEnabled:()=>false},
     '@/lib/facebookCommentTarget.mjs':{facebookCommentTarget},
+    '@/lib/instagramCommentTarget.mjs':instagramLinks,
   });return {...api,calls};
 }
 function declarationHarness(names,extra={}) {
@@ -52,6 +54,28 @@ test('real parser/processor keeps two posts and private messages in distinct sou
  assert.equal(h.calls.writes[0].receivedAt,new Date(1794564000000).toISOString());
  assert.equal(new URL(h.calls.writes[1].replyTargetUrl).searchParams.get('comment_id'),'201');
  assert.equal(h.calls.writes[1].workspaceId,WORKSPACE);assert.equal(h.calls.queue.length,0);
+});
+test('Instagram comments keep own post context and an optional bounded comment link', async () => {
+  const h = processor();
+  const event = (id, media, permalink_url) => ({ object: 'instagram', entry: [{ id: PAGE, changes: [
+    { field: 'comments', value: { id, media, permalink_url, from: { id: FAN }, text: 'synthetic comment' } },
+  ] }] });
+  await h.processMetaWebhookPayload(event('1', { id: '10', permalink: 'https://www.instagram.com/p/First_1/?private=remove' }));
+  await h.processMetaWebhookPayload(event('2', { id: '20' }));
+  await h.processMetaWebhookPayload(event('3', { id: '30', permalink: 'https://example.invalid/p/Outside_3/' }));
+  await h.processMetaWebhookPayload(event('4', { id: '40', permalink: 'https://www.instagram.com/p/Fourth_4/' },
+    'https://www.instagram.com/p/Fourth_4/?comment_id=5'));
+  await h.processMetaWebhookPayload(event('5', { id: '50', permalink: 'https://www.instagram.com/p/Fifth_5/' },
+    'https://www.instagram.com/p/Other/?comment_id=5'));
+
+  assert.deepEqual(h.calls.writes.map(write => [write.externalThreadId, write.sourceUrl, write.replyTargetUrl]), [
+    [`10:${FAN}`, 'https://www.instagram.com/p/First_1/', 'https://www.instagram.com/p/First_1/?comment_id=1'],
+    [`20:${FAN}`, null, null],
+    [`30:${FAN}`, null, null],
+    [`40:${FAN}`, null, null],
+    [`50:${FAN}`, null, null],
+  ]);
+  assert.ok(h.calls.lookup.every(([platform]) => platform === 'instagram'));
 });
 test('invalid envelopes, cross-Page endpoints, receipts and incomplete identities never touch CRM or page lookup',async()=>{
  const invalid=[{...dm(),object:'user'},dm({recipient:{id:'foreign-page'}}),dm({sender:{id:PAGE}}),dm({message:{text:'missing mid'}}),dm({message:undefined,delivery:{mids:['receipt']}}),{object:'page',entry:[{messaging:dm().entry[0].messaging}]}];
@@ -98,6 +122,21 @@ test('equal URLs never merge a different post or private chat into an explicit c
 test('replay repairs summary from latest persisted data with workspace/contact/conversation filters',async()=>{
  let update;const latest={content:'newer stored message',created_at:'2026-11-13T12:00:00Z'};const h=declarationHarness(['repairMetaConversationSummary'],{postgrestSelect:async(...args)=>{assert.deepEqual(Array.from(args[3].slice(0,3),p=>Array.from(p)),[['workspace_id',WORKSPACE],['contact_id',CONTACT],['conversation_id','conv']]);return {data:latest,error:null};},postgrestUpdate:async(...args)=>{update=args;return {error:null};}});
  assert.equal((await h.repairMetaConversationSummary({workspace_id:WORKSPACE,contact_id:CONTACT,conversation_id:'conv',created_at:'old'})).error,null);assert.equal(update[1].last_message_preview,latest.content);assert.equal(update[1].last_inbound_at,latest.created_at);assert.equal('status' in update[1],false);assert.equal('ai_status' in update[1],false);assert.equal('next_step' in update[1],false);
+});
+test('Instagram comment summary drops stale URLs when the latest comment has no target', async () => {
+  let patch;
+  const latest = {
+    content: 'new comment', source_platform: 'instagram', source_type: 'instagram_comments',
+    source_url: null, reply_target_url: null, external_comment_id: '505',
+  };
+  const h = declarationHarness(['repairMetaConversationSummary'], {
+    postgrestSelect: async () => ({ data: latest, error: null }),
+    postgrestUpdate: async (_table, update) => { patch = update; return { error: null }; },
+  });
+  assert.equal((await h.repairMetaConversationSummary({ workspace_id: WORKSPACE, contact_id: CONTACT, conversation_id: 'conv' })).error, null);
+  assert.equal(patch.source_url, null);
+  assert.equal(patch.reply_target_url, null);
+  assert.equal(patch.external_comment_id, '505');
 });
 function route(processor){const secret='synthetic-secret-at-least-32-characters';const api=load('src/app/api/webhooks/meta/route.ts',{'@/lib/metaWebhook':{processMetaWebhookPayload:processor},'@/lib/webhookSecurityPolicy.mjs':security},{process:{env:{FACEBOOK_APP_SECRET:secret,FACEBOOK_WEBHOOK_VERIFY_TOKEN:secret}},setTimeout:(fn,ms)=>setTimeout(fn,Math.min(ms,25))});return {api,secret};}
 test('actual route verifies challenge and exact HMAC, rejects tampering, and returns redacted retry errors',async()=>{

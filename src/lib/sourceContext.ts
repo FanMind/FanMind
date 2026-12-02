@@ -1,5 +1,6 @@
 import { onlyFansManualTarget } from "@/lib/socialHandoffPolicy.mjs";
 import { facebookCommentTarget } from "@/lib/facebookCommentTarget.mjs";
+import { instagramCommentTarget } from "@/lib/instagramCommentTarget.mjs";
 
 export type SourceContextType =
   | "general_chat"
@@ -69,11 +70,11 @@ const generalChatContext: MessageSourceContext = {
 export function getMessageSourceContext(
   message: SourceContextMessage,
 ): MessageSourceContext {
-  const contextUrl =
-    normalizeHttpUrl(message.reply_target_url) ??
-    normalizeHttpUrl(message.source_url);
   const sourceType = normalizeText(message.source_type ?? message.message_type);
   const platform = normalizeText(message.source_platform);
+  const contextUrl = platform === "instagram" && sourceType.includes("comment")
+    ? getInstagramCommentTarget(message)
+    : normalizeHttpUrl(message.reply_target_url) ?? normalizeHttpUrl(message.source_url);
   const externalPostId = normalizeText(message.external_post_id);
   const externalCommentId = normalizeText(message.external_comment_id);
   const externalThreadId = normalizeText(message.external_thread_id);
@@ -373,6 +374,18 @@ export function buildReplyTargetAction(
     };
   }
 
+  if (platform === "instagram" && sourceType.includes("comment")) {
+    const href = getInstagramCommentTarget(primary ?? fallback);
+    return {
+      href,
+      label: href ? "Zum Instagram-Kommentar wechseln" : "Originalkanal-Link noch nicht verfügbar",
+      quality: href ? "attempted_thread_link" : "unavailable",
+      reason: "Kommentar auf Instagram öffnen und dort selbst antworten.",
+      disabledHint: "Originalkanal-Link noch nicht verfügbar.",
+      platform,
+    };
+  }
+
   const url = replyTargetUrl ?? sourceUrl;
   if (url) {
     return {
@@ -396,6 +409,10 @@ export function buildReplyTargetAction(
     platform,
     selectedItemSource: "not_detected",
   };
+}
+
+function getInstagramCommentTarget(source: SourceContextMessage | null | undefined): string | null {
+  return instagramCommentTarget(source?.reply_target_url, source?.external_comment_id, source?.source_url);
 }
 
 function isMessengerSource(sourceType: string): boolean {

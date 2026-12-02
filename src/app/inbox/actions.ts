@@ -8,6 +8,7 @@ import {
   releaseConversationAssignment,
 } from "@/lib/supabase/server";
 import { requireActiveAuthorizedWorkspace } from "@/lib/workspaceAuthorization";
+import { normalizeInboxChannel } from "@/lib/inboxViewPolicy.mjs";
 
 export async function claimConversation(formData: FormData) {
   await updateAssignment(formData, "claim");
@@ -19,8 +20,9 @@ export async function releaseConversation(formData: FormData) {
 
 async function updateAssignment(formData: FormData, mode: "claim" | "release") {
   const locale = formValue(formData, "lang") === "en" ? "en" : "de";
+  const channel = normalizeInboxChannel(formValue(formData, "channel"));
   const conversationId = formValue(formData, "conversation_id");
-  if (!conversationId) redirect(inboxNoticePath("conversation_missing", locale));
+  if (!conversationId) redirect(inboxNoticePath("conversation_missing", locale, channel));
 
   const { user, workspace } = await requireActiveAuthorizedWorkspace();
   const conversations = await getWorkspaceConversations(workspace.id);
@@ -29,10 +31,10 @@ async function updateAssignment(formData: FormData, mode: "claim" | "release") {
   );
 
   if (conversations.error || !conversation) {
-    redirect(inboxNoticePath("conversation_forbidden", locale));
+    redirect(inboxNoticePath("conversation_forbidden", locale, channel));
   }
   if (conversation.assignment_supported !== true) {
-    redirect(inboxNoticePath("assignment_failed", locale));
+    redirect(inboxNoticePath("assignment_failed", locale, channel));
   }
 
   const result =
@@ -49,19 +51,24 @@ async function updateAssignment(formData: FormData, mode: "claim" | "release") {
           assignedUserId: user.id,
         });
 
-  if (result.error) redirect(inboxNoticePath("assignment_failed", locale));
+  if (result.error) redirect(inboxNoticePath("assignment_failed", locale, channel));
 
   revalidatePath("/inbox");
   redirect(
     mode === "claim"
-      ? inboxNoticePath("conversation_claimed", locale)
-      : inboxNoticePath("conversation_released", locale),
+      ? inboxNoticePath("conversation_claimed", locale, channel)
+      : inboxNoticePath("conversation_released", locale, channel),
   );
 }
 
-function inboxNoticePath(notice: string, locale: "de" | "en"): string {
+function inboxNoticePath(
+  notice: string,
+  locale: "de" | "en",
+  channel: ReturnType<typeof normalizeInboxChannel>,
+): string {
   const params = new URLSearchParams({ notice });
   if (locale === "en") params.set("lang", "en");
+  if (channel !== "all") params.set("channel", channel);
   return `/inbox?${params.toString()}`;
 }
 

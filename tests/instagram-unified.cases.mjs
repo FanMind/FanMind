@@ -62,6 +62,7 @@ import ts from 'typescript';
 import * as crypto from 'node:crypto';
 import * as unifiedPolicy from '../src/lib/instagramUnifiedPolicy.mjs';
 import * as paging from '../src/lib/instagramGraphPagingPolicy.mjs';
+import * as instagramLinks from '../src/lib/instagramCommentTarget.mjs';
 import { sanitizeMetaProviderError } from '../src/lib/metaProviderErrorPolicy.mjs';
 import { renderInstagramUnifiedConfiguration, subscribeStagingMetaWebhook } from '../scripts/operations/staging-meta-runtime.mjs';
 test('server connection read preserves persisted Unified identity and expiry without expanding public column grants',async()=>{
@@ -89,6 +90,7 @@ test('server connection read preserves persisted Unified identity and expiry wit
 function integration(fetchImpl) {
  const exports={};
  const deps={'node:crypto':crypto,'@/lib/instagramUnifiedPolicy.mjs':unifiedPolicy,'@/lib/instagramGraphPagingPolicy.mjs':paging,'@/lib/metaIntegrationPolicy.mjs':{META_GRAPH_API_VERSION:'v25.0'},'@/lib/metaConversationPaginationPolicy.mjs':{normalizeMetaPagingCursor:x=>x,createMetaConversationSyncAbortSignal:()=>undefined},'@/lib/metaRuntimeConfigPolicy.mjs':{isUsableMetaAppId:x=>/^\d+$/u.test(x??''),isUsableMetaAppSecret:x=>/^[a-f0-9]{32}$/u.test(x??''),normalizeMetaRuntimeValue:x=>x,normalizeMetaCallbackUrl:x=>x},'@/lib/instagramScopes':{},'@/lib/metaProviderErrorPolicy.mjs':{sanitizeMetaProviderError}};
+ deps['@/lib/instagramCommentTarget.mjs']=instagramLinks;
  runInNewContext(ts.transpileModule(readFileSync('src/lib/instagramIntegration.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:n=>deps[n],process:{env},fetch:fetchImpl,URL,URLSearchParams,Response,AbortSignal,Buffer,console});return exports;
 }
 test('actual Unified exchange uses Meta server credentials and discovers exact assigned account/business; no Instagram exchange fallback',async()=>{
@@ -116,6 +118,17 @@ test('own-media evidence retains provider IDs after successful empty comments re
  assert.equal(JSON.stringify(result),JSON.stringify({posts:1,comments:[],mediaEvidence:[{mediaId:'123456789',permalink:'https://www.instagram.com/p/TestPost_1/',commentsRead:true}]}));
  assert.deepEqual(calls,['/v27.0/12345678/media','/v27.0/123456789/comments']);
  assert.doesNotMatch(JSON.stringify(result),/synthetic|must-not-escape|access_token/u);
+});
+test('own-media reconciliation uses the same manual reply link as the webhook', async () => {
+ const api = integration(async url => Response.json(new URL(url).pathname.endsWith('/media')
+   ? { data: [{ id: '123456789', permalink: 'https://instagram.com/p/Own_12?ignored=value' }] }
+   : { data: [
+     { id: '303', text: 'synthetic fan comment', from: { id: '789', username: 'test' } },
+     { id: '404', text: 'ignore own comment', from: { id: '12345678' } },
+   ] }));
+ const result = await api.fetchInstagramOwnComments('12345678', 'synthetic');
+ assert.equal(result.comments.length, 1);
+ assert.equal(result.comments[0].url, 'https://www.instagram.com/p/Own_12/?comment_id=303');
 });
 test('own-media evidence rejects forged IDs and failed comments reads and never links an untrusted permalink',async()=>{
  for(const post of [{id:'invalid',permalink:'https://www.instagram.com/p/TestPost_1/'},{id:'123456789',permalink:'https://attacker.invalid/p/TestPost_1/'}]) {
