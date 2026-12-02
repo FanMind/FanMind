@@ -37,6 +37,12 @@ any pending package change. The isolated provider and PG17 tests cover response
 loss, repeat requests, canonical cancellation and continuation confirmation,
 unrelated schedules, and terminal cancellation. [Cancellation evidence scope](../../docs/operations/AI_CAPACITY_BILLING_V2.md#sandbox-cancellation-and-continuation)
 
+The protected Staging deploy keeps general canonical Billing projection false.
+The explicit sandbox path now requires the existing capture control plus both
+the owner Checkout contract and the synthetic chain context before checkout. The
+native fixture exercises the complete synthetic finish path with general projection
+off. The ordinary manual Checkout path retains its existing general gate.
+
 Capacity install verification run 46734782570 reported
 `RECONCILIATION_REQUIRED_RUNTIME_OFF`. The protected install requires a private
 Staging DB and role receipt within 24 hours and a conforming isolated database

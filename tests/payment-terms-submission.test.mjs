@@ -545,8 +545,15 @@ test("Capacity Checkout reads the server-owned package and requires the exact sa
   const ownerId = "11111111-1111-4111-8111-111111111111";
   const workspaceId = "22222222-2222-4222-8222-222222222222";
   let rows = [];
+  let sandboxEvidence = null;
   let frozen = false;
   let queries = 0;
+  const ledger = await import("../src/lib/stripeBillingEventLedger.mjs");
+  Object.assign(env, {
+    FANMIND_STRIPE_BILLING_EVENT_LEDGER_ENABLED: "true",
+    FANMIND_STRIPE_BILLING_EVENT_LEDGER_CONTROL_CONFIRMED: "20260816210000",
+    FANMIND_STRIPE_BILLING_CANONICAL_RECONCILIATION_CONFIRMED: "true",
+  });
   const deps = {
     "server-only": {},
     "@/config/aiCapacityPackages.mjs": await import("../src/config/aiCapacityPackages.mjs"),
@@ -561,7 +568,10 @@ test("Capacity Checkout reads the server-owned package and requires the exact sa
       }),
     },
     "@/lib/stagingStripeCatalogPolicy.mjs": { STAGING_CAPACITY_PRICE_CONTRACTS },
-    "@/lib/stripeBillingEventLedger.mjs": { isStripeBillingEventLedgerEnabled: () => true },
+    "@/lib/stripeBillingEventLedger.mjs": {
+      isStripeBillingEventLedgerEnabled: () => ledger.isStripeBillingEventLedgerEnabled(env),
+      isStripeBillingEventLedgerCaptureEnabled: () => ledger.isStripeBillingEventLedgerCaptureEnabled(env),
+    },
     "@/lib/stripeKeyPolicy.mjs": await import("../src/lib/stripeKeyPolicy.mjs"),
     "@/lib/supabase/config": { getSupabaseRestUrl: path => path, getSupabaseApiKeyHeaders: () => ({}) },
   };
@@ -570,6 +580,11 @@ test("Capacity Checkout reads the server-owned package and requires the exact sa
     require(name) { assert.ok(Object.hasOwn(deps, name), name); return deps[name]; },
     fetch: async (path, request) => {
       queries++;
+      assert.equal(request.redirect, "error");
+      if (path === "rpc/read_capacity_sandbox_billing_context") {
+        assert.deepEqual(JSON.parse(request.body),{p_workspace:workspaceId,p_customer:null,p_subscription:null,p_references:{}});
+        return Response.json(sandboxEvidence);
+      }
       assert.equal(path, "rpc/read_ai_capacity_checkout_contract");
       assert.deepEqual(JSON.parse(request.body), { p_workspace_id: workspaceId, p_owner_user_id: ownerId });
       return Response.json(rows);
@@ -602,6 +617,34 @@ test("Capacity Checkout reads the server-owned package and requires the exact sa
   env.STRIPE_SECRET_KEY = "sk_live_Synthetic";
   assert.equal((await resolve()).kind, "legacy");
   assert.equal(queries, previousQueries);
+
+  env.STRIPE_SECRET_KEY = "sk_test_Synthetic";
+  frozen = false;
+  env.FANMIND_STRIPE_BILLING_CANONICAL_RECONCILIATION_CONFIRMED = "false";
+  assert.equal((await resolve()).kind,"legacy");
+  assert.equal(queries,previousQueries);
+  env.FANMIND_STAGING_CAPACITY_CUSTOMER_CHAIN_ENABLED = "true";
+  const admittedEvidence = {workspaceId,basePriceId:"price_Package312",bound:false,customerId:null,subscriptionId:null};
+  for (const invalid of [null,{}, {...admittedEvidence,workspaceId:ownerId}, {...admittedEvidence,basePriceId:"price_Package99"},
+    {...admittedEvidence,bound:true}, {...admittedEvidence,customerId:"cus_Already"}, {...admittedEvidence,subscriptionId:"sub_Already"}]) {
+    sandboxEvidence=invalid;
+    assert.equal((await resolve()).kind,"blocked");
+  }
+  sandboxEvidence=admittedEvidence;
+  assert.equal((await resolve()).kind,"capacity");
+  for (const [key,value] of [
+    ["FANMIND_RUNTIME_ENVIRONMENT","production"],["NEXT_PUBLIC_APP_URL","https://fanmind.ch"],
+    ["NEXT_PUBLIC_SUPABASE_URL","https://drqkpdvtbbrrdwmtrodz.supabase.co"], ["STRIPE_SECRET_KEY","sk_live_Synthetic"],
+    ["FANMIND_STAGING_CAPACITY_CHECKOUT_READY","false"],["FANMIND_STRIPE_BILLING_EVENT_LEDGER_CONTROL_CONFIRMED","20260816000000"],
+  ]) {
+    const saved=env[key];
+    env[key]=value;
+    const before=queries;
+    assert.equal(exports.capacitySandboxCustomerChainEnabled(),false,key);
+    assert.equal((await resolve()).kind,"legacy",key);
+    assert.equal(queries,before,key);
+    env[key]=saved;
+  }
 });
 
 test("the shared Stripe session uses only the fresh Capacity contract and stable initial idempotency key", async () => {
@@ -643,6 +686,7 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
     "@/lib/stripeWorkspacePolicy.mjs": {},
     "@/lib/stripeTaxPolicy.mjs": { evaluateStripeTaxConfiguration: () => ({ ready: true }) },
     "@/lib/stripeCapacityCheckout": {
+      capacitySandboxCustomerChainEnabled: () => true,
       readCapacityCheckoutPlan: async (workspace, user) => {
         assert.equal(workspace, workspaceId);
         assert.equal(user, userId);
@@ -661,6 +705,10 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
     require(name) { assert.ok(Object.hasOwn(deps, name), name); return deps[name]; },
   });
   const start = (selection = plan, userEmail) => exports.createStripeCheckoutSession({ plan: selection, workspaceId, userId, userEmail });
+  mapping = { kind: "legacy" };
+  assert.equal(await exports.resolveWorkspaceCheckoutPlan({id:workspaceId,owner_user_id:userId,
+    plan_id:"starter",commercial_option:"starter_paid_setup",test_access_flags:{capacity_checkout_synthetic:true}},userId),null);
+  mapping = { kind: "capacity", plan };
   assert.equal((await start({ ...plan, priceIds: ["price_Unbound"] })).url, undefined);
   termsReady = false;
   assert.equal((await start()).url, undefined);

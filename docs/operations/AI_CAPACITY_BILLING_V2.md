@@ -369,6 +369,16 @@ to off. Protected controlled SQL installation, flag configuration, test fixture
 admission and provider-backed Sandbox acceptance require their own exact scope.
 A local PostgreSQL result does not attest those runtime steps.
 
+Keep the general Staging canonical-projection flag false. The existing protected
+Staging deploy preserves that value. The explicitly enabled synthetic flow
+requires the installed capture control and its current version. It captures
+signed events with projection disabled and uses the dedicated synthetic finish
+transaction. Before Stripe Checkout, the existing owner-bound Checkout contract
+and the private customer-chain context must agree on the exact Workspace, active
+Price and unbound customer/subscription state. A regular manually assigned
+Checkout contract alone cannot enter this flow. The independent manual Checkout
+path continues to require the general canonical gate.
+
 Use the protected [Capacity Sandbox Checkout Schema workflow](../../.github/workflows/capacity-sandbox-schema-staging.yml)
 after the existing base Capacity installation has passed on Staging. Its
 [`capacity-sandbox-schema-staging.json`](capacity-sandbox-schema-staging.json)

@@ -49,7 +49,7 @@ insert into auth.users values ('${owner}','sandbox-owner@example.invalid',now(),
 const ledgerEnv = {
   FANMIND_STRIPE_BILLING_EVENT_LEDGER_ENABLED: 'true',
   FANMIND_STRIPE_BILLING_EVENT_LEDGER_CONTROL_CONFIRMED: '20260816210000',
-  FANMIND_STRIPE_BILLING_CANONICAL_RECONCILIATION_CONFIRMED: 'true',
+  FANMIND_STRIPE_BILLING_CANONICAL_RECONCILIATION_CONFIRMED: 'false',
   NEXT_PUBLIC_SUPABASE_URL: 'http://localhost', SUPABASE_SERVICE_ROLE_KEY: 'synthetic-only',
 };
 
@@ -286,6 +286,10 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     assert.equal(sql(service(prepare(owner))), w);
     assert.equal(sql(`select count(*) from public.workspace_members where workspace_id='${w}' and role='owner'`),'1');
     assert.equal(sql(`select billing_status from public.workspaces where id='${w}'`),'pending_payment_setup');
+    const checkoutEvidence = JSON.parse(sql(service(`select public.read_capacity_sandbox_billing_context('${w}',null,null,'{}')`)));
+    assert.deepEqual({workspaceId:checkoutEvidence.workspaceId,basePriceId:checkoutEvidence.basePriceId,bound:checkoutEvidence.bound,
+      customerId:checkoutEvidence.customerId,subscriptionId:checkoutEvidence.subscriptionId},
+    {workspaceId:w,basePriceId:'price_Sandbox99',bound:false,customerId:null,subscriptionId:null});
     assert.equal(sql('select count(*) from public.ai_capacity_workspace_entitlements'), '0');
     assert.throws(() => sql(`update public.workspaces set billing_status='active' where id='${w}'`),
       error => error.stderr.includes('capacity_sandbox_requires_atomic_finish'));

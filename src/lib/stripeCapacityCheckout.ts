@@ -3,7 +3,7 @@ import "server-only";
 import { AI_CAPACITY_PUBLIC_PACKAGES } from "@/config/aiCapacityPackages.mjs";
 import { getAiCapacityAdminState } from "@/lib/aiCapacityAdmin";
 import { STAGING_CAPACITY_PRICE_CONTRACTS } from "@/lib/stagingStripeCatalogPolicy.mjs";
-import { isStripeBillingEventLedgerEnabled } from "@/lib/stripeBillingEventLedger.mjs";
+import { isStripeBillingEventLedgerCaptureEnabled, isStripeBillingEventLedgerEnabled } from "@/lib/stripeBillingEventLedger.mjs";
 import { isStripeTestSecretKey } from "@/lib/stripeKeyPolicy.mjs";
 import { getSupabaseApiKeyHeaders, getSupabaseRestUrl } from "@/lib/supabase/config";
 
@@ -23,21 +23,37 @@ function isCapacityPackage(value: unknown): value is CapacityCheckoutPlan["planI
   return typeof value === "string" && Object.hasOwn(AI_CAPACITY_PUBLIC_PACKAGES, value);
 }
 
-export function capacityCheckoutSandboxEnabled() {
+function capacitySandboxTargetConfigured() {
   return process.env.FANMIND_RUNTIME_ENVIRONMENT === "staging" &&
     process.env.NEXT_PUBLIC_APP_URL === "https://staging.fanmind.ch" &&
     process.env.NEXT_PUBLIC_SUPABASE_URL === "https://vshyhvgcmrlagvfnvomc.supabase.co" &&
     process.env.FANMIND_STAGING_CAPACITY_CHECKOUT_READY === "true" &&
-    isStripeTestSecretKey(process.env.STRIPE_SECRET_KEY) &&
-    isStripeBillingEventLedgerEnabled();
+    isStripeTestSecretKey(process.env.STRIPE_SECRET_KEY);
+}
+
+export function capacityCheckoutSandboxEnabled() {
+  return capacitySandboxTargetConfigured() &&
+    (isStripeBillingEventLedgerEnabled() || capacitySandboxCustomerChainEnabled());
 }
 
 export function capacitySandboxCustomerChainEnabled() {
-  return capacityCheckoutSandboxEnabled() &&
-    process.env.FANMIND_STAGING_CAPACITY_CUSTOMER_CHAIN_ENABLED === "true";
+  // The protected Staging deploy keeps generic canonical projection disabled.
+  // The explicit synthetic chain uses its own closed finish transaction.
+  return capacitySandboxTargetConfigured() &&
+    process.env.FANMIND_STAGING_CAPACITY_CUSTOMER_CHAIN_ENABLED === "true" && isStripeBillingEventLedgerCaptureEnabled();
 }
 
 type Decision = { kind: "legacy" | "blocked" } | { kind: "capacity"; plan: CapacityCheckoutPlan };
+
+async function readCheckoutEvidence(key: string, rpc: string, values: object): Promise<unknown> {
+  const response = await fetch(getSupabaseRestUrl(`rpc/${rpc}`), {
+    method: "POST",
+    headers: { ...getSupabaseApiKeyHeaders(key, key), "content-type": "application/json" },
+    body: JSON.stringify(values), redirect: "error", cache: "no-store", signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) throw Error("capacity_checkout_evidence_unavailable");
+  return response.json();
+}
 
 export async function readCapacityCheckoutPlan(workspaceId: string, userId: string): Promise<Decision> {
   if (!capacityCheckoutSandboxEnabled()) return { kind: "legacy" };
@@ -45,15 +61,7 @@ export async function readCapacityCheckoutPlan(workspaceId: string, userId: stri
   if (!key) return { kind: "blocked" };
 
   try {
-    const response = await fetch(getSupabaseRestUrl("rpc/read_ai_capacity_checkout_contract"), {
-      method: "POST",
-      headers: { ...getSupabaseApiKeyHeaders(key, key), "content-type": "application/json" },
-      body: JSON.stringify({ p_workspace_id: workspaceId, p_owner_user_id: userId }),
-      cache: "no-store",
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!response.ok) return { kind: "blocked" };
-    const rows = await response.json();
+    const rows = await readCheckoutEvidence(key,"read_ai_capacity_checkout_contract",{p_workspace_id:workspaceId,p_owner_user_id:userId});
     if (!Array.isArray(rows) || rows.length > 1) return { kind: "blocked" };
     if (rows.length === 0) return { kind: "legacy" };
 
@@ -67,6 +75,20 @@ export async function readCapacityCheckoutPlan(workspaceId: string, userId: stri
       STAGING_CAPACITY_PRICE_CONTRACTS.filter(contract => process.env[contract.environmentName] === priceId).length !== 1 ||
       priceId === process.env.STRIPE_PRICE_STARTER_MONTHLY || priceId === process.env.STRIPE_PRICE_INTERNAL_DAILY_TEST) {
       return { kind: "blocked" };
+    }
+
+    if (capacitySandboxCustomerChainEnabled()) {
+      // The generic contract verifies the request Owner. This second check
+      // proves the same Workspace is admitted to the synthetic finish path.
+      const evidence = await readCheckoutEvidence(key,"read_capacity_sandbox_billing_context",{
+        p_workspace:workspaceId,p_customer:null,p_subscription:null,p_references:{},
+      });
+      if (!evidence || typeof evidence !== "object" ||
+        !("workspaceId" in evidence) || evidence.workspaceId !== workspaceId ||
+        !("basePriceId" in evidence) || evidence.basePriceId !== priceId ||
+        !("bound" in evidence) || evidence.bound !== false ||
+        !("customerId" in evidence) || evidence.customerId !== null ||
+        !("subscriptionId" in evidence) || evidence.subscriptionId !== null) return { kind: "blocked" };
     }
 
     const admin = await getAiCapacityAdminState();

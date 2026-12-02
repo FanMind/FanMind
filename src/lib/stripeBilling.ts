@@ -233,10 +233,11 @@ export async function resolveWorkspaceCheckoutPlan(
   userId: string,
 ): Promise<CheckoutPlan | null> {
   if (workspace.owner_user_id !== userId) return null;
-  if (workspace.test_access_flags?.capacity_checkout_synthetic === true && !capacitySandboxCustomerChainEnabled()) return null;
+  const synthetic = workspace.test_access_flags?.capacity_checkout_synthetic === true;
+  if (synthetic && !capacitySandboxCustomerChainEnabled()) return null;
   const decision = await readCapacityCheckoutPlan(workspace.id, userId);
   if (decision.kind === "capacity") return decision.plan;
-  if (decision.kind === "blocked") return null;
+  if (decision.kind === "blocked" || synthetic) return null;
   return resolveCheckoutPlan(workspace.plan_id, workspace.commercial_option);
 }
 
