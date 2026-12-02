@@ -4,13 +4,17 @@ import assert from 'node:assert/strict';
 import {readFileSync,mkdtempSync,rmSync,symlinkSync,writeFileSync,chmodSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {mediaAcceptanceBinding,assertMediaWriteApproval,assertMediaFixture,MEDIA_ACCEPTANCE_MODEL,mediaRequestAllowed,ownsMediaResource,originalState,digest,MEDIA_ACCEPTANCE_CHARACTER_ID,mediaOwnerMappingSql,assertMediaStoragePresent,singleMediaUpload,mediaExerciseWithCleanup} from '../scripts/operations/chat-admin-media-acceptance-policy.mjs';
-import {saveMediaRecovery,loadMediaRecovery,assertMediaUploadRevision,mediaUploadFailureDiagnostic} from '../scripts/operations/chat-admin-media-acceptance.mjs';
+import {mediaAcceptanceBinding,assertMediaWriteApproval,assertMediaFixture,MEDIA_ACCEPTANCE_MODEL,MEDIA_DELETION_WORKFLOW_REF,mediaDeletionStorageUrl,mediaRequestAllowed,ownsMediaResource,originalState,digest,MEDIA_ACCEPTANCE_CHARACTER_ID,mediaOwnerMappingSql,assertMediaStoragePresent,singleMediaUpload,mediaExerciseWithCleanup} from '../scripts/operations/chat-admin-media-acceptance-policy.mjs';
+import {saveMediaRecovery,loadMediaRecovery,assertMediaUploadRevision,mediaUploadFailureDiagnostic,warmDeletionCdn,observeDeletionCdnAbsence,exerciseDeletion,cleanupDeletion} from '../scripts/operations/chat-admin-media-acceptance.mjs';
 import {OPERATOR_USER,OPERATOR_WORKSPACE} from '../src/lib/stagingOperatorIdentity.mjs';
 const ids=Array.from({length:6},(_,i)=>`${i+1}0000000-1111-4111-8111-111111111111`);
 ids[0]=MEDIA_ACCEPTANCE_CHARACTER_ID;ids[1]=OPERATOR_WORKSPACE;ids[3]=OPERATOR_USER;
 const env={GITHUB_REPOSITORY:'FanMind/FanMind',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_SHA:'a'.repeat(40),GITHUB_RUN_ID:'123',GITHUB_RUN_ATTEMPT:'1',FANMIND_CHAT_ADMIN_REVIEWED_COMMIT:'a'.repeat(40),FANMIND_RUNTIME_ENVIRONMENT:'staging',NEXT_PUBLIC_APP_URL:'https://staging.fanmind.ch',FANMIND_TARGET_API_ORIGIN:'https://staging.fanmind.ch',FANMIND_PRODUCTION_API_ORIGIN:'https://fanmind.ch',FANMIND_TARGET_SUPABASE_PROJECT_REF:'vshyhvgcmrlagvfnvomc',FANMIND_PRODUCTION_SUPABASE_PROJECT_REF:'drqkpdvtbbrrdwmtrodz',NEXT_PUBLIC_SUPABASE_URL:'https://vshyhvgcmrlagvfnvomc.supabase.co',FANMIND_ENABLE_NON_PRODUCTION_WRITES:'false',FANMIND_NON_PRODUCTION_WRITE_ACK:'',FANMIND_CHAT_ADMIN_MEDIA_MODE:'media-probe',FANMIND_CHAT_ADMIN_MANUAL_CONFIRM:'run-chat-admin-media-probe',FANMIND_CHAT_ADMIN_MEDIA_CHARACTER_ID:ids[0],FANMIND_CHAT_ADMIN_STAGING_WORKSPACE_ID:ids[1],FANMIND_CHAT_ADMIN_SECOND_WORKSPACE_ID:ids[2],FANMIND_CHAT_ADMIN_OWNER_ID:ids[3],FANMIND_CHAT_ADMIN_FOREIGN_OWNER_ID:ids[4]};
 const b=mediaAcceptanceBinding(env),app='https://staging.fanmind.ch';
+const deletionEnv={...env,GITHUB_WORKFLOW_REF:MEDIA_DELETION_WORKFLOW_REF,GITHUB_ACTOR:'Bernds-tech',GITHUB_ACTOR_ID:'270165082',
+ FANMIND_CHAT_ADMIN_MEDIA_MODE:'media-deletion',FANMIND_CHAT_ADMIN_MANUAL_CONFIRM:'run-chat-admin-media-deletion',
+ FANMIND_CHAT_ADMIN_MEDIA_WRITE_APPROVAL:'approve-synthetic-media-deletion-and-cleanup',
+ FANMIND_ENABLE_NON_PRODUCTION_WRITES:'true',FANMIND_NON_PRODUCTION_WRITE_ACK:'I_UNDERSTAND_NON_PRODUCTION_ONLY'};
 const original={character:{id:ids[0],workspace_id:ids[1],display_name:MEDIA_ACCEPTANCE_MODEL,status:'active',revision:1,sales_playbook:{offers:[{id:'evening',name:'Abendkleidung',currency:'EUR',recommendedPriceMinor:2500}]}},assets:[],folders:[{id:ids[5],workspace_id:ids[1],character_id:ids[0],name:'Abendkleidung',offer_id:'evening',revision:1}],policy:{enabled:false},catalogue_enabled:true,video_enabled:true,pricing_v2_enabled:true};
 test('media dispatch rejects Production, stale sources, missing dedicated Model binding and duplicate identities',()=>{
  assert.equal(b.marker,'FM1425-E2E-123-1');
@@ -132,4 +136,143 @@ test('upload failure diagnostic emits only bounded status, allowlisted error and
  const largeApi={...apiResponse,body:async()=>Buffer.from('PRIVATE_MEDIA'.repeat(1024))};
  assert.deepEqual(await mediaUploadFailureDiagnostic(largeApi,20),{status:503,error:'unclassified',duration_ms:20});
 
+});
+
+test('deletion mode requires the exact Owner dispatch, wrapper and separate write approval',()=>{
+ const deletion=mediaAcceptanceBinding(deletionEnv);
+ assert.equal(deletion.mode,'media-deletion');
+ assert.doesNotThrow(()=>assertMediaWriteApproval(deletionEnv));
+ for(const patch of [{GITHUB_ACTOR_ID:'1'},{GITHUB_ACTOR:'other'},{GITHUB_RUN_ATTEMPT:'2'},
+  {GITHUB_WORKFLOW_REF:'FanMind/FanMind/.github/workflows/chat-admin-manual-flow-staging.yml@refs/heads/main'},
+  {FANMIND_CHAT_ADMIN_MANUAL_CONFIRM:'run-chat-admin-media-acceptance'}]){
+  assert.throws(()=>mediaAcceptanceBinding({...deletionEnv,...patch}),/BLOCKED/u);
+ }
+ assert.throws(()=>assertMediaWriteApproval({...deletionEnv,FANMIND_CHAT_ADMIN_MEDIA_WRITE_APPROVAL:'approve-synthetic-media-lifecycle-and-cleanup'}),/write_approval/u);
+});
+
+test('deletion mode permits only the known neutral video and its exact matched Model asset',()=>{
+ const deletion=mediaAcceptanceBinding(deletionEnv);
+ const payload={character_id:ids[0],character_revision:1,data:readFileSync('tests/fixtures/chat-admin-media/neutral.mp4').toString('base64'),
+  original_name:`${deletion.marker}.mp4`,media_type:'video',folder_id:null,rights_confirmed:true};
+ const upload=`${app}/api/chatadmin/media/catalogue`;
+ assert.equal(mediaRequestAllowed(upload,'POST',deletion,payload),true);
+ for(const patch of [{data:'Zg=='},{data:payload.data+'\n'},{original_name:'existing.mp4'},
+  {folder_id:ids[5]},{media_type:'image'},{rights_confirmed:false},{character_revision:0},{extra:true},{character_id:ids[5]}]){
+  assert.equal(mediaRequestAllowed(upload,'POST',deletion,{...payload,...patch}),false);
+ }
+ assert.equal(mediaRequestAllowed(upload,'PATCH',deletion,payload),false);
+ assert.equal(mediaRequestAllowed(`${upload}?unexpected=true`,'POST',deletion,payload),false);
+ const remove={character_id:ids[0],character_revision:2,id:ids[5],revision:1};
+ const media=`${app}/api/chatadmin/media`;
+ assert.equal(mediaRequestAllowed(media,'DELETE',deletion,remove,ids[5]),true);
+ assert.equal(mediaRequestAllowed(media,'DELETE',deletion,remove,ids[4]),false);
+ assert.equal(mediaRequestAllowed(media,'DELETE',deletion,remove),false);
+ assert.equal(mediaRequestAllowed(media,'DELETE',deletion,{...remove,surprise:true},ids[5]),false);
+ const asset={id:ids[5],workspace_id:ids[1],character_id:ids[0],media_type:'video',folder_id:null,original_filename:payload.original_name};
+ assert.equal(mediaDeletionStorageUrl(deletion,asset),`https://vshyhvgcmrlagvfnvomc.supabase.co/storage/v1/object/authenticated/chat-character-media/${ids[1]}/${ids[0]}/${ids[5]}.mp4`);
+ for(const patch of [{original_filename:'existing.mp4'},{workspace_id:ids[2]},{folder_id:ids[4]},{media_type:'image'}]){
+  assert.throws(()=>mediaDeletionStorageUrl(deletion,{...asset,...patch}),/deletion_storage_binding/u);
+ }
+});
+
+test('deletion observation accepts only exact absence after warmed cache hits within the documented propagation window',async()=>{
+ const cached=()=>new Response('synthetic', {headers:{'Content-Type':'video/mp4','cf-cache-status':'HIT'}});
+ const absent=()=>Response.json({statusCode:'404',error:'not_found',code:'NoSuchKey',message:'Object not found'},{status:400});
+ let clock=0,calls=0;
+ const timer={now:()=>clock,sleep:async delay=>{clock+=delay;}};
+ assert.equal(await observeDeletionCdnAbsence(async signal=>{
+  assert.ok(signal instanceof AbortSignal);
+  calls++;
+  return clock<30_000?cached():absent();
+ },timer),true);
+ assert.equal(clock,30_000);assert.equal(calls,6);
+ clock=0;calls=0;
+ assert.equal(await observeDeletionCdnAbsence(async()=>{calls++;return cached();},timer),false);
+ assert.equal(clock,59_000);assert.equal(calls,8);
+ for(const response of [new Response('live',{headers:{'Content-Type':'video/mp4','cf-cache-status':'MISS'}}),new Response(null,{status:403}),
+  Response.json({code:'AccessDenied',message:'Object not found'},{status:404})]){
+  clock=0;calls=0;
+  assert.equal(await observeDeletionCdnAbsence(async()=>{calls++;return response;},timer),false);
+  assert.equal(calls,1);
+ }
+ clock=0;
+ assert.equal(await observeDeletionCdnAbsence(async()=>{clock=60_001;return absent();},timer),false);
+});
+
+test('a different cache edge permits bounded warm-up and still requires an observed HIT before DELETE',async()=>{
+ const response=(cache,body='synthetic-video')=>new Response(body,{headers:{'content-type':'video/mp4','cf-cache-status':cache}});
+ const sequence=['MISS','EXPIRED','HIT'];
+ let reads=0;
+ assert.equal(await warmDeletionCdn(async()=>response(sequence[reads++])),true);
+ assert.equal(reads,3);
+ reads=0;
+ assert.equal(await warmDeletionCdn(async()=>{reads++;return response('DYNAMIC');}),false);
+ assert.equal(reads,3);
+ for(const denied of [new Response(null,{status:403}),response('BYPASS'),response('HIT',null),response('HIT',''),response('MISS',''),response('MISS',new Uint8Array(256*1024+1))]){
+  reads=0;
+  assert.equal(await warmDeletionCdn(async()=>{reads++;return denied;}),false);
+  assert.equal(reads,1);
+ }
+ await assert.rejects(warmDeletionCdn(async()=>response('HIT',new ReadableStream({pull(controller){controller.error(Error('stream_failure'));}}))),/stream_failure/u);
+});
+
+test('one marked app video is withdrawn, independently checked and safely recovered only if pending',async()=>{
+ const deletion=mediaAcceptanceBinding(deletionEnv);
+ const reply=(status,data,type='application/json')=>({status:()=>status,headers:()=>({'content-type':type}),
+  json:async()=>structuredClone(data),body:async()=>Buffer.from(JSON.stringify(data))});
+ for(const pending of [false,true]){
+  const dir=mkdtempSync(join(tmpdir(),'fm-media-deletion-test-'));
+  try{
+   const e={...deletionEnv,RUNNER_TEMP:dir},l=structuredClone(original);
+   const stored='1:11111111111111111111111111111111',baseline='0:00000000000000000000000000000000';
+   const receipt={baseline:digest(originalState(l,deletion)),storage:baseline,assetIds:[],offerIds:[],folderIds:[]};
+   const requests=[];
+   let objectPresent=false;
+   const db={preflight(){},storage:()=>objectPresent?stored:baseline,
+    present(asset){assert.equal(asset.id,ids[5]);assert.ok(objectPresent);}};
+   const owner={check(){},readDeletionStorage:async(asset)=>{
+    assert.equal(asset.id,ids[5]);requests.push('CDN_READ');
+    return objectPresent?new Response('synthetic-video',{headers:{'content-type':'video/mp4','cf-cache-status':'HIT'}}):
+     Response.json({code:'NoSuchKey',message:'Object not found'},{status:404});
+   },context:{request:{
+    get:async url=>{assert.equal(url,`${app}/api/version`);return reply(200,{application:'fanmind',runtimeEnvironment:'staging',releaseCommit:deletion.sha});},
+    fetch:async(raw,{method,data})=>{
+     const url=new URL(raw);assert.equal(url.origin,app);
+     if(method==='POST'){
+      assert.equal(url.pathname,'/api/chatadmin/media/catalogue');requests.push('UPLOAD');
+      l.assets=[{id:ids[5],workspace_id:ids[1],character_id:ids[0],media_type:'video',folder_id:null,original_filename:data.original_name,available:true,deleted:false,revision:1}];
+      l.character.revision++;objectPresent=true;return reply(200,l);
+     }
+     assert.equal(url.pathname,'/api/chatadmin/media');
+     if(method==='DELETE'){
+      requests.push('DELETE');assert.equal(data.id,ids[5]);assert.equal(data.character_revision,l.character.revision);
+      objectPresent=false;l.character.revision++;
+      if(pending&&!l.assets[0].deleted){l.assets[0].deleted=true;l.assets[0].revision++;return reply(400,{error:'media_cleanup_unverified'});}
+      l.assets=[];return reply(200,l);
+     }
+     assert.equal(method,'GET');
+     if(!url.searchParams.has('id'))return reply(200,l);
+     assert.equal(url.searchParams.get('id'),ids[5]);requests.push('APP_PREVIEW');
+     if(objectPresent)return reply(200,{},'video/mp4');
+     return l.assets.length?reply(400,{error:'media_deleted'}):reply(403,{error:'resource_forbidden'});
+    },
+   }}};
+   await exerciseDeletion(owner,deletion,e,db,receipt);
+   assert.deepEqual(requests,['UPLOAD','APP_PREVIEW','CDN_READ','DELETE','APP_PREVIEW','CDN_READ']);
+   assert.deepEqual(receipt.assetIds,[ids[5]]);
+   await cleanupDeletion(owner,deletion,e,db,receipt);
+   assert.equal(receipt.cleaned,true);
+   assert.equal(requests.filter(request=>request==='DELETE').length,pending?2:1);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+ }
+});
+
+test('the dedicated dispatch does not feed the monthly full-media acceptance discovery',()=>{
+ const dispatch=readFileSync('.github/workflows/chat-admin-media-deletion-staging.yml','utf8');
+ const workflow=readFileSync('.github/workflows/chat-admin-manual-flow-staging.yml','utf8');
+ const monthly=readFileSync('scripts/operations/monthly-release-package.mjs','utf8');
+ assert.match(dispatch,/uses: \.\/\.github\/workflows\/chat-admin-manual-flow-staging\.yml\s+with:\s+mode: media-deletion/u);
+ assert.match(workflow,/name: Exercise real synthetic media through application paths\s+if: \$\{\{ inputs.mode == 'media-acceptance'/u);
+ assert.match(workflow,/name: Withdraw one synthetic preview from the application and CDN\s+if: \$\{\{ inputs.mode == 'media-deletion'/u);
+ assert.doesNotMatch(monthly,/chat-admin-media-deletion-staging/u);
 });

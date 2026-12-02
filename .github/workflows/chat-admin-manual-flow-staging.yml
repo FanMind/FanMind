@@ -26,6 +26,20 @@ on:
         description: Type run-chat-admin-manual-flow
         required: true
         type: string
+  workflow_call:
+    inputs:
+      mode:
+        required: true
+        type: string
+      reviewed_commit:
+        required: true
+        type: string
+      media_write_approval:
+        required: true
+        type: string
+      confirmation:
+        required: true
+        type: string
 
 concurrency:
   group: fanmind-chat-admin-staging-write
@@ -49,9 +63,18 @@ jobs:
           [[ "$GITHUB_REF" == 'refs/heads/main' ]]
           [[ "$REQUESTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
           [[ "$REQUESTED_COMMIT" == "$GITHUB_SHA" ]]
+          case "$GITHUB_WORKFLOW_REF" in
+            FanMind/FanMind/.github/workflows/chat-admin-manual-flow-staging.yml@refs/heads/main) [[ "$REQUESTED_MODE" != 'media-deletion' ]] ;;
+            FanMind/FanMind/.github/workflows/chat-admin-media-deletion-staging.yml@refs/heads/main) [[ "$REQUESTED_MODE" == 'media-deletion' ]] ;;
+            *) exit 1 ;;
+          esac
           case "$REQUESTED_MODE" in
             probe|acceptance) [[ "$REQUESTED_CONFIRMATION" == 'run-chat-admin-manual-flow' ]] ;;
             media-probe|media-acceptance) [[ "$REQUESTED_CONFIRMATION" == "run-chat-admin-$REQUESTED_MODE" ]] ;;
+            media-deletion)
+              [[ "$REQUESTED_CONFIRMATION" == 'run-chat-admin-media-deletion' ]]
+              [[ "$GITHUB_WORKFLOW_REF" == 'FanMind/FanMind/.github/workflows/chat-admin-media-deletion-staging.yml@refs/heads/main' ]]
+              [[ "$GITHUB_ACTOR" == 'Bernds-tech' && "$GITHUB_ACTOR_ID" == '270165082' && "$GITHUB_RUN_ATTEMPT" == '1' ]] ;;
             *) exit 1 ;;
           esac
 
@@ -189,7 +212,7 @@ jobs:
         run: rm -f "$RUNNER_TEMP/fanmind-chat-admin-manual.pgpass"
 
   media:
-    if: ${{ inputs.mode == 'media-probe' || inputs.mode == 'media-acceptance' }}
+    if: ${{ inputs.mode == 'media-probe' || inputs.mode == 'media-acceptance' || inputs.mode == 'media-deletion' }}
     needs: validate-dispatch
     runs-on: ubuntu-24.04
     environment: staging
@@ -208,8 +231,8 @@ jobs:
       FANMIND_CHAT_ADMIN_REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
       FANMIND_CHAT_ADMIN_MANUAL_CONFIRM: ${{ inputs.confirmation }}
       FANMIND_CHAT_ADMIN_TASK_ID: FM-ADMINCHAT-STAGING-HARNESS-20261011-01
-      FANMIND_ENABLE_NON_PRODUCTION_WRITES: ${{ inputs.mode == 'media-acceptance' && 'true' || 'false' }}
-      FANMIND_NON_PRODUCTION_WRITE_ACK: ${{ inputs.mode == 'media-acceptance' && 'I_UNDERSTAND_NON_PRODUCTION_ONLY' || '' }}
+      FANMIND_ENABLE_NON_PRODUCTION_WRITES: ${{ (inputs.mode == 'media-acceptance' || inputs.mode == 'media-deletion') && 'true' || 'false' }}
+      FANMIND_NON_PRODUCTION_WRITE_ACK: ${{ (inputs.mode == 'media-acceptance' || inputs.mode == 'media-deletion') && 'I_UNDERSTAND_NON_PRODUCTION_ONLY' || '' }}
       FANMIND_ADMIN_EMAILS: ${{ vars.FANMIND_STAGING_ADMIN_EMAILS }}
       FANMIND_CHAT_ADMIN_SECOND_WORKSPACE_ID: ${{ vars.FANMIND_CHAT_ADMIN_SECOND_WORKSPACE_ID }}
       FANMIND_CHAT_ADMIN_MEMBER_ID: ${{ vars.FANMIND_CHAT_ADMIN_MEMBER_ID }}
@@ -271,7 +294,7 @@ jobs:
           FANMIND_STAGING_E2E_SECONDARY_PASSWORD: ${{ secrets.FANMIND_STAGING_E2E_SECONDARY_PASSWORD }}
         run: node scripts/operations/chat-admin-media-acceptance.mjs --prepare
       - name: Persist synthetic recovery receipt before any media mutation
-        if: ${{ inputs.mode == 'media-acceptance' }}
+        if: ${{ inputs.mode == 'media-acceptance' || inputs.mode == 'media-deletion' }}
         id: media_recovery
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -281,7 +304,7 @@ jobs:
           retention-days: 7
       - name: Exercise real synthetic media through application paths
         if: ${{ inputs.mode == 'media-acceptance' && steps.media_recovery.outcome == 'success' }}
-        env:
+        env: &media_execution
           FANMIND_STAGING_ADMIN_E2E_EMAIL: ${{ secrets.FANMIND_STAGING_ADMIN_E2E_EMAIL }}
           FANMIND_STAGING_ADMIN_E2E_PASSWORD: ${{ secrets.FANMIND_STAGING_ADMIN_E2E_PASSWORD }}
           FANMIND_STAGING_E2E_SECONDARY_EMAIL: ${{ secrets.FANMIND_STAGING_E2E_SECONDARY_EMAIL }}
@@ -289,8 +312,12 @@ jobs:
           FANMIND_CHAT_ADMIN_MEDIA_RECOVERY_ARTIFACT_ID: ${{ steps.media_recovery.outputs.artifact-id }}
           FANMIND_CHAT_ADMIN_MEDIA_RECOVERY_ARTIFACT_DIGEST: ${{ steps.media_recovery.outputs.artifact-digest }}
         run: node scripts/operations/chat-admin-media-acceptance.mjs --run
+      - name: Withdraw one synthetic preview from the application and CDN
+        if: ${{ inputs.mode == 'media-deletion' && steps.media_recovery.outcome == 'success' }}
+        env: *media_execution
+        run: node scripts/operations/chat-admin-media-acceptance.mjs --run
       - name: Recover only this run and independently prove cleanup
-        if: ${{ always() && inputs.mode == 'media-acceptance' && steps.media_recovery.outcome == 'success' }}
+        if: ${{ always() && (inputs.mode == 'media-acceptance' || inputs.mode == 'media-deletion') && steps.media_recovery.outcome == 'success' }}
         env: *media_credentials
         run: node scripts/operations/chat-admin-media-acceptance.mjs --cleanup
       - name: Remove dedicated password and local receipt files
