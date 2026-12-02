@@ -115,6 +115,36 @@ Zur Prüfung gehören insbesondere Rollen, Unterauftragsverarbeiter,
 Drittlandtransfers, Haftung, Audit, Sicherheitsvorfälle, Kündigungsfolgen und
 Löschfristen.
 
+### Capacity-Monatspakete und Paketwechsel
+
+Für die technische Umsetzung und Sandbox-Abnahme gilt die vom Owner bestätigte
+Produktregel. Upgrades und Downgrades werden zur nächsten regulären
+Stripe-Abrechnungsperiode wirksam. Bis dahin gilt das bezahlte Paket weiter.
+Bei der Verlängerung wird der volle Nettomonatspreis des neuen Pakets
+angesetzt. Es fallen weder ein anteiliger Betrag für die laufende Periode noch
+eine Einrichtungsgebühr an. Das neue Paket und sein Inklusivguthaben werden
+einmalig nach bestätigter Zahlung freigeschaltet. Unverbrauchtes
+Inklusivguthaben endet mit seiner bisherigen Periode. Zusatzguthaben behält
+seine bestehende Gültigkeit. Offene Reservierungen werden weiterhin der
+ursprünglichen Guthabenbuchung zugeordnet. Bei fehlgeschlagener Zahlung
+bleibt die neue Freischaltung aus. Für den bestehenden Zugang gilt die
+bisherige Regelung bei fehlgeschlagenen Zahlungen.
+
+- Die Rechtsberatung prüft die Vertragsfassung für Neuabschlüsse und
+  Paketwechsel, einschließlich Ankündigung und Bestätigung des
+  Wirksamkeitsdatums, Rücknahme eines vorgemerkten Wechsels, Kündigung,
+  Guthabenverfall und Folgen fehlgeschlagener Zahlungen. Sie bestätigt die
+  anzuwendende Vertrags- und Zustimmungsversion sowie den etwaigen Bedarf
+  einer erneuten Zustimmung bei Bestandsverträgen.
+- Die Steuerberatung prüft die Rechnung für den neuen vollen
+  Nettomonatsbetrag und den zugehörigen Leistungszeitraum, die Darstellung
+  der anwendbaren Umsatzsteuer sowie die Behandlung separat erworbener
+  Zusatzguthaben und etwaiger Stornos oder Korrekturen.
+- Die Bestätigungen werden als versionsbezogene Evidenz unter den bestehenden
+  Kontrollen `approvals.legalReview` und `approvals.taxReview` erfasst.
+  Bezahlte Produktion bleibt bis zur externen Prüfung, der technischen
+  Abnahme und der gesonderten Owner-Freigabe gesperrt.
+
 ### Wer die AVV unterschreibt
 
 Die Steuerberatung prüft die steuerlichen Fristen und Stammdaten, ist aber
