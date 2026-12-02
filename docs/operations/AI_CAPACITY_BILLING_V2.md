@@ -369,6 +369,25 @@ to off. Protected controlled SQL installation, flag configuration, test fixture
 admission and provider-backed Sandbox acceptance require their own exact scope.
 A local PostgreSQL result does not attest those runtime steps.
 
+Keep the general Staging canonical-projection flag false. The existing protected
+Staging deploy preserves that value. The explicitly enabled synthetic flow
+requires the installed capture control and its current version. It captures
+signed events with projection disabled and uses the dedicated synthetic finish
+transaction. Before Stripe Checkout, the existing owner-bound Checkout contract
+and the private customer-chain context must agree on the exact Workspace, active
+Price and unbound customer/subscription state. A regular manually assigned
+Checkout contract alone cannot enter this flow. The independent manual Checkout
+path continues to require the general canonical gate.
+
+Before hosted Sandbox acceptance, bind the protected Staging release and exact
+Supabase project to a successful schema readback, durable signed capture proof
+and reviewed Billing unfreeze. Reuse the [Stripe catalog](STAGING_STRIPE_CATALOG_READINESS.md)
+and [webhook readiness](STAGING_STRIPE_WEBHOOK_READINESS.md) checks, with the
+same Staging test account and matching runtime Prices, signing secret and tax
+configuration. Fixture admission and feature configuration remain separately
+authorized, using explicit confirmed synthetic Auth identities and the server-owned
+marker. Readiness checks do not authorize any setup or provider writes.
+
 Use the protected [Capacity Sandbox Checkout Schema workflow](../../.github/workflows/capacity-sandbox-schema-staging.yml)
 after the existing base Capacity installation has passed on Staging. Its
 [`capacity-sandbox-schema-staging.json`](capacity-sandbox-schema-staging.json)
@@ -396,3 +415,75 @@ Price and does not change application flags or call Stripe. Scope fixture admiss
 Sandbox configuration, payment, invoice and first-use acceptance separately.
 The legacy terms version is a test marker in the admitted synthetic flow.
 Commercial payment consent requires the approved Capacity terms.
+
+## Package changes at the next renewal
+
+The Owner-approved package change uses the next regular Stripe billing period
+for both directions. The prior paid package and its included balance remain in
+force through its period end. The renewal uses the full new monthly net price,
+plus applicable tax. This creates no setup fee, mid-period charge, proration,
+refund, second subscription or additional included credit in the current period.
+See [commercial and legal review](../legal/EXTERNAL_APPROVAL_REGISTER.md#capacity-monatspakete-und-paketwechsel).
+
+The synthetic Staging-only `/settings/package` flow requires the existing
+customer-chain flag and the separately approved
+`FANMIND_STAGING_CAPACITY_PACKAGE_CHANGES_ENABLED` flag. The package action uses
+the restricted Auth and Workspace path, current sandbox consent, existing Billing
+freeze, single pending request and server-owned Price mappings. Request, bound
+Stripe schedule, and effective period are stored in the checkout schema. The
+initial Checkout admission remains immutable. Both schedule-level and future-
+phase proration are disabled. The same Customer, Subscription, current-price
+phase, tax basis and regular cycle are retained. The pending switch can be
+withdrawn before cutover, after which a different package can be requested.
+
+Submission and withdrawal stop in the last two minutes before cutover so the
+provider request and readback cannot cross the prior paid period boundary without
+an operator decision. A lost provider confirmation leaves the same durable intent
+for reconciliation. Creation and update reuse the original keys for up to 12
+hours and before cutover. Withdrawal uses the same bound schedule and release
+key. If the provider state is
+indeterminate outside that interval, reconcile the existing schedule rather than
+submitting a replacement. A pending cancellation or unresolved schedule blocks a
+conflicting package action.
+
+Signed lifecycle events are captured by the existing Billing ledger. At the
+exact new period boundary, Stripe readback must confirm the pending schedule and
+the requested Price on the same Subscription. A paid EUR renewal requires one
+non-prorated line for the intended Price, quantity, net amount and period. The
+completed Billing receipt, Capacity entitlement revision and one included grant
+are committed together. An unpaid renewal keeps the previous package identity,
+deactivates Capacity and follows existing dunning/grace treatment. Successful
+payment recovery applies the new package once. An unexpected old-price renewal
+after a scheduled change remains in `stripe_reconciliation_required`. Review the
+exact pending schedule, event ledger, subscription item and renewal invoice
+instead of granting another old-price period. Purchased balances and existing
+reservation allocations remain under their original terms.
+
+This source revision expands the checkout schema package to include private
+package-change history and its RPC. Apply the complete reviewed package with its
+new manifest under the same protected controller. A target that already has an
+earlier checkout-chain revision requires its own controlled schema reconciliation
+before enablement. The isolated native tests use synthetic observations. Hosted
+Stripe, browser and release-target acceptance have their own approval and evidence.
+
+## Sandbox cancellation and continuation
+
+The existing Abo management area resolves a Capacity Sandbox Owner using the
+private Checkout contract. It allows cancellation at the end of the current
+paid period and withdrawal of the cancellation before that period ends. A
+pending package change must first be explicitly withdrawn. The same Workspace
+lock reserves a single cancellation or continuation intent and blocks conflicting
+package actions until signed Stripe evidence has been reconciled. A failed
+provider response is recoverable by checking the same Subscription and retrying
+the same pending intent if necessary.
+
+Both cancellation actions close two minutes before the paid period ends to keep
+the Stripe update and readback within the verified period.
+
+The action changes only `cancel_at_period_end` on the bound test Subscription,
+with proration disabled. A previously applied FanMind schedule can be detached
+only after reading back its ownership, final active phase and absence of future
+phases. Detached schedules preserve the cancellation date and unrelated schedules
+block. Terminal cancellation and dunning continue through the existing canonical
+Billing webhook. This path does not reopen ended subscriptions or issue a refund,
+new payment, or new Capacity grant. Protected hosted verification remains open.

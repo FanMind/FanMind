@@ -30,7 +30,7 @@ import {
 import styles from "./inbox.module.css";
 import { InboxSearchForm } from "./InboxSearchForm";
 import { buildUnifiedInboxQueue } from "@/lib/inboxQueuePolicy.mjs";
-import { matchesInboxView, normalizeInboxView } from "@/lib/inboxViewPolicy.mjs";
+import { matchesInboxChannel, matchesInboxView, normalizeInboxChannel, normalizeInboxView } from "@/lib/inboxViewPolicy.mjs";
 import { buildReplyTargetAction, getMessageSourceContext } from "@/lib/sourceContext";
 import { claimConversation, releaseConversation } from "./actions";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
@@ -50,6 +50,7 @@ type InboxPageProps = {
   searchParams?: Promise<{
     filter?: string | string[];
     view?: string | string[];
+    channel?: string | string[];
     q?: string | string[];
     notice?: string | string[];
     lang?: string | string[];
@@ -67,6 +68,7 @@ type InboxWorkspaceProps = {
   conversationsError?: string;
   activeFilter: InboxFilter;
   activeView: "all" | "chats" | "comments";
+  activeChannel: ReturnType<typeof normalizeInboxChannel>;
   searchQuery: string;
   userEmail: string | null | undefined;
   userId: string;
@@ -81,6 +83,7 @@ const inboxTranslations: Record<string, string> = {
   "Chats · Direktnachrichten": "Chats · Direct messages",
   "Nachrichten · Kommentare": "Messages · Post comments",
   "Eingangsart": "Incoming item type",
+  "Alle Kanäle anzeigen": "Show all channels",
   "Antworten": "Reply",
   "Auf der Plattform öffnen und dort selbst antworten": "Open on the platform and reply there manually",
   "je Gespräch / Beitrag": "per conversation / post",
@@ -218,6 +221,7 @@ type InboxQueueItem = {
   replyTargetUrl?: string;
   originalPreview?: string;
   sourceType?: "dm" | "comment" | "post" | "email" | "form" | "manual";
+  conversationPlatform?: string | null;
   sourcePlatformLabel?: string;
   sourceContextKey?: string;
   unread: boolean;
@@ -251,6 +255,7 @@ function InboxWorkspace({
   conversationsError,
   activeFilter,
   activeView,
+  activeChannel,
   searchQuery,
   userEmail,
   userId,
@@ -285,10 +290,19 @@ function InboxWorkspace({
       stableKey: item.key,
     }),
   );
-  const viewItems = queueItems.filter((item) => matchesInboxView(item, activeView));
+  const viewItems = queueItems.filter((item) =>
+    matchesInboxView(item, activeView) && matchesInboxChannel(item, activeChannel),
+  );
   const visibleItems = filterQueueItems(viewItems, activeFilter, searchQuery);
   const kpis = getInboxKpis(viewItems, locale);
   const fanListHref = localizedWorkspaceHref("/fans#fans-list", locale);
+  const inboxHref = (view: InboxWorkspaceProps["activeView"], filter: InboxFilter, channel = activeChannel) => {
+    const params = new URLSearchParams({ view, filter });
+    if (locale === "en") params.set("lang", "en");
+    if (searchQuery) params.set("q", searchQuery);
+    if (channel !== "all") params.set("channel", channel);
+    return `/inbox?${params.toString()}`;
+  };
 
   return (
     <WorkspaceShell
@@ -324,6 +338,7 @@ function InboxWorkspace({
           <InboxSearchForm
             activeFilter={activeFilter}
             activeView={activeView}
+            activeChannel={activeChannel}
             initialQuery={searchQuery}
             locale={locale}
           />
@@ -355,12 +370,20 @@ function InboxWorkspace({
             <div className={styles.queueHeader}>
               <div>
                 <p className={dashboardStyles.eyebrow}>Conversation Queue</p>
-                <h2 id="queue-title">{inboxText(locale, "Offene Konversationen")}</h2>
+                <h2 id="queue-title">
+                  {inboxText(locale, "Offene Konversationen")}
+                  {activeChannel !== "all" ? ` · ${getChannelLabel(activeChannel)}` : null}
+                </h2>
               </div>
               <Link className={styles.secondaryLink} href={fanListHref}>
                 {inboxText(locale, "Zur Fanliste")}
               </Link>
             </div>
+            {activeChannel !== "all" ? (
+              <Link className={styles.secondaryLink} href={inboxHref(activeView, activeFilter, "all")}>
+                {inboxText(locale, "Alle Kanäle anzeigen")}
+              </Link>
+            ) : null}
 
             {contactsError ? (
               <ErrorBox
@@ -391,7 +414,7 @@ function InboxWorkspace({
                   key={view}
                   className={view === activeView ? styles.filterChipActive : styles.filterChip}
                   aria-current={view === activeView ? "page" : undefined}
-                  href={`/inbox?${locale === "en" ? "lang=en&" : ""}view=${view}&filter=${activeFilter}${searchQuery ? `&q=${encodeURIComponent(searchQuery)}` : ""}`}
+                  href={inboxHref(view, activeFilter)}
                 >
                   {inboxText(locale, label)}
                 </Link>
@@ -406,9 +429,7 @@ function InboxWorkspace({
                       ? styles.filterChipActive
                       : styles.filterChip
                   }
-                  href={`/inbox?${locale === "en" ? "lang=en&" : ""}view=${activeView}&filter=${chip.value}${
-                    searchQuery ? `&q=${encodeURIComponent(searchQuery)}` : ""
-                  }`}
+                  href={inboxHref(activeView, chip.value)}
                   key={chip.value}
                 >
                   {inboxText(locale, chip.label)}
@@ -422,6 +443,7 @@ function InboxWorkspace({
                 userId={userId}
                 locale={locale}
                 readOnly={memberReadOnly}
+                activeChannel={activeChannel}
               />
             ) : (
               <EmptyState hasSearch={Boolean(searchQuery)} locale={locale} />
@@ -465,11 +487,13 @@ function QueueList({
   userId,
   locale,
   readOnly,
+  activeChannel,
 }: {
   items: InboxQueueItem[];
   userId: string;
   locale: FanMindLanguage;
   readOnly: boolean;
+  activeChannel: InboxWorkspaceProps["activeChannel"];
 }) {
   return (
     <div
@@ -579,6 +603,7 @@ function QueueList({
                     value={item.conversationId}
                   />
                   <input name="lang" type="hidden" value={locale} />
+                  <input name="channel" type="hidden" value={activeChannel} />
                   <button type="submit">
                     {inboxText(locale, "Übernehmen")}
                   </button>
@@ -592,6 +617,7 @@ function QueueList({
                     value={item.conversationId}
                   />
                   <input name="lang" type="hidden" value={locale} />
+                  <input name="channel" type="hidden" value={activeChannel} />
                   <button type="submit">{inboxText(locale, "Freigeben")}</button>
                 </form>
               ) : null}
@@ -692,6 +718,7 @@ function buildConversationInboxQueue(
         ),
         channelPlatform:
           conversation.source_platform ?? contact.source_platform,
+        conversationPlatform: conversation.source_platform,
         messagePreview:
           conversation.last_message_preview ||
           "Conversation ohne gespeicherte Vorschau.",
@@ -1238,6 +1265,7 @@ export default async function InboxPage({ searchParams }: InboxPageProps) {
           conversationsError={conversationsResult?.error?.message}
           activeFilter={normalizeFilter(normalizeParam(params?.filter))}
           activeView={normalizeInboxView(normalizeParam(params?.view))}
+          activeChannel={normalizeInboxChannel(normalizeParam(params?.channel))}
           searchQuery={normalizeParam(params?.q)}
           userEmail={user.email}
           userId={user.id}

@@ -5565,6 +5565,11 @@ async function repairMetaConversationSummary(message: ConversationMessageRow, ma
     last_message_preview: latest.data.content.slice(0, 240),
     ...(markNewInput ? { status: "open", ai_status: "partial", next_step: "Antwort vorbereiten" } : {}),
   };
+  // Keep the summary's reply target bound to the latest Instagram comment.
+  if (latest.data.source_platform === "instagram" && latest.data.source_type === "instagram_comments") {
+    patch.source_url = latest.data.source_url;
+    patch.reply_target_url = latest.data.reply_target_url;
+  }
   for (const key of ["source_url", "reply_target_url", "external_thread_id", "external_message_id",
     "external_post_id", "external_comment_id", "original_author_label", "original_text_excerpt"] as const) {
     if (latest.data[key]) patch[key] = latest.data[key];

@@ -42,6 +42,8 @@ function compile(path, suffix = "") {
 const compiledTrusted = compile("src/lib/trustedWorkspaceProvisioning.ts");
 const compiledRoute = compile("src/app/api/register/workspace/route.ts");
 const compiledCapacityWorkspace = compile("src/lib/capacitySandboxWorkspace.ts");
+const compiledCapacityPackageAction = compile("src/app/settings/package/actions.ts");
+const compiledLegacyAccountActions = compile("src/app/settings/actions.ts");
 // Expose the actual private action only in the test VM; production exports stay unchanged.
 const compiledPage = compile("src/app/workspace/setup/page.tsx", "\nexport { provisionWorkspace, prepareCapacityWorkspace };\n");
 
@@ -60,6 +62,66 @@ test("Capacity admission reads only a strict marker in server-owned Auth metadat
     assert.equal(exports.canPrepareCapacitySandboxWorkspace({ ...user, app_metadata }), false);
   }
   assert.equal(exports.canPrepareCapacitySandboxWorkspace({ ...user, app_metadata: { capacity_checkout_synthetic: true } }), true);
+});
+
+test("Package change action checks Sandbox admission and confirmation before safe owner mutation", async () => {
+  const exports = {};
+  const actor = { id: "synthetic-owner" };
+  let admitted = false;
+  const submissions = [];
+  runInNewContext(compiledCapacityPackageAction, {
+    exports,
+    require(name) {
+      if (name === "next/navigation") return { redirect: path => { throw Error(path); } };
+      if (name === "@/lib/supabase/server") return { getSupabaseServerUser: async () => ({ data: { user: actor } }) };
+      if (name === "@/lib/capacitySandboxWorkspace") return { canPrepareCapacitySandboxWorkspace: user => admitted && user === actor };
+      if (name === "@/lib/capacityPackageManagement") return {
+        canManageCapacityPackageChanges: user => admitted && user === actor,
+        changeCapacityPackage: async (...args) => { submissions.push(args); return "scheduled"; },
+        changeCapacityCancellation: async (...args) => { submissions.push(args); return args[1] ? "scheduled" : "continued"; },
+      };
+      throw Error(name);
+    },
+  });
+  const form = new FormData();
+  form.set("changeAction","schedule");
+  form.set("capacityPackage","capacity_199");
+  form.set("confirmChange","on");
+  await assert.rejects(exports.submitCapacityPackageChange(form),/unavailable/u);
+  await assert.rejects(exports.requestCapacitySandboxCancellation(),/capacity_cancel=unavailable/u);
+  assert.deepEqual(submissions,[]);
+  admitted = true;
+  form.delete("confirmChange");
+  await assert.rejects(exports.submitCapacityPackageChange(form),/unavailable/u);
+  assert.deepEqual(submissions,[]);
+  form.set("confirmChange","on");
+  await assert.rejects(exports.submitCapacityPackageChange(form),/capacity_change=scheduled/u);
+  await assert.rejects(exports.requestCapacitySandboxCancellation(),/capacity_cancel=scheduled/u);
+  await assert.rejects(exports.revokeCapacitySandboxCancellation(),/capacity_cancel=continued/u);
+  assert.deepEqual(submissions,[[actor,"capacity_199",false],[actor,true],[actor,false]]);
+});
+
+test("Legacy cancellation actions cannot bypass a Capacity Sandbox intent", async () => {
+  const exports = {};
+  let stripeWrites = 0;
+  const user = { id: "synthetic-owner" };
+  runInNewContext(compiledLegacyAccountActions, {
+    exports,
+    require(name) {
+      if (name === "next/navigation") return { redirect: path => { throw Error(path); } };
+      if (name === "@/lib/supabase/server") return {
+        getSupabaseServerUser: async () => ({ data: { user } }),
+        getUserWorkspaceDashboard: async () => ({ workspace: { id: "owned", owner_user_id: user.id,
+          stripe_subscription_id: "sub_Synthetic", subscription_cancel_requested_at: "recorded",
+          test_access_flags: { capacity_checkout_synthetic: true } } }),
+      };
+      if (name === "@/lib/stripeBilling") return { updateStripeSubscriptionCancellation: () => { stripeWrites++; } };
+      return {};
+    },
+  });
+  await assert.rejects(exports.requestSubscriptionCancellation(), /Capacity-Sandbox-Abo/u);
+  await assert.rejects(exports.revokeSubscriptionCancellation(), /Capacity-Sandbox-Abo/u);
+  assert.equal(stripeWrites, 0);
 });
 
 const readyStripeConfig = {
@@ -483,8 +545,15 @@ test("Capacity Checkout reads the server-owned package and requires the exact sa
   const ownerId = "11111111-1111-4111-8111-111111111111";
   const workspaceId = "22222222-2222-4222-8222-222222222222";
   let rows = [];
+  let sandboxEvidence = null;
   let frozen = false;
   let queries = 0;
+  const ledger = await import("../src/lib/stripeBillingEventLedger.mjs");
+  Object.assign(env, {
+    FANMIND_STRIPE_BILLING_EVENT_LEDGER_ENABLED: "true",
+    FANMIND_STRIPE_BILLING_EVENT_LEDGER_CONTROL_CONFIRMED: "20260816210000",
+    FANMIND_STRIPE_BILLING_CANONICAL_RECONCILIATION_CONFIRMED: "true",
+  });
   const deps = {
     "server-only": {},
     "@/config/aiCapacityPackages.mjs": await import("../src/config/aiCapacityPackages.mjs"),
@@ -499,7 +568,10 @@ test("Capacity Checkout reads the server-owned package and requires the exact sa
       }),
     },
     "@/lib/stagingStripeCatalogPolicy.mjs": { STAGING_CAPACITY_PRICE_CONTRACTS },
-    "@/lib/stripeBillingEventLedger.mjs": { isStripeBillingEventLedgerEnabled: () => true },
+    "@/lib/stripeBillingEventLedger.mjs": {
+      isStripeBillingEventLedgerEnabled: () => ledger.isStripeBillingEventLedgerEnabled(env),
+      isStripeBillingEventLedgerCaptureEnabled: () => ledger.isStripeBillingEventLedgerCaptureEnabled(env),
+    },
     "@/lib/stripeKeyPolicy.mjs": await import("../src/lib/stripeKeyPolicy.mjs"),
     "@/lib/supabase/config": { getSupabaseRestUrl: path => path, getSupabaseApiKeyHeaders: () => ({}) },
   };
@@ -508,12 +580,17 @@ test("Capacity Checkout reads the server-owned package and requires the exact sa
     require(name) { assert.ok(Object.hasOwn(deps, name), name); return deps[name]; },
     fetch: async (path, request) => {
       queries++;
+      assert.equal(request.redirect, "error");
+      if (path === "rpc/read_capacity_sandbox_billing_context") {
+        assert.deepEqual(JSON.parse(request.body),{p_workspace:workspaceId,p_customer:null,p_subscription:null,p_references:{}});
+        return Response.json(sandboxEvidence);
+      }
       assert.equal(path, "rpc/read_ai_capacity_checkout_contract");
       assert.deepEqual(JSON.parse(request.body), { p_workspace_id: workspaceId, p_owner_user_id: ownerId });
       return Response.json(rows);
     },
   });
-  const resolve = () => exports.readCapacityCheckoutPlan(workspaceId, ownerId);
+  const resolve = (synthetic = false) => exports.readCapacityCheckoutPlan(workspaceId, ownerId, synthetic);
   assert.equal((await resolve()).kind, "legacy");
   for (const [packageId, priceId, cents] of [
     ["capacity_99", "price_Package99", 9900],
@@ -540,6 +617,42 @@ test("Capacity Checkout reads the server-owned package and requires the exact sa
   env.STRIPE_SECRET_KEY = "sk_live_Synthetic";
   assert.equal((await resolve()).kind, "legacy");
   assert.equal(queries, previousQueries);
+
+  env.STRIPE_SECRET_KEY = "sk_test_Synthetic";
+  frozen = false;
+  env.FANMIND_STRIPE_BILLING_CANONICAL_RECONCILIATION_CONFIRMED = "false";
+  assert.equal((await resolve()).kind,"legacy");
+  assert.equal((await resolve(true)).kind,"blocked");
+  assert.equal(queries,previousQueries);
+  env.FANMIND_STAGING_CAPACITY_CUSTOMER_CHAIN_ENABLED = "true";
+  assert.equal(exports.capacitySandboxCustomerChainEnabled(),true);
+  assert.equal(exports.capacityCheckoutSandboxEnabled(),false);
+  assert.equal((await resolve()).kind,"legacy");
+  assert.equal(queries,previousQueries);
+  const admittedEvidence = {workspaceId,basePriceId:"price_Package312",bound:false,customerId:null,subscriptionId:null};
+  for (const invalid of [null,{}, {...admittedEvidence,workspaceId:ownerId}, {...admittedEvidence,basePriceId:"price_Package99"},
+    {...admittedEvidence,bound:true}, {...admittedEvidence,customerId:"cus_Already"}, {...admittedEvidence,subscriptionId:"sub_Already"}]) {
+    sandboxEvidence=invalid;
+    assert.equal((await resolve(true)).kind,"blocked");
+  }
+  sandboxEvidence=admittedEvidence;
+  const admitted = await resolve(true);
+  assert.equal(admitted.kind,"capacity");
+  assert.equal(admitted.plan.syntheticChain,true);
+  for (const [key,value] of [
+    ["FANMIND_RUNTIME_ENVIRONMENT","production"],["NEXT_PUBLIC_APP_URL","https://fanmind.ch"],
+    ["NEXT_PUBLIC_SUPABASE_URL","https://drqkpdvtbbrrdwmtrodz.supabase.co"], ["STRIPE_SECRET_KEY","sk_live_Synthetic"],
+    ["FANMIND_STAGING_CAPACITY_CHECKOUT_READY","false"],["FANMIND_STRIPE_BILLING_EVENT_LEDGER_CONTROL_CONFIRMED","20260816000000"],
+  ]) {
+    const saved=env[key];
+    env[key]=value;
+    const before=queries;
+    assert.equal(exports.capacitySandboxCustomerChainEnabled(),false,key);
+    assert.equal((await resolve()).kind,"legacy",key);
+    assert.equal((await resolve(true)).kind,"blocked",key);
+    assert.equal(queries,before,key);
+    env[key]=saved;
+  }
 });
 
 test("the shared Stripe session uses only the fresh Capacity contract and stable initial idempotency key", async () => {
@@ -560,6 +673,7 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
   let mapping = { kind: "capacity", plan };
   let termsReady = true;
   const created = [];
+  const selections = [];
   const deps = {
     "@/lib/supabase/config": {},
     "@/lib/stripeClient": {
@@ -581,9 +695,11 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
     "@/lib/stripeWorkspacePolicy.mjs": {},
     "@/lib/stripeTaxPolicy.mjs": { evaluateStripeTaxConfiguration: () => ({ ready: true }) },
     "@/lib/stripeCapacityCheckout": {
-      readCapacityCheckoutPlan: async (workspace, user) => {
+      capacityCheckoutSandboxEnabled: () => false,
+      readCapacityCheckoutPlan: async (workspace, user, synthetic) => {
         assert.equal(workspace, workspaceId);
         assert.equal(user, userId);
+        selections.push(synthetic);
         return mapping;
       },
     },
@@ -595,10 +711,18 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
   const exports = {};
   runInNewContext(compile("src/lib/stripeBilling.ts"), {
     exports, URL,
-    process: { env: { STRIPE_SECRET_KEY: "sk_test_Example", STRIPE_WEBHOOK_SECRET: "whsec_Example", NEXT_PUBLIC_APP_URL: "https://staging.fanmind.ch" } },
+    process: { env: { STRIPE_SECRET_KEY: "sk_test_Example", STRIPE_WEBHOOK_SECRET: "whsec_Example", NEXT_PUBLIC_APP_URL: "https://staging.fanmind.ch",
+      STRIPE_PRICE_CAPACITY_312:"price_Package312",STRIPE_PRICE_STARTER_MONTHLY:"price_LegacyStarter",STRIPE_PRICE_INTERNAL_DAILY_TEST:"price_LegacyDaily" } },
     require(name) { assert.ok(Object.hasOwn(deps, name), name); return deps[name]; },
   });
   const start = (selection = plan, userEmail) => exports.createStripeCheckoutSession({ plan: selection, workspaceId, userId, userEmail });
+  mapping = { kind: "legacy" };
+  const starter = {id:workspaceId,owner_user_id:userId,plan_id:"starter",commercial_option:"starter_paid_setup"};
+  assert.equal((await exports.resolveWorkspaceCheckoutPlan(starter,userId)).priceIds[0],"price_Package312");
+  assert.equal((await exports.resolveWorkspaceCheckoutPlan({...starter,commercial_option:"internal_daily_test"},userId)).priceIds[0],"price_LegacyDaily");
+  assert.equal(await exports.resolveWorkspaceCheckoutPlan({...starter,test_access_flags:{capacity_checkout_synthetic:true}},userId),null);
+  assert.deepEqual(selections,[false,false,true]);
+  mapping = { kind: "capacity", plan };
   assert.equal((await start({ ...plan, priceIds: ["price_Unbound"] })).url, undefined);
   termsReady = false;
   assert.equal((await start()).url, undefined);
@@ -622,4 +746,10 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
   assert.equal(params.metadata.fanmind_capacity_package, "capacity_199");
   assert.equal(params.metadata.fanmind_billing_contract, "capacity_v2");
   assert.deepEqual(params.subscription_data.metadata, params.metadata);
+
+  const syntheticPlan = {...plan,syntheticChain:true};
+  assert.equal((await start(syntheticPlan)).url,undefined);
+  mapping = {kind:"capacity",plan:syntheticPlan};
+  assert.equal((await start(syntheticPlan)).id,"cs_test_Example");
+  assert.equal(selections.at(-1),true);
 });
