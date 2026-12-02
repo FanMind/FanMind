@@ -458,6 +458,9 @@ package actions until signed Stripe evidence has been reconciled. A failed
 provider response is recoverable by checking the same Subscription and retrying
 the same pending intent if necessary.
 
+Both cancellation actions close two minutes before the paid period ends to keep
+the Stripe update and readback within the verified period.
+
 The action changes only `cancel_at_period_end` on the bound test Subscription,
 with proration disabled. A previously applied FanMind schedule can be detached
 only after reading back its ownership, final active phase and absence of future
