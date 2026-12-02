@@ -13,9 +13,14 @@ Workspace-, Freeze- und Rate-Limit-Prüfungen. Member und fremde Workspaces werd
 vor Providerzugriff abgewiesen. Der Body muss ein leeres JSON-Objekt sein;
 Customer, Konfiguration und Rücksprungziel stammen ausschließlich vom Server.
 Authentifizierungs-/Providerfehler liefern nur fixe Codes und no-store.
+Der angemeldete Owner lädt genau einen Workspace über einen lesenden GET mit
+seinem vorhandenen Auth-Token. Öffentliche Demo-Konten werden vor diesem Zugriff
+abgewiesen. Der allgemeine Dashboard-Loader mit Demo-Pflege bleibt außerhalb
+dieses Pfads. Der bestehende Rate-Limiter aktualisiert seinen eigenen Zähler.
 
 Der bestehende Stripe-Client und API-/SDK-Pin bleiben unverändert. Zugelassen sind
-nur Runtime staging, exakter Host https://staging.fanmind.ch, ein Testschlüssel
+die Staging-Runtime, der exakte Host https://staging.fanmind.ch, das zugehörige
+isolierte Supabase-Projekt, ein Stripe-Testschlüssel
 und STRIPE_BILLING_PORTAL_CONFIGURATION mit expliziter bpc-ID. Ohne diese Bindung
 erscheint kein Button. Freeze bleibt eine zusätzliche Sperre.
 
@@ -37,7 +42,8 @@ Konfiguration ist nicht atomar mit der Session-Erstellung sperrbar; vor tatsäch
 Abnahme muss diese Konfiguration separat kontrolliert bleiben.
 
 Die erhaltene Session wird auf erwarteten Customer, Konfiguration, Rücksprungziel,
-Objekttyp und sicheren HTTPS-Host billing.stripe.com geprüft. Nur die kurzlebige
+Objekttyp, Testmodus, fehlenden Deep-Link-/Connect-Kontext und sicheren HTTPS-Host
+billing.stripe.com geprüft. Nur die kurzlebige
 URL erreicht den Client; keine SDK-/Kundendaten oder Providerfehlermeldungen.
 Die URL wird nicht geloggt oder gespeichert. Rechnungshistorie kann Zahlungslinks
 für offene Testrechnungen enthalten; deshalb wird keine allgemeine vollständige

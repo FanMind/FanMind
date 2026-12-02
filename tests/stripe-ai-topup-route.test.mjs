@@ -9,7 +9,7 @@ import { verifyStripeWebhookSignature } from "../src/lib/stripeWebhookSignatureP
 import { handleStripeTopupEvent } from "../src/lib/stripeAiTopupLifecycle.mjs";
 import { topupFixture } from "./fixtures/stripe-topup.mjs";
 
-function loadRoute(path, modules, env) {
+function loadRoute(path, modules, env, globals = {}) {
   const code = ts.transpileModule(readFileSync(path,"utf8"), { compilerOptions: {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
   } }).outputText;
@@ -18,7 +18,7 @@ function loadRoute(path, modules, env) {
     if (name === "next/server") return { NextResponse: { json: (body, init) => Response.json(body, init) } };
     if (!Object.hasOwn(modules,name)) throw new Error(`unmocked route dependency ${name}`);
     return modules[name];
-  }, process: {env}, console, Date, URL, Number, JSON, Error }, {filename:path});
+  }, process: {env}, console, Date, URL, Number, JSON, Error, AbortSignal, ...globals }, {filename:path});
   return exports;
 }
 
@@ -115,17 +115,19 @@ test("actual service preserves the write freeze even while the base event ledger
 const portalPolicy = await import("../src/lib/stripeCustomerPortal.mjs");
 function portalFixture() {
   const f=topupFixture();
+  f.env.NEXT_PUBLIC_SUPABASE_URL="https://vshyhvgcmrlagvfnvomc.supabase.co";
   f.env.STRIPE_BILLING_PORTAL_CONFIGURATION="bpc_Synthetic";
   const config={object:"billing_portal.configuration",id:"bpc_Synthetic",active:true,livemode:false,
     application:null,login_page:{enabled:false},features:{invoice_history:{enabled:true},
       customer_update:{enabled:false},payment_method_update:{enabled:false},
       subscription_cancel:{enabled:false},subscription_update:{enabled:false}}};
   const customer={object:"customer",id:"cus_Synthetic",livemode:false,metadata:{workspace_id:f.workspaceId}};
-  const calls=[];
+  const calls=[], workspaceReads=[];
   const state={user:{id:"20000000-0000-4000-8000-000000000001"},
     workspace:{id:f.workspaceId,owner_user_id:"20000000-0000-4000-8000-000000000001",stripe_customer_id:customer.id},
-    demo:false,adminCrm:false,limited:false,authError:false};
+    demo:false,adminCrm:false,limited:false,authError:false,ambiguous:false,token:"synthetic-session"};
   const session={object:"billing_portal.session",id:"bps_Synthetic",configuration:config.id,customer:customer.id,
+    livemode:false,flow:null,customer_account:null,on_behalf_of:null,
     return_url:"https://staging.fanmind.ch/settings/invoices",url:"https://billing.stripe.com/p/session/Synthetic"};
   const deps={findWorkspace:async()=>({status:"found",workspaceId:f.workspaceId}),stripe:{
     customers:{retrieve:async id=>{calls.push(["customer",id]);return customer;}},
@@ -133,25 +135,40 @@ function portalFixture() {
       sessions:{create:async params=>{calls.push(["create",params]);return session;}}}}};
   const route=loadRoute("src/app/api/billing/portal/route.ts",{
     "@/lib/httpMutationPolicy.mjs":httpPolicy,
-    "@/lib/supabase/server":{getSupabaseServerUser:async()=>{if(state.authError)throw Error("private auth detail");return {data:{user:state.user}};},
-      getUserWorkspaceDashboard:async()=>({workspace:state.workspace})},
-    "@/lib/demoMode":{isDemoWorkspace:()=>state.demo,isTemporaryDemoUser:()=>state.demo},
+    "next/headers":{cookies:async()=>({get:()=>({value:state.token})})},
+    "@/lib/supabase/config":{
+      SUPABASE_ACCESS_TOKEN_COOKIE:"fanmind_sb_access_token",
+      getSupabaseRestUrl:(table)=>`${f.env.NEXT_PUBLIC_SUPABASE_URL}/rest/v1/${table}`,
+      getSupabaseHeaders:(token)=>({Authorization:`Bearer ${token}`}),
+    },
+    "@/lib/supabase/server":{getSupabaseServerUser:async(token)=>{assert.equal(token,state.token);if(state.authError)throw Error("private auth detail");return {data:{user:state.user}};}},
+    "@/lib/demoMode":{isDemoWorkspace:()=>state.demo,isPublicDemoWorkspace:({userEmail})=>userEmail==="sandra.m@fanmind.ch"},
     "@/lib/adminCrmAccessPolicy.mjs":{isAdminCrmAccessWorkspace:()=>state.adminCrm},
     "@/lib/stripeCustomerPortal.mjs":{stripeCustomerPortalConfigured:()=>portalPolicy.stripeCustomerPortalConfigured(f.env),
       createWorkspaceStripePortal:input=>portalPolicy.createWorkspaceStripePortal(input,deps,f.env)},
     "@/lib/stripeClient":{getStripeClient:()=>deps.stripe},
     "@/lib/stripeBilling":{findWorkspaceIdByStripeReferences:deps.findWorkspace},
     "@/lib/sharedRateLimit":{consumeSharedRateLimit:async()=>({allowed:!state.limited})},
-  },f.env);
+  },f.env,{fetch:async(url, options)=>{
+    workspaceReads.push({url, options});
+    return Response.json(state.ambiguous ? [state.workspace,state.workspace] : state.workspace ? [state.workspace] : []);
+  }});
   const request=(body={},origin="https://staging.fanmind.ch")=>new Request("https://staging.fanmind.ch/api/billing/portal",{
     method:"POST",headers:{origin,"content-type":"application/json"},body:JSON.stringify(body)});
-  return {...f,config,customer,session,calls,state,deps,route,request};
+  return {...f,config,customer,session,calls,workspaceReads,state,deps,route,request};
 }
 
 test("actual portal route binds test Customer and explicit restricted config, never client authority",async()=>{
   const f=portalFixture();const response=await f.route.POST(f.request());
   assert.equal(response.status,200);assert.equal(response.headers.get("cache-control"),"no-store");
   assert.deepEqual(await response.json(),{url:f.session.url});
+  assert.equal(f.workspaceReads.length,1);
+  const [{url,options}]=f.workspaceReads;
+  assert.equal(url.pathname,"/rest/v1/workspaces");
+  assert.equal(url.searchParams.get("owner_user_id"),`eq.${f.state.user.id}`);
+  assert.equal(url.searchParams.get("limit"),"2");
+  assert.equal(options.method,undefined); // Fetch performs a GET.
+  assert.equal(options.headers.Authorization,`Bearer ${f.state.token}`);
   assert.deepEqual(f.calls,[ ["customer",f.customer.id],["config",f.config.id],
     ["create",{configuration:f.config.id,customer:f.customer.id,return_url:f.session.return_url}] ]);
   const bad=portalFixture();assert.equal((await bad.route.POST(bad.request({customer:"cus_Other",return_url:"https://evil.invalid"}))).status,400);
@@ -160,7 +177,8 @@ test("actual portal route binds test Customer and explicit restricted config, ne
 
 test("actual portal route denies anonymous/member/demo/free-CRM, CSRF, rate, freeze and Live before provider access",async()=>{
   for(const [mutate,status] of [
-    [f=>f.state.user=null,401],[f=>f.state.workspace.owner_user_id="other",403],
+    [f=>f.state.user=null,401],[f=>f.state.token=null,401],[f=>f.state.workspace.owner_user_id="other",403],
+    [f=>f.state.ambiguous=true,403],
     [f=>f.state.demo=true,403],[f=>f.state.adminCrm=true,403],
     [f=>f.state.workspace.stripe_customer_id=null,403],[f=>f.state.limited=true,429],
     [f=>f.env.FANMIND_STRIPE_BILLING_WRITE_FREEZE="true",503],
@@ -173,6 +191,15 @@ test("actual portal route denies anonymous/member/demo/free-CRM, CSRF, rate, fre
     assert.equal(response.status,status);assert.deepEqual(f.calls,[]);
     assert.doesNotMatch(await response.text(),/private auth detail/u); }
   const csrf=portalFixture();assert.equal((await csrf.route.POST(csrf.request({},"https://evil.invalid"))).status,403);assert.deepEqual(csrf.calls,[]);
+  for (const [mutate,status] of [
+    [f=>f.state.user.email="sandra.m@fanmind.ch",403],
+    [f=>f.env.NEXT_PUBLIC_SUPABASE_URL="https://production.supabase.co",503],
+  ]) {
+    const f=portalFixture();mutate(f);
+    assert.equal((await f.route.POST(f.request())).status,status);
+    assert.equal(f.workspaceReads.length,0);
+    assert.equal(f.calls.length,0);
+  }
   for(const [body,status] of [[{padding:"x".repeat(2000)},413],[[],400],[null,400]]) {
     const f=portalFixture();assert.equal((await f.route.POST(f.request(body))).status,status);assert.deepEqual(f.calls,[]);
   }
@@ -201,6 +228,8 @@ test("portal refuses provider session substitution and unsafe redirects without 
   for(const mutate of [
     f=>f.session.customer="cus_Other",f=>f.session.configuration="bpc_Other",
     f=>f.session.return_url="https://evil.invalid",f=>f.session.object="unexpected",
+    f=>f.session.livemode=true,f=>f.session.flow={},
+    f=>f.session.customer_account="acct_Foreign",f=>f.session.on_behalf_of="acct_Foreign",
     f=>f.session.url="https://billing.stripe.com.evil.invalid/session",
     f=>f.session.url="https://user:password@billing.stripe.com/session",
     f=>f.session.url="http://billing.stripe.com/session",

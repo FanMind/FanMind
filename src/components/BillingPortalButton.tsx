@@ -20,7 +20,7 @@ export function BillingPortalButton() {
   }
   return <div className={styles.wrap}>
     <button type="button" className={styles.button} onClick={openPortal} disabled={busy}>
-      {busy ? "Rechnungsportal wird geöffnet …" : "Rechnungsportal öffnen"}
+      {busy ? "Rechnungsportal wird geöffnet …" : "Rechnungsportal in der Stripe-Sandbox öffnen"}
     </button>
     {error ? <p className={styles.error} role="alert">Das Rechnungsportal konnte nicht geöffnet werden. Bitte erneut versuchen.</p> : null}
   </div>;

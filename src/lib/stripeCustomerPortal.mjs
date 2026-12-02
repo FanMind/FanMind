@@ -2,6 +2,7 @@ import { isStripeTestSecretKey } from "./stripeKeyPolicy.mjs";
 import { isStripeBillingWriteFrozen } from "./stripeBillingWriteFreeze.mjs";
 
 const origin = "https://staging.fanmind.ch";
+const supabaseOrigin = "https://vshyhvgcmrlagvfnvomc.supabase.co";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const id = (value, prefix) => typeof value === "string" && new RegExp(`^${prefix}_[A-Za-z0-9]+$`, "u").test(value);
 const reference = value => typeof value === "string" ? value : value?.id;
@@ -10,6 +11,7 @@ const fail = () => { throw new Error("stripe_portal_unavailable"); };
 export function stripeCustomerPortalConfigured(env = process.env) {
   return env.FANMIND_RUNTIME_ENVIRONMENT === "staging" &&
     env.NEXT_PUBLIC_APP_URL?.replace(/\/$/u, "") === origin &&
+    env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/u, "") === supabaseOrigin &&
     isStripeTestSecretKey(env.STRIPE_SECRET_KEY) && !isStripeBillingWriteFrozen(env) &&
     id(env.STRIPE_BILLING_PORTAL_CONFIGURATION, "bpc");
 }
@@ -45,6 +47,7 @@ export async function createWorkspaceStripePortal(input, deps, env = process.env
     configuration: configurationId, customer: customer.id, return_url: returnUrl,
   });
   if (session?.object !== "billing_portal.session" || !id(session.id, "bps") ||
+      session.livemode !== false || session.flow !== null || session.customer_account !== null || session.on_behalf_of !== null ||
       session.customer !== customer.id || reference(session.configuration) !== configurationId ||
       session.return_url !== returnUrl || typeof session.url !== "string") fail();
   const url = new URL(session.url);
