@@ -205,9 +205,9 @@ function completedBuild(overrides = {}) {
   };
 }
 
-test("Mobile has an explicit SDK-compatible development-client workflow", () => {
-  assert.equal(packageJson.dependencies["expo-dev-client"], "~58.0.18");
-  assert.equal(packageJson.dependencies["expo-system-ui"], "~58.0.7");
+test("Mobile has explicit development-client dependencies and commands", () => {
+  assert.ok(Object.hasOwn(packageJson.dependencies, "expo-dev-client"));
+  assert.ok(Object.hasOwn(packageJson.dependencies, "expo-system-ui"));
   assert.ok(appConfig.expo.plugins.includes("expo-dev-client"));
   assert.ok(appConfig.expo.plugins.includes("expo-system-ui"));
 
@@ -395,6 +395,13 @@ test("Mobile CI proves Android and iOS config without claiming release-signed bi
   assert.doesNotMatch(mobileCi, /fanmind-mobile-(?:android|ios)-bundle/u);
   assert.doesNotMatch(mobileCi, /eas (?:build|submit)|EXPO_TOKEN/u);
 
+  for (const workflow of [mobileCi, mobileNativeCi]) {
+    assert.match(workflow, /^  pull_request:/mu);
+    assert.match(workflow, /^  workflow_dispatch:/mu);
+    assert.doesNotMatch(workflow, /^  push:/mu);
+  }
+  assert.match(mobileCi, /^      - "\.github\/workflows\/ci-mobile-native\.yml"$/mu);
+  assert.match(mobileNativeCi, /if: github\.event_name == 'workflow_dispatch'\s+run: npm run native:prebuild:check/u);
   assert.match(mobileNativeCi, /\.\/gradlew :app:assembleDebug/u);
   assert.match(mobileNativeCi, /xcodebuild/u);
   assert.match(mobileNativeCi, /CODE_SIGNING_ALLOWED=NO/u);

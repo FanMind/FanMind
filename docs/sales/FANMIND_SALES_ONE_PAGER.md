@@ -26,29 +26,14 @@ Kommunikation verteilt sich auf E-Mail, Chats, Social-Media-Kanäle, Formulare u
 - keine automatische Sendefunktion;
 - keine ungeprüfte Vollintegration externer Social-Kanäle;
 - Kampagnen, Analytics, Growth, Agency und Enterprise bleiben Roadmap beziehungsweise Coming Soon;
-- KI Plus und KI Ultra bleiben bis zur Freigabe von Modellen, Kontingenten und Stripe-Items nicht automatisch buchbar;
+- neue entgeltliche Buchungen und Datenpakete warten auf die technische und kommerzielle Freigabe;
 - Referral-Billing bleibt bis zum vollständigen Sandbox-, Rechts- und Steuerabschluss deaktiviert.
 
-## Pakete
+## Pakete für Neugeschäft
 
-### Starter Flex
+FanMind 99, FanMind 199 und FanMind 312 kosten **99 / 199 / 312 € netto pro Monat**. Jedes Paket hat **0 € Einrichtung** und enthält monatliche KI-Kapazität. Die Auswahl bei der Registrierung erfasst eine unverbindliche Präferenz. Die kostenlose Demo ist der verfügbare Einstieg vor der Buchungsfreigabe.
 
-- 990 € Einrichtung;
-- 312 € pro Monat;
-- Kündigung zum Ende des laufenden bezahlten Abrechnungsmonats.
-
-### Starter 12 Monate
-
-- keine separate Einrichtungsgebühr;
-- 312 € pro Monat;
-- 12 Monate Mindestlaufzeit, danach monatliche Verlängerung.
-
-### KI-Leistungsstufen
-
-- KI Standard ist im Starter-Paket enthalten;
-- KI Plus: vorgesehene Erweiterung um 100 € pro Monat;
-- KI Ultra: vorgesehene Premium-Erweiterung um 200 € pro Monat;
-- Plus und Ultra sind derzeit Coming Soon und nicht automatisch buchbar.
+Bestehende Starter-Verträge behalten ihre vereinbarten Konditionen. [Produkt- und Preismodell](../SOURCE_OF_TRUTH.md#ai-kapazitätsmodell-v2--akzeptiertes-ziel-noch-nicht-produktiv-aktiviert--30-september-2026)
 
 ## Ideale erste Kunden
 

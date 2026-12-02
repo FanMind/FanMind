@@ -53,7 +53,7 @@ jobs:
         run: npm run build
 
       - name: Install Chromium only
-        run: npx playwright install --with-deps chromium
+        run: bash scripts/testing/install-hosted-chromium.sh
 
       - name: Run no-write public browser flows
         run: npm run test:e2e
@@ -106,7 +106,7 @@ jobs:
         run: npm run build
 
       - name: Install Chromium only
-        run: npx playwright install --with-deps chromium
+        run: bash scripts/testing/install-hosted-chromium.sh
 
       - name: Run the local regular-user core flow
         run: npm run test:e2e:core-flow

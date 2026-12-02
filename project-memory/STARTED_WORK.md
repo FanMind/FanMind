@@ -1,3 +1,14 @@
+## FM-FACEBOOK-PRODUCTION-1464-20261113
+- Risk: R4; Status: SOURCE_REVIEW_AND_REQUIRED_CI; current Owner-authorized Issue1464 / PR1482.
+- Existing Staging acceptance consumed from issuecomment6860293997. Production has missing/invalid Facebook config; dedicated existing app2214477125984114 has Production callback but remains unpublished.
+- New Production-bound controller prepared; independent Guardian findings are being resolved and rechecked. Source/runtime/Meta state are recorded separately in receipts/facebook-production-1464-20261113.md.
+- No Production mutation or genuine receipt claim yet; normal Creator OAuth and publication remain required.
+
+## FM-FACEBOOK-PAGE-DISCOVERY-20261109 — authorized continuation
+- Risk: R4; Status: SOURCE_VERIFIED on Draft PR1463; repository worker complete and lock released, protected operator acceptance remains open.
+- Scope/authorization/recovery: see same task in TASK_LEDGER.md. Independent Guardian PASS; final CI and exact Staging branch deployment pending. Main merge held for later Owner approval.
+- No other roadmap task or protected data migration selected.
+
 ## FM-WEB-001 — public support launcher and default-off Website AI — 2026-11-01
 - Task/Issue: bounded first implementation slice of #1350.
 - Risk: R3
@@ -52,13 +63,13 @@
 - Updated: 2026-10-31
 - Work lock: LOCK-FM-CREATOR-TARGET-TRANSITION-RUNTIME-20260927 (PAUSED)
 - Exact source correction: PR #1214 final head `9ad10f2600d9b0b829f052287f81a202ef933383`, normal merge/current main `bc85493f8fc25ff90c965208bd20c7dc64641158`.
-- Remaining result: obtain the separately authorized read-only drift diagnosis, consume its bounded differing-section evidence, implement/review the proven remediation, then require a distinct fresh transition/runtime authorization before any later APPLY/runtime execution.
+- Remaining result: reviewed remediation of evidenced differing sections, followed by separately authorized transition and runtime acceptance.
 - Expected files/contracts for the next Builder-owned remediation: only files/contracts proven by the diagnosis; no speculative target repair. The merged PR #1214 diagnostics/recovery source is accepted and must not be rebuilt.
-- Acceptance criteria: (1) owner-authenticated diagnosis is bound to the exact then-current `main` after this reconciliation merges; (2) diagnosis remains read-only and emits only validated bounded tokens; (3) remediation scope derives only from actual differing sections; (4) any remediation passes exact-head tests/CI/independent review; (5) a later transition/runtime run has a distinct fresh authorization and full R4 target quorum.
+- Acceptance criteria: any fresh protected diagnosis must bind exact main and a valid reference, remain read-only and emit bounded diagnostics. Remediation requires exact-head checks and independent review. Any later transition/runtime requires fresh authorization and target prerequisites.
 - Negative/regression boundary: no replay of consumed transition command; no SQL APPLY/runtime activation from diagnosis; no Production binding; no private/raw catalog output; no active worker reservation while waiting for owner action.
 - Protected execution evidence: run `36321009852` authenticated the prior exact command and deployed main `8bf23be6af739086354c58548ea43c3910c17ee1` to Staging, then classified DRIFT with `APPLY=not_requested`; runtime was skipped and no Production mutation occurred. Receipt: `project-memory/receipts/creator-target-transition-runtime-36321009852-1.json`.
-- Completion stage: source/recovery correction ACCEPTED by #1214; protected drift diagnosis OWNER_ACTION_REQUIRED; remediation and any later transition/runtime remain separate.
-- Exact next step: Bernd posts `run-creator-target-drift-diagnosis <then-current-main-sha>` once on issue #874. Until that owner action occurs, this scope consumes zero Builder worker slots.
+- Completion stage: source recovery #1214 and section diagnostics #1397 merged. Read-only run 41300503008 consumed the authorization and reported DRIFT.
+- Exact next step: Refresh and verify the pinned private PG17 reference through the existing #1396 path before requesting any fresh exact-main diagnosis. Reuse the documented differing sections and request separate authorization for any later target observation, transition or runtime activation.
 
 ## FM-CREATOR-001 — PR #1210 post-merge closeout P2 correction — 2026-09-27
 - Task: FM-CREATOR-001
@@ -1589,6 +1600,20 @@ receipts/capacity-v2-safe-block-diagnostics-20261017.md.
 
 - Source handoff: implemented locally, targeted308/308 + embedded SQL cases/build/lint/truth PASS; no publication or target activation. Receipt: receipts/chatadmin-media-1425-20261105.md.
 
+
+## FM-STAGING-META-RUNTIME-20261109
+- Risk/status: R4; source implementation under independent review, target configure not yet executed.
+- Owner authorization: explicit approval in this thread for the existing Meta app Staging callback, protected Staging app credentials and encryption; password reauthentication completed directly at Meta. No password or secret enters Git/chat.
+- Existing app: 2214477125984114; callback https://staging.fanmind.ch/api/integrations/facebook/callback saved alongside the original Production callback. Protected app-secret and webhook-token entries now exist only in the GitHub staging environment.
+- Scope: main/reviewed-live-commit/repository/event-bound isolated Staging controller; pinned checkout and exact root:fanmind-staging:640 override. Modify only FACEBOOK_APP_ID, FACEBOOK_APP_SECRET, FACEBOOK_REDIRECT_URI, FANMIND_TOKEN_ENCRYPTION_KEY and FACEBOOK_WEBHOOK_VERIFY_TOKEN.
+- Preservation: reject disk/runtime encryption or unrelated-field drift before mutation; reject existing other app identity. Preserve valid keys; new key only after bounded read-only empty encrypted-token inventory. No database write, Production deploy, automatic sending or general Meta publication.
+- Recovery: private mode600 fsynced original-config snapshot retained on the Staging host with run ID, no artifact upload; same-process failure restores original configuration, restarts and verifies old effective values. Interrupted-job recovery requires reviewed restoration of the private snapshot; no automatic crash-recovery claim.
+- Validation: 22 focused synthetic tests PASS; full Operations and final-head CI pending. Independent Guardian reproduced prewrite drift risks; added fail-closed regressions. Provider consent, real Page ownership/import/webhooks/two-tenant isolation and App Review/Advanced Access remain separately unproved.
+
+## FM-MVP-AUDIT-COMPARE-1541-20261120
+- Risk: R3. Holder: existing FanMind MVP Work session. Status: SOURCE_SUBMITTED_FOR_CI.
+- Base `68a466c1b1a1998ace10cbd7108d3beaa6752631`, PR #1541, branch `fix/1512-audit-compare-response-size`. Existing task only, limited to the comparator, installer source/hash bindings, corresponding regressions and required Project Memory.
+- Preflight, scope, and handoff are recorded in [the execution receipt](receipts/audit-compare-1541-20261120.md). No protected execution authorized.
 
 ## Stripe Customer Portal – 2026-11-08
 - Task: FM-AI-001, Owner continuation of Stripe completion.

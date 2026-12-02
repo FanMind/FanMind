@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
+import { AI_CAPACITY_PUBLIC_PACKAGES } from "../src/config/aiCapacityPackages.mjs";
 import {
   REQUIRED_PUBLIC_HEALTH_COMPONENTS,
   evaluatePublicHealth,
@@ -154,9 +155,16 @@ test("final readiness workflow runs only after a successful deploy or manual dis
 test("sales and final smoke documents preserve product guardrails", async () => {
   const documents = await Promise.all([runbookPath, ...salesFiles].map(read));
   const combined = documents.join("\n");
+  const prices = Object.values(AI_CAPACITY_PUBLIC_PACKAGES)
+    .map(({ monthlyPriceCents }) => monthlyPriceCents / 100)
+    .join(" / ");
 
   assert.match(combined, /keine automatische Send/u);
-  assert.match(combined, /312 € pro Monat/u);
+  for (const document of documents) {
+    assert.ok(document.includes(`${prices} € netto pro Monat`));
+    assert.match(document, /0 € Einrichtung/u);
+    assert.doesNotMatch(document, /990 €|Starter Flex|Starter 12 Monate/u);
+  }
   assert.match(combined, /Referral-Billing.*deaktiviert/us);
   assert.match(combined, /Stripe-Webhook 200/u);
 });

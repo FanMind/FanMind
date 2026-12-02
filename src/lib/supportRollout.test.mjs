@@ -69,7 +69,39 @@ test('customer runtime acceptance cannot target Production, unmarked accounts, o
  const {customerAcceptanceBoundary}=await import('../../scripts/operations/support-customer-staging-acceptance.mjs');
  const valid={...env('apply'),GITHUB_REPOSITORY:'FanMind/FanMind',FANMIND_SUPPORT_CUSTOMER_CONFIRM:'run-staging-support-customer-acceptance',FANMIND_STAGING_E2E_EMAIL:'primary-staging@example.invalid',FANMIND_STAGING_E2E_PASSWORD:'synthetic-only',FANMIND_STAGING_E2E_WORKSPACE_ID:'10000000-0000-4000-8000-000000000001',FANMIND_STAGING_E2E_SECONDARY_EMAIL:'secondary-staging@example.invalid',FANMIND_STAGING_E2E_SECONDARY_PASSWORD:'synthetic-only',FANMIND_STAGING_E2E_SECONDARY_WORKSPACE_ID:'10000000-0000-4000-8000-000000000002'};
  assert.equal(customerAcceptanceBoundary(valid,sha).length,2);
+ const recovery={...valid,GITHUB_RUN_ID:'999',FANMIND_SUPPORT_CUSTOMER_RECOVER_RUN:'123',FANMIND_SUPPORT_CUSTOMER_CONFIRM:'recover-staging-support-synthetic-run'};
+ assert.equal(customerAcceptanceBoundary(recovery,sha).length,2);
+ for(const bad of [
+  {FANMIND_SUPPORT_CUSTOMER_RECOVER_RUN:'999'},
+  {FANMIND_SUPPORT_CUSTOMER_RECOVER_RUN:'123/attempts/1'},
+  {FANMIND_SUPPORT_CUSTOMER_CONFIRM:valid.FANMIND_SUPPORT_CUSTOMER_CONFIRM},
+  {FANMIND_SUPPORT_CUSTOMER_UI_ONLY:'true'},
+  {FANMIND_SUPPORT_DIAGNOSTICS_ACCEPTANCE:'true'},
+ ]) assert.throws(()=>customerAcceptanceBoundary({...recovery,...bad},sha),/recovery_binding|dispatch_boundary/u);
  for(const bad of [{GITHUB_REPOSITORY:'foreign/repo'},{GITHUB_EVENT_NAME:'schedule'},{GITHUB_REF:'refs/heads/feature'},{NEXT_PUBLIC_APP_URL:'https://fanmind.ch'},{FANMIND_SUPPORT_REVIEWED_COMMIT:'b'.repeat(40)},{FANMIND_STAGING_E2E_EMAIL:'customer@example.invalid'},{FANMIND_STAGING_E2E_PASSWORD:''},{FANMIND_STAGING_E2E_SECONDARY_WORKSPACE_ID:valid.FANMIND_STAGING_E2E_WORKSPACE_ID},{FANMIND_STAGING_E2E_SECONDARY_EMAIL:valid.FANMIND_STAGING_E2E_EMAIL},{PGSSLMODE:'require'}])assert.throws(()=>customerAcceptanceBoundary({...valid,...bad},sha));
+});
+test('Support recovery requires a failed customer execution in the recorded attempt',async()=>{
+ const {assertFailedCustomerRun}=await import('../../scripts/operations/support-customer-staging-acceptance.mjs');
+ const run={id:123,run_attempt:2,repository:{full_name:'FanMind/FanMind'},path:'.github/workflows/support-customer-staging-acceptance.yml',head_branch:'main',event:'workflow_dispatch',status:'completed',conclusion:'failure'};
+ const failure={status:'completed',conclusion:'failure'};
+ const step={...failure,name:'Test only synthetic customer sessions and prove cleanup'};
+ const job={...failure,name:'acceptance',steps:[step]};
+ const check=jobs=>assertFailedCustomerRun('123',async path=>{
+  if(path==='actions/runs/123')return run;
+  assert.equal(path,'actions/runs/123/attempts/2/jobs?per_page=100');
+  return {jobs,total_count:jobs.length};
+ });
+ await check([job]);
+ for(const jobs of [[],[{...job,name:'Support customer UI-only'}],[{...job,steps:[]}],
+  [{...job,steps:[{...step,conclusion:'skipped'}]}],[{...job,steps:[step,step]}],[job,job]]){
+  await assert.rejects(check(jobs),/recovery_provenance/u);
+ }
+});
+test('Support recovery checks the exact release before arming cleanup and before each erase',()=>{
+ const script=readFileSync('scripts/operations/support-customer-staging-acceptance.mjs','utf8');
+ assert.match(script,/await version\(\);\s*if\(recovery\)recoveryReady=true;\s*\}catch/u);
+ assert.match(script,/if\(actor\.scope&&\(!recovery\|\|recoveryReady\)\)/u);
+ assert.match(script,/if\(recovery\)await version\(\);\s*const erased=await actor\.context\.request\.post\(APP\+'\/api\/support\/privacy'/u);
 });
 test('support rollout manifest covers entire base plus operations schema',()=>{const m=sourceManifest();assert.equal(m.tables.length,7);assert.equal(m.functions.length,20);assert.equal(m.triggers.length,2);assert.ok(m.sources.every(s=>/^[a-f0-9]{64}$/.test(s.sha256)));assert.ok(catalogueSql().includes('attacl'));});
 test('support protected path rejects Production, redirect, missing consent and wrong checkout',()=>{
@@ -97,8 +129,9 @@ test('actual own-data route rejects stale scope/foreign Origin and never substit
  let identity={actor:'actor-a',workspace:'workspace-a',scope:'scope-a'},allowed=true,erased=0,failed=false;
  const http=await import('./httpMutationPolicy.mjs');
  const exports={},dependencies={
+  '@/lib/supportAIConsentPolicy':{persistentSupportConsentEnabled:()=>false},'@/lib/supportAIConsentServer':{},
   '@/lib/httpMutationPolicy.mjs':http,
-  'next/server':{NextResponse:{json:(body,options={})=>({body,status:options.status??200})}},
+  'next/server':{NextResponse:class {constructor(body,options={}){this.body=body;this.status=options.status??200;this.headers=options.headers;} static json(body,options={}){return {body,status:options.status??200};}}},
   '@/lib/supportContinuityServer':{supportCustomer:async()=>identity,readSupportConversation:async()=>{if(failed)throw new Error('store_failed');return [];}},
   '@/lib/supportCentreServer':{supportCentreEnabled:()=>true,supportCentreDatabase:async(path,args)=>{assert.equal(args.p_actor,'actor-a');assert.equal(args.p_workspace,'workspace-a');if(path.endsWith('privacy_state'))return erased?null:{thread:'10000000-0000-4000-8000-000000000001',sequence:2};erased++;return true;}},
   '@/lib/supportPrivacy.mjs':{collectSupportExport},'@/lib/sharedRateLimit':{consumeSharedRateLimit:async()=>({allowed})},
@@ -107,8 +140,8 @@ test('actual own-data route rejects stale scope/foreign Origin and never substit
  runInNewContext(ts.transpileModule(readFileSync('src/app/api/support/privacy/route.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:n=>dependencies[n],Date,Number,Object});
  const request=(query='',body,origin='https://staging.fanmind.ch')=>({url:`https://staging.fanmind.ch/api/support/privacy${query}`,nextUrl:new URL(`https://staging.fanmind.ch/api/support/privacy${query}`),headers:new Headers({origin}),json:async()=>body});
  assert.equal((await exports.GET(request('?scope=foreign'))).status,400);
- const data=await exports.GET(request('?scope=scope-a'));assert.equal(data.status,200);assert.equal(data.body.scope,'scope-a');
- failed=true;assert.equal((await exports.GET(request('?scope=scope-a'))).status,503);failed=false;
+ const data=await exports.GET(request('?scope=scope-a'));assert.equal(data.status,303);assert.equal(data.headers.Location,'/settings/profile#gdpr-profile-title');
+ assert.equal((await exports.GET(request('?scope=scope-a&preview=erase'))).body.scope,'scope-a');failed=false;
  const body={action:'erase',confirmed:true,scope:'scope-a',thread:'10000000-0000-4000-8000-000000000001',sequence:2};
  assert.equal((await exports.POST(request('',body,'https://evil.invalid'))).status,403);
  assert.equal((await exports.POST(request('',{...body,actor:'other'}))).status,400);

@@ -46,15 +46,25 @@ handoff is shown. Account actions remain protected; this chat supplies informati
   store:false, maximum800 output tokens,20second deadline and request cancellation.
 - Canonical bounded reply-context helper is reused; explicit public-only system
   instructions never derive product truth from visitor history. No tools.
-- No quoted price/discount/contract/limit promises; current public pricing is
-  referenced at /#preise. Currency-bearing model output is replaced by the public
-  pricing guidance. This is bounded protection, not a semantic model guarantee.
+- Price/setup/package questions return a deterministic DE/EN answer from the same
+  public package and one-time data-package configuration as the landing page.
+  Consent, Origin, feature, shared rate limits and operational Owner/workspace
+  checks still run first. No provider call or artificial AI usage event is made
+  for catalogue answers. Currency-bearing model output is replaced by that same
+  canonical answer; visitor prices, discounts and contract claims are never accepted.
+  Free registration, pending paid activation, net pricing and unchanged existing
+  contracts are stated explicitly. Other unknown facts still fail transparently.
 - Existing ai_usage_events logs technical usage/cost without message text under
   the exactly-one bound Support Owner's exactly-one owned workspace. The server
   resolves only user_id and workspace id; clients cannot select either. Existing
   usage metadata retention and monitoring apply, not Support conversation storage.
 - Client receives only reply or a fixed error, no credentials/model/Owner identifiers.
   Plain text React rendering; no generated HTML or automatic external send.
+- The server replaces email addresses in model output with the approved public
+  contact `fanmind@fanmind.ch`, including `mailto:` addresses. This prevents a
+  misspelled or history-injected contact from redirecting visitors. The actual
+  Production typo reproduced on 13 November remains a deployment finding until
+  this guard has passed review and an explicitly approved rollout.
 
 ## Validation and release
 
@@ -116,3 +126,15 @@ freshness and latest-success checks remain. Drift, absent source history/files o
 an unrelated commit rejects reuse. No second daily success is fabricated.
 The workflow invokes node directly. All package manifest fields except unrelated
 npm scripts must match structurally; the complete dependency lock stays byte-exact.
+
+
+## Answer-link explanation — Owner feedback, 9 November 2026
+
+Public explanations of Copy & Open must include the direct reply/original link
+between copying and sending: open the saved chat/post/comment destination, paste
+and send there manually. The instructions name the link explicitly; the bounded
+output guard adds the same approved DE/EN workflow when a model mentions copying
+or the original channel but omits the link. It never promises an exact deep link
+without a stored valid destination, automatic pasting or automatic sending. The
+authenticated Support FAQ reuses that same explanation. Public embedding/customer
+company prompts and parallel Facebook integration code remain unchanged.
