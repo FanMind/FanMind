@@ -368,3 +368,29 @@ credentials. The new `FANMIND_STAGING_CAPACITY_CUSTOMER_CHAIN_ENABLED` flag defa
 to off. Protected controlled SQL installation, flag configuration, test fixture
 admission and provider-backed Sandbox acceptance require their own exact scope.
 A local PostgreSQL result does not attest those runtime steps.
+
+Use the protected [Capacity Sandbox Checkout Schema workflow](../../.github/workflows/capacity-sandbox-schema-staging.yml)
+after the existing base Capacity installation has passed on Staging. Its
+[`capacity-sandbox-schema-staging.json`](capacity-sandbox-schema-staging.json)
+binds both controlled SQL layers and the reused source and verifier inputs.
+Read-only `verify` requires the current Main and Staging release, manifest
+SHA-256 and reviewed Capacity migration-history SHA-256. It can report `ABSENT`,
+`CHECKOUT_ONLY` or `EXACT` against the installed base and canonical Billing ledger.
+Package sales must stay disabled throughout schema verification and install.
+
+A separate Owner authorization for one Staging `apply` must name those same
+identities, the reviewed source PR merged as current Main, and the private
+Staging database/roles and isolated Restore receipt SHA-256. The existing receipt
+requires at most 24 hours since the backup and 30 days since isolated Restore
+verification. The action validates the successful Restore run and exact required
+source checks. It installs both absent layers together, or adds only the customer
+chain when the existing Checkout contract passes its exact verifier. Any partial
+or drifting state blocks. Body, ACL and trigger verification run before commit.
+Apply can run only on attempt one. After an ambiguous outcome, use read-only
+`verify` before any fresh Owner decision. Keep installed schema for forward repair.
+
+Schema installation creates no synthetic identities, does not admit a Stripe
+Price and does not change application flags or call Stripe. Scope fixture admission,
+Sandbox configuration, payment, invoice and first-use acceptance separately.
+The legacy terms version is a test marker in the admitted synthetic flow.
+Commercial payment consent requires the approved Capacity terms.

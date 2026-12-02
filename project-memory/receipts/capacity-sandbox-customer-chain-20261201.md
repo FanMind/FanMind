@@ -17,6 +17,13 @@ Package changes still need an approved effective-time and allowance policy and
 a corresponding protected implementation and acceptance. Provider reads use a
 test double. Hosted Stripe Checkout and protected runtime steps remain open.
 
+The source now prepares the existing Checkout contract and the customer-chain
+SQL in a separate Staging-only apply operation after base installation. Native
+PostgreSQL 17 proves exact classification, atomic installation of both layers,
+rollback on postflight ACL drift, rejection of partial states, and reuse of an
+already verified Checkout contract. See the [protected operation and authorization
+inputs](../../docs/operations/AI_CAPACITY_BILLING_V2.md#isolated-sandbox-customer-flow).
+
 Capacity install verification run 46734782570 reported
 `RECONCILIATION_REQUIRED_RUNTIME_OFF`. The protected install requires a private
 Staging DB and role receipt within 24 hours and a conforming isolated database

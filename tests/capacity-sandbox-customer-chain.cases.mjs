@@ -5,6 +5,8 @@ import test from 'node:test';
 import { processCapacitySandboxBilling } from '../src/lib/capacitySandboxBilling.mjs';
 import { syncStripeBillingEvent } from '../src/lib/stripeBillingEventSync.mjs';
 import { evaluateWorkspaceProcessingEntitlement } from '../src/lib/workspaceProcessingPolicy.mjs';
+import { markerSql, reconcileSql } from '../scripts/operations/ai-capacity-install-contract.mjs';
+import { assertSandboxSchemaRequest, sandboxSchemaPackage, sandboxSchemaQueries } from '../scripts/operations/capacity-sandbox-schema-staging.mjs';
 
 const owner = '11111111-1111-4111-8111-111111111111';
 const confirmedUser = '22222222-2222-4222-8222-222222222222';
@@ -37,6 +39,8 @@ create table public.workspaces (
 );
 create table public.workspace_members (workspace_id uuid references public.workspaces, user_id uuid references auth.users, role text, unique (workspace_id,user_id));
 create table public.demo_start_sessions (workspace_id uuid references public.workspaces);
+create schema supabase_migrations;
+create table supabase_migrations.schema_migrations(version text primary key,name text,statements text[]);
 insert into auth.users values ('${owner}','sandbox-owner@example.invalid',now(),null,'{"capacity_checkout_synthetic":true}'),
   ('${confirmedUser}','normal@example.invalid',now(),null,'{}');
 `;
@@ -47,6 +51,34 @@ const ledgerEnv = {
   FANMIND_STRIPE_BILLING_CANONICAL_RECONCILIATION_CONFIRMED: 'true',
   NEXT_PUBLIC_SUPABASE_URL: 'http://localhost', SUPABASE_SERVICE_ROLE_KEY: 'synthetic-only',
 };
+
+test('Sandbox SQL installation pins the Owner, exact source and Staging target', () => {
+  const packageSha = sandboxSchemaPackage();
+  const commit = 'a'.repeat(40);
+  const host = 'aws-0-eu-west-3.pooler.supabase.com';
+  const env = {
+    GITHUB_REPOSITORY:'FanMind/FanMind',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR_ID:'270165082',
+    GITHUB_REF:'refs/heads/main',GITHUB_SHA:commit,REVIEWED_COMMIT:commit,EXPECTED_LIVE:commit,
+    CAPACITY_ACTION:'verify',CONFIRMATION:'capacity-sandbox-schema-verify',PACKAGE_SHA256:packageSha,
+    REVIEWED_MARKER_SHA256:'b'.repeat(64),FANMIND_RUNTIME_ENVIRONMENT:'staging',
+    FANMIND_TARGET_API_ORIGIN:'https://staging.fanmind.ch',NEXT_PUBLIC_SUPABASE_URL:'https://vshyhvgcmrlagvfnvomc.supabase.co',
+    FANMIND_TARGET_SUPABASE_PROJECT_REF:'vshyhvgcmrlagvfnvomc',FANMIND_PRODUCTION_SUPABASE_PROJECT_REF:'drqkpdvtbbrrdwmtrodz',
+    PGHOST:host,FANMIND_TARGET_DB_HOST:host,PGPORT:'5432',PGDATABASE:'postgres',PGUSER:'postgres.vshyhvgcmrlagvfnvomc',
+    PGSSLMODE:'verify-full',PGSSLROOTCERT:new URL('../config/certificates/supabase-root-2021-ca.crt',import.meta.url).pathname,
+    FANMIND_ENABLE_NON_PRODUCTION_WRITES:'false',FANMIND_NON_PRODUCTION_WRITE_ACK:'',
+  };
+  assert.doesNotThrow(() => assertSandboxSchemaRequest(env,packageSha));
+  for (const patch of [
+    {GITHUB_ACTOR_ID:'1'}, {REVIEWED_COMMIT:'c'.repeat(40)}, {PACKAGE_SHA256:'c'.repeat(64)},
+    {FANMIND_TARGET_SUPABASE_PROJECT_REF:'drqkpdvtbbrrdwmtrodz'}, {PGUSER:'postgres.drqkpdvtbbrrdwmtrodz'},
+    {PGSSLMODE:'require'}, {CAPACITY_ACTION:'apply'}, {FANMIND_ENABLE_NON_PRODUCTION_WRITES:'true'},
+    {FANMIND_NON_PRODUCTION_WRITE_ACK:'I_UNDERSTAND_NON_PRODUCTION_ONLY'},
+  ]) assert.throws(() => assertSandboxSchemaRequest({...env,...patch},packageSha));
+  const apply = {...env,CAPACITY_ACTION:'apply',CONFIRMATION:'capacity-sandbox-schema-apply',GITHUB_RUN_ATTEMPT:'1',
+    FANMIND_ENABLE_NON_PRODUCTION_WRITES:'true',FANMIND_NON_PRODUCTION_WRITE_ACK:'I_UNDERSTAND_NON_PRODUCTION_ONLY'};
+  assert.doesNotThrow(() => assertSandboxSchemaRequest(apply,packageSha));
+  assert.throws(() => assertSandboxSchemaRequest({...apply,GITHUB_RUN_ATTEMPT:'2'},packageSha));
+});
 
 test('Capacity Sandbox provisions, reconciles payment and cancellation, and grants once through the real PG17 controllers',
   { skip: process.env.FANMIND_CAPACITY_PG17_REQUIRED !== 'true' }, async (t) => {
@@ -64,11 +96,35 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     sql(`create database ${database}`, 'postgres');
     t.after(() => sql(`drop database ${database} with (force)`, 'postgres'));
     sql(bootstrap);
+    const schema = sandboxSchemaQueries(sql(markerSql()));
+    assert.throws(() => sql(schema.verify));
     for (const name of ['20260816210000_workspace_stripe_billing_event_ledger.sql','ai_capacity_billing_v2.sql',
-      'ai_capacity_billing_v2_activation_gates.sql','ai_capacity_reserve_settle.sql','ai_capacity_entitlement_writer.sql',
-      'ai_capacity_checkout_contracts.sql','ai_capacity_sandbox_customer_chain.sql']) {
+      'ai_capacity_billing_v2_activation_gates.sql','ai_capacity_reserve_settle.sql','ai_capacity_entitlement_writer.sql']) {
       try { sql(file(name)); } catch (error) { throw Error(`${name}: ${error.stderr}`); }
     }
+    sql(reconcileSql);
+    const state = () => sql(schema.verify).split('\n').at(-1);
+    assert.equal(state(),'ABSENT');
+    assert.throws(() => sql(schema.apply('CHECKOUT_ONLY')));
+    const install = schema.apply('ABSENT');
+    const finalGrant = 'grant execute on function public.finish_capacity_sandbox_billing(text,text) to service_role;';
+    assert.ok(install.includes(finalGrant));
+    assert.throws(() => sql(install.replace(finalGrant, `${finalGrant}
+      GRANT EXECUTE ON FUNCTION public.finish_capacity_sandbox_billing(text,text) TO authenticated;`)),
+      error => error.stderr.includes('division by zero'));
+    assert.equal(state(),'ABSENT');
+    sql(install);
+    assert.equal(state(),'EXACT');
+    assert.throws(() => sql(install));
+    sql('DROP FUNCTION public.finish_capacity_sandbox_billing(text,text);');
+    assert.equal(state(),'BLOCK');
+    assert.throws(() => sql(schema.apply('CHECKOUT_ONLY')));
+    sql(`DROP TRIGGER guard_capacity_sandbox_billing ON public.workspaces;
+      DROP FUNCTION public.guard_capacity_sandbox_billing(),public.prepare_capacity_sandbox_workspace(uuid,text,text,text,text),
+        public.read_capacity_sandbox_billing_context(uuid,text,text,jsonb);`);
+    assert.equal(state(),'CHECKOUT_ONLY');
+    sql(schema.apply('CHECKOUT_ONLY'));
+    assert.equal(state(),'EXACT');
     sql(`insert into fanmind_capacity_private.package_prices values ('price_Sandbox99','capacity_99',1,true),('price_Sandbox199','capacity_199',1,true);
       update public.ai_capacity_admin_policy set runtime_activation_ready=true, package_sales_activation_ready=true,
         global_capacity_enabled=true, emergency_spend_freeze=false, fast_enabled=true, package_99_sales_enabled=true;`);
