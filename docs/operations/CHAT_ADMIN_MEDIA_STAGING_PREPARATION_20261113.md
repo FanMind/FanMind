@@ -509,3 +509,37 @@ revision checks, bounded image decoding and private no-store responses. No bucke
 Storage policy, database or public URL is created or activated. Do not use a paid
 library image automatically as a portrait. Actual portrait availability on Staging
 remains a separate check; a fallback is not evidence of an uploaded portrait.
+
+## Gezielte Staging-Abnahme der Medienlöschung
+
+`chat-admin-media-deletion-staging.yml` ruft den bestehenden geschützten
+ChatAdmin-Medienablauf im Modus `media-deletion` auf. Er verlangt einen
+einmaligen Owner-Dispatch auf dem exakten, bereits in Staging bereitgestellten
+Main-Commit mit `run-chat-admin-media-deletion` und
+`approve-synthetic-media-deletion-and-cleanup`. Der Ablauf legt vor dem ersten
+Schreibvorgang einen dauerhaften Recovery-Beleg für genau diesen Lauf ab und
+verwendet das bestehende Operator-Testmodell. Ein neutrales, checksum-geprüftes
+Testvideo dient als einzige Fixture.
+
+Der Test prüft die normale private Vorschau, bestätigt am Runner einen Cache-HIT
+mit lesbaren Videodaten am gleichen authentifizierten Storage-Objekt und löscht
+das Video über die bestehende App. Bis zu drei lesende Aufrufe dienen bei Bedarf
+zum Befüllen dieses CDN-Caches. Danach muss die App dieselbe Vorschauadresse verweigern. Der
+lesende CDN-Nachweis verwendet dieselbe Objektadresse ohne Cache-Busting und
+akzeptiert ausschließlich den bestehenden strengen `NoSuchKey`-Beleg. Das
+Beobachtungsfenster nach der Antwort auf den ersten Löschaufruf beträgt
+höchstens 60 Sekunden. Die App-Zeitgrenze bleibt unverändert. Der vorhandene lesende
+Datenbankzugang und der Bestandshash bestätigen den Storage-Nachweis.
+
+`CHATADMIN_MEDIA_DELETION_INITIAL=UNVERIFIED_TOMBSTONE` kennzeichnet einen
+anfangs ungeklärten Delete mit gesperrter Vorschau. Die getrennte Bereinigung
+darf höchstens das exakt gebundene Testvideo erneut zur App-Löschung vorlegen.
+Fachlich zählt der Lauf erst mit `CHATADMIN_MEDIA_DELETION_WITHDRAWAL=PASS`
+und `CHATADMIN_MEDIA_DELETION_CLEANUP=PASS`. Ein fehlender Cache-HIT oder
+ein weiterhin abrufbares Objekt führt zum Abbruch. Bei abgebrochenem Cleanup
+bleibt der private Recovery-Beleg für eine separat autorisierte Klärung erhalten.
+Die Nachweise für bisherige
+Medienfunktionen und die vollständige Monatsrelease-Medienabnahme behalten ihren
+bisherigen Geltungsbereich.
+
+[Supabase Smart CDN und Invalidierung](https://supabase.com/docs/guides/storage/cdn/smart-cdn)

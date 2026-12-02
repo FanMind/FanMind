@@ -1,0 +1,29 @@
+name: FanMind ChatAdmin Media Deletion Staging Acceptance
+
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_commit:
+        description: Exact reviewed main commit already deployed to isolated Staging
+        required: true
+        type: string
+      confirmation:
+        description: Type run-chat-admin-media-deletion
+        required: true
+        type: string
+      media_write_approval:
+        description: Type approve-synthetic-media-deletion-and-cleanup
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deletion:
+    uses: ./.github/workflows/chat-admin-manual-flow-staging.yml
+    with:
+      mode: media-deletion
+      reviewed_commit: ${{ inputs.reviewed_commit }}
+      confirmation: ${{ inputs.confirmation }}
+      media_write_approval: ${{ inputs.media_write_approval }}
