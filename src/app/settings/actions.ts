@@ -188,6 +188,9 @@ async function getOwnerWorkspaceOrRedirect() {
   const workspace = workspaceResult.workspace;
   if (!workspace) redirectPackageResult("cancel_error", "Workspace konnte nicht geladen werden.");
   if (workspace.owner_user_id !== data.user.id && workspace.role !== "owner") redirectPackageResult("cancel_error", "Nur Workspace-Owner dürfen das Abo verwalten.");
+  if (workspace.test_access_flags?.capacity_checkout_synthetic === true) {
+    redirectPackageResult("cancel_error", "Verwende die Kündigungsfunktion für dein Capacity-Sandbox-Abo.");
+  }
   return { user: data.user, workspace };
 }
 

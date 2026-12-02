@@ -1,4 +1,6 @@
 import { CapacityPackageSelection } from "@/components/CapacityPackageSelection";
+import { capacityRegistrationPackages } from "@/lib/capacityRegistrationPolicy.mjs";
+import type { CapacityPackageManagement } from "@/lib/capacityPackageManagement";
 import { BillingCheckoutButton } from "@/components/BillingCheckoutButton";
 import { ComingSoonMark } from "@/components/ComingSoonMark";
 import { AI_TIER_IDS, formatAiTierPrice, getAiTierConfig } from "@/config/aiTiers.mjs";
@@ -20,6 +22,7 @@ import type { FanMindBrightness } from "@/lib/userPreferences";
 import { AccountTabs, SETTINGS_ACCOUNT_TABS, type SettingsAccountPage } from "./AccountTabs";
 export type { SettingsAccountPage } from "./AccountTabs";
 import { SettingsPreferenceForm } from "./SettingsPreferenceForm";
+import { requestCapacitySandboxCancellation, revokeCapacitySandboxCancellation, submitCapacityPackageChange } from "./package/actions";
 import dashboardStyles from "../dashboard/dashboard.module.css";
 import profileStyles from "./profile/profile.module.css";
 import { isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
@@ -465,22 +468,70 @@ export function ProfileSettingsSection({
 }
 
 
+function CapacityPackageChangeSection({ management, result }: { management: CapacityPackageManagement; result?: string | null }) {
+  const packages = capacityRegistrationPackages("de");
+  const current = packages.find(plan => plan.id === management.currentPackage);
+  const queued = packages.find(plan => plan.id === management.pending?.packageId);
+  const nextDate = management.pending && new Intl.DateTimeFormat("de-AT", {
+    dateStyle:"medium", timeStyle:"short", timeZone:"Europe/Vienna",
+  }).format(new Date(management.pending.effectiveAt*1000));
+  const pending = management.pending;
+  return (
+    <section className={profileStyles.managementCard} aria-labelledby="capacity-change-title">
+      <h3 id="capacity-change-title">Monatspaket wechseln</h3>
+      <p>Sandbox-Abrechnung: Das bisher bezahlte Paket gilt bis zum Ende der laufenden Abrechnungsperiode. Für das neue Paket wird erst bei der regulären Verlängerung der volle Monatspreis zuzüglich anwendbarer Steuern fällig.</p>
+      {current ? <p>Aktuelles Paket: {current.name} · {current.price}</p> : null}
+      {result === "unavailable" ? <p role="alert" className={dashboardStyles.error}>Der Paketwechsel konnte nicht bestätigt werden. Prüfe den angezeigten Status vor einem erneuten Versuch.</p> : null}
+      {result === "withdrawn" && !pending ? <p role="status">Der vorgemerkte Wechsel wurde zurückgenommen.</p> : null}
+      {pending ? <>
+        <p role="status">{pending.status === "scheduled" ? "Vorgemerkt" : pending.status === "withdrawing" ? "Rücknahme in Prüfung" : "Vormerkung in Prüfung"}: {queued?.name} · {queued?.price} ab {nextDate} (Wien), vorbehaltlich der bestätigten Zahlung.</p>
+        {management.canRequest && pending.status === "preparing" ? <form action={submitCapacityPackageChange}>
+          <input type="hidden" name="changeAction" value="schedule" />
+          <input type="hidden" name="capacityPackage" value={pending.packageId} />
+          <input type="hidden" name="confirmChange" value="on" />
+          <button type="submit" className={profileStyles.packageButton}>Vormerkung fortsetzen</button>
+        </form> : null}
+        {management.canRequest && pending.status !== "preparing" ? <form action={submitCapacityPackageChange}>
+          <input type="hidden" name="changeAction" value="withdraw" />
+          <button type="submit" className={profileStyles.packageButton}>Vormerkung zurücknehmen</button>
+        </form> : null}
+      </> : management.canRequest ? <form action={submitCapacityPackageChange}>
+        <input type="hidden" name="changeAction" value="schedule" />
+        <label>Neues Monatspaket <select name="capacityPackage" defaultValue="" required>
+          <option value="" disabled>Bitte wählen</option>
+          {packages.filter(plan=>plan.id!==management.currentPackage).map(plan=><option key={plan.id} value={plan.id}>{plan.name} · {plan.price}</option>)}
+        </select></label>
+        <label><input type="checkbox" name="confirmChange" required /> Wechsel zum nächsten regulären Abrechnungstermin bestätigen</label>
+        <button type="submit" className={profileStyles.packageButton}>Paketwechsel vormerken</button>
+      </form> : null}
+    </section>
+  );
+}
+
 export function PackageSettingsSection({
   workspace,
   cancelAction,
   revokeCancelAction,
   cancelError,
   cancelSaved,
+  capacityManagement,
+  capacityChangeResult,
+  capacityCancellationResult,
 }: {
   workspace: WorkspaceDashboardRow;
   cancelAction: () => Promise<void>;
   revokeCancelAction: () => Promise<void>;
   cancelError?: string | null;
   cancelSaved?: string | null;
+  capacityManagement?: CapacityPackageManagement | null;
+  capacityChangeResult?: string | null;
+  capacityCancellationResult?: string | null;
 }) {
-  const packageCards = getPackageCards(workspace).filter(card => card.badge === "Aktuell");
+  const packageCards = capacityManagement ? [] : getPackageCards(workspace).filter(card => card.badge === "Aktuell");
   const cancellation = resolveSubscriptionCancellation(workspace);
-  const hasCancellation = Boolean(workspace.subscription_cancel_requested_at);
+  const hasCancellation = capacityManagement?.cancellationPending ?? Boolean(workspace.subscription_cancel_requested_at);
+  const cancellationInProgress = capacityManagement && capacityManagement.cancellationIntent !== null;
+  const withdrawingCancellation = cancellationInProgress ? capacityManagement.cancellationIntent === false : hasCancellation;
 
   return (
     <section aria-labelledby="package-profile-title">
@@ -497,8 +548,13 @@ export function PackageSettingsSection({
         </div>
         {cancelError ? <p className={dashboardStyles.error}>{cancelError}</p> : null}
         {cancelSaved ? <p className={profileStyles.successNotice}>{cancelSaved}</p> : null}
+        {capacityManagement && capacityCancellationResult === "unavailable" ? <p role="alert" className={dashboardStyles.error}>Die Abo-Änderung konnte nicht bestätigt werden. Prüfe den Status, bevor du es erneut versuchst.</p> : null}
+        {capacityManagement && capacityCancellationResult === "scheduled" ? <p role="status">Stripe hat die Kündigung zum Periodenende bestätigt.</p> : null}
+        {capacityManagement && capacityCancellationResult === "continued" ? <p role="status">Stripe hat die Fortsetzung des Abos bestätigt.</p> : null}
+        {capacityManagement?.pending || capacityCancellationResult === "withdraw_required" ? <p role="status">Nimm den vorgemerkten Paketwechsel zurück, bevor du die Kündigung änderst.</p> : null}
+        {cancellationInProgress ? <p role="status">Der Abrechnungsstatus wird abgeglichen. Bis dahin kannst du denselben Auftrag erneut prüfen.</p> : null}
         <dl className={profileStyles.subscriptionGrid}>
-          <div><dt>Aktuelles Paket</dt><dd>{cancellation.currentPackage}</dd></div>
+          <div><dt>Aktuelles Paket</dt><dd>{capacityRegistrationPackages("de").find(plan=>plan.id===capacityManagement?.currentPackage)?.name ?? cancellation.currentPackage}</dd></div>
           <div><dt>Vertragsstatus</dt><dd>{hasCancellation ? "Kündigung vorgemerkt" : getBillingStatusLabel(workspace.billing_status)}</dd></div>
           <div><dt>Mindestlaufzeit</dt><dd>{formatDate(cancellation.minimumTermEndsAt)}</dd></div>
           <div><dt>Nächstes Abrechnungsdatum</dt><dd>{formatDate(cancellation.nextBillingAt)}</dd></div>
@@ -506,21 +562,23 @@ export function PackageSettingsSection({
           <div><dt>Wirksames Vertragsende</dt><dd>{formatDate(workspace.subscription_effective_end_at ?? cancellation.effectiveEndAt)}</dd></div>
         </dl>
         <p className={profileStyles.headerCopy}>Account und Login bleiben erhalten. Keine sofortige Abschaltung während bezahlter oder gebundener Zeiträume; nach Vertragsende wird der Workspace in einen Archiv-/Lesemodus versetzt.</p>
-        {hasCancellation ? (
-          <form action={revokeCancelAction} className={profileStyles.actionRow}>
-            <button type="submit" className={profileStyles.packageButton}>Kündigung zurücknehmen</button>
+        {withdrawingCancellation ? (
+          <form action={capacityManagement ? revokeCapacitySandboxCancellation : revokeCancelAction} className={profileStyles.actionRow}>
+            <button type="submit" className={profileStyles.packageButton} disabled={capacityManagement ? !capacityManagement.canCancel : undefined}>Kündigung zurücknehmen</button>
           </form>
         ) : (
           <details className={profileStyles.cancelBox}>
             <summary>Zum Vertragsende kündigen</summary>
             <p>Bestätigung: FanMind kündigt dieses Abo zum wirksamen Vertragsende {formatDate(cancellation.effectiveEndAt)}. Der Account wird nicht gelöscht; DSGVO-Löschung ist ein separater Prozess.</p>
-            <form action={cancelAction}><button type="submit" className={profileStyles.dangerButton} disabled={!cancellation.canSelfService}>Zum Vertragsende kündigen</button></form>
+            <form action={capacityManagement ? requestCapacitySandboxCancellation : cancelAction}><button type="submit" className={profileStyles.dangerButton} disabled={!(capacityManagement?.canCancel ?? cancellation.canSelfService)}>Zum Vertragsende kündigen</button></form>
           </details>
         )}
       </div>
 
-      <CapacityPackageSelection />
-      <p>Dein bestehender Vertrag und seine Kündigungsbedingungen bleiben erhalten. Ein Upgrade oder Downgrade wird durch die Auswahl nicht ausgelöst.</p>
+      {capacityManagement ? <CapacityPackageChangeSection management={capacityManagement} result={capacityChangeResult} /> : <>
+        <CapacityPackageSelection />
+        <p>Dein bestehender Vertrag und seine Kündigungsbedingungen bleiben erhalten. Ein Upgrade oder Downgrade wird durch die Auswahl nicht ausgelöst.</p>
+      </>}
       <div className={profileStyles.packageCardGrid}>
         {packageCards.map((card) => {
           const isCurrent = card.badge === "Aktuell";
