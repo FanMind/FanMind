@@ -156,9 +156,9 @@ export async function setCapacityCancellation({ stripe, target, desired, allowed
   const change={...intent,fromPrice:target.currentPrice};
   const read = async () => exactSubscription(await stripe.subscriptions.retrieve(target.subscriptionId),target,change,true);
   let subscription=await read();
+  if (subscription.schedule && id(subscription.schedule)!==target.previousScheduleId) deny();
   if (subscription.cancel_at_period_end===desired) return;
   if (subscription.schedule) {
-    if (id(subscription.schedule)!==target.previousScheduleId) deny();
     await releaseAppliedSchedule(stripe,target,change,canWrite);
     subscription=await read();
     if (subscription.schedule) deny();

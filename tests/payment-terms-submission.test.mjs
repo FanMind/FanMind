@@ -43,6 +43,7 @@ const compiledTrusted = compile("src/lib/trustedWorkspaceProvisioning.ts");
 const compiledRoute = compile("src/app/api/register/workspace/route.ts");
 const compiledCapacityWorkspace = compile("src/lib/capacitySandboxWorkspace.ts");
 const compiledCapacityPackageAction = compile("src/app/settings/package/actions.ts");
+const compiledLegacyAccountActions = compile("src/app/settings/actions.ts");
 // Expose the actual private action only in the test VM; production exports stay unchanged.
 const compiledPage = compile("src/app/workspace/setup/page.tsx", "\nexport { provisionWorkspace, prepareCapacityWorkspace };\n");
 
@@ -98,6 +99,29 @@ test("Package change action checks Sandbox admission and confirmation before saf
   await assert.rejects(exports.requestCapacitySandboxCancellation(),/capacity_cancel=scheduled/u);
   await assert.rejects(exports.revokeCapacitySandboxCancellation(),/capacity_cancel=continued/u);
   assert.deepEqual(submissions,[[actor,"capacity_199",false],[actor,true],[actor,false]]);
+});
+
+test("Legacy cancellation actions cannot bypass a Capacity Sandbox intent", async () => {
+  const exports = {};
+  let stripeWrites = 0;
+  const user = { id: "synthetic-owner" };
+  runInNewContext(compiledLegacyAccountActions, {
+    exports,
+    require(name) {
+      if (name === "next/navigation") return { redirect: path => { throw Error(path); } };
+      if (name === "@/lib/supabase/server") return {
+        getSupabaseServerUser: async () => ({ data: { user } }),
+        getUserWorkspaceDashboard: async () => ({ workspace: { id: "owned", owner_user_id: user.id,
+          stripe_subscription_id: "sub_Synthetic", subscription_cancel_requested_at: "recorded",
+          test_access_flags: { capacity_checkout_synthetic: true } } }),
+      };
+      if (name === "@/lib/stripeBilling") return { updateStripeSubscriptionCancellation: () => { stripeWrites++; } };
+      return {};
+    },
+  });
+  await assert.rejects(exports.requestSubscriptionCancellation(), /Capacity-Sandbox-Abo/u);
+  await assert.rejects(exports.revokeSubscriptionCancellation(), /Capacity-Sandbox-Abo/u);
+  assert.equal(stripeWrites, 0);
 });
 
 const readyStripeConfig = {
