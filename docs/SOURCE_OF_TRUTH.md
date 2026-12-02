@@ -1,3 +1,42 @@
+## Adminchat #1425: private Storage finalization — 15 November 2026
+
+Prepared source repair for the proven media_object_binding_invalid at Storage
+finalization. Reuse the existing library, private bucket and caller JWT upload.
+The trigger revalidates Storage's assigned object Owner only in its internal
+finalization context, with exact live Workspace/Character/capability/deletion
+checks. Caller RLS, all grants and bucket settings remain unchanged. Failed
+uploads use authenticated deletion, independent absence and revision-bound
+metadata cleanup; uncertain cleanup retains a tracked, unavailable tombstone.
+
+The separately pinned Staging-only guard replacement is **unapplied** pending
+review and explicit database-function approval. No nginx action, Production
+change or target media acceptance is implied. Details and approval scope:
+docs/operations/CHAT_ADMIN_MEDIA_STORAGE_FINALIZATION_20261115.md.
+
+## Meta App Review #1480: Behördenprozesse und Nachweise — 14 November 2026
+
+Documentation preparation only: the Owner authorized introducing the required
+procedures; exact legal/operator release and practical adoption remain pending.
+[Authority-request procedure](legal/AUTHORITY_REQUEST_PROCESS.md) reuses the
+existing legal/retention/evidence structure and includes a confidential register
+template. [Meta review readiness](operations/META_APP_REVIEW_READINESS_20261114.md)
+separates actual evidence from draft declarations, the historical disclosure
+question, API proof and screencasts. No questionnaire submission, provider call,
+permission, credential, runtime or Production change. Error100/33 remains open.
+
+## Adminchat #1425: folder actions and upload failures — 14 November 2026
+
+Source correction retains the confirmed empty-only folder deletion and shows
+direct files, child folders and ancestor/back navigation. Bounded upload encoding
+validation avoids regexp stack overflow at permitted file sizes; safe HTTP
+failure details and retry state are retained. The Staging nginx source keeps its
+2-MB generic limit and adds bounded exact media-route limits. Its existing TLS
+maintenance workflow gains separate reviewed-Main/Owner/protected-Staging proxy
+verify/apply actions with exact live binding, byte-preserving rollback and no
+certificate provisioning. A normal Web deploy never applies this host repair.
+No schema, grants, provider, Billing or Production change. Actual Staging media
+lifecycle acceptance remains distinct and pending.
+
 ## Support #1350: Creator-funded authenticated AI — source correction
 
 Authenticated Support now uses the existing Creator-bound Capacity reservation
@@ -10,6 +49,17 @@ out until existing Capacity schema/entitlement/FX/acceptance gates are satisfied
 missing prerequisites deny new AI requests without charging the platform Owner.
 Local Help and the central profile PDF remain separate. Details and unresolved
 rollout dependencies: docs/operations/SUPPORT_CREATOR_CAPACITY_20261114.md.
+
+## Support1350: Capacity installation prerequisite — source preparation
+
+The Owner-authorized prerequisite prepares the missing canonical entitlement writer
+and protected Staging-only install/rollback-only synthetic acceptance controller.
+It reuses the pinned Capacity lifecycle; no real entitlements, monetary writes,
+Runtime/Sales activation, host configuration, Web rollout or Production action
+has occurred. Support PR1500 remains Draft until actual target prerequisites.
+A separate prerequisite PR is necessary to put the controller on Main without
+prematurely deploying1500's authenticated route. Details and exact approval
+sequence: docs/operations/CAPACITY_STAGING_INSTALL_1350_20261114.md.
 
 ## Adminchat #1425: catalogue prices and negotiation — 14 November 2026
 

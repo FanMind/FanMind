@@ -1,5 +1,93 @@
 # FanMind Read-only Production Operations Audit
 
+## Confirmed postcheck identity failure — 18 November 2026 (SOURCE ONLY)
+
+Owner host evidence1512/6989202425 confirms collection `AUDIT_RESULT=success`
+but root's clean Git context rejects the ubuntu-owned worktree with
+`detected dubious ownership`. Failed installer44374215981 is NOT retried;
+read-only44375244330 confirmed the exact original four root-file hashes.
+
+The smallest correction changes only the installer postcheck invocation:
+`runuser -u ubuntu` executes the unchanged full canonical verifier API on the
+exact collected bytes via stdin. The child requires the real/effective UID to
+equal the positive invoking UID and rejects root primary/supplementary groups.
+A failed/nonterminal collector or verifier still blocks and invokes the exact
+existing rollback. No audit bytes enter argv, no writable input file is reopened,
+and root0700/0600 receipts/preimages remain private and root-owned. The parent
+retains installation/hash/rollback authority. The actual independent Runtime
+audit remains mandatory after any separately approved installation.
+
+Collector, canonical verifier4422b241, boot/health, Git config/object/ancestry/
+independent GitHub checks, root-file pins, source3f74634d and live basebb799466
+remain byte-for-byte unchanged. No safe.directory exception, ownership/mode
+change, service action, SQL, second audit implementation or provider change.
+The workflow changes only the installer digest to
+`a1c3121c4b1ad2313113f46ef666c54319acf0ae5bb4a3350647c67c8cced80e`.
+
+Regression scope: actual canonical validation over stdin, collection/identity/
+timeout/negative full-audit failures and byte-exact rollback. A separate isolated
+Linux fixture proves root Git rejection, full provenance success under an
+unprivileged owner, inaccessible private receipt and unchanged Git config/owners.
+Only synthetic temporary files are owned/removed by that fixture. This cloud
+has no sudo; the root regression must really execute in normal exact-head CI.
+Local green alone is not a Root/Production acceptance.
+
+Main/Staging remainbbc30eb40c94cb9fac6cec961a72c0fe2793f7b9. A new source merge,
+its own Staging binding and a new one-time installation require explicit Owner
+approval; the consumed approval for44374215981 authorizes no retry. No approvals
+or workflow runs are changed by this preparation.
+
+## MVP installer binding — 18 November 2026 (SOURCE ONLY)
+
+Audit44310571899/job134823316894 measured installed collector664be21a…,
+validator e65a1af5…, boot module fe183af1… and health module357ff62a….
+SERVER_HEAD=LIVE=bb799466 while ORIGIN_MAIN=3f74634d. The old verifier rejects
+that tracking difference; the already reviewed current verifier4422b241…
+independently checks canonical GitHub repository/Main ancestry and local Git
+identity. It does not accept drift of the actual live/server release.
+
+The existing protected installer is rebound to exactly that measured old state,
+source3f74634d0c7d6a13abde254bb9f8afb786b95cc1 and live base
+bb799466d2c235195fedcb4d80568f9f0bd56969. Its former8e5dcbd/707d227
+preflight request is incompatible with the existing6bc20985/bb799466 policy;
+this correction fixes the request rather than relaxing that policy.
+
+The validator and collector themselves have NO changes. Collector and two
+already installed imports must have their measured exact hashes; only the
+validator inode is replaced. Before replacement, private root0700 storage
+retains fsynced/read-back0600 preimages plus a source/base/hash manifest.
+The full existing audit must pass against unchanged live base. A failed
+postcheck restores the changed validator's exact preimage and verifies both
+hashes; collector bytes/inode stay untouched. The private receipt remains for
+inspection after success or failure. An interrupted/unknown operation requires
+actual hash/receipt inspection, never an automatic rerun or boot/DB rollback.
+This is not an atomic total-host rollback or proof of a real backup restore.
+
+After separately approved source merge and exact new-Main review:
+
+```text
+workflow=install-production-audit-policy.yml
+reviewed_main_commit=<actual separately approved new Main>
+confirmation=install-audit-reviewed-policy
+FANMIND_AUDIT_POLICY_INSTALL_APPROVAL=<same Main>:install-audit-reviewed-policy:3f74634d0c7d6a13abde254bb9f8afb786b95cc1:bb799466d2c235195fedcb4d80568f9f0bd56969:admin-bypass-disabled
+```
+
+Owner270165082, main, existing backup-production-recovery reviewer boundary,
+Production host/runner, exact installer digest, source hashes and exclusive
+host/deployment locks remain mandatory. No workflow dispatch, variable write,
+root install, restart or deployment is authorized by this source preparation.
+A real subsequent successful audit run must replace the old failed audit
+check; code CI alone is not runtime acceptance.
+
+A source merge changes Main: preserve successful Staging44338343424 for3f74634d;
+never call that the deployment of a later operations-only merge. Any later
+approved release must independently bind its actual new Main and Staging.
+The monthly release branch additionally needs its real private closure,
+artifact-bound restore receipts, exact SQL decisions and acceptance references;
+none may be manufactured to fit this installer. The separate existing release
+branch is not permission to skip necessary backup/restore/Billing evidence.
+
+
 ## Zweck
 
 `scripts/operations/read-only-production-audit.sh` sammelt einen redigierten technischen Zustandsnachweis für FanMind Production. Das Skript darf weder Dienste verändern noch Backups entschlüsseln oder Daten wiederherstellen. Es ergänzt `/api/version`, `/api/health`, den Operations-Monitor und den Backup-Verifier um einen reproduzierbaren Host-Nachweis.
@@ -149,7 +237,7 @@ AUDIT_RESULT=success
 
 Für einen belastbaren Operations-Pass müssen zusätzlich gelten:
 
-- Server-HEAD, `origin/main` und `LIVE_RELEASE` sind identisch;
+- Server-HEAD und `LIVE_RELEASE` sind exakt der unabhängig bestätigte erwartete Production-Commit; eine abweichende lokale `origin/main`-Referenz benötigt den unten beschriebenen unabhängigen Herkunftsnachweis (vorbereiteter Quellvertrag, noch nicht installiert);
 - `LIVE_ENVIRONMENT=production`;
 - `LIVE_HEALTH=healthy` und alle Pflichtkomponenten sind gesund;
 - `PM2_STATUS=online` und `PM2_UNSTABLE_RESTARTS=0`;
@@ -211,6 +299,89 @@ PM2-/nginx-Fehler, veraltete oder verwaiste Backup-Paare, Offsite-Abweichungen
 und Backup-Worker-Fehler im Ein-Stunden-Fenster ab.
 
 ## Diagnose bei Abbruch
+
+### Vorbereitete Tracking-Provenienzkorrektur — 15. November 2026
+
+**Source-only; nicht installiert und keine Productionfreigabe.** Im tatsächlichen
+Read-only-Lauf43721201037 stimmten EXPECTED_COMMIT, SERVER_HEAD und LIVE_RELEASE
+mit bb799466d2c235195fedcb4d80568f9f0bd56969 überein. Nur die lokale Trackingreferenz
+war30e8ddc52557d39f7da1b69ac303106d4bf3040e. Die vier installierten Auditdateien
+entsprachen vor/nach dem Lauf ihren kanonischen Repositorybytes. Dies erklärt
+diesen Lauf; die nicht aufbewahrten Rohwerte des älteren43711512421 bleiben unbekannt.
+
+Der neue Validator hält SERVER_HEAD und LIVE_RELEASE strikt auf der erwarteten
+Productionversion. ORIGIN_MAIN muss genau einmal als vollständiger SHA40 vorliegen.
+Ist er exakt gleich der Productionbasis, bleibt der bisherige strikte
+Identitätsnachweis bestehen (LIVE_EXACT). Eine abweichende Referenz kann niemals
+nach fehlgeschlagener Prüfung auf diesen Pfad zurückfallen.
+
+Für die abweichende Referenz führt der Validator selbst zusätzliche **lesende**
+Prüfungen durch; rohe TRACKING_OK-/Ancestry-Behauptungen autorisieren nichts:
+
+1. Fester realer /var/www/fanmind-Checkout mit eigenem .git-Verzeichnis,
+   nicht bare/shallow. Absolutes /usr/bin/git mit minimaler Umgebung; keine
+   Replacementobjekte, Grafts, Alternates, Include-/URL-Rewrites oder Promisor-
+   beziehungsweise Partial-Clone-Abkürzungen. Kein Lazy-Fetch, optionaler Lock,
+   Checkout, Reset oder Git-Write.
+2. Genau eine allowlistete FanMind/FanMind-Origin-URL, direkte nichtsymbolische
+   refs/remotes/origin/main, exakte HEAD-/Ref-Bindung. Live/Origin müssen echte
+   Commitobjekte mit erneut berechneter Objekt-ID sein; lokal Live<=Origin.
+3. Ausschließlich feste GitHub-HTTPS-GET-Endpunkte für FanMind/FanMind,
+   Repository-ID1259448985/default_branchmain, kanonischen Main-Commitanker
+   und die zwei exakten Vergleiche Live...Origin und Origin...Mainanker.
+   Base/merge-base, ahead/behind/status/total müssen konsistent sein.
+   Keine Abhängigkeit vom paginierten Commitarray. HTTP200, kein Redirect,
+   maximal256KiB JSON, je Request10Sekunden/5Sekunden Verbindungsaufbau;
+   insgesamt fünf Requests ohne automatische Wiederholung oder API-Token.
+4. Mainanker, lokaler Ref/HEAD, Konfiguration und Verzeichnisidentität werden
+   danach erneut gleich gebunden. Unbekannte/fehlende Objekte, API-Ausfall,
+   Rate-Limit, Timeout oder geänderte Evidenz bedeuten tracking_provenance_invalid.
+
+Erfolgreiche historische Quellen werden als MAIN_EXACT beziehungsweise
+MAIN_ANCESTOR mit SHA und beobachtetem Mainanker ausgewiesen. Der Mainanker ist
+**ausschließlich Audit-Herkunftsnachweis, niemals Deploymentkandidat**. Der
+Monatscontroller bleibt unverändert: ORIGIN_MAIN darf nur die Livebasis oder
+den exakt freigegebenen Kandidaten enthalten. Keine dritte historische SHA wird
+dort zusätzlich zugelassen; completeChecks, Backup, Restore, SQL, Owner- und
+Environment-Gates bleiben unverändert. Eine separate Runtimebestätigung ist
+weiterhin kein voller Backup-/Operations-PASS.
+
+#### Tatsächlicher Installationsumfang und Rückfall
+
+| Installierte Datei | Aktuell gemessener SHA-256 | Vorbereiteter SHA-256 / Modus |
+| --- | --- | --- |
+| /usr/local/lib/fanmind-audit/read-only-production-audit.sh |664be21a67ad06dd7f26d7d1dca6ca63e9b441dd58e0f26eab8a403a22c4af27|unverändert,0755,Root0:0|
+| /usr/local/lib/fanmind-audit/verify-production-audit-output.mjs |e65a1af5169c3843dcb04bf3283a1e013928c26f2357c25f52847391145ca218|4422b2410502ec51cd03031c967ba7b0a3b6c7a4fb601b673bfc91635c81c882,0755,Root0:0|
+
+Bootreadiness und Public-Health-Policy bleiben bytegleich; neue Imports sind nur
+Node-Builtins. Kein neuer Rootpfad, Helper, Server, Runner, Dienst, Secret oder
+kostenpflichtiger Anbieter. Der fest installierte Git-/curl-Lesepfad und die
+erreichbare öffentliche GitHub-API sind spätere tatsächliche Vorbedingungen.
+Der private Monatsrelease-Verifierclosure muss seinen geänderten Validatorhash
+ebenfalls exakt übernehmen; dessen bisheriger Nachweis ist dadurch nicht aktuell.
+
+Der historische One-Hour-Installer unten bleibt absichtlich unverändert auf
+935d1d8/707d2270 und seine alten Datei-/Workerpins gebunden. Er lehnt die neuen
+Validatorbytes ab. Die Tests verwenden deshalb eine komprimierte, SHA-geprüfte
+historische Bytefixture; sie führen diese nicht als zweite Auditimplementierung
+aus. Keine Pins/Approvalvariablen werden zur Installation umgedeutet.
+
+**Vor jeder späteren Installation fehlen** ein separat geprüfter, konkret
+freigegebener Übergang im bestehenden geschützten Installationsverfahren,
+frische tatsächliche Host-/Datei-/Controllerbindungen und exakte Quellcommit-
+und Hashfreigaben. Vorher alten Collector und Validator als sichere Root-
+Rückfallkopien einfrieren; bestehenden exklusiven Hostlock verwenden. Gemischte
+oder unbekannte Bytes sperren. Nach Austausch exakte Hashes und unabhängige
+Version bestätigen und den vollständigen Audit ausführen. Bei technischem
+Installations-/Versions-/Provenienz-/Postflightfehler beide eingefrorenen
+Originale wiederherstellen und ihre Hashes unabhängig kontrollieren. Kein
+Checkout-Reset, Dienstneustart, Datenbankrollback oder Backupworkerwechsel.
+Bleibt ein echtes Sicherheitsgate rot, bleibt der Übergang unvollständig;
+kein alleiniger Runtime-PASS ersetzt den vollständigen Audit.
+
+Dieser Auftrag führt keine Installation und keinen neuen Productionaudit mit
+ungeprüften Quellbytes aus. Mergeentscheidung und geschützte Installation sind
+getrennt. Die bereits rote Production-/Monatsrelease-Zulassung bleibt bestehen.
 
 ### Geschützte Installation der Ein-Stunden-Regel
 
@@ -380,10 +551,13 @@ Runner-Update v2.337.0 das offizielle versionierte Layout. Der
 [offizielle Updater](https://github.com/actions/runner/blob/v2.337.0/src/Misc/layoutbin/update.sh.template)
 legt die beiden absoluten Verknüpfungen `bin -> bin.2.337.0` und
 `externals -> externals.2.337.0` innerhalb desselben Runner-Verzeichnisses an.
-Der Collector akzeptiert entweder beide direkten Verzeichnisse oder genau
-diese beiden absoluten Ziele. Eine gemischte Update-Phase, relative Ziele,
-andere Versionen, fremde Ziele und weitere Verknüpfungen innerhalb der
-Zielverzeichnisse bleiben gesperrt. Das Runner-Verzeichnis und seine Artefakte
+Der Collector akzeptiert für v2.337.0 beide direkten Verzeichnisse oder dieses
+versionierte Paar mit Node 20. Für v2.338.2 akzeptiert er das beobachtete
+versionierte Paar mit Node 24 und dem exakt gepinnten
+[offiziellen Startskript](https://github.com/actions/runner/blob/v2.338.2/src/Misc/layoutbin/runsvc.sh).
+Gemischte Versionen oder Update-Phasen, relative oder fremde Ziele und weitere
+Verknüpfungen innerhalb der Zielverzeichnisse bleiben gesperrt.
+Das Runner-Verzeichnis und seine Artefakte
 müssen dem Runner-Benutzer gehören; alle Elternverzeichnisse müssen direkt,
 gegen Gruppen-/Fremdschreiben geschützt und root- oder benutzereigen sein.
 
@@ -527,3 +701,75 @@ In #524 und #644 werden nur die redigierten Felder dokumentiert:
 - verbleibende Maßnahmen.
 
 Keine Rohkonfiguration, kein vollständiges Journal und keine Secret-bearing Artefakte werden an Issues angehängt.
+
+## Bounded release-contract diagnostics — 15 November 2026
+
+Historical PR1519 diagnosis record, retained for evidence. Its then-current
+canonical equality rule is superseded in prepared source by the tracking
+provenance contract above; the installed Production validator remains unchanged.
+PR1519 has since merged and observation43721201037 supplied the current tuple.
+The next-step text below records the earlier decision boundary, not a new task.
+
+Audit43711512421 completed its collector with exit0, then its installed validator
+reported production_audit_release_drift. The official log contains no actual
+SERVER_HEAD/ORIGIN_MAIN/LIVE_RELEASE tuple and no installed-file fingerprints;
+there is no artifact. The existing EXIT trap deleted the private temporary raw
+output. Therefore the historical mismatching field and installed contract version
+cannot be inferred from that log. No policy correction or Production PASS is
+claimed before fresh protected observation.
+
+| Value | Existing contract meaning |
+| --- | --- |
+| expectedCommit | Manual/deploy-bound expected Production commit; scheduled runs resolve it independently through Production HTTPS |
+| SERVER_HEAD | HEAD of the operational /var/www/fanmind Git checkout, not the release symlink or a public live-version proof |
+| ORIGIN_MAIN | Local refs/remotes/origin/main; a staleable tracking ref, not an independently fetched current remote Main |
+| LIVE_RELEASE | releaseCommit from the collector's Production HTTPS request |
+| GITHUB_SHA | Source/workflow commit of this observation, distinct from deployed Production |
+
+The canonical validator still requires all three observed values equal expected.
+The existing monthly adapter already separately admits an exactly bound candidate
+in ORIGIN_MAIN and preserves all other runtime/backup checks. The source-package
+completeChecks still rejects a failed audit; no audit exemption is added.
+Repository collector/validator/boot/health files are byte-identical between the
+last observed Production sourcebb799466 and Main4577f4c. This is repository
+source equality only, not proof of installed byte equality or a unique installed
+commit. Current independent HTTPS15Nov12:11:53UTC confirms FanMind/production/
+bb799466d2c235195fedcb4d80568f9f0bd56969. The existing Exoscale Production
+console is connected but shows only an OS login prompt. No console input,
+password reveal, new key/SSH channel or host operation was performed.
+
+The smallest necessary follow-up extends ONLY the existing audit workflow's
+observation. It does not install repository code on the host or replace the
+installed validator. The inline diagnostic runs as the existing runner, without
+new sudo permissions or checkout. Before/after collection it reports SHA256,
+UID/GID and mode only for four fixed existing root-owned files: collector,
+validator, boot dependency and public-health dependency. Symlink, writable,
+non-root-owned, missing, unreadable or changing files report unavailable without
+contents. The protected Operations directory is not opened or made readable.
+Per-file equality establishes byte equality, not a unique installed commit.
+
+After the unchanged installed validator runs, a bounded private-output reader
+emits only single well-formed expected/workflow SHA40, AUDIT_UTC and the three
+SHA40 observations, plus actual probe/validator exit codes. Missing, duplicate,
+malformed, NUL-containing or oversized evidence is unavailable, never guessed.
+There is no raw audit/stderr/ENV/PM2/journal/artifact upload. Existing private
+files are still removed by the unchanged trap. Diagnostic output has no PASS
+or admission authority; installed validator failure remains failure. A failed
+collector cannot become green even if an old validator returns0.
+
+Tests execute the actual workflow step in an isolated synthetic harness:
+historical Production base, advanced Main (still red), real live/server drift,
+missing/duplicate/malformed evidence, canary redaction and old-validator/process
+failure. Existing monthly base/candidate and resume paths retain exact bindings;
+foreign origins/server/live values, bad backups, duplicate evidence and failed
+Main audit checks remain blocked. No database query, apply, worker or Root
+installation and no Production deployment occurs in these tests.
+
+Next protected step: review/merge the diagnostic source, then obtain fresh
+read-only evidence through this same protected Production workflow. Keep the
+real audit red until a separately evidenced complete PASS. Only after the tuple,
+installed before/after hashes and corresponding reviewed Git source are known
+may a focused contract correction be proposed. Do not fetch/reset the Production
+checkout to conceal drift, discard ORIGIN_MAIN, exempt failed checks or install
+new Root code as part of this diagnosis. Preserve the existing Backup/Recovery,
+Owner, protected-environment and monthly SQL gates. PR1517 remains merged.

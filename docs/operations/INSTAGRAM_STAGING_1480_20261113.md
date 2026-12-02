@@ -1,3 +1,77 @@
+# Unified activation sequencing — 14 November 2026
+
+#1504 deployed successfully in run43633998420 / release619e2a2. GET still returns
+HTTP400/code100; removing field selection was not the cause or a subscription
+fix. The current activation throws at that same preliminary GET, before its
+POST. Unified already knows the exact two allowed fields and does not need to
+read/merge previous fields. Send the documented form-body POST directly, then
+retain mandatory exact-app/both-field GET readback before marking subscribed.
+Legacy merging is untouched. Provider errors expose only bounded numeric
+code/subcode and a fixed cause enum, never raw provider text. Unknown errors
+remain unconfirmed. No fresh OAuth or test inputs are requested.
+
+# Actual subscription readback — 14 November 2026
+
+Diagnostic #1502 deployed successfully in run43632402637, release615b0a0.
+Actual credential verification still passes; subscription GET returns HTTP400
+with provider code100. The official v27 IGUser Subscribed Apps reference gives
+GET /{ig-user-id}/subscribed_apps with no parameters and a list of
+IGUserSubscribedAppsData nodes, not an Application field projection:
+https://developers.facebook.com/docs/graph-api/reference/shadow-ig-user/subscribed_apps/
+Use its default response without the fields selection in Unified mode. Retain
+the exact app identity and both required field checks, safe errors and all
+credential/Operator guards. Do not treat POST success or missing data as proof.
+Real automatic receipt and required provider access remain unaccepted.
+
+# Account-subscription diagnosis — 14 November 2026
+
+After #1501 rollout, the existing Operator check verifies the actual SYSTEM_USER
+credential, exact account and minimal granted scopes. Account subscription is
+still unconfirmed after an activation attempt. The existing GET path collapsed
+provider failures into an empty field list, and the action suppressed POST
+errors, so the UI could not distinguish rejection from absent subscription.
+Expose only get/post phase, HTTP status and bounded numeric provider error code
+through the existing protected Operator action. Reject all raw/unrecognized
+error messages at the action boundary. Request id explicitly alongside
+subscribed_fields for the existing exact-app readback; never relax the app or
+field checks. No token, provider body, new endpoint, OAuth or schema change.
+
+Meta UI readback confirms the existing App callback and messages/comments v27
+fields. Official reference:
+https://developers.facebook.com/documentation/instagram-platform/webhooks/setup
+requires Advanced Access for comments/live_comments notifications. The current
+dashboard's Ready to test status is not approval for general comment receipt;
+do not assume this is the cause of an unobserved subscription API error. No
+fresh DM/comment test is requested while account subscription is unconfirmed.
+
+# Staging continuation — 14 November 2026
+
+The existing Instagram tester invitation was accepted. The authorized normal
+OAuth flow returned to the existing Operator Workspace and persisted fanmind.crm
+as a Professional account with Unified Login, the three intended Instagram
+permissions plus public_profile, an encrypted credential and an initial empty
+DM reconciliation. This is connection evidence, not real receipt acceptance.
+The account webhook subscription remains false; no fresh DM/comment test was
+requested while it was inactive. Production Facebook Configure 43623829681 and
+subscription 43624048062 already passed and must not be repeated for this fix.
+
+The first connected-account inspection exposed a reader defect: both connection
+readers omitted oauth_login_type and expiry metadata. The browser-safe query
+must remain unchanged because authenticated has no SELECT grants on those
+columns. Add them only to the existing service-role projection. The channels
+page exposes the existing ingress controls using exact Staging configuration,
+Operator identity, Workspace and account-name eligibility; it does not claim a
+valid token or subscription from that UI predicate. The server actions still
+require the stored Unified mode and verify the actual app/account/token before
+any subscription action. No schema, grants, credentials or second connection
+are introduced. Wrong environment/identity/Workspace/account stays disabled.
+
+The stored token expiry is not substituted for actual provider diagnostics.
+After reviewed rollout, inspect the provider's token type and both expiry
+fields, then activate/read back exact messages/comments before requesting real
+tests. This source correction does not itself complete the Staging acceptance.
+Affected boundary: FM-CONTRACT-SOCIAL-CRM-001 / FM-IGATE-SOCIAL-CRM-001.
+
 # Unified Login implementation checkpoint — approved Staging scope
 
 PR1481 continuation: browser control recovered after runtime renewal; the Meta

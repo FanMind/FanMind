@@ -435,6 +435,7 @@ async function restoreRunnerEnvironment(root, dumpPath, overrides = {}) {
       core_table_app_grant_tuple_count: 120,
       core_table_app_grant_option_count: 0,
       core_table_app_grant_row_count: 120,
+      core_workspace_hardened_valid: false,
       container_recovery_invariant_violation_count: 0,
       extension_recovery_invariant_violation_count: 0,
       extension_fingerprint_sha256:
@@ -443,6 +444,9 @@ async function restoreRunnerEnvironment(root, dumpPath, overrides = {}) {
       required_extensions: SYNTHETIC_AUTHORIZATION_REQUIRED_EXTENSIONS,
       extension_contract_invariant_violation_count: 0,
       extension_contract_unsupported_class_count: 0,
+      reviewed_recovery_cohort_count: 0,
+      reviewed_security_definer_function_count: 0,
+      reviewed_security_definer_contract_violation_count: 39,
       public_security_definer_function_count: 13,
       restricted_security_definer_function_count: 12,
       approved_additional_security_definer_function_count: 0,
@@ -2546,11 +2550,10 @@ test("runbook and package scripts require the gated runner for pg_restore", asyn
   assert.match(runner, /membership grantors/u);
   assert.match(runner, /bootstrap-principal boundary/u);
   assert.match(runner, /snapshot-target/u);
-  assert.match(
-    runner,
-    /authorization\\\|\[0-9a-f\]\{64\}[\s\S]+?120\\\|\(12\|13\)\\\|\[0-9a-f\]\{64\}[\s\S]+?\[0-9a-f\]\{64\}/u,
-  );
-  assert.match(runner, /fanmind_required_restore_tables/u);
+  assert.ok(
+    runner.includes("\\|(120\\|(12|13|29)|116\\|29)\\|"),
+    "protected shell postcheck binds historical and hardened grant/function pairs",
+  );  assert.match(runner, /fanmind_required_restore_tables/u);
   assert.match(runner, /pg_catalog\.pg_policy/u);
   assert.match(runner, /FANMIND_RESTORE_DATABASE_POSTCHECK_RECEIPT_PATH/u);
   assert.match(runner, /restore_target_not_empty/);

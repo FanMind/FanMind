@@ -3,8 +3,9 @@ name: ChatAdmin media acceptance
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: ["feat/**"]
+  # PR CI is canonical; open a draft PR for early feedback.
+  # Explicit diagnostic runs remain available without duplicate push runs.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,7 +15,26 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    name: Select media acceptance jobs
+    runs-on: ubuntu-latest
+    outputs:
+      video: ${{ steps.scope.outputs.video }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      # The required FanMind CI runs these selector tests on every PR.
+      - if: github.event_name == 'workflow_dispatch'
+        run: python3 scripts/ci/test_pr_component_scope.py
+      - id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 scripts/ci/pr_video_scope.py
+
   chatadmin_media_catalogue_pg17:
+    # FanMind CI runs this exact suite in the required native PR roundtrip.
+    if: github.event_name == 'workflow_dispatch'
     name: ChatAdmin media catalogue PostgreSQL 17
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -45,6 +65,8 @@ jobs:
         run: node --test tests/chat-admin-media-pg17.test.mjs
 
   media_video_processing:
+    needs: scope
+    if: always() && !cancelled() && needs.scope.outputs.video != 'false'
     name: ChatAdmin real synthetic video processing
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -58,7 +80,10 @@ jobs:
       - name: Install dependencies
         run: npm ci --no-audit --no-fund
       - name: Install bounded video test tooling
-        run: sudo apt-get update && sudo apt-get install --no-install-recommends -y ffmpeg
+        run: |
+          bash scripts/testing/prefer-hosted-ubuntu-archive.sh
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y ffmpeg
       - name: Prove actual synthetic MP4 and WebM normalization and cleanup
         env:
           FANMIND_MEDIA_HOST_PROBE_TEST_REQUIRED: 'true'

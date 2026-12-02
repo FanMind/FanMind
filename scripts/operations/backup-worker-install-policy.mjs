@@ -1,12 +1,84 @@
 import { createHash } from 'node:crypto';
-export const WORKER_COMMIT = '8e5dcbdca844972fb2f133c188ecfee5d5252273';
-export const APP_COMMIT = '707d22702a784e3b9999d1c9ae9c1e11c096a1bc';
+export const WORKER_COMMIT = '690ab046d537d6cb910496302208e722054e0d80';
+export const APP_COMMIT = 'bb799466d2c235195fedcb4d80568f9f0bd56969';
+// Read-only inspection is separate from the historical installation approval.
+export const INSPECT_WORKER_COMMIT = WORKER_COMMIT;
+export const INSPECT_APP_COMMIT = 'bb799466d2c235195fedcb4d80568f9f0bd56969';
+export function inspectionRequest(action, controller, worker, app) {
+  if (action !== 'inspect' || !/^[a-f0-9]{40}$/.test(controller ?? '') ||
+      worker !== INSPECT_WORKER_COMMIT || app !== INSPECT_APP_COMMIT) fail('inspection_binding_invalid');
+  return { action, controllerCommit: controller, workerCommit: worker, applicationCommit: app };
+}
 export const PROJECT = 'drqkpdvtbbrrdwmtrodz';
 export const ENVIRONMENT = 'backup-production-recovery';
 export const OWNER_ID = 270165082;
-export const BACKUP_ACTIVE_JOBS_SQL = "begin read only;set local statement_timeout='15s';select count(*) from public.admin_operation_jobs where job_type in ('backup_database','backup_full','backup_storage','backup_server_config','verify_backup') and status in ('queued','claimed','running');rollback;";
+const activePredicate = "job_type in ('backup_database','backup_full','backup_storage','backup_server_config','verify_backup') and status in ('queued','claimed','running')";
+const activeBackupJobs = `from public.admin_operation_jobs where ${activePredicate}`;
+export const BACKUP_ACTIVE_JOBS_SQL = `begin read only;set local statement_timeout='15s';select count(*) ${activeBackupJobs};rollback;`;
+
+// A committed NOT VALID check applies to every subsequent INSERT/UPDATE. It
+// survives backend and controller death without holding a long-lived table lock.
+export function backupQueueFence(sql, controller) {
+  if (!/^[a-f0-9]{40}$/.test(controller)) fail('controller_commit_invalid');
+  const table = 'public.admin_operation_jobs';
+  const name = 'fm_backup_install_' + controller;
+  const constraint = `CHECK (NOT (${activePredicate})) NOT VALID`;
+  const begin = `BEGIN ISOLATION LEVEL READ COMMITTED;
+    SET LOCAL search_path = pg_catalog;
+    SET LOCAL statement_timeout = '15s';
+    LOCK TABLE ${table} IN ACCESS EXCLUSIVE MODE NOWAIT;`;
+  // Build an exemplar with the same column types so PG's own deparser can
+  // verify a surviving guard, including casts and NOT VALID, before adoption.
+  const inspect = `CREATE TEMP TABLE fm_install_exemplar ON COMMIT DROP AS
+      SELECT job_type,status FROM ${table} WITH NO DATA;
+    ALTER TABLE pg_temp.fm_install_exemplar ADD CONSTRAINT expected ${constraint};
+    DO $guard$ BEGIN
+      IF EXISTS (SELECT FROM pg_constraint WHERE conrelid='${table}'::regclass
+        AND starts_with(conname::text,'fm_backup_install_')
+        AND (conname <> '${name}' OR pg_get_constraintdef(oid) IS DISTINCT FROM
+          (SELECT pg_get_constraintdef(oid) FROM pg_constraint
+           WHERE conrelid='pg_temp.fm_install_exemplar'::regclass AND conname='expected'))) THEN
+        RAISE EXCEPTION 'queue_fence_mismatch';
+      END IF;
+    END $guard$;`;
+  return {
+    checkAbsent() {
+      const count = sql(`SELECT count(*) FROM pg_catalog.pg_constraint
+        WHERE conrelid='${table}'::regclass AND starts_with(conname::text,'fm_backup_install_');`);
+      if (count !== '0') fail('queue_fence_requires_reconciliation');
+    },
+    acquire() {
+      sql(`${begin}
+        ${inspect}
+        DO $guard$ BEGIN
+          IF EXISTS (SELECT 1 ${activeBackupJobs}) THEN RAISE EXCEPTION 'backup_jobs_active'; END IF;
+          IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='${table}'::regclass AND conname='${name}') THEN
+            ALTER TABLE ${table} ADD CONSTRAINT ${name} ${constraint};
+          END IF;
+        END $guard$;
+        COMMIT;`);
+    },
+    release() {
+      sql(`${begin}
+        ${inspect}
+        ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS ${name};
+        COMMIT;`);
+    },
+  };
+}
+// Historical, pre-#1515 contract hash; not evidence of what is installed today.
+export const OLD_CONTRACT_SHA256 = 'b80490c17270a830dc409fc4d3755224e23facdc23a6f4ee34fb28189f7544de';
+// #1515 reported an INSTALLED worker with the 39/29 contract. Require an
+// actual root-owned readback matching this exact candidate before preparing
+// any private rollback or Owner-scoped authorization. Never infer it from PRs.
+export const EXPECTED_INSTALLED_CONTRACT_SHA256 = '2f8e2d82f5f0eb2c070f22a7c035feaf1e4112a918853bea76b9fa769be8b441';
+// Only the reviewed replacement module may change. Worker/verifier stay fixed.
+export const UNIT_SHA256 = 'ae4a16dea717bc407274c1623e9dc5fd1aa9f67c0dcd41465bffa9dba3a50896';
+export const RELEASE_SHA256 = '93cf1b697a3140e286c40ea8b020b44955cb9978518de00f958deea6aec214a7';
 export const FILES = Object.freeze({
-  'database-authorization-contract.mjs': 'b80490c17270a830dc409fc4d3755224e23facdc23a6f4ee34fb28189f7544de',
+  'database-authorization-contract.mjs': '2a3203b46dd72d114c73ed006bbf637bffd2c9dcc46657493273fd62b90478bc',
+});
+export const RETAINED_FILES = Object.freeze({
   'verify-backup-artifact.mjs': 'ded9bf771c8111056c9fbb1b0e4d1dbc81b467b0f233031687dcade05f5b44af',
   'backup-worker.mjs': '71afff4a985f29f0cf235aee5686ed0760bbac0f74bb2ecc1fc7f13977c928d1',
 });
@@ -30,9 +102,9 @@ export function authorization(value, input, now = Date.now()) {
       Date.parse(value.expiresAt) - Date.parse(value.approvedAt) > 24 * 3600 * 1000 ||
       !value.controllerHashes || Object.keys(value.controllerHashes).sort().join('|') !== ['backup-worker-install-control.mjs','backup-worker-install-policy.mjs','fanmind-backup-worker-control'].sort().join('|') ||
       Object.values(value.controllerHashes).some(x => !/^[a-f0-9]{64}$/.test(x)) ||
-      !/^[a-f0-9]{64}$/.test(value.unitHash ?? '') ||
+      value.unitHash !== UNIT_SHA256 || value.releaseHash !== RELEASE_SHA256 ||
       !value.previousHashes || Object.keys(value.previousHashes).sort().join('|') !== Object.keys(FILES).sort().join('|') ||
-      Object.values(value.previousHashes).some(x => !/^[a-f0-9]{64}$/.test(x)) ||
+      value.previousHashes['database-authorization-contract.mjs'] !== EXPECTED_INSTALLED_CONTRACT_SHA256 ||
       (input.action === 'install' && !value.actions.includes('rollback'))) fail('authorization_invalid');
   return value;
 }
@@ -83,17 +155,21 @@ export async function transition(input, io) {
   if (input.action === 'verify') {
     if (state && state.status !== 'INSTALLED' && state.status !== 'ROLLED_BACK') fail('reconciliation_required');
     await io.checkFiles(state?.status === 'INSTALLED' ? 'new' : 'old');
+    await io.checkUnfenced();
     return 'VERIFIED';
   }
   if (input.action === 'install' && state) {
     if (state.status !== 'INSTALLED') fail('receipt_already_exists');
     await io.checkFiles('new');
+    await io.checkSaved(); await io.postflight(); await io.authorize(); await io.releaseFence();
     return 'ALREADY_INSTALLED';
   }
   if (input.action === 'rollback' && !state) fail('rollback_receipt_missing');
   if (input.action === 'rollback' && state.status === 'ROLLED_BACK') {
-    await io.checkFiles('old'); return 'ALREADY_ROLLED_BACK';
+    await io.checkFiles('old'); await io.checkSaved(); await io.postflight();
+    await io.authorize(); await io.releaseFence(); return 'ALREADY_ROLLED_BACK';
   }
+
   await io.authorize(); // fresh TTL before any persistent preparation/write
   if (input.action === 'install') {
     await io.checkFiles('old');
@@ -103,6 +179,7 @@ export async function transition(input, io) {
     await io.checkKnownFiles(); // only exactly saved-old or exactly pinned-new
   }
   await io.authorize(); // fresh TTL before controlled service mutation
+  await io.acquireFence();
   await io.stop();
   // A timer can enqueue/claim after the initial read. Do not resume or mutate
   // program files on an indeterminate/active job; operator reconciliation first.
@@ -115,7 +192,6 @@ export async function transition(input, io) {
     await io.start();
     await io.postflight();
     await io.persist(input.action === 'install' ? 'INSTALLED' : 'ROLLED_BACK');
-    return input.action === 'install' ? 'INSTALLED' : 'ROLLED_BACK';
   } catch {
     await io.persist('RECONCILIATION_REQUIRED');
     try {
@@ -124,6 +200,9 @@ export async function transition(input, io) {
       await io.checkFiles('old'); await io.start(); await io.postflight();
       await io.persist('ROLLED_BACK');
     } catch { fail('reconciliation_required'); }
+    await io.releaseFence();
     fail('installation_failed_rolled_back');
   }
+  await io.releaseFence();
+  return input.action === 'install' ? 'INSTALLED' : 'ROLLED_BACK';
 }

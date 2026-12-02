@@ -16,13 +16,13 @@ Nein. FanMind bereitet Antwortvorschläge und nächste Schritte vor. Das Team pr
 
 Nein. Externe Integrationen sind nur vorbereitet, Beta oder Roadmap und werden erst nach technischer und rechtlicher Prüfung allgemein freigegeben. Der aktuelle Kern funktioniert mit manueller Kontaktpflege, CSV-Import und gespeichertem Nachrichtenkontext.
 
-## „Warum kostet Starter 312 € pro Monat?“
+## „Was kostet FanMind für Neukunden?“
 
-FanMind ist als betreutes B2B-System positioniert. Enthalten sind CRM-Struktur, Kontaktwissen, KI-Antwortvorschläge, Follow-ups, Datenpflege, kontrollierte Produktgrenzen, Support und die technische Grundlage für spätere Integrationen.
+Die vorgesehenen Pakete liegen bei 99 / 199 / 312 € netto pro Monat mit 0 € Einrichtung und monatlich enthaltener KI-Kapazität. Bis zur Buchungsfreigabe können Interessenten die kostenlose Demo nutzen und bei der Registrierung eine Paketpräferenz hinterlegen.
 
 ## „Können wir monatlich kündigen?“
 
-Starter Flex ist zum Ende des laufenden bezahlten Abrechnungsmonats kündbar. Starter 12 Monate hat eine Mindestlaufzeit von zwölf Monaten und verlängert sich danach monatlich.
+Für Bestandskunden gelten die vereinbarten Vertragsbedingungen. Bei Neugeschäft erläutern wir Laufzeit und Kündigung anhand der für die Buchung freigegebenen Vertragsfassung.
 
 ## „Was passiert mit unseren Daten?“
 
@@ -32,9 +32,9 @@ Zugriffe sind workspace-bezogen und serverseitig geschützt. Secrets bleiben ser
 
 Ja. KI-Ausgaben können unvollständig oder falsch sein. Deshalb bleibt die menschliche Prüfung verpflichtend und es gibt keine automatische Sendefunktion.
 
-## „Sind KI Plus und KI Ultra schon buchbar?“
+## „Wie viel KI-Nutzung ist enthalten?“
 
-Noch nicht automatisch. Preise und Einordnung sind festgelegt, aber Modelle, Kontingente, Kontextgrenzen und getrennte Stripe-Items müssen vor der Buchungsfreigabe final definiert werden. KI Standard ist im Starter-Paket enthalten.
+Die drei vorgesehenen Pakete enthalten jeweils monatliche KI-Kapazität. Zusätzliche Datenpakete werden erst nach Buchungsfreigabe angeboten.
 
 ## „Wie starten wir?“
 

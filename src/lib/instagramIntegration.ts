@@ -391,22 +391,28 @@ export async function subscribeInstagramAccount(
   if (connectionType === "instagram_insights") return false;
   const requestedField =
     connectionType === "instagram_comments" ? "comments" : "messages";
-  const currentFields = await fetchInstagramSubscribedFields(
+  const unified = instagramUnifiedEnabled(process.env);
+  const currentFields = unified ? [] : await fetchInstagramSubscribedFields(
     profileId,
     accessToken,
   );
-  const subscribedFields = instagramUnifiedEnabled(process.env) ? [...UNIFIED_FIELDS] : [...new Set([...currentFields, requestedField])];
+  const subscribedFields = unified ? [...UNIFIED_FIELDS] : [...new Set([...currentFields, requestedField])];
   const url = new URL(
     `https://${instagramGraphHost()}/${instagramGraphVersion()}/${encodeURIComponent(profileId)}/subscribed_apps`,
   );
-  url.searchParams.set("subscribed_fields", subscribedFields.join(","));
-  url.searchParams.set("access_token", accessToken);
-  const response = await fetch(url, { method: "POST", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000) });
+  if (!unified) {
+    url.searchParams.set("subscribed_fields", subscribedFields.join(","));
+    url.searchParams.set("access_token", accessToken);
+  }
+  const response = await fetch(url, { method: "POST", ...(unified ? {
+    body: new URLSearchParams({subscribed_fields:subscribedFields.join(","),access_token:accessToken}),
+  } : {}), cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000) });
   const payload = (await response.json().catch(() => null)) as {
     success?: boolean;
     error?: { message?: string; code?: number; type?: string };
   } | null;
   if (!response.ok || payload?.success !== true) {
+    if (instagramUnifiedEnabled(process.env)) throw instagramSubscriptionFailure("post", response.status, payload);
     logInstagramApiError("Instagram webhook subscription failed", payload);
     return false;
   }
@@ -421,13 +427,19 @@ export async function fetchInstagramSubscribedFields(
   const url = new URL(
     `https://${instagramGraphHost()}/${instagramGraphVersion()}/${encodeURIComponent(profileId)}/subscribed_apps`,
   );
-  url.searchParams.set("fields", "subscribed_fields");
+  // The IGUser edge returns IGUserSubscribedAppsData, not selectable app nodes.
+  // Use the documented default response; exact-app/field validation stays below.
+  if (!instagramUnifiedEnabled(process.env)) url.searchParams.set("fields", "subscribed_fields");
   url.searchParams.set("access_token", accessToken);
   const response = await fetch(url, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000) });
-  if (!response.ok) return [];
   const payload = (await response.json().catch(() => null)) as {
     data?: Array<{ id?: string; subscribed_fields?: unknown }>;
+    error?: { code?: number };
   } | null;
+  if (!response.ok || payload?.error) {
+    if (instagramUnifiedEnabled(process.env)) throw instagramSubscriptionFailure("get", response.status, payload);
+    return [];
+  }
   const entries = instagramUnifiedEnabled(process.env) ? payload?.data?.filter(entry => entry.id === UNIFIED_APP) : payload?.data;
   if (instagramUnifiedEnabled(process.env) && entries?.length !== 1) return [];
   const values = entries?.flatMap((entry) =>
@@ -443,6 +455,18 @@ export async function fetchInstagramSubscribedFields(
       ),
     ),
   ];
+}
+
+function instagramSubscriptionFailure(phase: "get" | "post", status: number, payload: unknown) {
+  const error = isRecord(payload) ? payload.error : null;
+  const code = sanitizeMetaProviderError(error).code;
+  const subcode = isRecord(error) && Number.isSafeInteger(error.error_subcode) &&
+    (error.error_subcode as number) >= 0 && (error.error_subcode as number) <= 999_999_999 ? error.error_subcode : "none";
+  const message = isRecord(error) && typeof error.message === "string" ? error.message.slice(0,2048) : "";
+  const reason = /nonexisting field|non-existing field/iu.test(message) ? "field_unavailable" :
+    /unsupported (get|post) request|object .*does not exist/iu.test(message) ? "object_unavailable" :
+    code === 200 || code === 10 ? "permission_denied" : "other";
+  return new Error(`instagram_subscription_${phase}_http_${status}_code_${code ?? "none"}_subcode_${subcode}_reason_${reason}`);
 }
 
 export function isInstagramOAuthConfigured(): boolean {
@@ -690,6 +714,7 @@ export async function verifyUnifiedInstagramCredential(accessToken: string, acco
 export async function fetchInstagramOwnComments(accountId: string, accessToken: string) {
   const media = await unifiedJson(encodeURIComponent(accountId)+"/media",accessToken,{fields:"id,permalink",limit:"25"});
   if (!Array.isArray(media.data) || media.paging?.next) throw new Error("instagram_media_limit");
+  const mediaEvidence: Array<{mediaId:string;permalink:string|null;commentsRead:true}> = [];
   const rows: Array<{postId:string;id:string;text:string;senderId:string;username:string;timestamp:string|null;url:string|null}> = [];
   for (const post of media.data) {
     if (!/^\d+$/u.test(post.id ?? "")) throw new Error("instagram_media_identity");
@@ -697,12 +722,15 @@ export async function fetchInstagramOwnComments(accountId: string, accessToken: 
     if (!Array.isArray(comments.data) || comments.paging?.next) throw new Error("instagram_comment_limit");
     let permalink: string|null = null;
     try { const u = new URL(post.permalink); if (u.protocol === "https:" && ["www.instagram.com","instagram.com"].includes(u.host) && /^\/(?:p|reel)\/[A-Za-z0-9_-]+\//u.test(u.pathname)) permalink = u.origin+u.pathname; } catch {}
+    // Retain only the validated own-media identity after its comments GET succeeds.
+    // No credential, provider payload, comment body or trace enters this evidence.
+    mediaEvidence.push({mediaId:post.id,permalink,commentsRead:true});
     for (const c of comments.data) {
       if (!/^\d+$/u.test(c.id ?? "") || !/^\d+$/u.test(c.from?.id ?? "") || c.from.id === accountId || typeof c.text !== "string" || !c.text.trim()) continue;
       rows.push({postId:post.id,id:c.id,text:c.text,senderId:c.from.id,username:c.from.username ?? "Instagram Nutzer",timestamp:typeof c.timestamp === "string"?c.timestamp:null,url:permalink ? permalink+"?comment_id="+encodeURIComponent(c.id):null});
     }
   }
-  return {posts:media.data.length,comments:rows};
+  return {posts:media.data.length,comments:rows,mediaEvidence};
 }
 
 function instagramGraphVersion(): string { return instagramUnifiedEnabled(process.env) ? "v27.0" : META_GRAPH_API_VERSION; }

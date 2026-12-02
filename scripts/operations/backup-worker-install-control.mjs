@@ -5,8 +5,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { APP_COMMIT, WORKER_COMMIT, FILES, request, authorization, connection,
-  parseSelectedEnvironment, digest, fail, transition, BACKUP_ACTIVE_JOBS_SQL } from './backup-worker-install-policy.mjs';
+import { APP_COMMIT, WORKER_COMMIT, FILES, RETAINED_FILES, RELEASE_SHA256, request, authorization, connection,
+  parseSelectedEnvironment, digest, fail, transition, backupQueueFence, BACKUP_ACTIVE_JOBS_SQL } from './backup-worker-install-policy.mjs';
 
 const OPS = '/usr/local/lib/fanmind-ops';
 const ROOT = '/var/lib/fanmind-backup-install';
@@ -60,6 +60,23 @@ async function main() {
   if (process.getuid?.() !== 0 || process.argv.length !== 6) fail('invocation_invalid');
   const input = request(...process.argv.slice(2)); // action, controller, worker, app
   const approved = authorization(JSON.parse((await bytes(`${ROOT}/authorization.json`,0o600,16384)).toString()),input);
+  const originalPreparation = 'c58cf0fc95deccfac60a78dad3805ed049e7d94f';
+  const preparedCommit = approved.preparationCommit ?? input.controllerCommit;
+  if (preparedCommit !== input.controllerCommit && preparedCommit !== originalPreparation) fail('repair_preparation_required');
+  const preparedDir = `${ROOT}/contract-repair/${preparedCommit}`;
+  const preparation = JSON.parse((await bytes(`${preparedDir}/receipt.json`,0o600,16384)).toString());
+  const preparedControllers = preparedCommit !== originalPreparation ? approved.controllerHashes : {
+    'backup-worker-install-control.mjs':'aca8951b2a4751fdc9dfa58254814eb5feeeaf30b8dd99b9f436fd0695d80f8a',
+    'backup-worker-install-policy.mjs':'5623572e5433a121c692e45d9dc2d757bf66688557ab9d984ed35b9e4dda66e6',
+    'fanmind-backup-worker-control':'cd3d53e02f8997e8e9fa7dd89d182bb18a75f28cd5d1387e338a7e9455c41306',
+  };
+  if (preparation.status !== 'COMPLETED' || preparation.controllerCommit !== preparedCommit ||
+      preparation.workerCommit !== WORKER_COMMIT || preparation.applicationCommit !== APP_COMMIT ||
+      Object.entries(preparedControllers).some(([name,hash]) => preparation.newControllerHashes?.[name] !== hash) ||
+      preparation.moduleSha256 !== FILES['database-authorization-contract.mjs'] ||
+      preparation.unitHash !== approved.unitHash || preparation.releaseHash !== approved.releaseHash ||
+      digest(await bytes(`${preparedDir}/database-authorization-contract.mjs`,0o600)) !== approved.previousHashes['database-authorization-contract.mjs'] ||
+      preparation.previousHashes?.['database-authorization-contract.mjs'] !== approved.previousHashes['database-authorization-contract.mjs']) fail('repair_preparation_required');
   const controls = {
     'backup-worker-install-control.mjs': `${OPS}/backup-worker-install-control.mjs`,
     'backup-worker-install-policy.mjs': `${OPS}/backup-worker-install-policy.mjs`,
@@ -76,7 +93,7 @@ async function main() {
     command('/usr/bin/node',['--check',join(BUNDLE,name)]);
   }
   const releaseBytes = await bytes(RELEASE,0o600,4096);
-  if (releaseBytes.toString() !== `FANMIND_RELEASE_COMMIT=${APP_COMMIT}\n`) fail('backup_application_binding_invalid');
+  if (digest(releaseBytes) !== RELEASE_SHA256 || releaseBytes.toString() !== `FANMIND_RELEASE_COMMIT=${APP_COMMIT}\n`) fail('backup_application_binding_invalid');
   const configBytes = await bytes('/etc/fanmind-backup/worker.env',0o600,65536);
   const config = parseSelectedEnvironment(configBytes.toString()); configBytes.fill(0);
   const db = connection(config);
@@ -99,21 +116,25 @@ async function main() {
       if (value.schemaVersion !== 1 || value.workerCommit !== WORKER_COMMIT || value.applicationCommit !== APP_COMMIT ||
           value.controllerCommit !== input.controllerCommit || Object.keys(value.previousHashes ?? {}).sort().join('|') !== Object.keys(FILES).sort().join('|') ||
           Object.entries(approved.previousHashes).some(([k,v])=>value.previousHashes[k] !== v) ||
-          value.releaseHash !== digest(releaseBytes) || !['PREPARED','APPLYING','INSTALLED','RECONCILIATION_REQUIRED','ROLLED_BACK'].includes(value.status)) fail('receipt_invalid');
+          JSON.stringify(value.newHashes) !== JSON.stringify(FILES) || value.releaseHash !== digest(releaseBytes) || !['PREPARED','APPLYING','INSTALLED','RECONCILIATION_REQUIRED','ROLLED_BACK'].includes(value.status)) fail('receipt_invalid');
       record = value; return record;
     } catch(e) { if (e.code === 'ENOENT') return null; throw e; }
   }
-  async function queueEmpty() {
-    const n = command('/usr/lib/postgresql/17/bin/psql',['--no-psqlrc','--no-password','--quiet','--tuples-only','--no-align',
+  function queueSql(statement) {
+    return command('/usr/lib/postgresql/17/bin/psql',['--no-psqlrc','--no-password','--quiet','--tuples-only','--no-align',
       '--set=ON_ERROR_STOP=1','--host',db.host,'--port',db.port,'--username',db.username,'--dbname',db.database],
-      BACKUP_ACTIVE_JOBS_SQL,pgEnv);
+      statement,pgEnv);
+  }
+  async function queueEmpty() {
+    const n = queueSql(BACKUP_ACTIVE_JOBS_SQL);
     if (n !== '0') fail('backup_jobs_active');
   }
-  async function stableRelease() { if (digest(await bytes(RELEASE,0o600,4096)) !== digest(releaseBytes)) fail('backup_application_binding_changed'); }
+  async function stableRelease() { for (const [name,hash] of Object.entries(RETAINED_FILES)) { if (digest(await bytes(`${OPS}/${name}`,0o750)) !== hash) fail('retained_file_changed'); } if (digest(await bytes(RELEASE,0o600,4096)) !== digest(releaseBytes)) fail('backup_application_binding_changed'); }
   const contractModule = await import(pathToFileURL(`${BUNDLE}/database-authorization-contract.mjs`).href);
   async function contract() {
     const c = await contractModule.captureDatabaseAuthorizationContract({psqlBin:'/usr/lib/postgresql/17/bin/psql',...db,env:pgEnv});
-    if (c.restrictedSecurityDefinerFunctionCount !== 13) fail('current_contract_required');
+    if (c.restrictedSecurityDefinerFunctionCount !== 29 ||
+        c.coreTableAppGrantTupleCount !== 116) fail('current_contract_required');
   }
   async function persist(status) {
     record = {...record,status,updatedAt:new Date().toISOString()};
@@ -144,8 +165,10 @@ async function main() {
     try { if ((await cmd.readFile()).toString() !== `/usr/bin/node\0${OPS}/backup-worker.mjs\0`) fail('worker_process_invalid'); }
     finally { await cmd.close(); }
   }
+  const fence = backupQueueFence(queueSql, input.controllerCommit);
   const io = {
     state, persist, checkSaved, queueEmpty, checkFiles,
+    acquireFence: fence.acquire, releaseFence: fence.release, checkUnfenced: fence.checkAbsent,
     authorize:async()=>{authorization(approved,input);},
     preflight:async()=>{ await live(); await contract(); await queueEmpty(); await service(input.action === 'rollback'); },
     snapshot:async()=>{
@@ -154,7 +177,7 @@ async function main() {
       await exclusive(`${RECORD}/release.env`,releaseBytes);
       record = {schemaVersion:1,controllerCommit:input.controllerCommit,workerCommit:WORKER_COMMIT,applicationCommit:APP_COMMIT,
         previousHashes:approved.previousHashes,newHashes:FILES,releaseHash:digest(releaseBytes),createdAt:new Date().toISOString()};
-      await persist('PREPARED'); await flushDirectory(`${ROOT}/rollback`);
+      await persist('PREPARED'); await flushDirectory(RECORD); await flushDirectory(`${ROOT}/rollback`); await checkSaved();
     },
     stop:async()=>{command('/usr/bin/systemctl',['stop',UNIT]);},
     start:async()=>{command('/usr/bin/systemctl',['start',UNIT]);},
