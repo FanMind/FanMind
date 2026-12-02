@@ -69,15 +69,19 @@ test('Sandbox SQL installation pins the Owner, exact source and Staging target',
     FANMIND_ENABLE_NON_PRODUCTION_WRITES:'false',FANMIND_NON_PRODUCTION_WRITE_ACK:'',
   };
   assert.doesNotThrow(() => assertSandboxSchemaRequest(env,packageSha));
+  const apply = { ...env, CAPACITY_ACTION:'apply', CONFIRMATION:'capacity-sandbox-schema-apply',
+    GITHUB_RUN_ATTEMPT:'1', REVIEWED_RESTORE_RUN_ID:'1234567890',
+    FANMIND_ENABLE_NON_PRODUCTION_WRITES:'true', FANMIND_NON_PRODUCTION_WRITE_ACK:'I_UNDERSTAND_NON_PRODUCTION_ONLY' };
+  assert.doesNotThrow(() => assertSandboxSchemaRequest(apply,packageSha));
+  for (const REVIEWED_RESTORE_RUN_ID of [undefined, '0', '01', '9007199254740992', '../../branches/main']) {
+    assert.throws(() => assertSandboxSchemaRequest({ ...apply, REVIEWED_RESTORE_RUN_ID },packageSha));
+  }
   for (const patch of [
     {GITHUB_ACTOR_ID:'1'}, {REVIEWED_COMMIT:'c'.repeat(40)}, {PACKAGE_SHA256:'c'.repeat(64)},
     {FANMIND_TARGET_SUPABASE_PROJECT_REF:'drqkpdvtbbrrdwmtrodz'}, {PGUSER:'postgres.drqkpdvtbbrrdwmtrodz'},
     {PGSSLMODE:'require'}, {CAPACITY_ACTION:'apply'}, {FANMIND_ENABLE_NON_PRODUCTION_WRITES:'true'},
     {FANMIND_NON_PRODUCTION_WRITE_ACK:'I_UNDERSTAND_NON_PRODUCTION_ONLY'},
   ]) assert.throws(() => assertSandboxSchemaRequest({...env,...patch},packageSha));
-  const apply = {...env,CAPACITY_ACTION:'apply',CONFIRMATION:'capacity-sandbox-schema-apply',GITHUB_RUN_ATTEMPT:'1',
-    FANMIND_ENABLE_NON_PRODUCTION_WRITES:'true',FANMIND_NON_PRODUCTION_WRITE_ACK:'I_UNDERSTAND_NON_PRODUCTION_ONLY'};
-  assert.doesNotThrow(() => assertSandboxSchemaRequest(apply,packageSha));
   assert.throws(() => assertSandboxSchemaRequest({...apply,GITHUB_RUN_ATTEMPT:'2'},packageSha));
 });
 

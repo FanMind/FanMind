@@ -29,6 +29,9 @@ on:
       backup_receipt_sha256:
         description: Owner-reviewed private database/roles backup and Restore receipt SHA256 (apply only)
         type: string
+      restore_run_id:
+        description: Public GitHub Actions ID of the approved isolated Restore run (apply only)
+        type: string
       confirmation:
         description: capacity-sandbox-schema-verify or capacity-sandbox-schema-apply
         type: string
@@ -58,6 +61,7 @@ jobs:
       PACKAGE_SHA256: ${{ inputs.package_sha256 }}
       REVIEWED_MARKER_SHA256: ${{ inputs.marker_sha256 }}
       BACKUP_RECEIPT_SHA256: ${{ inputs.backup_receipt_sha256 }}
+      REVIEWED_RESTORE_RUN_ID: ${{ inputs.restore_run_id }}
       CONFIRMATION: ${{ inputs.confirmation }}
       FANMIND_RUNTIME_ENVIRONMENT: staging
       FANMIND_TARGET_API_ORIGIN: ${{ vars.FANMIND_STAGING_APP_URL }}
