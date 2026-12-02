@@ -1239,3 +1239,15 @@ Fresh exact-head CI and a separate exact-head merge/Staging decision required.
 - Risk R3. Source review in [#1542](https://github.com/FanMind/FanMind/pull/1542) continues the existing #1512 release. GitHub's original job identifies runner ID 21, `fanmind-prod-01-exoscale`, version 2.338.2. Runtime verification passed and boot runner binding failed in both [44819650277](https://github.com/FanMind/FanMind/actions/runs/44819650277) and [44905313337](https://github.com/FanMind/FanMind/actions/runs/44905313337).
 - The collector pins the official v2.338.2 launcher and paired Node 24 sibling layout. Existing v2.337.0 support and the registration, cgroup, loaded executable and stable-file checks remain. Two local audit suites in an isolated Linux Node 24 container passed 67 tests. The separate privileged ownership regression passed under the container's root identity.
 - Status: source review and exact-head CI pending. The authorized host observation and the installed collector still require an exact Production runner binding and protected verification. Existing installer, running release and Restore evidence retain their original scope.
+
+## Support1350 Creator capacity — 14 November 2026
+
+Owner explicitly commissions the existing Support correction: no timed consent
+shutdown, authenticated actual AI usage belongs to the Creator's capacity.
+R4 source scope FM-CONTRACT-AI-BILLING-001 / FM-IGATE-AI-BILLING-001. Reuses
+existing Capacity runtime, entitlement projection, accounting and provider
+instructions; no second ledger/Support/export. Source validation is separate
+from target schema/entitlement-writer/FX/monetary acceptance and protected release.
+No target mutation or activation. Existing Support remains live on prior release.
+Exact next step: current corrective-PR checks, then reconcile the documented
+Capacity rollout prerequisites before any changed authenticated AI deployment.
