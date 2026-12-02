@@ -1370,3 +1370,15 @@ repair, folder/gallery navigation, an independent personality/behavior mixer
 and a non-persisting AI comparison. It reuses existing Character settings and
 reply controls. This source change is not target acceptance or Production
 activation; see `docs/CHAT_ADMIN_MEDIA_CATALOGUE.md`.
+
+## Stripe-Kundenportal – vorbereiteter Staging-Zugang, 08.11.2026
+
+Der Rechnungsbereich besitzt einen geschützten Zugang zum bestehenden Stripe
+Customer Portal. Quelle und negative Route-/Providerprüfungen sind implementiert;
+eine echte Portal-Sitzung ist noch nicht auf Staging abgenommen. Zugang nur für
+den authentifizierten Workspace-Owner, mit Testschlüssel, passendem vorhandenen
+Customer und expliziter eingeschränkter Testkonfiguration. Kein Default-Fallback,
+keine Production-/Live-Freigabe, keine Abo-/Stammdaten-/Zahlungsmitteländerung.
+Rechnungshistorie kann Stripe-Zahlungslinks enthalten; der Testmodus bleibt deshalb
+auch unabhängig von den gesperrten Portal-Änderungsfunktionen zwingend.
+Vertrag und offene Voraussetzungen: `docs/operations/STRIPE_CUSTOMER_PORTAL.md`.

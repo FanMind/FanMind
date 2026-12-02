@@ -1,3 +1,8 @@
+## Functional package execution — 2026-12-02
+
+- The Owner assigned five functional packages. Customer and Billing covers registration through paid renewal and ongoing service. Creator Workspace covers the connected CRM, ChatAdmin, AI, media and privacy flows. Social covers the existing Meta integrations. Operations and Recovery owns Restore, Backup, CI and release readiness. Pilot Integration ties these packages to the existing finishline and commercial readiness. Use the existing [Execution Policy](EXECUTION_POLICY.md) and [technical pilot issue](https://github.com/FanMind/FanMind/issues/1258).
+- The Owner approved the Capacity package-change rule for the next regular Stripe billing period. It covers technical implementation and authorized Sandbox tests. Retain the independent protected installation, paid activation and legal and tax release gates. See [the decision log](DECISIONS.md#fm-dec-capacity-package-change-20261202).
+
 ## Technical pilot evidence — 2026-12-02
 
 - Main was `a88b783172c28b7197f94f413a7cd0d9a947a44c` after [backup controller PR #1576](https://github.com/FanMind/FanMind/pull/1576). The [Staging version](https://staging.fanmind.ch/api/version) returned `c3746dc9554e428e2229319258b1858266d6b982` after the [authorized rollout](https://github.com/FanMind/FanMind/actions/runs/46732764899). The [Production version](https://fanmind.ch/api/version) returned `bb799466d2c235195fedcb4d80568f9f0bd56969`. Use these as dated observations for the [technical pilot](https://github.com/FanMind/FanMind/issues/1258).
@@ -819,3 +824,15 @@ PR #1014 passed all seven triggered exact-head checks at `12a479f00cce95d0031970
 - Independent Staging version baf0be3 at21:16:23UTC; Production a798d793 unchanged at21:16:29UTC. No deploy, real payment, real subscription change, new account/database or Support implementation change in this follow-up.
 
 - Owner clarification during PR1452: actual technical/organizational/content leadership is Bernd's. Do not infer economic ownership/control solely from trade/tax documents or a mandatory representative replacement. Existing legal/company fields retained pending accurate Stripe KYC/authority review; support draft amended, not sent; private background stays outside Git. No account or legal-page mutation.
+
+
+## Stripe Customer Portal – 2026-11-08
+- Task: FM-AI-001, Owner continuation of Stripe completion.
+- Risk/status: R3 / RELEASED_FOR_PR; local source validation passed; exact-head CI and runtime acceptance pending.
+- Baseline: e905c1859ab964f667649b5f1a15ff2f290796d6.
+- Scope: invoice settings button, Staging/test-only portal route and verifier, registered Stripe route tests and directly relevant readers.
+- Contract: FM-CONTRACT-REG-ENTITLEMENT-001 / FM-IGATE-REG-ENTITLEMENT-001; owner/customer authorization. No Capacity/AI entitlement lifecycle change; AI-BILLING gate stays BLOCKED.
+- Safety/recovery: owner-only, exact test environment, explicit restricted configuration, canonical customer binding, no default/Live fallback; no external mutations. Source revert/configuration absent keeps access closed.
+- Locks: LOCK-FM-STRIPE-PORTAL-20261108; does not overlap Support, Capacity SQL/budgets/reserve-settle, identity or Tax changes.
+
+- Portal source validation: full Next build/TypeScript and focused ESLint PASS; 56 focused/regression tests and 123 governance tests PASS. Intentionally removing the actual route Owner guard turns its negative test red; guard restored and portal tests PASS. No hosted-session evidence or independent external acceptance inferred.

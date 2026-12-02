@@ -1,4 +1,5 @@
 import { CapacityPackageSelection } from "@/components/CapacityPackageSelection";
+import { canPrepareCapacitySandboxWorkspace, prepareCapacitySandboxWorkspace } from "@/lib/capacitySandboxWorkspace";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getBillingContinuationHref } from "@/lib/preActivation";
@@ -34,6 +35,20 @@ async function logout() {
   "use server";
   await signOutSupabaseServerSession();
   redirect("/");
+}
+
+async function prepareCapacityWorkspace(formData: FormData) {
+  "use server";
+
+  const { data } = await getSupabaseServerUser();
+  if (!data.user) redirect("/login?returnTo=/workspace/setup");
+  const prepared = await prepareCapacitySandboxWorkspace(data.user, {
+    planId: formData.get("capacityPackagePreference"),
+    paymentTermsAccepted: formData.get("paymentTermsAccepted") === "on",
+    paymentTermsVersion: formData.get("paymentTermsVersion"),
+  });
+  if (!prepared) redirect("/workspace/setup?error=capacity_sandbox_unavailable");
+  redirect("/billing/start");
 }
 
 async function provisionWorkspace(formData: FormData) {
@@ -132,6 +147,7 @@ export default async function WorkspaceSetupPage({
   const paymentTermsHref = locale === "en"
     ? "/zahlungsbedingungen?lang=en"
     : "/zahlungsbedingungen";
+  const capacityPackages = <CapacityPackageSelection language={locale} preference={data.user.user_metadata?.registration_plan_preference} />;
 
   return (
     <main className={styles.page}>
@@ -152,7 +168,16 @@ export default async function WorkspaceSetupPage({
         </div>
 
         <div className={styles.emptyState} aria-label={locale === "en" ? "Monthly packages" : "Monatspakete"}>
-          <CapacityPackageSelection language={locale} preference={data.user.user_metadata?.registration_plan_preference} />
+          {canPrepareCapacitySandboxWorkspace(data.user) ? <form action={prepareCapacityWorkspace}>
+            {capacityPackages}
+            <input type="hidden" name="paymentTermsVersion" value={CURRENT_PAYMENT_TERMS_VERSION} />
+            <label>
+              <input type="checkbox" name="paymentTermsAccepted" required />{" "}
+              {locale === "en" ? "I confirm the selected package and terms for this Sandbox test." : "Ich bestätige das gewählte Paket und die Bedingungen für diesen Sandbox-Test."}
+            </label>
+            <p><Link href={paymentTermsHref}>{locale === "en" ? "Open payment terms" : "Zahlungsbedingungen öffnen"}</Link></p>
+            <button type="submit" className={styles.primaryButton}>{locale === "en" ? "Continue to Sandbox checkout" : "Weiter zum Sandbox-Checkout"}</button>
+          </form> : capacityPackages}
           <p>{locale === "en" ? "Your account is free. No paid package is activated here and no subscription has started." : "Dein Konto ist kostenlos. Hier wird kein kostenpflichtiges Paket aktiviert und es wurde kein Abo gestartet."}</p>
           {!activationEnabled && <Link className={styles.primaryButton} href={locale === "en" ? "/login?demo=1&lang=en" : "/login?demo=1"}>
             {locale === "en" ? "Start free demo" : "Kostenlose Demo starten"}

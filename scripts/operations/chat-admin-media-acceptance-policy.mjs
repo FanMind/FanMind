@@ -4,13 +4,17 @@ export const MEDIA_ACCEPTANCE_CHARACTER_ID='32d3f909-715d-46c2-a708-a65f745d2afc
 export const MEDIA_ACCEPTANCE_MODEL='FM1425-20261114-1945-A';
 export const MEDIA_ACCEPTANCE_ORIGIN='https://staging.fanmind.ch';
 export const MEDIA_ACCEPTANCE_REF='vshyhvgcmrlagvfnvomc';
+export const MEDIA_DELETION_MODE='media-deletion';
+export const MEDIA_DELETION_WORKFLOW_REF='FanMind/FanMind/.github/workflows/chat-admin-media-deletion-staging.yml@refs/heads/main';
+export const MEDIA_ACCEPTANCE_VIDEO_SHA256='68cc1c8984f7388ecd79a54ff7c94869ae305ff9f41158b455a7f12b909287f2';
 const uuid=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 export const block=code=>{throw Error(`MEDIA_ACCEPTANCE_BLOCKED=${code}`);};
 const canonical=value=>Array.isArray(value)?value.map(canonical):value&&typeof value==='object'?Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])])):value;
 export const digest=value=>createHash('sha256').update(JSON.stringify(canonical(value))).digest('hex');
 export function mediaAcceptanceBinding(e){
  const mode=e.FANMIND_CHAT_ADMIN_MEDIA_MODE;
- if(!['media-probe','media-acceptance'].includes(mode)||e.GITHUB_REPOSITORY!=='FanMind/FanMind'||e.GITHUB_REF!=='refs/heads/main'||e.GITHUB_EVENT_NAME!=='workflow_dispatch'||!/^[a-f0-9]{40}$/u.test(e.GITHUB_SHA??'')||e.FANMIND_CHAT_ADMIN_REVIEWED_COMMIT!==e.GITHUB_SHA||e.FANMIND_RUNTIME_ENVIRONMENT!=='staging'||e.NEXT_PUBLIC_APP_URL!==MEDIA_ACCEPTANCE_ORIGIN||e.FANMIND_TARGET_API_ORIGIN!==MEDIA_ACCEPTANCE_ORIGIN||e.FANMIND_PRODUCTION_API_ORIGIN!=='https://fanmind.ch'||e.FANMIND_TARGET_SUPABASE_PROJECT_REF!==MEDIA_ACCEPTANCE_REF||e.FANMIND_PRODUCTION_SUPABASE_PROJECT_REF!=='drqkpdvtbbrrdwmtrodz'||e.NEXT_PUBLIC_SUPABASE_URL!==`https://${MEDIA_ACCEPTANCE_REF}.supabase.co`||e.FANMIND_CHAT_ADMIN_MANUAL_CONFIRM!==`run-chat-admin-${mode}`||!/^\d+$/u.test(e.GITHUB_RUN_ID??'')||!/^\d+$/u.test(e.GITHUB_RUN_ATTEMPT??''))block('target');
+ if(!['media-probe','media-acceptance',MEDIA_DELETION_MODE].includes(mode)||e.GITHUB_REPOSITORY!=='FanMind/FanMind'||e.GITHUB_REF!=='refs/heads/main'||e.GITHUB_EVENT_NAME!=='workflow_dispatch'||!/^[a-f0-9]{40}$/u.test(e.GITHUB_SHA??'')||e.FANMIND_CHAT_ADMIN_REVIEWED_COMMIT!==e.GITHUB_SHA||e.FANMIND_RUNTIME_ENVIRONMENT!=='staging'||e.NEXT_PUBLIC_APP_URL!==MEDIA_ACCEPTANCE_ORIGIN||e.FANMIND_TARGET_API_ORIGIN!==MEDIA_ACCEPTANCE_ORIGIN||e.FANMIND_PRODUCTION_API_ORIGIN!=='https://fanmind.ch'||e.FANMIND_TARGET_SUPABASE_PROJECT_REF!==MEDIA_ACCEPTANCE_REF||e.FANMIND_PRODUCTION_SUPABASE_PROJECT_REF!=='drqkpdvtbbrrdwmtrodz'||e.NEXT_PUBLIC_SUPABASE_URL!==`https://${MEDIA_ACCEPTANCE_REF}.supabase.co`||e.FANMIND_CHAT_ADMIN_MANUAL_CONFIRM!==`run-chat-admin-${mode}`||!/^\d+$/u.test(e.GITHUB_RUN_ID??'')||!/^\d+$/u.test(e.GITHUB_RUN_ATTEMPT??''))block('target');
+ if(mode===MEDIA_DELETION_MODE&&(e.GITHUB_WORKFLOW_REF!==MEDIA_DELETION_WORKFLOW_REF||e.GITHUB_ACTOR!=='Bernds-tech'||e.GITHUB_ACTOR_ID!=='270165082'||e.GITHUB_RUN_ATTEMPT!=='1'))block('deletion_dispatch');
  if(mode==='media-probe'&&(e.FANMIND_ENABLE_NON_PRODUCTION_WRITES!=='false'||e.FANMIND_NON_PRODUCTION_WRITE_ACK!==''))block('probe_write_gate');
  const keys=['MEDIA_CHARACTER_ID','STAGING_WORKSPACE_ID','SECOND_WORKSPACE_ID','OWNER_ID','FOREIGN_OWNER_ID'];
  const ids={...Object.fromEntries(keys.map(k=>[k,e[`FANMIND_CHAT_ADMIN_${k}`]])),STAGING_WORKSPACE_ID:OPERATOR_WORKSPACE,OWNER_ID:OPERATOR_USER};
@@ -19,7 +23,12 @@ export function mediaAcceptanceBinding(e){
  return {version:1,sha:e.GITHUB_SHA,run:e.GITHUB_RUN_ID,attempt:e.GITHUB_RUN_ATTEMPT,mode,ids,marker:`FM1425-E2E-${e.GITHUB_RUN_ID}-${e.GITHUB_RUN_ATTEMPT}`};
 }
 export function assertMediaWriteApproval(e){
- if(e.FANMIND_CHAT_ADMIN_MEDIA_MODE!=='media-acceptance'||e.FANMIND_CHAT_ADMIN_MEDIA_WRITE_APPROVAL!=='approve-synthetic-media-lifecycle-and-cleanup'||e.FANMIND_ENABLE_NON_PRODUCTION_WRITES!=='true'||e.FANMIND_NON_PRODUCTION_WRITE_ACK!=='I_UNDERSTAND_NON_PRODUCTION_ONLY')block('write_approval');
+ const approvals={
+  'media-acceptance':'approve-synthetic-media-lifecycle-and-cleanup',
+  [MEDIA_DELETION_MODE]:'approve-synthetic-media-deletion-and-cleanup',
+ };
+ const confirmation=approvals[e.FANMIND_CHAT_ADMIN_MEDIA_MODE];
+ if(!confirmation||e.FANMIND_CHAT_ADMIN_MEDIA_WRITE_APPROVAL!==confirmation||e.FANMIND_ENABLE_NON_PRODUCTION_WRITES!=='true'||e.FANMIND_NON_PRODUCTION_WRITE_ACK!=='I_UNDERSTAND_NON_PRODUCTION_ONLY')block('write_approval');
 }
 export function assertMediaFixture(library,binding){
  const c=library?.character;
@@ -32,25 +41,41 @@ export function assertMediaFixture(library,binding){
  return c;
 }
 export function ownsMediaResource(row,binding,kind){
+ if(binding.mode===MEDIA_DELETION_MODE&&(kind!=='asset'||row?.media_type!=='video'||row?.folder_id!==null||row?.original_filename!==`${binding.marker}.mp4`))return false;
  return row?.workspace_id===binding.ids.STAGING_WORKSPACE_ID&&row.character_id===binding.ids.MEDIA_CHARACTER_ID&&uuid.test(row.id??'')&&(kind==='asset'?[`${binding.marker}.png`,`${binding.marker}.mp4`].includes(row.original_filename):[`${binding.marker}-images`,`${binding.marker}-child`,`${binding.marker}-renamed`,`${binding.marker}-videos`].includes(row.name));
 }
 export function originalState(library,binding){
  const ownAssets=library.assets.filter(a=>ownsMediaResource(a,binding,'asset'));
  const ownFolders=library.folders.filter(f=>ownsMediaResource(f,binding,'folder'));
- const ownOffers=new Set([...ownAssets,...ownFolders].map(r=>`media_${r.id.replaceAll('-','')}`));
+ const ownOffers=new Set(binding.mode===MEDIA_DELETION_MODE?[]:[...ownAssets,...ownFolders].map(r=>`media_${r.id.replaceAll('-','')}`));
  const {revision,updated_at,...character}=library.character;
  void revision;void updated_at;
  return {character:{...character,sales_playbook:{...character.sales_playbook,offers:character.sales_playbook.offers.filter(o=>!ownOffers.has(o.id))}},assets:library.assets.filter(a=>!ownAssets.includes(a)),folders:library.folders.filter(f=>!ownFolders.includes(f)),policy:library.policy};
 }
-export function mediaRequestAllowed(raw,method,binding,body){
+export function mediaRequestAllowed(raw,method,binding,body,expectedDeletionAsset){
  let u;try{u=new URL(raw);}catch{return false;}
  if(u.username||u.password||u.hash)return false;
  if(u.origin===`https://${MEDIA_ACCEPTANCE_REF}.supabase.co`)return method==='POST'&&['/auth/v1/token','/auth/v1/logout'].includes(u.pathname)||method==='GET'&&u.pathname==='/auth/v1/user';
  if(u.origin!==MEDIA_ACCEPTANCE_ORIGIN)return false;
  if(['GET','HEAD'].includes(method))return true;
  if(method==='POST'&&u.pathname==='/api/auth/session')return true;
- if(binding.mode!=='media-acceptance'||!body||body.character_id!==binding.ids.MEDIA_CHARACTER_ID)return false;
+ if(!body||body.character_id!==binding.ids.MEDIA_CHARACTER_ID)return false;
+ if(binding.mode===MEDIA_DELETION_MODE){
+  if(!Number.isSafeInteger(body.character_revision)||body.character_revision<1)return false;
+  if(u.pathname==='/api/chatadmin/media'&&method==='DELETE')return !u.search&&Object.keys(body).length===4&&uuid.test(expectedDeletionAsset??'')&&body.id===expectedDeletionAsset&&Number.isSafeInteger(body.revision)&&body.revision>0;
+  if(u.pathname!=='/api/chatadmin/media/catalogue'||method!=='POST'||u.search||Object.keys(body).length!==7||
+   body.original_name!==`${binding.marker}.mp4`||body.media_type!=='video'||body.folder_id!==null||body.rights_confirmed!==true||
+   typeof body.data!=='string'||body.data.length>16_384)return false;
+  const bytes=Buffer.from(body.data,'base64');
+  return bytes.toString('base64')===body.data&&createHash('sha256').update(bytes).digest('hex')===MEDIA_ACCEPTANCE_VIDEO_SHA256;
+ }
+ if(binding.mode!=='media-acceptance')return false;
  return u.pathname==='/api/chatadmin/media/catalogue'&&(method==='POST'||method==='PATCH'&&['save_folder','delete_folder','move_asset','save_asset_price'].includes(body.action))||u.pathname==='/api/chatadmin/media'&&method==='DELETE';
+}
+
+export function mediaDeletionStorageUrl(binding,asset){
+ if(binding.mode!==MEDIA_DELETION_MODE||!ownsMediaResource(asset,binding,'asset'))block('deletion_storage_binding');
+ return `https://${MEDIA_ACCEPTANCE_REF}.supabase.co/storage/v1/object/authenticated/chat-character-media/${binding.ids.STAGING_WORKSPACE_ID}/${binding.ids.MEDIA_CHARACTER_ID}/${asset.id}.mp4`;
 }
 
 // Exact existing Operator binding, not a synthetic-marker exemption for arbitrary owners.

@@ -118,6 +118,7 @@ This register contains started, partially completed or follow-up work that could
 - [Instagram source #1580](https://github.com/FanMind/FanMind/pull/1580) binds manual comment links to the selected comment and supported same-post URL evidence. Verify the original-link action during the already pending protected Instagram ingress acceptance. [Account subscription and automatic delivery remain open](https://github.com/FanMind/FanMind/issues/1480#issuecomment-7355536863).
 - Close when: all three required channels pass tenant/idempotency/auth/revocation/reconnect/no-auto-send acceptance.
 - Next check: do not start until earlier non-Social gates are sufficiently closed per #874.
+- ChatAdmin links to the existing Workspace Inbox for Facebook and Instagram. The filter uses the stored conversation platform and keeps the separate DM and comment views. Conversation data and manual reply actions stay in the Inbox under its existing authorization. Direct assignment of Meta conversations to a ChatAdmin Character needs an explicit identity and retention contract.
 
 ## FM-LOOP-007
 - Update 2026-09-11: FM-DEC-017 resumes TikTok/X now. Source OAuth/profile/X-DM-preview package is in review; controlled target rollout, real app/access/budget/legal and future persistent CRM ingestion remain open. Do not infer an accepted integration from fixtures or profile login. Discord remains later.

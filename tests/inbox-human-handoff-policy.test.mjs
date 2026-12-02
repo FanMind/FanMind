@@ -5,6 +5,7 @@ import {
   formatInboxAverageResponseTime,
   formatInboxWaitingTime,
 } from "../src/lib/inboxMetricFormatting.mjs";
+import { matchesInboxChannel, matchesInboxView, normalizeInboxChannel } from "../src/lib/inboxViewPolicy.mjs";
 
 const actionsPath = new URL("../src/app/inbox/actions.ts", import.meta.url);
 const pagePath = new URL("../src/app/inbox/page.tsx", import.meta.url);
@@ -111,8 +112,36 @@ test("English inbox navigation preserves locale and renders localized workspace 
   assert.match(searchForm, /locale === "en" \? "Search" : "Suche"/u);
   assert.equal(page.match(/<input name="lang" type="hidden" value=\{locale\} \/>/gu)?.length, 2);
   assert.match(actions, /formValue\(formData, "lang"\) === "en"/u);
-  assert.match(actions, /inboxNoticePath\("conversation_claimed", locale\)/u);
+  assert.match(actions, /inboxNoticePath\("conversation_claimed", locale, channel\)/u);
   assert.match(actions, /params\.set\("lang", "en"\)/u);
+});
+
+test("ChatAdmin opens only the selected Meta provider in the existing authenticated workspace inbox", async () => {
+  const chatAdminPage = new URL("../src/app/chatadmin/page.tsx", import.meta.url);
+  const [chatAdmin, inbox, searchForm, actions] = await Promise.all(
+    [chatAdminPage, pagePath, searchFormPath, actionsPath].map((path) => readFile(path, "utf8")),
+  );
+  assert.match(chatAdmin, /requireChatAdminCapability\(\)[\s\S]*href="\/inbox\?channel=facebook"/u);
+  assert.match(chatAdmin, /href="\/inbox\?channel=instagram"/u);
+  assert.match(inbox, /requireAuthorizedWorkspaceMember\(\)[\s\S]*getWorkspaceConversations\(workspace\.id\)/u);
+  assert.match(inbox, /conversationPlatform: conversation\.source_platform/u);
+  assert.match(searchForm, /params\.set\("channel", activeChannel\)/u);
+  assert.match(actions, /normalizeInboxChannel\(formValue\(formData, "channel"\)\)/u);
+
+  const rows = [
+    { conversationId: "fb", conversationPlatform: "facebook", sourceType: "dm" },
+    { conversationId: "ig-dm", conversationPlatform: "instagram", sourceType: "dm" },
+    { conversationId: "ig-comment", conversationPlatform: "instagram", sourceType: "comment" },
+    { conversationId: "unknown", channelPlatform: "instagram", sourceType: "comment" },
+    { channelPlatform: "instagram" },
+  ];
+  assert.deepEqual(rows.filter((item) => matchesInboxChannel(item, "instagram")).map((item) => item.conversationId),
+    ["ig-dm", "ig-comment"]);
+  assert.deepEqual(rows.filter((item) => matchesInboxChannel(item, "instagram") && matchesInboxView(item, "comments")).map((item) => item.conversationId),
+    ["ig-comment"]);
+  assert.equal(normalizeInboxChannel("facebook"), "facebook");
+  assert.equal(normalizeInboxChannel("INSTAGRAM"), "all");
+  assert.ok(rows.every((item) => matchesInboxChannel(item, normalizeInboxChannel(undefined))));
 });
 
 test("English inbox metrics localize duration units and preserve German output", () => {

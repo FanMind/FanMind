@@ -361,6 +361,12 @@ Owner-authorized remaining Support1350 preparation. Preserve1491 acceptance. Pro
 
 # FanMind Task Ledger
 
+## FM-CHATADMIN-MEDIA-DELETION-20261202
+
+- Existing workstream [#1425](https://github.com/FanMind/FanMind/issues/1425). Preserve the successful media exercise and independent cleanup in [run 46311445024](https://github.com/FanMind/FanMind/actions/runs/46311445024/job/141498567166). Initial physical deletion confirmation remained unverified.
+- Source scope R3. A narrow, separate dispatch invokes the existing protected runner against exact Main and Staging. Its pinned neutral video, run-bound receipt, normal authenticated App and CDN withdrawal, physical Storage absence and independent cleanup address the one open criterion. Its workflow ID is outside complete monthly media evidence discovery.
+- Current result is repository-side only. Staging acceptance still requires merged source, the exact deployed candidate and explicit authorization for the single synthetic fixture. Previous media/CRM/Memory acceptances and the independent capacity and database recovery gates retain their own scope.
+
 ## FM-BILL-003
 - Date: 2026-09-10
 - Status: PARTIAL
