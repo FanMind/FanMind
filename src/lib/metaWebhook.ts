@@ -15,6 +15,7 @@ import { buildMetaWebhookDiagnosticPayload } from "@/lib/webhookSecurityPolicy.m
 import { evaluateMetaDataUse } from "@/lib/metaDataHandlingPolicy.mjs";
 import { isMetaCatchupQueueEnabled } from "@/lib/metaCatchupQueuePolicy.mjs";
 import { facebookCommentTarget } from "@/lib/facebookCommentTarget.mjs";
+import { instagramCommentTarget, normalizeInstagramPostPermalink } from "@/lib/instagramCommentTarget.mjs";
 
 export type MetaWebhookEvent = {
   eventType: "feed" | "feed_comment" | "messages" | "comments" | "unknown";
@@ -143,10 +144,9 @@ export function extractMetaWebhookEvents(payload: unknown): MetaWebhookEvent[] {
         stringValue(value?.caption);
       const commentId =
         stringValue(value?.comment_id) ?? stringValue(value?.id);
+      const mediaPermalink = isRecord(value?.media) ? stringValue(value.media.permalink) : null;
       const permalink = validUrl(
-        stringValue(value?.permalink_url) ??
-          stringValue(value?.link) ??
-          (isRecord(value?.media) ? stringValue(value.media.permalink) : null),
+        stringValue(value?.permalink_url) ?? stringValue(value?.link) ?? mediaPermalink,
       );
       const postId =
         stringValue(value?.post_id) ??
@@ -172,9 +172,9 @@ export function extractMetaWebhookEvents(payload: unknown): MetaWebhookEvent[] {
           !postId || !/^\d+_\d+$/u.test(postId) ||
           postId.split("_")[0] !== entryPageId)) continue;
       if (isInstagram && (field !== "comments" || !entryPageId || !senderId || senderId === entryPageId || !commentId || !postId || !content)) continue;
-      const replyTarget = isInstagram ? permalink : facebookCommentTarget({
-        permalink, postId, commentId,
-      });
+      const replyTarget = isInstagram
+        ? instagramCommentTarget(mediaPermalink ?? permalink, commentId)
+        : facebookCommentTarget({ permalink, postId, commentId });
       const isFeedField =
         field === "feed" || field === "comments" || field === "mentions";
       const isCommentItem =
@@ -203,7 +203,7 @@ export function extractMetaWebhookEvents(payload: unknown): MetaWebhookEvent[] {
           : postId ?? permalink ?? commentId,
         externalPostId: postId,
         externalCommentId: commentId,
-        sourceUrl: permalink,
+        sourceUrl: isInstagram ? normalizeInstagramPostPermalink(replyTarget) : permalink,
         replyTargetUrl: replyTarget,
         authorLabel:
           senderName ?? (isInstagram ? "Instagram Nutzer" : "Facebook Nutzer"),

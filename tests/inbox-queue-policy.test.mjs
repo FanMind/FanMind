@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { facebookCommentTarget } from "../src/lib/facebookCommentTarget.mjs";
+import * as instagramLinks from "../src/lib/instagramCommentTarget.mjs";
 import { matchesInboxView, normalizeInboxView } from "../src/lib/inboxViewPolicy.mjs";
 import * as dataPolicy from "../src/lib/metaDataHandlingPolicy.mjs";
 import assert from "node:assert/strict";
@@ -129,6 +130,7 @@ function webhookHarness() {
   const writes = [], diagnostics = [];
   const webhook = load("src/lib/metaWebhook.ts", {
     "@/lib/facebookCommentTarget.mjs": { facebookCommentTarget },
+    "@/lib/instagramCommentTarget.mjs": instagramLinks,
     "@/lib/metaDataHandlingPolicy.mjs": dataPolicy,
     "@/lib/metaCatchupQueuePolicy.mjs": { isMetaCatchupQueueEnabled: () => false },
     "@/lib/webhookSecurityPolicy.mjs": { buildMetaWebhookDiagnosticPayload: () => ({ synthetic: true }) },
@@ -171,6 +173,7 @@ test("webhook routing uses each page's workspace, skips unknown and inactive pag
 test("legacy stored comments get the same safe target in the real source-action resolver", () => {
   const { buildReplyTargetAction } = load("src/lib/sourceContext.ts", {
     "@/lib/facebookCommentTarget.mjs": { facebookCommentTarget },
+    "@/lib/instagramCommentTarget.mjs": instagramLinks,
     "@/lib/socialHandoffPolicy.mjs": {},
   });
   const action = buildReplyTargetAction({ source_platform: "facebook", source_type: "facebook_comments", external_post_id: "101_202", external_comment_id: "303" });
@@ -184,4 +187,33 @@ test("legacy stored comments get the same safe target in the real source-action 
   assert.equal(buildReplyTargetAction({ source_platform: "facebook", source_type: "facebook_comments" }, differentPost).href, null);
   assert.equal(buildReplyTargetAction(null, differentPost).href,
     "https://www.facebook.com/101/posts/999?comment_id=888");
+});
+
+test("Instagram Inbox and fan workbench use the selected comment and strip unrelated URL data", () => {
+  const { buildReplyTargetAction, getMessageSourceContext } = load("src/lib/sourceContext.ts", {
+    "@/lib/facebookCommentTarget.mjs": { facebookCommentTarget },
+    "@/lib/instagramCommentTarget.mjs": instagramLinks,
+    "@/lib/socialHandoffPolicy.mjs": {},
+  });
+  const comment = {
+    source_platform: "instagram", source_type: "instagram_comments",
+    external_post_id: "202", external_comment_id: "303",
+    reply_target_url: "https://instagram.com/reel/Own_12?private=remove#tracking",
+  };
+  const expected = "https://www.instagram.com/reel/Own_12/?comment_id=303";
+  assert.equal(buildReplyTargetAction(comment).href, expected);
+  assert.equal(getMessageSourceContext(comment).contextUrl, expected);
+  for (const badTarget of [
+    "https://example.invalid/reel/Own_12/",
+    "https://www.instagram.com/reel/Own_12/outside-path",
+    "https://user@www.instagram.com/reel/Own_12/",
+    "https://www.instagram.com/reel/Own_12/?comment_id=404",
+    "https://www.instagram.com/reel/Own_12/?comment_id=303&comment_id=404",
+    null,
+  ]) {
+    const selected = { ...comment, reply_target_url: badTarget };
+    assert.equal(buildReplyTargetAction(selected, comment).href, null);
+    assert.equal(getMessageSourceContext(selected).contextUrl, null);
+  }
+  assert.equal(buildReplyTargetAction({ ...comment, external_comment_id: null }).href, null);
 });

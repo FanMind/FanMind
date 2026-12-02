@@ -1,3 +1,21 @@
+# Instagram comment replies — repository follow-up
+
+The Inbox and fan workbench use the same Instagram link policy as the webhook
+and the existing own-media reconciliation. A post or Reel permalink and the
+selected comment's numeric ID are required. The link opens Instagram for a
+manual reply. Absent or mismatched link evidence leaves the comment readable
+without a reply target. A conversation synopsis uses only the latest comment's
+link. No new permission, endpoint or provider request is needed for this change.
+
+The existing App Review package and its outstanding requirements remain in
+[Meta App Review](META_APP_REVIEW_READINESS_20261114.md). During the next
+authorized Staging account acceptance, verify that each comment opens on the
+correct original post, that a comment without a supported permalink has no
+reply link and that direct messages and separate posts retain distinct context.
+The [account subscription blocker](https://github.com/FanMind/FanMind/issues/1480#issuecomment-7355536863)
+still applies to fresh automatic delivery. Source tests use synthetic events and
+synthetic provider responses.
+
 # Unified activation sequencing — 14 November 2026
 
 #1504 deployed successfully in run43633998420 / release619e2a2. GET still returns
