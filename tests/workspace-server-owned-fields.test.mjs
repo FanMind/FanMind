@@ -4,6 +4,11 @@ import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
 import {
+  buildWorkspaceRecoverySql,
+  recoveryFunctionSql,
+  RECOVERY_PATH,
+} from "../scripts/operations/workspace-provisioning-recovery.mjs";
+import {
   FIXED_DEMO_EMAIL,
   STRIPE_BILLING_ALLOWED,
   STRIPE_BILLING_BLOCKED,
@@ -43,6 +48,20 @@ const userEditableWorkspaceColumns = [
   "company_register_number",
   "company_register_court",
 ];
+
+test("Workspace structural recovery is deterministic, pinned, existing-only and offline", async () => {
+  const recovery = buildWorkspaceRecoverySql();
+  assert.equal(await readFile(RECOVERY_PATH, "utf8"), recovery);
+  assert.equal(recovery, buildWorkspaceRecoverySql());
+  const fn = recoveryFunctionSql();
+  assert.match(fn, /workspace_provisioning_new_admission_disabled/u);
+  assert.doesNotMatch(fn, /insert into public\.workspaces|payment_terms_accepted_at|starter_paid_setup|starter_no_setup_commitment/u);
+  assert.match(fn, /v_user_id uuid := auth\.uid\(\)/u);
+  assert.match(fn, /security invoker/u);
+  assert.match(fn, /workspace_provisioning_owner_membership_required/u);
+  assert.doesNotMatch(fn, /\b(?:insert|update|delete)\b/iu);
+  assert.doesNotMatch(recovery, /create unique index workspace_members|update public\.workspaces|delete from|insert into supabase_migrations/u);
+});
 
 test("Stripe billing uses only immutable server identities for demo blocking", () => {
   const normalWorkspace = {
