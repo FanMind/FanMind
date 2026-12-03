@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, mkdirSync, rmSync, realpathSync } from 'no
 import { execFileSync } from 'node:child_process';
 import { resolve, join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { sha256, SQL_PROOFS, validateAdmission, validateSqlReceipt, isReleaseSourceCiPath } from './monthly-release-control.mjs';
+import { sha256, SQL_PROOFS, sqlEvidenceDecision, validateAdmission, validateSqlReceipt, isReleaseSourceCiPath } from './monthly-release-control.mjs';
 import { verifySource } from './monthly-release-package.mjs';
 function writePlanDraft(sourcePath, output) {
   const raw = readFileSync(sourcePath);
@@ -26,11 +26,15 @@ function writePlanDraft(sourcePath, output) {
     configuration: { supportDisabled: null, supportHelp: null },
     restoreFiles: { evidence: null, full: null, runner: null, postcheck: null },
     rehearsalFile: null,
-    sql: source.sql.map(({ path, sha256: digest }) => ({
-      path, controller: digest && Object.hasOwn(SQL_PROOFS, path) && SQL_PROOFS[path].sqlSha256 === digest
-        ? SQL_PROOFS[path].workflow : null,
-      backwardCompatible: null, receiptFile: null,
-    })),
+    sql: source.sql.map(({ path, sha256: digest }) => {
+      const adapter = SQL_PROOFS[path];
+      const matches = digest && adapter?.sqlSha256 === digest;
+      return {
+        path, controller: matches ? adapter.workflow : null,
+        decision: matches ? sqlEvidenceDecision(adapter) : null,
+        backwardCompatible: null, receiptFile: null,
+      };
+    }),
   };
   writeFileSync(output, JSON.stringify(draft, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
 }
@@ -59,7 +63,9 @@ function main() {
     issuedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 7200000).toISOString(),
     coverage: plan.coverage, configuration: plan.configuration,
     sql: plan.sql.map((item, index) => ({ path: item.path, sha256: source.sql.find(sql => sql.path === item.path)?.sha256,
-      backwardCompatible: item.backwardCompatible, decision: 'verified_applied', controller: item.controller, postflightSha256: sha256(sqlReceipts[index]) })),
+      backwardCompatible: item.backwardCompatible,
+      decision: Object.hasOwn(item, 'decision') ? item.decision : sqlEvidenceDecision(SQL_PROOFS[item.path]),
+      controller: item.controller, postflightSha256: sha256(sqlReceipts[index]) })),
     restore: { productionCommit: evidence.productionCommit, schemaFingerprint: evidence.databaseAuthorizationFingerprintSha256, receipts: bytes.map(sha256) },
     rehearsal: { candidate: source.candidate, result: rehearsal.result, pg17: rehearsal.pg17, sourceTree: rehearsal.sourceTree,
       sourceCommit: rehearsal.sourceCommit, runId: Number(rehearsal.runId), elapsedMs: rehearsal.elapsedMs, reportSha256: sha256(rehearsalBytes) },

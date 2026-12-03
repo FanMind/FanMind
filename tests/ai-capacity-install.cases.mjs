@@ -86,6 +86,27 @@ export async function exerciseCapacityInstall({sql,select,context}){
   sql(install);assert.deepEqual(JSON.parse(select(catalogueSql())),reference.catalogue);assert.equal(select(markerSql()),marker);
   await proveMonthlySqlNative(async q=>select(q),'capacity_writer');
  });
+ await context.test('monthly Production absence verifier rejects partial Sandbox objects in a native catalogue',async()=>{
+  const adapter='sandbox_customer_chain_absent';
+  const [check]=monthlySqlQueries(adapter);
+  await proveMonthlySqlNative(async q=>select(q),adapter);
+  const drift=[
+   'create function public.prepare_capacity_sandbox_workspace(integer) returns integer language sql as $$select 1$$;',
+   'create function public.guard_capacity_sandbox_billing(integer) returns integer language sql as $$select 1$$;',
+   'create function public.capacity_sandbox_package_change(integer) returns integer language sql as $$select 1$$;',
+   'create function public.read_capacity_sandbox_billing_context(integer) returns integer language sql as $$select 1$$;',
+   'create function public.finish_capacity_sandbox_billing(integer) returns integer language sql as $$select 1$$;',
+   'create table public.workspace_capacity_package_changes(id integer);',
+   'create view public.workspace_capacity_cancellation_requests as select 1 as id;',
+   'create index capacity_package_change_pending on public.workspaces(id);',
+   'create index capacity_package_change_applied on public.workspaces(id);',
+   'create function public.other_test_guard() returns trigger language plpgsql as $$begin return new; end$$;'+
+    'create trigger guard_capacity_sandbox_billing before update on public.workspaces for each row execute function public.other_test_guard();'+
+    'alter table public.workspaces disable trigger guard_capacity_sandbox_billing;',
+  ];
+  for(const sqlChange of drift)assert.equal(select(`begin;${sqlChange}${check.query}rollback;`),'f',sqlChange);
+  await proveMonthlySqlNative(async q=>select(q),adapter);
+ });
  await context.test('browser/private writer privileges deny; canonical receipt, mapping, CAS, replay and revocation execute',()=>{
   assert.equal(select("select not has_function_privilege('anon','public.sync_ai_capacity_entitlement(text,text,bigint)','EXECUTE') and not has_schema_privilege('service_role','fanmind_capacity_private','USAGE') and not has_table_privilege('service_role','public.ai_capacity_workspace_entitlements','INSERT');"),'t');
   const {snapshot:s,command:c,body:b}=canonicalFixture();
