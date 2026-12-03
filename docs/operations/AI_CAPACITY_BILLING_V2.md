@@ -487,3 +487,43 @@ phases. Detached schedules preserve the cancellation date and unrelated schedule
 block. Terminal cancellation and dunning continue through the existing canonical
 Billing webhook. This path does not reopen ended subscriptions or issue a refund,
 new payment, or new Capacity grant. Protected hosted verification remains open.
+
+## Hosted Sandbox lifecycle acceptance
+
+Use the protected Staging release, exact isolated Supabase project and one
+Stripe Sandbox account throughout. Before authorizing a test, verify the base
+Capacity and customer-chain schema readback, runtime Prices and EUR tax behavior,
+and signed capture. Keep general canonical projection off. Admit confirmed
+synthetic Auth owners through the existing marker and authorize the narrowly
+scoped Billing unfreeze and feature flags. If accepting invoice history in the
+same run, verify the separate [invoice-only portal binding](STRIPE_CUSTOMER_PORTAL.md)
+and leave any invoice payment links untouched.
+
+1. Complete normal hosted Test Checkout as the synthetic Owner. Confirm the
+   signed paid event and stored Workspace → Customer → Subscription binding.
+   Record the paid invoice, Price, current subscription-item period and initial
+   included grant. Use a separate admitted owner for each initial Price being
+   independently accepted or each scenario that must end in cancellation.
+2. Record the UTC period-end timestamp returned by Stripe. Exercise ordinary
+   renewal with no pending request. From `/settings/package`, schedule the
+   approved upgrade or downgrade on an eligible fixture before the two-minute
+   cutoff. At renewal verify the same Subscription, intended full EUR net
+   amount and regular period. For a change also verify the bound schedule and
+   the unprorated paid invoice line. Read back the workspace entitlement and
+   exactly one included grant for the paid period. Purchased balances retain
+   their validity and existing allocations keep their original binding.
+3. Use a separately scoped synthetic payment-failure scenario for dunning and
+   recovery. Verify no new included grant on failure and exactly one on payment
+   recovery. Use the existing Owner controls for cancellation and continuation
+   before the cutoff. On a fixture left to end, verify signed terminal
+   cancellation, archived read-only access and no new grant.
+
+Hosted cutover needs a provider observation taken after the actual scheduled UTC
+boundary by the Staging runtime. Stripe Test Clocks advance provider time only.
+A simulated future period alone cannot satisfy FanMind's observation check.
+Use the normal paid period and wait for its boundary without altering clocks,
+billing cadence or validation. Native PostgreSQL fixtures cover these branches
+using isolated synthetic evidence. Keep that result separate from the Hosted
+receipt. Record exact release, boundary, event and invoice identifiers and
+entitlement/grant outcomes in the protected receipt without session links or
+customer details.

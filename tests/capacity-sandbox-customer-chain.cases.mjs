@@ -460,8 +460,9 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     assert.equal(sql('select granted_eur_microcents from public.ai_capacity_grants'),originalBudget);
 
     async function renewInto(label, from, to, previousBudget, nextBudget) {
-      // Closed prior period, pending provider schedule and purchased balance
-      // represent the authoritative state already reached before renewal.
+      // Start with a closed prior period and purchased balance. A provider
+      // schedule is present only for a package change.
+      const changesPackage=from!==to;
       const fixtureOwner=sql(`select gen_random_uuid()`);
       sql(`insert into auth.users values('${fixtureOwner}','${label}@example.invalid',now(),null,'{"capacity_checkout_synthetic":true}')`);
       const workspace=sql(service(`select public.prepare_capacity_sandbox_workspace('${fixtureOwner}','${label}','capacity_${from}','price_Sandbox${from}','2026-06-v1')`));
@@ -480,14 +481,14 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
         insert into public.ai_capacity_workspace_entitlements
           (workspace_id,billing_contract_version,package_id,billing_period_key,period_start,period_end,revision,active,source_fingerprint)
           values('${workspace}','capacity_v2','capacity_${from}','${priorKey}',to_timestamp(${oldPeriodStart}),to_timestamp(${boundary}),1,true,repeat('a',64));
-        insert into public.workspace_capacity_package_changes
+        ${changesPackage ? `insert into public.workspace_capacity_package_changes
           (workspace_id,owner_user_id,from_price_id,to_price_id,period_start,effective_at,status,stripe_schedule_id)
-          values('${workspace}','${fixtureOwner}','price_Sandbox${from}','price_Sandbox${to}',${oldPeriodStart},${boundary},'scheduled','${schedule}');
+          values('${workspace}','${fixtureOwner}','price_Sandbox${from}','price_Sandbox${to}',${oldPeriodStart},${boundary},'scheduled','${schedule}');` : ''}
         commit;`);
       sql(service(`select public.ai_capacity_grant_credit('${workspace}','included_period','included-${label}',
         'capacity_${from}','${priorKey}',to_timestamp(${oldPeriodStart}),to_timestamp(${boundary}),null,${previousBudget},'{}');
         select public.ai_capacity_grant_credit('${workspace}','purchased','purchased-${label}',null,null,null,null,null,200000000,'{}')`));
-      Object.assign(subscription,{id:sub,customer,status:'past_due',schedule,created:oldPeriodStart,
+      Object.assign(subscription,{id:sub,customer,status:'past_due',schedule:changesPackage?schedule:null,created:oldPeriodStart,
         metadata:{workspace_id:workspace},cancel_at_period_end:false,canceled_at:null,ended_at:null,
         items:{object:'list',has_more:false,data:[{id:item,subscription:sub,quantity:1,price:{object:'price',id:`price_Sandbox${to}`,livemode:false},
           current_period_start:boundary,current_period_end:nextEnd}]},
@@ -498,42 +499,51 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
       const entitlement = () => sql(`select package_id||':'||active from public.ai_capacity_workspace_entitlements where workspace_id='${workspace}'`);
       const grants = () => JSON.parse(sql(`select json_agg(json_build_array(grant_kind,package_id,granted_eur_microcents)
         order by grant_kind,granted_eur_microcents) from public.ai_capacity_grants where workspace_id='${workspace}'`));
-      const observedNext = structuredClone(subscription);
-      subscription.status='active';
-      subscription.items.data[0].price.id=`price_Sandbox${from}`;
-      subscription.latest_invoice={...subscription.latest_invoice,id:`in_Old${label}`,status:'paid',amount_due:from*100,
-        amount_remaining:0,amount_paid:from*100,status_transitions:{paid_at:boundary}};
-      assert.deepEqual(await deliver(`${label}Old`,'invoice.paid',boundary,subscription.latest_invoice,
-        {billing_status:'active'}),{status:'retry'});
-      assert.equal(changeStatus(),'scheduled');
-      assert.equal(entitlement(),`capacity_${from}:false`);
-      assert.equal(grants().length,2);
-      Object.assign(subscription,observedNext);
+      if(changesPackage){
+        const observedNext=structuredClone(subscription);
+        subscription.status='active';
+        subscription.items.data[0].price.id=`price_Sandbox${from}`;
+        subscription.latest_invoice={...subscription.latest_invoice,id:`in_Old${label}`,status:'paid',amount_due:from*100,
+          amount_remaining:0,amount_paid:from*100,status_transitions:{paid_at:boundary}};
+        assert.deepEqual(await deliver(`${label}Old`,'invoice.paid',boundary,subscription.latest_invoice,
+          {billing_status:'active'}),{status:'retry'});
+        assert.equal(changeStatus(),'scheduled');
+        assert.equal(entitlement(),`capacity_${from}:false`);
+        assert.equal(grants().length,2);
+        Object.assign(subscription,observedNext);
+      }
       assert.deepEqual(await deliver(`${label}Failed`,'invoice.payment_failed',boundary+1,subscription.latest_invoice,
         {billing_status:'payment_failed'}),{status:'handled'});
-      assert.equal(changeStatus(),'scheduled');
+      assert.equal(changeStatus(),changesPackage?'scheduled':'');
       assert.equal(entitlement(),`capacity_${from}:false`);
       assert.deepEqual(grants(),[['included_period',`capacity_${from}`,previousBudget],['purchased',null,200000000]]);
 
       subscription.status='active';
       subscription.latest_invoice={...subscription.latest_invoice,status:'paid',amount_remaining:0,amount_paid:to*100,
         status_transitions:{paid_at:boundary+2}};
-      renewalLine={object:'line_item',invoice:nextInvoice,livemode:false,currency:'eur',quantity:1,amount:to*100,
-        pricing:{type:'price_details',price_details:{price:`price_Sandbox${from}`}},
-        parent:{type:'subscription_item_details',subscription_item_details:{subscription:sub,subscription_item:item,proration:false}},
-        period:{start:boundary,end:nextEnd}};
-      assert.deepEqual(await deliver(`${label}Paid`,'invoice.paid',boundary+2,subscription.latest_invoice,
-        {billing_status:'active'}),{status:'retry'});
-      assert.equal(changeStatus(),'scheduled');
-      renewalLine.pricing.price_details.price=`price_Sandbox${to}`;
-      assert.deepEqual(await processCapacitySandboxBilling(capturedInput,{...adapters,clock:()=>1000*(boundary+3)}),{status:'handled'});
-      assert.equal(changeStatus(),'applied');
+      if(changesPackage){
+        renewalLine={object:'line_item',invoice:nextInvoice,livemode:false,currency:'eur',quantity:1,amount:to*100,
+          pricing:{type:'price_details',price_details:{price:`price_Sandbox${from}`}},
+          parent:{type:'subscription_item_details',subscription_item_details:{subscription:sub,subscription_item:item,proration:false}},
+          period:{start:boundary,end:nextEnd}};
+        assert.deepEqual(await deliver(`${label}Paid`,'invoice.paid',boundary+2,subscription.latest_invoice,
+          {billing_status:'active'}),{status:'retry'});
+        assert.equal(changeStatus(),'scheduled');
+        renewalLine.pricing.price_details.price=`price_Sandbox${to}`;
+        assert.deepEqual(await processCapacitySandboxBilling(capturedInput,{...adapters,clock:()=>1000*(boundary+3)}),{status:'handled'});
+      }else{
+        assert.deepEqual(await deliver(`${label}Paid`,'invoice.paid',boundary+2,subscription.latest_invoice,
+          {billing_status:'active'}),{status:'handled'});
+      }
+      assert.equal(changeStatus(),changesPackage?'applied':'');
       assert.equal(entitlement(),`capacity_${to}:true`);
       assert.deepEqual(await processCapacitySandboxBilling(capturedInput,{...adapters,clock:()=>1000*(boundary+4)}),{status:'handled'});
       await deliver(`${label}Again`,'invoice.updated',boundary+4,subscription.latest_invoice,{billing_status:'active'});
       const expectedIncluded=[['included_period',`capacity_${from}`,previousBudget],['included_period',`capacity_${to}`,nextBudget]]
         .sort((a,b)=>a[2]-b[2]);
       assert.deepEqual(grants(),[...expectedIncluded,['purchased',null,200000000]]);
+      assert.equal(sql(`select extract(epoch from period_start)::bigint||':'||extract(epoch from period_end)::bigint
+        from public.ai_capacity_workspace_entitlements where workspace_id='${workspace}'`),`${boundary}:${nextEnd}`);
       assert.equal(sql(`select price_id from public.workspace_capacity_checkout_contracts where workspace_id='${workspace}'`),`price_Sandbox${from}`);
     }
     // The existing same-period regression changes the 99 policy by 1; restore
@@ -541,4 +551,5 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     sql('update public.ai_capacity_admin_policy set package_99_budget_eur_microcents=package_99_budget_eur_microcents-1');
     await renewInto('Upgrade',99,312,1500000000,5000000000);
     await renewInto('Downgrade',312,199,5000000000,3000000000);
+    await renewInto('Unchanged',199,199,3000000000,3000000000);
 });
