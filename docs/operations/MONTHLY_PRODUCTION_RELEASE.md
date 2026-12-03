@@ -112,6 +112,9 @@ Danach ist der monatliche Bedienablauf:
    Deployments oder mehrdeutigen nachfolgenden Abnahmen beide Referenzen
    angeben (`staging_deployment_run` und JSON-Liste `staging_acceptance_runs`).
    Beide Wege prüfen Run, Attempt und tatsächlich ausgeführten Job erneut gegen GitHub.
+   Ein automatischer Staging-Lauf zählt nur mit dem erfolgreichen Job und dem
+   ausgeführten Schritt `Verify automatic Staging deployment completed`. Ein
+   zurückgestellter Lauf liefert keinen Rollout-Nachweis.
    Fachliche Support- und Medienläufe mit mehreren Modi über die explizite
    Run-Liste auswählen. Verifikation, UI-only und Medien-Preflight ersetzen
    die fachliche Ausführung und ihre Bereinigung nicht.

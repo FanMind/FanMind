@@ -122,6 +122,37 @@ test("GitHub evidence is exact-source, protected-main and subsequent-Staging bou
   assert.throws(() => stagingRun({ ...payload["actions/runs/1"], repository: { full_name: "other/repo" } }, candidate, [".github/workflows/deploy-staging.yml"]));
 });
 
+const automaticProof = "Verify automatic Staging deployment completed";
+const automaticJob = () => ({ name: automaticProof, status: "completed", conclusion: "success", steps: [
+  { name: automaticProof, status: "completed", conclusion: "success" },
+] });
+
+test("only an executed automatic Staging deployment and exact postcondition are accepted", async () => {
+  const fixture = responses();
+  const deployment = fixture["actions/runs/1"];
+  Object.assign(deployment, { event: "workflow_run", head_repository: repo, run_attempt: 2 });
+  const path = "actions/runs/1/attempts/2/jobs?per_page=100";
+  fixture[path] = { total_count: 1, jobs: [automaticJob()] };
+  const collect = data => collectEvidence(candidate, 1, [2], async key => data[key]);
+  assert.equal((await collect(fixture)).staging.attempt, 2);
+  for (const mutate of [
+    data => { data["actions/runs/1"].head_repository = { full_name: "Fork/FanMind" }; },
+    data => { data["actions/runs/1"].path = ".github/workflows/other.yml"; },
+    data => { data["actions/runs/2"].event = "workflow_run"; },
+    data => { data[path].jobs[0].name = "Deploy exact reviewed commit to isolated staging"; },
+    data => { data[path].jobs[0].conclusion = "skipped"; },
+    data => { data[path].jobs[0].steps[0].conclusion = "skipped"; },
+    data => { data[path].jobs[0].steps[0].status = "in_progress"; },
+    data => { data[path].jobs[0].steps.push(...data[path].jobs[0].steps); },
+    data => { data[path].jobs[0].steps = []; },
+    data => { delete data[path]; },
+  ]) {
+    const invalid = structuredClone(fixture);
+    mutate(invalid);
+    await assert.rejects(collect(invalid));
+  }
+});
+
 test("explicit Support and media evidence requires the executed application exercise and cleanup", async () => {
   const cases = [
     ["support-customer-staging-acceptance", "acceptance", ["Test only synthetic customer sessions and prove cleanup"]],
@@ -204,14 +235,24 @@ test("discover unambiguous existing Staging evidence and reject incomplete or co
   const payload = responses();
   const deployment = { ...payload["actions/runs/1"], head_branch: "main" };
   const acceptance = { ...payload["actions/runs/2"], head_branch: "main" };
-  const discover = (rows, partial = false) => discoverStaging(candidate, async path => {
-    assert.ok(path.endsWith(`?head_sha=${candidate}&branch=main&event=workflow_dispatch&per_page=100`));
-    const workflow_runs = rows.filter(run => path.startsWith(`actions/workflows/${run.path.split("/").at(-1)}/runs?`));
+  const automatic = { ...deployment, id: 3, event: "workflow_run", head_repository: repo };
+  const discover = (rows, partial = false, autoJob = automaticJob()) => discoverStaging(candidate, async path => {
+    if (path === "actions/runs/3/attempts/1/jobs?per_page=100") return { total_count: 1, jobs: [autoJob] };
+    const query = new URLSearchParams(path.split("?")[1]);
+    const event = query.get("event");
+    assert.ok(event === "workflow_dispatch" || (event === "workflow_run" && path.startsWith("actions/workflows/deploy-staging.yml/")));
+    assert.ok(path.endsWith(`?head_sha=${candidate}&branch=main&event=${event}&per_page=100`));
+    const workflow_runs = rows.filter(run => run.event === event && path.startsWith(`actions/workflows/${run.path.split("/").at(-1)}/runs?`));
     return { total_count: workflow_runs.length + Number(partial), workflow_runs };
   });
   assert.deepEqual(await discover([deployment, acceptance]), { deploymentId: 1, acceptanceIds: [2] });
+  assert.deepEqual(await discover([automatic, acceptance]), { deploymentId: 3, acceptanceIds: [2] });
+  const deferred = { ...automaticJob(), conclusion: "skipped" };
+  assert.deepEqual(await discover([deployment, automatic, acceptance], false, deferred), { deploymentId: 1, acceptanceIds: [2] });
+  await assert.rejects(discover([automatic, acceptance], false, deferred));
   for (const rows of [
     [deployment], [acceptance], [deployment, deployment, acceptance],
+    [deployment, automatic, acceptance],
     [deployment, acceptance, { ...acceptance, id: 3 }],
     [deployment, { ...acceptance, run_started_at: null }],
     [deployment, { ...acceptance, conclusion: "failure" }],
