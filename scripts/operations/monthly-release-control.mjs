@@ -50,6 +50,7 @@ export function extractProductionBody(text) {
 
 export const SQL_PROOFS = Object.freeze({
   'supabase/controlled/ai_capacity_checkout_contracts.sql': { sqlSha256: 'f5bb83e09443b1b2dcd4034e5288b1f6f5eb45abf53ddbf995641d4d5973e65d', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'checkout_contract' },
+  'supabase/controlled/ai_capacity_sandbox_customer_chain.sql': { sqlSha256: '716842339c4e09d0cb2cd0a2b70914524623d5a17d80cc0131bdb65c5ad3710e', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'sandbox_customer_chain_absent', state: 'ABSENT' },
   'supabase/controlled/workspace_provisioning_existing_recovery.sql': { sqlSha256: '93d1cfd9120c2df8c11a8ef7755a72d5385045056702b5cda771c913d5ddd335', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'workspace_provisioning' },
   'supabase/controlled/workspace_server_owned_columns_mvp.sql': { sqlSha256: 'a8fcffc7d473f222129c95a581a3dc8a41460c3f0d8df260835a2821163abc1b', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'workspace_fields' },
   'supabase/controlled/ai_capacity_entitlement_writer.sql': { sqlSha256: '536c15017c53a979d876d3b1174caecfbfb719ff49fc7b0262d174b1bb0128dc', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'capacity_writer' },
@@ -63,13 +64,17 @@ export const SQL_PROOFS = Object.freeze({
   'supabase/controlled/20260806203023_harden_trigger_function_privileges.sql': { sqlSha256: '6eb928fe7df73072ce03d6e78dfca7feb5c77c950fbdd70ffe1169e4dabf1132', workflow: '.github/workflows/trigger-function-hardening-production-control.yml', prefix: 'TRIGGER_FUNCTION_HARDENING_PRODUCTION' },
 });
 
+export function sqlEvidenceDecision(adapter) {
+  return adapter?.state === 'ABSENT' ? 'verified_staging_only_absent' : 'verified_applied';
+}
+
 export function validateSqlReceipt(receipt, item, a, now = Date.now()) {
   const adapter = SQL_PROOFS[item.path];
   assert(adapter && item.controller === adapter.workflow && item.sha256 === adapter.sqlSha256, 'sql_adapter_required');
   assert(receipt?.target === 'production' && receipt.candidate === a.source.candidate && receipt.base === a.source.base
     && receipt.path === item.path && receipt.sqlSha256 === item.sha256 && receipt.action === 'verify' && receipt.result === 'PASS'
     && Number.isSafeInteger(receipt.runId) && receipt.runId > 0 && Number.isSafeInteger(receipt.jobId) && receipt.jobId > 0 && Number.isSafeInteger(receipt.runAttempt) && receipt.runAttempt > 0, 'sql_receipt_binding');
-  if (adapter.evidenceVersion === 2) assert(receipt.version === 2 && receipt.state === 'EXACT'
+  if (adapter.evidenceVersion === 2) assert(receipt.version === 2 && receipt.state === (adapter.state ?? 'EXACT')
     && receipt.project === 'drqkpdvtbbrrdwmtrodz' && [a.source.base,a.source.candidate].includes(receipt.live) && receipt.sourceTree === a.source.tree
     && SHA.test(receipt.sourceTree ?? ''), 'sql_state_not_exact');
   if (adapter.evidenceVersion === 2 && receipt.live !== a.source.base && receipt.live === a.source.candidate) assert(
@@ -97,7 +102,7 @@ export async function verifySqlProvenance(a, receipts, get, getLog) {
     if (adapter.evidenceVersion === 2) {
       const expected = { ADAPTER: adapter.id, PATH: item.path, SHA256: item.sha256, TARGET: 'production',
         PROJECT: receipt.project, BASE: a.source.base, LIVE: receipt.live, CANDIDATE: a.source.candidate, TREE: a.source.tree,
-        ACTION: 'verify', STATE: 'EXACT', RESULT: 'verified' };
+        ACTION: 'verify', STATE: adapter.state ?? 'EXACT', RESULT: 'verified' };
       const values = new Map();
       for (const line of log.split(/\r?\n/u)) {
         const m = line.match(/^(\d{4}-\d\d-\d\dT[0-9:.]+Z) MONTHLY_SQL_([A-Z0-9_]+)=([a-zA-Z0-9_./-]+)$/u);
@@ -137,8 +142,10 @@ export function validateAdmission(a, hash, base, candidate, now = Date.now()) {
   assert(Array.isArray(a.sql) && a.sql.length === a.source.sql.length && new Set(a.sql.map(x => x.path)).size === a.sql.length, 'sql_incomplete');
   for (const sql of a.source.sql) {
     const decision = a.sql.find(x => x.path === sql.path);
+    const adapter = SQL_PROOFS[sql.path];
     assert(decision && decision.sha256 === sql.sha256 && decision.backwardCompatible === true
-      && decision.decision === 'verified_applied' && SQL_PROOFS[sql.path]?.workflow === decision.controller && sql.sha256 === SQL_PROOFS[sql.path].sqlSha256 && HEX.test(decision.postflightSha256)
+      && adapter && decision.decision === sqlEvidenceDecision(adapter)
+      && adapter.workflow === decision.controller && sql.sha256 === adapter.sqlSha256 && HEX.test(decision.postflightSha256)
       && /^\.github\/workflows\/[a-z0-9-]+\.yml$/u.test(decision.controller), 'sql_not_verified');
   }
   assert(a.restore?.productionCommit === base && HEX.test(a.restore.schemaFingerprint) && Array.isArray(a.restore.receipts)

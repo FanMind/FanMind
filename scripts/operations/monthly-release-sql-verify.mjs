@@ -4,6 +4,7 @@ import {readFileSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {parseEnv} from 'node:util';
 import {SQL_PROOFS,sha256} from './monthly-release-control.mjs';
 import {sourcePackage,catalogueSql as capacityCatalogueSql,REFERENCE} from './ai-capacity-install-contract.mjs';
 import {loadMediaSchemaProfile,mediaSchemaStateSql} from './chat-admin-media-schema-profile.mjs';
@@ -17,11 +18,19 @@ const SHA=/^[a-f0-9]{40}$/u;
 const fail=()=>{throw Error('monthly_sql_verification_blocked');};
 const literal=value=>"'"+JSON.stringify(value).replaceAll("'","''")+"'::jsonb";
 const canonical=value=>JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v);
+const SANDBOX_ABSENCE_ADAPTER='sandbox_customer_chain_absent';
+const sandboxRuntimeFlags=['FANMIND_STAGING_CAPACITY_CHECKOUT_READY','FANMIND_STAGING_CAPACITY_CUSTOMER_CHAIN_ENABLED'];
+
+function assertSandboxRuntimeDisabled(env) {
+ if (sandboxRuntimeFlags.some(key=>![undefined,'','false'].includes(env[key]))) fail();
+}
+
 export function sqlAdapter(id){const entry=Object.entries(SQL_PROOFS).find(([,a])=>a.evidenceVersion===2&&a.id===id);if(!entry)fail();return {path:entry[0],...entry[1]};}
 export function assertMonthlySqlRequest(e){
  const adapter=sqlAdapter(e.MONTHLY_SQL_ADAPTER);
  if(e.MONTHLY_SQL_ACTION!=='verify'||e.MONTHLY_SQL_CONFIRMATION!=='verify-monthly-sql-only'||e.GITHUB_EVENT_NAME!=='workflow_dispatch'||e.GITHUB_ACTOR_ID!=='270165082'||e.GITHUB_REF!=='refs/heads/main'||e.GITHUB_REPOSITORY!=='FanMind/FanMind'||!SHA.test(e.GITHUB_SHA??'')||e.MONTHLY_SQL_CANDIDATE!==e.GITHUB_SHA||!SHA.test(e.MONTHLY_SQL_BASE??'')||![e.MONTHLY_SQL_BASE,e.MONTHLY_SQL_CANDIDATE].includes(e.MONTHLY_SQL_LIVE)||!SHA.test(e.MONTHLY_SQL_TREE??'')||e.MONTHLY_SQL_SHA256!==adapter.sqlSha256)fail();
  if(adapter.id==='support_consent'&&e.FANMIND_SUPPORT_PERSISTENT_CONSENT_VERSION)fail();
+ if(adapter.id===SANDBOX_ABSENCE_ADAPTER)assertSandboxRuntimeDisabled(e);
  const owner=(e.FANMIND_ADMIN_EMAILS??'').split(',').map(s=>s.trim().toLowerCase()).filter(Boolean)[0];
  const target=targetFor({...e,FANMIND_SUPPORT_REVIEWED_COMMIT:e.GITHUB_SHA,FANMIND_SUPPORT_CONFIRM:'support-production-verify'},'verify',owner);
  return {adapter,target};
@@ -158,10 +167,29 @@ function workspaceProvisioningBoundarySql() {
  );`;
 }
 
+function sandboxCustomerChainAbsenceSql() {
+ return `SELECT (
+  to_regclass('public.workspaces') IS NOT NULL
+  AND NOT EXISTS(SELECT FROM pg_catalog.pg_proc
+    WHERE pronamespace='public'::regnamespace AND proname IN(
+      'prepare_capacity_sandbox_workspace','guard_capacity_sandbox_billing','capacity_sandbox_package_change',
+      'read_capacity_sandbox_billing_context','finish_capacity_sandbox_billing'))
+  AND NOT EXISTS(SELECT FROM pg_catalog.pg_class
+    WHERE relnamespace='public'::regnamespace AND relname IN(
+      'workspace_capacity_package_changes','workspace_capacity_cancellation_requests',
+      'capacity_package_change_pending','capacity_package_change_applied',
+      'workspace_capacity_package_changes_pkey','workspace_capacity_package_changes_stripe_schedule_id_key',
+      'workspace_capacity_cancellation_requests_pkey'))
+  AND NOT EXISTS(SELECT FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
+    WHERE c.relnamespace='public'::regnamespace AND t.tgname='guard_capacity_sandbox_billing')
+ );`;
+}
+
 export function monthlySqlQueries(id){
  const adapter=sqlAdapter(id);
  const source=readFileSync(adapter.path,'utf8');
  if(sha256(source)!==adapter.sqlSha256)fail();
+ if(id===SANDBOX_ABSENCE_ADAPTER)return [{query:sandboxCustomerChainAbsenceSql(),accept:raw=>raw==='t'}];
  if(id==='checkout_contract')return [{query:checkoutContractStateSql(source),accept:raw=>raw==='t'}];
  if(id==='workspace_provisioning')return [
   {query:recoveryPostflightSql(),accept:raw=>{
@@ -193,6 +221,7 @@ export function monthlySqlQueries(id){
 export async function collectMonthlySql(e,deps){
  const {adapter,target}=assertMonthlySqlRequest(e);
  await deps.assertSource();await deps.assertLive(e.MONTHLY_SQL_LIVE);
+ if(adapter.id===SANDBOX_ABSENCE_ADAPTER)await deps.assertSandboxRuntime();
  const checks=monthlySqlQueries(adapter.id);
  if(adapter.id==='support_consent'){
   const quote=s=>"'"+s.replaceAll("'","''")+"'";
@@ -202,11 +231,13 @@ export async function collectMonthlySql(e,deps){
  const results=await deps.readSnapshot(checks.map(c=>c.query),target);
  if(!Array.isArray(results)||results.length!==checks.length||!checks.every((c,i)=>c.accept(results[i])))fail();
  await deps.assertLive(e.MONTHLY_SQL_LIVE);await deps.assertSource();
- return {ADAPTER:adapter.id,PATH:adapter.path,SHA256:adapter.sqlSha256,TARGET:'production',PROJECT:'drqkpdvtbbrrdwmtrodz',BASE:e.MONTHLY_SQL_BASE,LIVE:e.MONTHLY_SQL_LIVE,CANDIDATE:e.MONTHLY_SQL_CANDIDATE,TREE:e.MONTHLY_SQL_TREE,ACTION:'verify',STATE:'EXACT',RESULT:'verified'};
+ if(adapter.id===SANDBOX_ABSENCE_ADAPTER)await deps.assertSandboxRuntime();
+ return {ADAPTER:adapter.id,PATH:adapter.path,SHA256:adapter.sqlSha256,TARGET:'production',PROJECT:'drqkpdvtbbrrdwmtrodz',BASE:e.MONTHLY_SQL_BASE,LIVE:e.MONTHLY_SQL_LIVE,CANDIDATE:e.MONTHLY_SQL_CANDIDATE,TREE:e.MONTHLY_SQL_TREE,ACTION:'verify',STATE:adapter.state??'EXACT',RESULT:'verified'};
 }
 function run(){
  const e=process.env;assertMonthlySqlRequest(e);if(process.getuid()!==0)fail();
  const exec=(file,args,input,env={PATH:'/usr/bin:/bin',LANG:'C'})=>execFileSync(file,args,{input,env,encoding:'utf8',timeout:45000,maxBuffer:2*1024*1024,stdio:['pipe','pipe','pipe']}).trim();
+ let sandboxEnvironmentHash;
  const dir=mkdtempSync(join(tmpdir(),'fanmind-monthly-sql-'));
  try{
   const pass=readProductionFile(e.FANMIND_BACKUP_PGPASSFILE,[0],[0o600],65536).content;
@@ -214,6 +245,17 @@ function run(){
   return collectMonthlySql(e,{
    assertSource:()=>{const r=JSON.parse(readProductionFile('.monthly-reviewed-source',[0],[0o600],256).content);if(r.commit!==e.GITHUB_SHA||r.tree!==e.MONTHLY_SQL_TREE)fail();},
    assertLive:base=>{const v=JSON.parse(exec('/usr/bin/curl',['-q','-fsS','--proto','=https','--max-time','15','--max-filesize','16384','https://fanmind.ch/api/version']));if(v.application!=='fanmind'||v.runtimeEnvironment!=='production'||v.releaseCommit!==base)fail();},
+   assertSandboxRuntime:()=>{
+    // Check the application file independently of the merged Node environment:
+    // a duplicate flag in the backup worker file must not hide an enabled app flag.
+    const appOwner=Number(exec('/usr/bin/id',['-u','ubuntu']));
+    if(!Number.isSafeInteger(appOwner)||appOwner<=0)fail();
+    const {content}=readProductionFile('/var/www/fanmind/.env.production',[0,appOwner],[0o600,0o640],1048576);
+    assertSandboxRuntimeDisabled(parseEnv(content));
+    const digest=sha256(content);
+    if(sandboxEnvironmentHash!==undefined&&sandboxEnvironmentHash!==digest)fail();
+    sandboxEnvironmentHash=digest;
+   },
    readSnapshot:(queries,target)=>{
     const sql="BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;SET LOCAL statement_timeout='10s';SET LOCAL lock_timeout='3s';SET LOCAL row_security=off;SET LOCAL search_path=pg_catalog,public;"+queries.map(q=>q.trim().replace(/;$/u,'')+';').join('\n')+'ROLLBACK;';
     const raw=exec('/usr/bin/psql',['--no-password','--no-psqlrc','-qAt','-v','ON_ERROR_STOP=1','-v','VERBOSITY=sqlstate'],sql,{PATH:'/usr/bin:/bin',LANG:'C',PGHOST:target.host,PGPORT:'5432',PGDATABASE:'postgres',PGUSER:target.user,PGPASSFILE:passfile,PGSSLMODE:'verify-full',PGSSLROOTCERT:resolve('config/certificates/supabase-root-2021-ca.crt'),PGCONNECT_TIMEOUT:'10',PGOPTIONS:'-c default_transaction_read_only=on'});

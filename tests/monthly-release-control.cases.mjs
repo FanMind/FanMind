@@ -1,4 +1,5 @@
 import './monthly-release-sql-adapters.cases.mjs';
+import './monthly-release-sandbox-absence.cases.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createServer, request } from 'node:http';

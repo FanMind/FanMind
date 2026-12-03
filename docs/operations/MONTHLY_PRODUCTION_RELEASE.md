@@ -1,5 +1,20 @@
 # FanMind Monatsrelease — bestehender geschützter Controller
 
+## Nachweis für die Staging-Fixture
+
+Das SQL-Inventar enthält auch `supabase/controlled/ai_capacity_sandbox_customer_chain.sql`.
+Diese auf Pfad und SHA-256 gebundene Test-Fixture gehört ausschließlich zu Staging.
+Der bestehende lesende Production-Verifier prüft sie mit
+`sandbox_customer_chain_absent`. Der Controller akzeptiert für diesen Pfad nur
+die Entscheidung `verified_staging_only_absent` mit einem frischen, auf
+Production, Basis, Kandidat und Git-Baum gebundenen `ABSENT`-Nachweis aus dem
+tatsächlich ausgeführten Verifier-Job. Vorhandene Fixture-Objekte, aktive
+Sandbox-Einstellungen oder widersprüchliche Belege sperren die Freigabe.
+Für die übrigen acht SQL-Pfade dieses Pakets gilt weiterhin der jeweilige
+Installationsnachweis. Der identische SHA-gebundene Root-Verifier muss vor
+geschützter Release-Ausführung über die bestehende separate Zulassung aktualisiert
+werden.
+
 ## Vollständige GitHub-Prüfinventur — 17. November 2026
 
 Source-Vorbereitung, keine Installation oder Deploymentfreigabe. Am Kandidaten

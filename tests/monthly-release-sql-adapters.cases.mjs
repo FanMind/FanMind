@@ -4,11 +4,11 @@ import {readFileSync} from 'node:fs';
 import {SQL_PROOFS,sha256,validateSqlReceipt,verifySqlProvenance,validateAdmission,runRelease,createProductionAdapter} from '../scripts/operations/monthly-release-control.mjs';
 import {sqlAdapter,assertMonthlySqlRequest,monthlySqlQueries,collectMonthlySql} from '../scripts/operations/monthly-release-sql-verify.mjs';
 const base='a'.repeat(40),candidate='b'.repeat(40),tree='c'.repeat(40);
-const adapters=Object.entries(SQL_PROOFS).filter(([,a])=>a.evidenceVersion===2);
+const adapters=Object.entries(SQL_PROOFS).filter(([,a])=>a.evidenceVersion===2 && a.state !== 'ABSENT');
 function env(id){return {GITHUB_REPOSITORY:'FanMind/FanMind',GITHUB_REF:'refs/heads/main',GITHUB_SHA:candidate,GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR_ID:'270165082',MONTHLY_SQL_ADAPTER:id,MONTHLY_SQL_ACTION:'verify',MONTHLY_SQL_CONFIRMATION:'verify-monthly-sql-only',MONTHLY_SQL_CANDIDATE:candidate,MONTHLY_SQL_BASE:base,MONTHLY_SQL_LIVE:base,MONTHLY_SQL_TREE:tree,MONTHLY_SQL_SHA256:sqlAdapter(id).sqlSha256,FANMIND_RUNTIME_ENVIRONMENT:'production',NEXT_PUBLIC_APP_URL:'https://fanmind.ch',NEXT_PUBLIC_SUPABASE_URL:'https://drqkpdvtbbrrdwmtrodz.supabase.co',FANMIND_BACKUP_DB_HOST:'db.drqkpdvtbbrrdwmtrodz.supabase.co',FANMIND_BACKUP_DB_USER:'postgres',FANMIND_BACKUP_DB_PORT:'5432',FANMIND_BACKUP_DB_NAME:'postgres',FANMIND_BACKUP_PGPASSFILE:'/etc/fanmind-backup/pgpass',FANMIND_ADMIN_EMAILS:'owner@example.test'};}
 function exact(id){if(id==='workspace_fields'||id==='checkout_contract')return ['t'];if(id==='workspace_provisioning')return ['{"owner_unique":true,"membership_unique":true,"rpc_exact":true}','t'];if(id==='capacity_writer')return [JSON.stringify(JSON.parse(readFileSync('docs/operations/ai-capacity-installed-reference.json')).catalogue)];if(id==='support_consent')return [JSON.stringify(JSON.parse(readFileSync('docs/operations/support-ai-consent-reference.json')).catalogue),JSON.stringify(JSON.parse(readFileSync('docs/operations/support-centre-reference.json')).catalogue),'t'];return id==='media_prices'?['extended','1','1']:id==='media_storage'?['ready']:['extended'];}
 function proof(path,adapter){const verifiedAt=new Date(Date.now()-1000).toISOString();return {version:2,target:'production',project:'drqkpdvtbbrrdwmtrodz',candidate,base,live:base,sourceTree:tree,path,sqlSha256:adapter.sqlSha256,action:'verify',state:'EXACT',result:'PASS',runId:1,jobId:2,runAttempt:1,verifiedAt};}
-function provenance(path,adapter,r){const item={path,sha256:adapter.sqlSha256,controller:adapter.workflow};const a={source:{base,candidate,tree},sql:[item]};const run={repository:{full_name:'FanMind/FanMind'},head_sha:candidate,path:adapter.workflow,event:'workflow_dispatch',head_branch:'main',actor:{id:270165082},status:'completed',conclusion:'success',run_attempt:1};const job={id:2,name:'Verify one installed SQL state (read only)',conclusion:'success',started_at:new Date(Date.parse(r.verifiedAt)-1000).toISOString(),completed_at:r.verifiedAt,steps:[{name:'Collect exact Production SQL state without writes',conclusion:'success'}]};const values={ADAPTER:adapter.id,PATH:path,SHA256:adapter.sqlSha256,TARGET:'production',PROJECT:r.project,BASE:base,LIVE:r.live,CANDIDATE:candidate,TREE:tree,ACTION:'verify',STATE:'EXACT',RESULT:'verified'};return {item,a,run,job,log:Object.entries(values).map(([k,v])=>`${r.verifiedAt} MONTHLY_SQL_${k}=${v}`).join('\n')};}
+function provenance(path,adapter,r){const item={path,sha256:adapter.sqlSha256,controller:adapter.workflow};const a={source:{base,candidate,tree},sql:[item]};const run={repository:{full_name:'FanMind/FanMind'},head_sha:candidate,path:adapter.workflow,event:'workflow_dispatch',head_branch:'main',actor:{id:270165082},status:'completed',conclusion:'success',run_attempt:1};const job={id:2,name:'Verify one installed SQL state (read only)',conclusion:'success',started_at:new Date(Date.parse(r.verifiedAt)-1000).toISOString(),completed_at:r.verifiedAt,steps:[{name:'Collect exact Production SQL state without writes',conclusion:'success'}]};const values={ADAPTER:adapter.id,PATH:path,SHA256:adapter.sqlSha256,TARGET:'production',PROJECT:r.project,BASE:base,LIVE:r.live,CANDIDATE:candidate,TREE:tree,ACTION:'verify',STATE:r.state,RESULT:'verified'};return {item,a,run,job,log:Object.entries(values).map(([k,v])=>`${r.verifiedAt} MONTHLY_SQL_${k}=${v}`).join('\n')};}
 
 test('eight SQL adapters bind exact source bytes and only strict installed target states',async()=>{
  assert.equal(adapters.length,8);
@@ -57,6 +57,49 @@ test('no SQL/legacy omission can turn a required SQL admission into a release',(
  assert.match(workflow,/environment: production/);assert.match(workflow,/group: fanmind-production-deploy/);assert.match(workflow,/cancel-in-progress: false/);assert.match(workflow,/flock -n 9/);assert.doesNotMatch(workflow,/options:.*apply|MONTHLY_SQL_ACTION=apply|workflow_run:|schedule:/);
  const collector=readFileSync('scripts/operations/monthly-release-sql-verify.mjs','utf8');
  assert.match(collector,/REPEATABLE READ READ ONLY/);assert.match(collector,/default_transaction_read_only=on/);assert.doesNotMatch(collector,/installSql\(|storageGuardTransaction\(|consentInstallSql\(|PGPASSWORD:/);
+});
+
+test('only the pinned Staging fixture accepts a Production absence decision and exact absence evidence', async () => {
+  const path = 'supabase/controlled/ai_capacity_sandbox_customer_chain.sql';
+  const adapter = SQL_PROOFS[path];
+  const receipt = { ...proof(path, adapter), state: 'ABSENT' };
+  const record = provenance(path, adapter, receipt);
+  const regular = { path: adapters[0][0], sha256: adapters[0][1].sqlSha256 };
+  const source = {
+    base, candidate, tree,
+    changes: [{ path }, { path: regular.path }],
+    sql: [{ path, sha256: adapter.sqlSha256 }, regular],
+    evidence: { acceptances: [{ id: 12 }] },
+  };
+  const now = Date.now();
+  const admission = {
+    version: 1, source, target: 'production', controller: '.github/workflows/deploy-fanmind.yml', ownerId: '270165082',
+    issuedAt: new Date(now - 1000).toISOString(), expiresAt: new Date(now + 60000).toISOString(),
+    coverage: source.changes.map(({ path }) => ({ path, kind: 'staging', runId: 12 })),
+    sql: [
+      { ...record.item, decision: 'verified_staging_only_absent', backwardCompatible: true, postflightSha256: sha256(JSON.stringify(receipt)) },
+      { ...regular, controller: adapters[0][1].workflow, decision: 'verified_applied', backwardCompatible: true, postflightSha256: 'd'.repeat(64) },
+    ],
+    restore: { productionCommit: base, schemaFingerprint: 'd'.repeat(64), receipts: Array(4).fill('d'.repeat(64)) },
+    rehearsal: { result: 'PASS', reportSha256: 'd'.repeat(64), candidate, pg17: true, sourceTree: tree, sourceCommit: candidate, runId: 12, elapsedMs: 100 },
+    configuration: { supportDisabled: true, supportHelp: false },
+  };
+  const validate = value => validateAdmission(value, sha256(JSON.stringify(value.source, null, 2) + '\n'), base, candidate, now);
+  validate(admission);
+  for (const [index, decision] of [[0, 'verified_applied'], [0, undefined], [1, 'verified_staging_only_absent']]) {
+    const invalid = structuredClone(admission);
+    invalid.sql[index].decision = decision;
+    assert.throws(() => validate(invalid), /sql_not_verified/u);
+  }
+  assert.throws(() => validate({ ...admission, sql: admission.sql.slice(1) }), /sql_incomplete/u);
+  const get = async url => url.includes('/jobs?') ? { total_count: 1, jobs: [record.job] } : record.run;
+  await verifySqlProvenance(record.a, [receipt], get, async () => record.log);
+  for (const state of ['EXACT', 'PRESENT', undefined]) {
+    await assert.rejects(verifySqlProvenance(record.a, [{ ...receipt, state }], get, async () => record.log));
+  }
+  for (const log of [record.log.replace('STATE=ABSENT', 'STATE=EXACT'), record.log.replace('STATE=ABSENT', 'STATE=PRESENT'), record.log.replace(/^.*STATE=ABSENT\n/mu, '')]) {
+    await assert.rejects(verifySqlProvenance(record.a, [receipt], get, async () => log), /sql_postflight_not_verified/u);
+  }
 });
 
 // The Base never changes when the inspected same candidate is already active.
