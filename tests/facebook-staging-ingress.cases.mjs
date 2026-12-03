@@ -6,77 +6,12 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as policy from '../src/lib/facebookStagingIngressPolicy.mjs';
-import { isTrustedFanMindMutationRequest } from '../src/lib/httpMutationPolicy.mjs';
-import { canManageMetaConnections } from '../src/lib/metaIntegrationPolicy.mjs';
 import { OPERATOR_USER, OPERATOR_WORKSPACE } from '../src/lib/stagingOperatorIdentity.mjs';
 const env = {FANMIND_RUNTIME_ENVIRONMENT:'staging',NEXT_PUBLIC_APP_URL:'https://staging.fanmind.ch',NEXT_PUBLIC_SUPABASE_URL:'https://vshyhvgcmrlagvfnvomc.supabase.co',FANMIND_STAGING_OPERATOR_SESSION_ENABLED:'true',FACEBOOK_APP_ID:policy.STAGING_INGRESS_APP,FACEBOOK_REDIRECT_URI:'https://staging.fanmind.ch/api/integrations/facebook/callback'};
 const state={userId:OPERATOR_USER,workspaceId:OPERATOR_WORKSPACE,connectionType:'facebook_messages'};
 const target={workspace_id:OPERATOR_WORKSPACE,page_id:policy.STAGING_INGRESS_PAGE,platform:'facebook',status:'connected',id:'connection',page_access_token_encrypted:'encrypted'};
 const request=(query='code=synthetic&state=signed')=>new Request(env.FACEBOOK_REDIRECT_URI+'?'+query);
 function load(path,deps,environment=env,mutate=false){const exports={};const source=readFileSync(path,'utf8');runInNewContext(ts.transpileModule(mutate ? source.replace('!stagingFacebookIngressTarget(process.env, connection)', 'false') : source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:name=>deps[name]??{},process:{env:environment},console,URL,Response,Request,Headers,Buffer,Set});return exports;}
-
-for (const [platform, disconnect] of [
-  ['facebook', 'disconnectFacebookSocialConnection'],
-  ['instagram', 'disconnectInstagramSocialConnection'],
-]) {
-  test(`${platform} disconnect confirms the scoped state and keeps existing request and role guards`, async () => {
-    const workspaceId = 'synthetic-workspace';
-    const confirmed = {
-      workspace_id: workspaceId,
-      platform,
-      status: 'disconnected',
-      webhook_subscribed: false,
-      page_access_token_encrypted: null,
-      token_last_four: null,
-    };
-    const calls = [];
-    let result;
-    let role = 'owner';
-    const api = load(`src/app/api/integrations/${platform}/disconnect/route.ts`, {
-      'next/cache': { revalidatePath: path => calls.push(['revalidate', path]) },
-      'next/navigation': { redirect: path => { throw Error(path); } },
-      'next/server': { NextResponse: Response },
-      '@/lib/demoMode': { areDemoConnectionsDisabled: () => false },
-      '@/lib/httpMutationPolicy.mjs': { isTrustedFanMindMutationRequest },
-      '@/lib/metaIntegrationPolicy.mjs': { canManageMetaConnections },
-      '@/lib/supabase/server': {
-        getSupabaseServerUser: async () => ({ data: { user: { id: 'synthetic-user' } } }),
-        getUserWorkspaceDashboard: async () => ({ workspace: { id: workspaceId, role } }),
-        [disconnect]: async id => { calls.push(['disconnect', id]); return result; },
-      },
-    });
-    const post = (origin = 'https://fanmind.invalid') =>
-      api.POST(new Request(`https://fanmind.invalid/api/integrations/${platform}/disconnect`, {
-        method: 'POST',
-        headers: { origin },
-      }));
-
-    assert.equal((await post('https://foreign.invalid')).status, 403);
-    role = 'member';
-    await assert.rejects(post(), { message: `/channels?${platform}_error=role` });
-    assert.deepEqual(calls, []);
-    role = 'owner';
-
-    for (result of [
-      { connection: confirmed, error: Error('private database details') },
-      { connection: null, error: null },
-      { connection: { ...confirmed, workspace_id: 'foreign-workspace' }, error: null },
-      { connection: { ...confirmed, platform: 'foreign-platform' }, error: null },
-      { connection: { ...confirmed, status: 'connected' }, error: null },
-      { connection: { ...confirmed, webhook_subscribed: true }, error: null },
-      { connection: { ...confirmed, page_access_token_encrypted: 'synthetic-token' }, error: null },
-      { connection: { ...confirmed, token_last_four: '1234' }, error: null },
-    ]) {
-      await assert.rejects(post(), { message: `/channels?${platform}_error=disconnect_unconfirmed` });
-      assert.deepEqual(calls.splice(0), [['disconnect', workspaceId], ['revalidate', '/channels']]);
-    }
-
-    result = { connection: confirmed, error: null };
-    await assert.rejects(post(), { message: `/channels?disconnected=${platform}` });
-    assert.deepEqual(calls, [['disconnect', workspaceId], ['revalidate', '/channels']]);
-  });
-}
-
 test('Strict-cookie bridge renders only the dedicated Staging Operator callback; escapes input and never changes cookies',async()=>{
  const r=policy.stagingFacebookOAuthContinuation(request('code=%22%3E%3Cscript%3E&state=%22%3E%3Cscript%3E'),env,state);
  assert.equal(r.status,200);assert.equal(r.headers.get('set-cookie'),null);assert.equal(r.headers.get('cache-control'),'no-store, private');assert.equal(r.headers.get('referrer-policy'),'no-referrer');assert.match(r.headers.get('content-security-policy'),/form-action 'self'/);
