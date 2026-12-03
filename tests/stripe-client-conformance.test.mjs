@@ -20,9 +20,10 @@ const { createStripeIntegrationIdentifier } = await import(
 test("Stripe runtime uses the reviewed SDK and outbound API version", () => {
   assert.equal(packageJson.dependencies.stripe, "22.4.0");
   assert.match(
-    stripeClientSource,
+    readFileSync("src/lib/stripeKeyPolicy.mjs", "utf8"),
     /STRIPE_OUTBOUND_API_VERSION = "2026-07-29\.dahlia"/u,
   );
+  assert.match(stripeClientSource, /import \{ STRIPE_OUTBOUND_API_VERSION \} from "@\/lib\/stripeKeyPolicy.mjs"/u);
   assert.match(stripeClientSource, /STRIPE_SDK_VERSION = "22\.4\.0"/u);
   assert.match(stripeClientSource, /new Stripe\(secretKey/u);
   assert.match(stripeClientSource, /apiVersion: STRIPE_OUTBOUND_API_VERSION/u);

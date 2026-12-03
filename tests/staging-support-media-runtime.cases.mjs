@@ -1,7 +1,78 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {assertStagingRuntimeTarget,renderStagingRuntimeFlags,changeStagingRuntime,waitForStagingRelease,supportRuntimeCapabilities,renderStagingWidgetSecret,renderStagingDiagnostics} from '../scripts/operations/staging-support-media-runtime.mjs';
+import {assertStagingRuntimeTarget,renderStagingRuntimeFlags,changeStagingRuntime,waitForStagingRelease,supportRuntimeCapabilities,renderStagingWidgetSecret,renderStagingDiagnostics,renderStagingPortalBinding,verifyStagingPortalProvider,assertPortalBackupOrder} from '../scripts/operations/staging-support-media-runtime.mjs';
+import {STRIPE_OUTBOUND_API_VERSION} from '../src/lib/stripeKeyPolicy.mjs';
 const env={GITHUB_REPOSITORY:'FanMind/FanMind',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_SHA:'a'.repeat(40),REVIEWED_COMMIT:'a'.repeat(40),CONFIRMATION:'staging-support-media-activate',FANMIND_RUNTIME_ENVIRONMENT:'staging',NEXT_PUBLIC_APP_URL:'https://staging.fanmind.ch',NEXT_PUBLIC_SUPABASE_URL:'https://vshyhvgcmrlagvfnvomc.supabase.co',FANMIND_TARGET_SUPABASE_PROJECT_REF:'vshyhvgcmrlagvfnvomc',FANMIND_PRODUCTION_SUPABASE_PROJECT_REF:'drqkpdvtbbrrdwmtrodz',FANMIND_CHAT_ADMIN_MEDIA_ANALYSIS_ENABLED:'false',FANMIND_OPERATIONS_EMAIL_ENABLED:'false',FANMIND_SERVER_ERROR_EMAIL_ENABLED:'false',FANMIND_ENABLE_TELEGRAM_SEND:'false',SUPPORT_OWNER_UUID:'5995a803-2ae2-46fa-8e4d-b030bf71da3c',GITHUB_RUN_ID:'12345',SUPPORT_SCHEMA_VERIFIED:'true',SUPPORT_RETENTION_VERIFIED:'true'};
+const portalId='bpc_1UibTlPSYMcFG13mYQaD1LCv';
+
+test('invoice portal dispatch binds the exact Staging release, owner and existing Sandbox configuration',()=>{
+ const action='bind-stripe-invoice-portal';
+ const active={...env,CONFIRMATION:`staging-support-media-${action}`,GITHUB_ACTOR:'Bernds-tech',GITHUB_ACTOR_ID:'270165082',
+  GITHUB_TRIGGERING_ACTOR:'Bernds-tech',GITHUB_RUN_ATTEMPT:'1',
+  GITHUB_WORKFLOW_REF:'FanMind/FanMind/.github/workflows/staging-support-media-runtime.yml@refs/heads/main',
+  PORTAL_CONFIGURATION_ID:portalId,FANMIND_RELEASE_COMMIT:env.GITHUB_SHA,STRIPE_SECRET_KEY:'rk_test_synthetic',
+  FANMIND_STRIPE_BILLING_WRITE_FREEZE:'true'};
+ assert.doesNotThrow(()=>assertStagingRuntimeTarget(active,action));
+ assert.doesNotThrow(()=>assertStagingRuntimeTarget({...active,FANMIND_STRIPE_BILLING_WRITE_FREEZE:'false'},action));
+ for(const patch of [{GITHUB_ACTOR:'foreign'},{GITHUB_ACTOR_ID:'99'},{GITHUB_TRIGGERING_ACTOR:'foreign'},
+  {GITHUB_RUN_ATTEMPT:'2'},{GITHUB_WORKFLOW_REF:'foreign.yml'},{PORTAL_CONFIGURATION_ID:'bpc_other'},
+  {FANMIND_RELEASE_COMMIT:'b'.repeat(40)},{REVIEWED_COMMIT:'b'.repeat(40)},{STRIPE_SECRET_KEY:'sk_live_synthetic'},
+  {FANMIND_STRIPE_BILLING_WRITE_FREEZE:'preserve'},{NEXT_PUBLIC_APP_URL:'https://fanmind.ch'},
+  {NEXT_PUBLIC_SUPABASE_URL:'https://drqkpdvtbbrrdwmtrodz.supabase.co'}]){
+  assert.throws(()=>assertStagingRuntimeTarget({...active,...patch},action));
+ }
+});
+
+test('invoice portal compare-and-set binds only a missing key and preserves freeze and all other bytes',()=>{
+ const key='STRIPE_BILLING_PORTAL_CONFIGURATION',before='OTHER=untouched\nFANMIND_STRIPE_BILLING_WRITE_FREEZE=true\n';
+ const after=before+`${key}=${portalId}\n`;
+ assert.equal(renderStagingPortalBinding(before,[],portalId),after);
+ assert.equal(renderStagingPortalBinding(after,[],portalId),after);
+ assert.equal(renderStagingPortalBinding(before+`export ${key}="${portalId}"\n`,[],portalId),before+`export ${key}="${portalId}"\n`);
+ assert.throws(()=>renderStagingPortalBinding(before,[],'bpc_other'));
+ for(const unsafe of [before+`${key}=\n`,before+`${key}=bpc_different\n`,after+`${key}=${portalId}\n`]){
+  assert.throws(()=>renderStagingPortalBinding(unsafe,[],portalId));
+ }
+ for(const override of [`${key}=${portalId}\n`,`export ${key}=bpc_other\n`,`${key}=\n`]){
+  assert.throws(()=>renderStagingPortalBinding(before,[override],portalId),/portal_configuration_ambiguous/);
+ }
+});
+
+test('invoice portal requires a completed private backup receipt on the bound predecessor',()=>{
+ const receipt={version:1,project:env.FANMIND_TARGET_SUPABASE_PROJECT_REF,release_commit:'c3746dc9554e428e2229319258b1858266d6b982',
+  controller_commit:env.GITHUB_SHA,github_run_id:'12345',database_sha256:'a'.repeat(64),roles_sha256:'b'.repeat(64),
+  verified_at:'2026-12-03T00:00:00Z'};
+ const now=Date.parse('2026-12-03T01:00:00Z');
+ assert.doesNotThrow(()=>assertPortalBackupOrder(receipt,now));
+ for(const patch of [{release_commit:env.GITHUB_SHA},{project:env.FANMIND_PRODUCTION_SUPABASE_PROJECT_REF},
+  {roles_sha256:''},{github_run_id:'abc'},{verified_at:'2026-12-03T02:00:00Z'}]){
+  assert.throws(()=>assertPortalBackupOrder({...receipt,...patch},now),/portal_backup_order_unconfirmed/);
+ }
+});
+
+test('invoice portal verifies only the exact existing Test account and configuration using the pinned API',async()=>{
+ const account={object:'account',id:'acct_1TnMJbPSYMcFG13m'};
+ const configuration={object:'billing_portal.configuration',id:portalId,active:true,livemode:false,application:null,
+  default_return_url:'https://staging.fanmind.ch/settings/invoices',login_page:{enabled:false},features:{
+   invoice_history:{enabled:true},customer_update:{enabled:false},payment_method_update:{enabled:false},
+   subscription_cancel:{enabled:false},subscription_update:{enabled:false},subscription_pause:{enabled:false},
+  }};
+ const calls=[];
+ const read=async(url,headers)=>{
+  calls.push(url);
+  assert.deepEqual(headers,{Authorization:'Bearer rk_test_synthetic','Stripe-Version':STRIPE_OUTBOUND_API_VERSION});
+  return url.endsWith('/account')?account:configuration;
+ };
+ await verifyStagingPortalProvider('rk_test_synthetic',portalId,read);
+ assert.deepEqual(calls,['https://api.stripe.com/v1/account',`https://api.stripe.com/v1/billing_portal/configurations/${portalId}`]);
+ for(const [key,id] of [['sk_live_synthetic',portalId],['rk_test_synthetic','bpc_other']]){
+  await assert.rejects(verifyStagingPortalProvider(key,id,async()=>assert.fail('provider contact')),/portal_provider_binding/);
+ }
+ await assert.rejects(verifyStagingPortalProvider('rk_test_synthetic',portalId,async()=>({...account,id:'acct_other'})),/portal_provider_account/);
+ for(const unsafe of [{...configuration,livemode:true},{...configuration,features:{...configuration.features,subscription_pause:{enabled:true}}}]){
+  await assert.rejects(verifyStagingPortalProvider('rk_test_synthetic',portalId,async url=>url.endsWith('/account')?account:unsafe),/portal_provider_configuration/);
+ }
+});
 test('runtime rejects Production, branch source, absent schema proof and external delivery',()=>{
  assert.doesNotThrow(()=>assertStagingRuntimeTarget(env,'activate'));
  for(const patch of [{NEXT_PUBLIC_APP_URL:'https://fanmind.ch'},{NEXT_PUBLIC_SUPABASE_URL:'https://drqkpdvtbbrrdwmtrodz.supabase.co'},{FANMIND_TARGET_SUPABASE_PROJECT_REF:'drqkpdvtbbrrdwmtrodz'},{GITHUB_REF:'refs/heads/feature'},{GITHUB_EVENT_NAME:'pull_request'},{REVIEWED_COMMIT:'b'.repeat(40)},{SUPPORT_SCHEMA_VERIFIED:'false'},{SUPPORT_RETENTION_VERIFIED:'false'},{FANMIND_CHAT_ADMIN_MEDIA_ANALYSIS_ENABLED:'true'},{FANMIND_OPERATIONS_EMAIL_ENABLED:'true'},{FANMIND_ENABLE_TELEGRAM_SEND:'true'}])assert.throws(()=>assertStagingRuntimeTarget({...env,...patch},'activate'));
@@ -21,6 +92,18 @@ test('postflight failure restores exact prior configuration and restarts; concur
  state='before';restarts=0;
  await assert.rejects(changeStagingRuntime({before:'before',after:'after',write:s=>{state=s;},read:()=>state,restart:()=>{restarts++;},verify:async()=>{state='concurrent';throw Error('private');}}),/rollback_configuration_changed/);
  assert.equal(state,'concurrent');assert.equal(restarts,1);
+});
+
+test('a stale portal prewrite gate neither writes nor restarts; stale postflight restores the original release',async()=>{
+ let state='before',restarts=0;
+ const transaction={before:'before',after:'after',write:text=>{state=text;},read:()=>state,restart:()=>{restarts++;},
+  verifyRollback:async()=>assert.equal(state,'before'),verify:async()=>{throw Error('portal_source_stale');}};
+ await assert.rejects(changeStagingRuntime({...transaction,beforeWrite:async()=>{throw Error('portal_source_stale');}}),/portal_source_stale/);
+ assert.equal(state,'before');
+ assert.equal(restarts,0);
+ await assert.rejects(changeStagingRuntime({...transaction,beforeWrite:async()=>assert.equal(state,'before')}),/activation_failed_rolled_back/);
+ assert.equal(state,'before');
+ assert.equal(restarts,2);
 });
 test('rollback failure never reports restored state; deactivation failure never re-enables flags',async()=>{
  let state='before';

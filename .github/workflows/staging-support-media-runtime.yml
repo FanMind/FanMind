@@ -4,7 +4,7 @@ on:
     inputs:
       action:
         type: choice
-        options: [activate, deactivate, verify-support, activate-support, deactivate-support, prepare-widget, activate-diagnostics, deactivate-diagnostics]
+        options: [activate, deactivate, verify-support, activate-support, deactivate-support, prepare-widget, activate-diagnostics, deactivate-diagnostics, bind-stripe-invoice-portal]
         required: true
       media_schema_profile:
         description: Exact expected private media schema, never auto-detect or apply
@@ -20,6 +20,10 @@ on:
         description: staging-support-media- followed by the selected action
         type: string
         required: true
+      portal_configuration_id:
+        description: For bind-stripe-invoice-portal only, exact existing reviewed Sandbox configuration
+        type: string
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -27,7 +31,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   preflight:
-    if: github.ref == 'refs/heads/main' && inputs.reviewed_commit == github.sha && inputs.confirmation == format('staging-support-media-{0}', inputs.action)
+    if: inputs.action != 'bind-stripe-invoice-portal' && github.ref == 'refs/heads/main' && inputs.reviewed_commit == github.sha && inputs.confirmation == format('staging-support-media-{0}', inputs.action)
     environment: staging
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -85,7 +89,13 @@ jobs:
         run: rm -f "$PGPASSFILE"
   control:
     needs: preflight
-    if: github.ref == 'refs/heads/main' && inputs.reviewed_commit == github.sha && inputs.confirmation == format('staging-support-media-{0}', inputs.action)
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && inputs.reviewed_commit == github.sha &&
+      inputs.confirmation == format('staging-support-media-{0}', inputs.action) &&
+      ((inputs.action != 'bind-stripe-invoice-portal' && needs.preflight.result == 'success') ||
+        (inputs.action == 'bind-stripe-invoice-portal' && needs.preflight.result == 'skipped' &&
+         github.actor == 'Bernds-tech' && github.actor_id == '270165082' &&
+         github.run_attempt == '1' && inputs.portal_configuration_id == 'bpc_1UibTlPSYMcFG13mYQaD1LCv'))
     environment: staging
     runs-on: [self-hosted, fanmind-staging, exoscale, linux, x64]
     timeout-minutes: 5
@@ -96,6 +106,7 @@ jobs:
       - name: Apply only the isolated Staging flags with verified rollback
         env:
           ACTION: ${{ inputs.action }}
+          PORTAL_CONFIGURATION_ID: ${{ inputs.portal_configuration_id }}
           REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
           CONFIRMATION: ${{ inputs.confirmation }}
           SUPPORT_OWNER_UUID: ${{ vars.FANMIND_CHAT_ADMIN_PLATFORM_ADMIN_ID }}
