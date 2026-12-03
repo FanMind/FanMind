@@ -34,7 +34,11 @@ E-Mail-Gleichheit ersetzt eine fehlende gespeicherte Zuordnung.
 Die explizite aktive Testkonfiguration muss dem eigenen Konto zugeordnet sein
 (application=null), die öffentliche Loginseite deaktivieren und ausschließlich
 die Rechnungshistorie aktivieren. Customer-, Zahlungsmittel-, Kündigungs- und
-Aboänderungen sind deaktiviert. Unbekannte Feature-Schlüssel sperren den Zugang.
+Aboänderungen sind deaktiviert. Stripe liefert in der Sandbox zusätzlich
+`subscription_pause`. Dieser bekannte Schlüssel ist nur mit `enabled: false`
+zulässig. Andere zusätzliche Funktionen sperren den Zugang. Das konfigurierte
+Rücksprungziel und die Session müssen `https://staging.fanmind.ch/settings/invoices`
+verwenden.
 Es gibt keinen Default-Fallback, keinen Deep-Link-Flow und keine Konfigurations-
 oder Customer-Erstellung. Nach den Providerreads werden Freeze, Ziel und
 Konfigurations-ID erneut geprüft. Eine nachfolgende Stripe-Adminänderung der

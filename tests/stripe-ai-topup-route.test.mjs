@@ -120,7 +120,8 @@ function portalFixture() {
   f.env.NEXT_PUBLIC_SUPABASE_URL="https://vshyhvgcmrlagvfnvomc.supabase.co";
   f.env.STRIPE_BILLING_PORTAL_CONFIGURATION="bpc_Synthetic";
   const config={object:"billing_portal.configuration",id:"bpc_Synthetic",active:true,livemode:false,
-    application:null,login_page:{enabled:false},features:{invoice_history:{enabled:true},
+    application:null,default_return_url:"https://staging.fanmind.ch/settings/invoices",
+    login_page:{enabled:false},features:{invoice_history:{enabled:true},
       customer_update:{enabled:false},payment_method_update:{enabled:false},
       subscription_cancel:{enabled:false},subscription_update:{enabled:false}}};
   const customer={object:"customer",id:"cus_Synthetic",livemode:false,metadata:{workspace_id:f.workspaceId}};
@@ -215,15 +216,29 @@ test("portal refuses ambiguous/foreign/deleted/live Customers and writable, unkn
     f=>f.customer.metadata.workspace_id="foreign",
     f=>f.config.id="bpc_Other",f=>f.config.active=false,f=>f.config.livemode=true,
     f=>f.config.application="ca_Unexpected",f=>f.config.login_page.enabled=true,
+    f=>f.config.default_return_url="https://evil.invalid",
+    f=>delete f.config.default_return_url,
     f=>f.config.features.invoice_history.enabled=false,
     ...["customer_update","payment_method_update","subscription_cancel","subscription_update"].map(name=>f=>f.config.features[name].enabled=true),
-    f=>f.config.features.future_mutation={enabled:true},
+    f=>f.config.features.subscription_pause={enabled:true},
+    f=>f.config.features.subscription_pause={},
+    f=>f.config.features.future_mutation={enabled:false},
     f=>delete f.config.features.payment_method_update,
     f=>f.deps.stripe.billingPortal.configurations.retrieve=async()=>{f.env.FANMIND_STRIPE_BILLING_WRITE_FREEZE="true";return f.config;},
     f=>f.deps.stripe.billingPortal.configurations.retrieve=async()=>{f.env.STRIPE_BILLING_PORTAL_CONFIGURATION="bpc_Rotated";return f.config;},
   ]) {const f=portalFixture();mutate(f);
     await assert.rejects(portalPolicy.createWorkspaceStripePortal({workspaceId:f.workspaceId,customerId:"cus_Synthetic"},f.deps,f.env));
     assert.equal(f.calls.filter(x=>x[0]==="create").length,0);}
+});
+
+test("portal accepts the disabled subscription pause field returned by Stripe", async () => {
+  const f = portalFixture();
+  f.config.features.subscription_pause = {
+    enabled: false,
+    duration: { type: "interval_options", interval_options: [{ interval: "month", interval_count: 1 }] },
+  };
+  assert.equal((await f.route.POST(f.request())).status, 200);
+  assert.equal(f.calls.filter(([operation]) => operation === "create").length, 1);
 });
 
 test("portal refuses provider session substitution and unsafe redirects without returning the capability",async()=>{
