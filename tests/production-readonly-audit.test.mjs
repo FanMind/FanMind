@@ -1650,6 +1650,34 @@ test("production audit output verifier fails closed on drift and degraded safegu
   );
 });
 
+test("monthly dispatch uses one bound token and fails closed before approval outputs", async t => {
+  const { jobs } = yaml.load(await readFile(".github/workflows/deploy-fanmind.yml", "utf8"));
+  const validate = jobs.validate.steps.find(step => step.id === "approval").run;
+  const directory = await mkdtemp(join(tmpdir(), "monthly-dispatch-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const output = join(directory, "output");
+  const base = "b".repeat(40), candidate = "a".repeat(40), source = "c".repeat(64), admission = "d".repeat(64);
+  const token = `monthly:${base}:${candidate}:${source}:${admission}`;
+  await writeFile(join(directory,"node"), `#!/bin/bash\n[[ "$1" == scripts/operations/production-release-preflight.mjs && "$REVIEWED_MAIN_COMMIT" == "$GITHUB_SHA" && "$CONFIRMATION" == deploy-reviewed-chatadmin ]]\n`, {mode:0o700});
+  const run = async env => {
+    await writeFile(output, "");
+    await execFileAsync("/bin/bash", ["-c", validate], { env: {
+      PATH: `${directory}:/usr/bin:/bin`, GITHUB_OUTPUT: output, GITHUB_SHA: candidate, GITHUB_RUN_ATTEMPT: "1",
+      EXPECTED_CURRENT_RELEASE: "", REVIEWED_MAIN_COMMIT: "", CONFIRMATION: token, SUPPORT_DISABLED: "false", SUPPORT_HELP: "false", ...env,
+    } });
+    return readFile(output, "utf8");
+  };
+  assert.equal(await run({}), `mode=monthly\ncandidate=${candidate}\nbase=${base}\npackage=${source}\nadmission=${admission}\n`);
+  assert.equal(await run({ CONFIRMATION: "deploy-reviewed-chatadmin", EXPECTED_CURRENT_RELEASE: base, REVIEWED_MAIN_COMMIT: candidate }),
+    `mode=legacy\ncandidate=${candidate}\nbase=${base}\npackage=\nadmission=\n`);
+  for (const invalid of [{ CONFIRMATION:token.slice(0,-1), EXPECTED_CURRENT_RELEASE:base, REVIEWED_MAIN_COMMIT:candidate },
+    { GITHUB_SHA:base }, { GITHUB_RUN_ATTEMPT:"2" }, { EXPECTED_CURRENT_RELEASE:base }, { REVIEWED_MAIN_COMMIT:candidate },
+    { SUPPORT_DISABLED:"true" }, { SUPPORT_HELP:"true" }]) {
+    await assert.rejects(run(invalid));
+    assert.equal(await readFile(output,"utf8"), "");
+  }
+});
+
 test("permanent Production audit runs installed root-owned code only", async () => {
   const [workflow, deploy, readiness, manifest, runbook] = await Promise.all([
     readFile(".github/workflows/production-readonly-audit.yml", "utf8"),
@@ -1661,9 +1689,9 @@ test("permanent Production audit runs installed root-owned code only", async () 
 
   const deployment = yaml.load(deploy);
   assert.deepEqual(Object.keys(deployment.on), ["workflow_dispatch"]);
-  assert.deepEqual(Object.keys(deployment.on.workflow_dispatch.inputs).sort(), ["confirmation","expected_current_release","monthly_release_sha256","reviewed_main_commit","support_help_ui","support_must_remain_disabled"]);
-  assert.equal(deployment.on.workflow_dispatch.inputs.monthly_release_sha256.type, "string");
-  assert.equal(deployment.on.workflow_dispatch.inputs.monthly_release_sha256.default, "");
+  assert.deepEqual(Object.keys(deployment.on.workflow_dispatch.inputs).sort(), ["confirmation","expected_current_release","reviewed_main_commit","support_help_ui","support_must_remain_disabled"]);
+  assert.deepEqual(Object.entries(deployment.on.workflow_dispatch.inputs).filter(([,value])=>value.required).map(([name])=>name),["confirmation"]);
+  assert.equal(deployment.jobs.deploy.steps[0].env.RELEASE_MODE, "${{ needs.validate.outputs.mode }}");
   assert.equal(deployment.on.workflow_dispatch.inputs.support_help_ui.type, "boolean");
   assert.equal(deployment.on.workflow_dispatch.inputs.support_help_ui.default, false);
   assert.equal(deployment.jobs.deploy.steps[0].env.FANMIND_SUPPORT_HELP_BUILD_ENABLE, "${{ inputs.support_help_ui && 'true' || 'false' }}");

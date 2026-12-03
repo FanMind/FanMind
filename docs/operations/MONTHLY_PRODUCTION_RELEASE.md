@@ -88,8 +88,9 @@ Main, feste Owner-ID, vollständige Main-/PR-Pflichtprüfungen, geschütztes
 laufenden Releases. Main-Merge deployt nichts. Die bestehende isolierte
 Build/PM2/nginx/Smoke/Host-Installation bleibt einmal im Workflow definiert.
 Der Monatsadapter extrahiert genau diesen markierten Codeblock; es existiert
-keine zweite Deploymentimplementierung. Ohne Monatsparameter bleibt der bisherige
-separat freizugebende Einzelrelease erhalten.
+keine zweite Deploymentimplementierung. Separat genehmigte Einzelreleases
+verwenden weiterhin `deploy-reviewed-chatadmin` mit explizitem Kandidat und
+Production-Basis.
 
 Vor dem ersten produktiven Gebrauch ist der feste read-only Evidence-Wrapper
 separat durch den autorisierten Administrator zu installieren. Das ist eine
@@ -123,19 +124,26 @@ Danach ist der monatliche Bedienablauf:
    vorbereiten. Root-Evidence-Bundle aus bereits vorhandenen offiziellen
    Backup-/Restore-/SQL-/Generalproben-Nachweisen vorbereiten. Fehlende Belege
    bleiben Blocker; keine Behauptung allein aufgrund grüner Quellcode-CI.
-4. Owner genehmigt genau Base → Kandidat, Paket-Hash und Konfiguration.
-   Bestehenden `Deploy FanMind` mit `reviewed_main_commit`,
-   `expected_current_release`, unveränderter Bestätigung
-   `deploy-reviewed-chatadmin` und `monthly_release_sha256` starten.
-   Die bisherigen Support-Optionen müssen exakt zur freigegebenen Konfiguration
-   passen. Bestehende Environment-Freigabe bleibt zusätzlich erforderlich.
+4. Der Owner prüft die vollständige Auswirkung des Plans und übergibt den
+   vorbereiteten `MONTHLY_APPROVAL_TOKEN` als einziges Feld `confirmation`
+   an `Deploy FanMind` auf Main. Der Token bindet Production-Basis, Kandidat,
+   Quellpaket und die tatsächlichen Bytes des vollständigen Plans. Runtime-
+   Konfiguration, SQL-Entscheidungen, Coverage und Recovery-Evidence stammen
+   aus diesem Plan. Die Felder für Einzelreleases bleiben leer bzw. deaktiviert.
+   Die geschützte GitHub-Umgebung `production` gilt weiterhin. Wenn sie einen
+   manuellen Reviewer verlangt, bestätigt dieser denselben konkreten Lauf.
 5. Derselbe geschützte Controller prüft Paket, GitHub-/Staging-Nachweise,
    aktuelle Sicherungen, vollständige Restore-Kette und SQL-Postflights,
    deployt, prüft Funktion und Runtime und schreibt Status sowie Zeiten.
 
-Kein kalendergesteuerter Production-Start. Jeder Monat benötigt seine eigene
-Owner-Freigabe. Alle aufwendigen Entwicklungs-, fachlichen und Restore-Prüfungen
-gehören möglichst vor den Beginn des eigentlichen Releasefensters.
+Der reguläre Dispatch verwendet einen statt vier Textwerten und zwei separat
+übertragenen Support-Schaltern. Vorbereitung, gegebenenfalls erforderliche
+geschützte Root-Installation und die externe Environment-Regel bleiben Teil
+des Betriebsablaufs. Ein Re-run eines Monats-Dispatches und die Wiederholung
+eines abgeschlossenen Pakets werden abgewiesen. Eine Recovery braucht einen
+neuen Dispatch mit einem Plan für den beobachteten vorherigen Versuch. Jeder
+Monat benötigt seine eigene Owner-Freigabe. Aufwendige Entwicklungs-, fachliche
+und Restore-Prüfungen gehören möglichst vor das Releasefenster.
 
 ## Paket und Nachweise
 
@@ -191,8 +199,12 @@ Der Generator berechnet alle Hashes, bindet Kandidat/Zeiten/Berichte, prüft die
 kanonische Restore-Kette und erzeugt ausschließlich ein neues privates lokales
 Verzeichnis. Ein vorhandener Vorschlag wird nicht überschrieben oder gelöscht.
 `PROPOSED_NOT_AUTHORIZED` wird erst durch die getrennte genehmigte Root-
-Installation zum verwendbaren Evidence-Bundle. Der Generator installiert
-nichts auf Production, startet keinen Workflow und erzeugt keine Owner-Freigabe.
+Installation zum verwendbaren Evidence-Bundle. Der Generator gibt den
+`MONTHLY_APPROVAL_TOKEN` mit dem SHA-256 der geschriebenen Admission aus.
+Der geschützte Controller vergleicht diesen Hash mit dem Wert des Root-Verifiers
+und dem tatsächlich verwendeten Plan, bevor er einen Versuch protokolliert oder
+die Live-Umgebung verändert. Der Generator installiert nichts auf Production,
+startet keinen Workflow und erzeugt keine Owner-Freigabe.
 
 ## Sichere SQL-Strategie und ihre tatsächliche Grenze
 

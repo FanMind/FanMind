@@ -177,7 +177,8 @@ export async function runRelease(a, deps, previous = null) {
   try {
     if (previous) {
       assert(previous.packageSha256 === deps.packageHash && previous.base === state.base && previous.candidate === state.candidate, 'resume_identity');
-      if (previous.state !== 'COMPLETE') assert(a.resumeAfterAttempt === previous.attempt && Date.parse(a.issuedAt) >= Date.parse(previous.updatedAt), 'resume_inspection_approval_required');
+      assert(previous.state !== 'COMPLETE', 'release_already_complete');
+      assert(a.resumeAfterAttempt === previous.attempt && Date.parse(a.issuedAt) >= Date.parse(previous.updatedAt), 'resume_inspection_approval_required');
     }
     journalStarted = true; await save();
     for (const phase of Object.keys(BUDGET_SECONDS)) {
@@ -211,8 +212,10 @@ export function verifyReleaseAudit(raw, live, candidate, now = Date.now()) {
   return verifyProductionAuditOutput(raw.replace(/^ORIGIN_MAIN=.*$/mu, `ORIGIN_MAIN=${live}`), live);
 }
 
-export function validatePrivateProof(proof, reviewed) {
+export function validatePrivateProof(proof, reviewed, approvedAdmission) {
   const admission = proof.admission;
+  assert(HEX.test(approvedAdmission ?? '') && proof.admissionSha256 === approvedAdmission
+    && sha256(JSON.stringify(admission, null, 2) + '\n') === approvedAdmission, 'admission_digest');
   assert(proof.restoreVerified === true && proof.rehearsalVerified === true, 'private_proof_not_verified');
   for (const [path, hash] of Object.entries(proof.codeSha256 ?? {})) {
     assert(/^scripts\/(?:operations\/)?[a-z0-9-]+\.mjs$/u.test(path) && sha256(readFileSync(join(reviewed, path))) === hash, 'verifier_version');
@@ -256,7 +259,11 @@ export function createProductionAdapter({ admission, proof, packageHash, root, b
       validateAdmission(admission, packageHash, base, candidate);
       const { stdout: reviewedBody } = await command('/usr/bin/git', ['-C', root, 'show', `${candidate}:.github/workflows/deploy-fanmind.yml`]);
       const body = extractProductionBody(reviewedBody);
-      await phaseCommand('bash', ['-euo', 'pipefail'], remainingMs, { input: body, env: { EXPECTED_CURRENT_RELEASE: actualLive } });
+      await phaseCommand('bash', ['-euo', 'pipefail'], remainingMs, { input: body, env: {
+        EXPECTED_CURRENT_RELEASE: actualLive,
+        FANMIND_REQUIRE_SUPPORT_DISABLED: String(admission.configuration.supportDisabled),
+        FANMIND_SUPPORT_HELP_BUILD_ENABLE: String(admission.configuration.supportHelp),
+      } });
     },
     tests: async ({ remainingMs }) => {
       await phaseCommand('/usr/bin/timeout', ['--signal=TERM', '--kill-after=10s', String(Math.max(1, Math.floor(remainingMs / 1000))), 'npm', 'run', 'smoke:public'], remainingMs, { cwd: root, env: { FANMIND_SMOKE_BASE_URL: 'https://fanmind.ch', FANMIND_EXPECTED_RELEASE_COMMIT: candidate, FANMIND_EXPECTED_RUNTIME_ENVIRONMENT: 'production' } });
@@ -286,21 +293,21 @@ async function main() {
   }
   assert(process.argv[2] === 'run' && process.env.GITHUB_REPOSITORY === 'FanMind/FanMind'
     && process.env.GITHUB_REF === 'refs/heads/main' && process.env.GITHUB_EVENT_NAME === 'workflow_dispatch'
-    && process.env.GITHUB_ACTOR_ID === '270165082' && process.env.GITHUB_SHA === process.env.EXPECTED_RELEASE_COMMIT, 'controller_authority');
+    && process.env.GITHUB_ACTOR_ID === '270165082' && process.env.GITHUB_RUN_ATTEMPT === '1'
+    && process.env.GITHUB_SHA === process.env.EXPECTED_RELEASE_COMMIT, 'controller_authority');
   const reviewed = resolve(process.argv[3]), root = '/var/www/fanmind';
   assert(Number.isFinite(Number(process.env.MONTHLY_RELEASE_STARTED_MS)) && bootMs() - Number(process.env.MONTHLY_RELEASE_STARTED_MS) >= 0 && bootMs() - Number(process.env.MONTHLY_RELEASE_STARTED_MS) < 600000, 'preflight_budget_exceeded');
   const packageHash = process.env.MONTHLY_RELEASE_SHA256;
-  assert(HEX.test(packageHash ?? ''), 'package_hash');
+  const approvedAdmission = process.env.MONTHLY_ADMISSION_SHA256;
+  assert(HEX.test(packageHash ?? '') && HEX.test(approvedAdmission ?? ''), 'approval_hash');
   // Only a separately installed root-owned fixed verifier may read private
   // receipts. No raw restore receipt or new secret is exposed to this runner.
   readPinnedFile('/usr/local/sbin/fanmind-monthly-release-evidence', sha256(readFileSync(join(reviewed, 'scripts/operations/monthly-release-evidence.sh'))), 0, 0o755);
   const { stdout: proofBytes } = await exec('/usr/bin/sudo', ['-n', '/usr/local/sbin/fanmind-monthly-release-evidence', packageHash, process.env.EXPECTED_CURRENT_RELEASE, process.env.EXPECTED_RELEASE_COMMIT], { timeout: 45000, maxBuffer: 524288 });
-  const proof = JSON.parse(proofBytes), admission = validatePrivateProof(proof, reviewed);
+  const proof = JSON.parse(proofBytes), admission = validatePrivateProof(proof, reviewed, approvedAdmission);
   const candidate = process.env.EXPECTED_RELEASE_COMMIT, base = process.env.EXPECTED_CURRENT_RELEASE;
   validateAdmission(admission, packageHash, base, candidate);
   verifySource(root, admission.source);
-  assert(admission.configuration.supportDisabled === (process.env.FANMIND_REQUIRE_SUPPORT_DISABLED === 'true')
-    && admission.configuration.supportHelp === (process.env.FANMIND_SUPPORT_HELP_BUILD_ENABLE === 'true'), 'configuration_drift');
   const directory = join(root, '.monthly-release', packageHash); mkdirSync(directory, { recursive: true, mode: 0o700 });
   const file = join(directory, 'state.json');
   let previous = null;

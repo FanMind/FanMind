@@ -82,8 +82,9 @@ function main() {
   const verifier = fileURLToPath(new URL('./verify-restore-drill-evidence.mjs', import.meta.url));
   const result = execFileSync(process.execPath, [verifier, '--input', join(directory, `${hash}.evidence.json`), '--full-receipt', join(directory, `${hash}.full.json`), '--runner-receipt', join(directory, `${hash}.runner.json`), '--database-postcheck-receipt', join(directory, `${hash}.postcheck.json`)], { encoding: 'utf8', timeout: 30000, stdio: ['ignore','pipe','pipe'] });
   if (!result.includes('RESTORE_DRILL_EVIDENCE=PASS\n')) throw Error('restore');
-  writeFileSync(join(directory, `${hash}.json`), JSON.stringify(a, null, 2) + '\n', { flag: 'wx', mode: 0o600 });
-  process.stdout.write(`MONTHLY_ADMISSION=PROPOSED_NOT_AUTHORIZED\nPACKAGE_SHA256=${hash}\n`);
+  const admissionBytes = JSON.stringify(a, null, 2) + '\n';
+  writeFileSync(join(directory, `${hash}.json`), admissionBytes, { flag: 'wx', mode: 0o600 });
+  process.stdout.write(`MONTHLY_ADMISSION=PROPOSED_NOT_AUTHORIZED\nPACKAGE_SHA256=${hash}\nMONTHLY_APPROVAL_TOKEN=monthly:${source.base}:${source.candidate}:${hash}:${sha256(admissionBytes)}\n`);
 }
 try {
   main();
