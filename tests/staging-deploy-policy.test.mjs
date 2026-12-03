@@ -5,6 +5,7 @@ import { readFile, mkdtemp, mkdir, writeFile, rm, stat } from "node:fs/promises"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import './staging-release-recovery.cases.mjs';
+import './staging-auto-release.cases.mjs';
 
 const workflowPath = ".github/workflows/deploy-staging.yml";
 const provisioningWorkflowPath = ".github/workflows/provision-staging-host.yml";
@@ -41,8 +42,8 @@ function verifyStagingNginxBoundary(configuration) {
 
 test("actual Staging source copy preserves live release metadata and build after a prebuild failure", async () => {
   const workflow = await read(workflowPath);
-  const start = workflow.indexOf("          rsync --archive --delete");
-  const end = workflow.indexOf('          if [ -e "$SOURCE_DIR/.git" ]', start);
+  const start = workflow.indexOf("            rsync --archive --delete \\");
+  const end = workflow.indexOf("          fi", start);
   assert.ok(start >= 0 && end > start);
   const root = await mkdtemp(join(tmpdir(), "fanmind-staging-copy-"));
   const source = join(root, "reviewed"), target = join(root, "staging");
@@ -71,7 +72,7 @@ test("actual Staging source copy preserves live release metadata and build after
 
 test("actual Operations validation uses committed checkout source and returns to the gitless runtime", async () => {
   const workflow = await read(workflowPath);
-  const block = workflow.match(/^          \(\n            cd "\$GITHUB_WORKSPACE"\n            npm ci --no-audit --no-fund\n            npm run test:operations\n          \)/mu)?.[0];
+  const block = workflow.match(/^            \(\n              cd "\$GITHUB_WORKSPACE"\n              npm ci --no-audit --no-fund\n              npm run test:operations\n            \)/mu)?.[0];
   assert.ok(block, "complete Operations validation must run in the reviewed checkout");
   assert.equal((workflow.match(/npm run test:operations/gu) ?? []).length, 1);
   assert.ok(workflow.indexOf(block) > workflow.indexOf("rsync --archive --delete"));
@@ -98,10 +99,16 @@ test("actual Operations validation uses committed checkout source and returns to
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test("staging deploy is manual, isolated and fail-closed", async () => {
+test("staging deploy retains protected manual controls and gates ordinary automatic source", async () => {
   const workflow = await read(workflowPath);
 
   assert.match(workflow, /workflow_dispatch:/);
+  assert.match(workflow, /workflow_run:\s+workflows: \[FanMind Browser E2E\]/);
+  assert.match(workflow, /queue: max/);
+  assert.match(workflow, /needs\.ordinary-web-source\.outputs\.candidate == github\.sha/);
+  assert.ok(workflow.indexOf("--review-range") < workflow.indexOf("rsync --archive --delete"));
+  assert.ok(workflow.indexOf("--preserve-metadata") < workflow.indexOf('mv "$RELEASE_ENV_TMP"'));
+  assert.match(workflow, /if \[ "\$AUTOMATIC_STAGING_DEPLOY" != true \]; then\s+npm ci[^\n]*\s+npm run staging:preflight\s+npm run verify:truth/);
   assert.match(workflow, /github\.ref == 'refs\/heads\/main'/);
   assert.match(workflow, /inputs\.confirmation == 'deploy-staging-only'/);
   assert.match(workflow, /environment: staging/);

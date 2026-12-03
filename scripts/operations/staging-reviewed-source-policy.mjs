@@ -16,6 +16,15 @@ export function isReviewedStagingSourceAllowed(env) {
   if (env.GITHUB_REF === 'refs/heads/main') {
     // Missing release metadata is not proof that continuation is disabled.
     if (!['true', 'false'].includes(env.CURRENT_STAGING_OPERATOR_SESSION_ENABLED)) return false;
+    if (env.GITHUB_EVENT_NAME === 'workflow_run') {
+      return env.AUTOMATIC_STAGING_DEPLOY === 'true'
+        && env.REVIEWED_RELEASE_COMMIT === env.GITHUB_SHA
+        && env.STAGING_OPERATOR_SESSION_ENABLED === env.CURRENT_STAGING_OPERATOR_SESSION_ENABLED
+        && env.BILLING_WRITE_FREEZE === 'preserve'
+        && !env.OPERATOR_SESSION_PRESERVATION_CONFIRMATION
+        && !env.FANMIND_STAGING_RELEASE_RECOVERY_CONFIRM
+        && !env.FANMIND_STAGING_RELEASE_RECOVERY_PREVIOUS_COMMIT;
+    }
     // Never turn off the approved continuation as a side effect of a Web deploy.
     if (!enabled && env.CURRENT_STAGING_OPERATOR_SESSION_ENABLED === 'true') return false;
     if (enabled) {

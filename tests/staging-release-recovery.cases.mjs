@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {spawnSync} from 'node:child_process';
-import {recoverRelease,assertRecoveryBoundary,treeFingerprint,openRecoveryFile} from '../scripts/operations/staging-release-recovery.mjs';
+import {recoverRelease,assertRecoveryBoundary,treeFingerprint,openRecoveryFile,reconcileAutomaticStaging,stableStagingRelease} from '../scripts/operations/staging-release-recovery.mjs';
 
 const previous='a'.repeat(40),source='b'.repeat(40);
 const env={GITHUB_REPOSITORY:'FanMind/FanMind',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_SHA:source,REVIEWED_RELEASE_COMMIT:source,EXPECTED_CURRENT_RELEASE:previous,GITHUB_RUN_ID:'12345',BILLING_WRITE_FREEZE:'preserve',STAGING_OPERATOR_SESSION_ENABLED:'true',OPERATOR_SESSION_PRESERVATION_CONFIRMATION:'preserve-approved-operator-session'};
@@ -87,4 +87,39 @@ test('workflow takes snapshot before copying, accepts only after smoke and keeps
  assert.match(w,/BILLING_WRITE_FREEZE=preserve node[^\n]*staging-release-recovery.mjs" accept/u);
  assert.match(w,/group:.*fanmind-staging-deploy/u);assert.match(w,/restore-support-release:[\s\S]*environment: staging/u);assert.match(w,/restore-staging-support-release/u);assert.match(w,/failure\(\) \|\| cancelled\(\)/u);
  const script=fs.readFileSync('scripts/operations/staging-release-recovery.mjs','utf8');assert.match(script,/'--archive','--checksum','--delete'/u);assert.doesNotMatch(script,/service_role|supabase\.co|eval\(|console\.log\(.*receipt/u);
+});
+
+test('automatic failure restores exact previous Web runtime while retaining disabled operator access', async () => {
+ const h=harness();try{
+  const auto={...env,GITHUB_EVENT_NAME:'workflow_run',AUTOMATIC_STAGING_DEPLOY:'true',STAGING_OPERATOR_SESSION_ENABLED:'false',OPERATOR_SESSION_PRESERVATION_CONFIRMATION:''};
+  const old=metadata(previous).replace('SESSION_ENABLED=true','SESSION_ENABLED=false');
+  const next=metadata(source).replace('SESSION_ENABLED=true','SESSION_ENABLED=false');
+  assert.equal(stableStagingRelease(old),stableStagingRelease(next));
+  assert.notEqual(stableStagingRelease(old),stableStagingRelease(metadata(source)));
+  fs.writeFileSync(join(h.runtime,'.release.env'),old);
+  assert.equal(await h.run('prepare',auto),'SNAPSHOT_READY');
+  h.deploy();
+  fs.writeFileSync(join(h.runtime,'.release.env'),next);
+  await assert.rejects(h.run('accept', {...auto,RECOVERY_RUN_ID:'67890'}), /recovery_boundary/);
+  const successfulProbe=h.options.probe;
+  h.options.probe=async sha=>{if(sha===source)throw new Error('synthetic health failure');await successfulProbe(sha);};
+  await assert.rejects(h.run('accept',auto), /synthetic health failure/);
+  assert.equal(await h.run('restore',{...auto,AUTOMATIC_FAILURE_RECOVERY:'true'}),'PREVIOUS_RELEASE_RESTORED');
+  assert.equal(fs.readFileSync(join(h.runtime,'.release.env'),'utf8'),old);
+  assert.equal(fs.readFileSync(join(h.runtime,'.next','BUILD_ID'),'utf8'),'old-build');
+  assert.ok(h.probes.includes(previous));
+ }finally{h.cleanup();}
+});
+
+test('a later sealed run reconciles an interrupted Staging write before trusting the old public SHA', async () => {
+ const h=harness();try {
+  const automated={...env,GITHUB_EVENT_NAME:'workflow_run',AUTOMATIC_STAGING_DEPLOY:'true',OPERATOR_SESSION_PRESERVATION_CONFIRMATION:''};
+  await h.run('prepare',automated);
+  fs.writeFileSync(join(h.runtime,'src','page.js'),'partially copied new source');
+  await assert.rejects(reconcileAutomaticStaging(env,h.options), /interrupted_release/);
+  const later={...automated,GITHUB_RUN_ID:'67890',GITHUB_SHA:'c'.repeat(40)};
+  assert.equal(await reconcileAutomaticStaging(later,h.options),'PREVIOUS_RELEASE_RESTORED');
+  assert.equal(fs.readFileSync(join(h.runtime,'src','page.js'),'utf8'),'old-runtime');
+  assert.equal(await reconcileAutomaticStaging(later,h.options),'NO_INTERRUPTED_RELEASE');
+ }finally{h.cleanup();}
 });
