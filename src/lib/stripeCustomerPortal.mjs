@@ -2,6 +2,7 @@ import { isStripeTestSecretKey } from "./stripeKeyPolicy.mjs";
 import { isStripeBillingWriteFrozen } from "./stripeBillingWriteFreeze.mjs";
 
 const origin = "https://staging.fanmind.ch";
+const returnUrl = `${origin}/settings/invoices`;
 const supabaseOrigin = "https://vshyhvgcmrlagvfnvomc.supabase.co";
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const id = (value, prefix) => typeof value === "string" && new RegExp(`^${prefix}_[A-Za-z0-9]+$`, "u").test(value);
@@ -20,8 +21,10 @@ function validConfiguration(config, expectedId) {
   const features = config?.features;
   return config?.object === "billing_portal.configuration" && config.id === expectedId &&
     config.active === true && config.livemode === false && config.application === null &&
-    config.login_page?.enabled === false && features?.invoice_history?.enabled === true &&
-    Object.keys(features).sort().join(",") ===
+    config.default_return_url === returnUrl && config.login_page?.enabled === false &&
+    features?.invoice_history?.enabled === true &&
+    (!Object.hasOwn(features, "subscription_pause") || features.subscription_pause?.enabled === false) &&
+    Object.keys(features).filter(name => name !== "subscription_pause").sort().join(",") ===
       "customer_update,invoice_history,payment_method_update,subscription_cancel,subscription_update" &&
     ["customer_update", "payment_method_update", "subscription_cancel", "subscription_update"]
       .every(name => features[name]?.enabled === false);
@@ -42,7 +45,6 @@ export async function createWorkspaceStripePortal(input, deps, env = process.env
   const configuration = await deps.stripe.billingPortal.configurations.retrieve(configurationId);
   if (!validConfiguration(configuration, configurationId) || !stripeCustomerPortalConfigured(env) ||
       env.STRIPE_BILLING_PORTAL_CONFIGURATION !== configurationId) fail();
-  const returnUrl = `${origin}/settings/invoices`;
   const session = await deps.stripe.billingPortal.sessions.create({
     configuration: configurationId, customer: customer.id, return_url: returnUrl,
   });
