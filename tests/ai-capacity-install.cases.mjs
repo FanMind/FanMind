@@ -2,7 +2,7 @@ import {monthlySqlQueries} from '../scripts/operations/monthly-release-sql-verif
 import {proveMonthlySqlNative} from './monthly-release-sql-native.cases.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {readFileSync,mkdtempSync,writeFileSync,rmSync,statSync} from 'node:fs';
+import {closeSync,fstatSync,openSync,readFileSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {capacityInstallSourceReady} from '../scripts/operations/ai-capacity-install-source.mjs';
@@ -10,7 +10,7 @@ import {REQUIRED_MAIN_CHECKS,REQUIRED_PR_CHECKS} from '../scripts/operations/pro
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {sourcePackage,installSql,catalogueSql,markerSql,PATHS,REFERENCE,literal,hash} from '../scripts/operations/ai-capacity-install-contract.mjs';
-import {installationRequest,backupReceipt,buildCapacityBackupReceipt,restoreRunMatchesReceipt} from '../scripts/operations/ai-capacity-staging-install.mjs';
+import {installationRequest,backupReceipt,buildCapacityBackupReceipt,assertCapacityBackupRunEvidence,restoreRunMatchesReceipt} from '../scripts/operations/ai-capacity-staging-install.mjs';
 import {syntheticAcceptanceSql} from '../scripts/operations/ai-capacity-synthetic-acceptance.mjs';
 import {capacityEntitlementCommand} from '../src/lib/aiCapacityEntitlementWriter.mjs';
 import {supportCapacityConfiguration} from '../src/lib/supportCapacityConfiguration.mjs';
@@ -38,6 +38,13 @@ test('Capacity install keeps every source pin and refuses Production, stale sour
  sourcePackage();
  const e={GITHUB_REPOSITORY:'FanMind/FanMind',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR_ID:'270165082',GITHUB_REF:'refs/heads/main',GITHUB_SHA:'a'.repeat(40),REVIEWED_COMMIT:'a'.repeat(40),EXPECTED_LIVE:'b'.repeat(40),CAPACITY_ACTION:'verify',CONFIRMATION:'capacity-staging-verify',FANMIND_RUNTIME_ENVIRONMENT:'staging',FANMIND_TARGET_API_ORIGIN:'https://staging.fanmind.ch',NEXT_PUBLIC_SUPABASE_URL:'https://vshyhvgcmrlagvfnvomc.supabase.co',FANMIND_TARGET_SUPABASE_PROJECT_REF:'vshyhvgcmrlagvfnvomc',FANMIND_PRODUCTION_SUPABASE_PROJECT_REF:'drqkpdvtbbrrdwmtrodz',PGHOST:'aws-0-eu-west-3.pooler.supabase.com',FANMIND_TARGET_DB_HOST:'aws-0-eu-west-3.pooler.supabase.com',PGPORT:'5432',PGDATABASE:'postgres',PGUSER:'postgres.vshyhvgcmrlagvfnvomc',PGSSLMODE:'verify-full',PGSSLROOTCERT:process.cwd()+'/config/certificates/supabase-root-2021-ca.crt',REVIEWED_MARKER_SHA256:'c'.repeat(64),PACKAGE_SHA256:hash(readFileSync('docs/operations/ai-capacity-install.json')),FANMIND_ENABLE_NON_PRODUCTION_WRITES:'false',FANMIND_NON_PRODUCTION_WRITE_ACK:''};
  assert.doesNotThrow(()=>installationRequest(e));
+ for(const action of ['apply','acceptance']){
+  const write={...e,CAPACITY_ACTION:action,CONFIRMATION:`capacity-staging-${action}`,
+   FANMIND_ENABLE_NON_PRODUCTION_WRITES:'true',FANMIND_NON_PRODUCTION_WRITE_ACK:'I_UNDERSTAND_NON_PRODUCTION_ONLY'};
+  assert.doesNotThrow(()=>installationRequest({...write,REVIEWED_RESTORE_RUN_ID:'910002'}));
+  for(const id of [undefined,'0910002','910002/jobs','9007199254740992'])
+   assert.throws(()=>installationRequest({...write,REVIEWED_RESTORE_RUN_ID:id}));
+ }
  for(const patch of [{GITHUB_ACTOR_ID:'other'},{FANMIND_RUNTIME_ENVIRONMENT:'production'},{PGUSER:'postgres.drqkpdvtbbrrdwmtrodz'},{GITHUB_REF:'refs/heads/feature'},{PGPORT:'6543'},{CAPACITY_ACTION:'apply'},{REVIEWED_COMMIT:'b'.repeat(40)},{PACKAGE_SHA256:'d'.repeat(64)},{FANMIND_ENABLE_NON_PRODUCTION_WRITES:'true'},{NEXT_PUBLIC_SUPABASE_URL:'https://drqkpdvtbbrrdwmtrodz.supabase.co'}])assert.throws(()=>installationRequest({...e,...patch}));
 });
 test('Apply preserves the existing exact-head required-check policy and rejects failed shared controls',()=>{
@@ -68,8 +75,10 @@ test('one verified host backup and earlier successful Restore compose the shared
   steps:[{name:'Save and verify the private Staging database and role archives',conclusion:'success'}]};
  const backupJobs={total_count:1,jobs:[job]};
  const restore={...common,id:Number(restoreId),path:'.github/workflows/restore-drill-database.yml',updated_at:date(-25)};
- const evidence={backupId,restoreId,backup,backupJobs,restore,now};
- const receipt=buildCapacityBackupReceipt(raw,evidence);
+ const local={backupId,restoreId,restoreVerifiedAt:date(-25),now};
+ const evidence={backupId,backup,backupJobs,restore};
+ const receipt=buildCapacityBackupReceipt(raw,local);
+ assert.doesNotThrow(()=>assertCapacityBackupRunEvidence(raw,receipt,evidence));
  assert.deepEqual(receipt,{version:1,project:raw.project,database_sha256:raw.database_sha256,roles_sha256:raw.roles_sha256,
   verified_at:raw.verified_at,restore_run_id:restoreId,restore_verified_at:restore.updated_at});
  const dir=mkdtempSync(join(tmpdir(),'capacity-recovery-reuse-test-')),path=join(dir,'receipt.json');
@@ -80,30 +89,39 @@ test('one verified host backup and earlier successful Restore compose the shared
   const loader=`Date.now=()=>${now};process.umask(0o777);const fixtures=${JSON.stringify(fixtures)};`+
    'globalThis.fetch=async (url,options)=>{if(options.redirect!=="error"||!Object.hasOwn(fixtures,url))throw Error("unexpected API read");return {ok:true,json:async()=>fixtures[url]};};';
   const args=['--import',`data:text/javascript,${encodeURIComponent(loader)}`,'scripts/operations/ai-capacity-staging-install.mjs',
-   '--prepare-backup-receipt',input,path,backupId,restoreId];
+   '--prepare-backup-receipt',input,path,backupId,restoreId,local.restoreVerifiedAt];
   const output=execFileSync(process.execPath,args,{encoding:'utf8'});
-  const contents=readFileSync(path,'utf8');
+  const result=openSync(path,'r');
+  let contents;
+  try{
+   contents=readFileSync(result,'utf8');
+   assert.equal(fstatSync(result).mode&0o777,0o600);
+  }finally{closeSync(result);}
   assert.equal(output,`CAPACITY_BACKUP_RECEIPT_SHA256=${hash(contents)}\n`);
-  assert.equal(statSync(path).mode&0o777,0o600);
   const e={CAPACITY_BACKUP_RECEIPT:path,BACKUP_RECEIPT_SHA256:hash(contents)};
   assert.deepEqual(backupReceipt(e,now),receipt);
   assert.throws(()=>backupReceipt(e,now+25*60*60_000));
   assert.throws(()=>execFileSync(process.execPath,args,{stdio:['ignore','pipe','pipe']}));
-  assert.equal(readFileSync(path,'utf8'),contents);
+  assert.deepEqual(backupReceipt(e,now),receipt);
  }finally{rmSync(dir,{recursive:true,force:true});}
  assert.equal(restoreRunMatchesReceipt(restore,receipt),true);
  assert.equal(restoreRunMatchesReceipt({...restore,id:Number(backupId)},receipt),false);
  for(const patch of [{github_run_id:restoreId},{release_commit:'d'.repeat(40)},{project:'drqkpdvtbbrrdwmtrodz'},
-  {roles_sha256:''},{verified_at:date(-1500)},{verified_at:date(-16)},{verified_at:date(-3)}])
-  assert.throws(()=>buildCapacityBackupReceipt({...raw,...patch},evidence));
+  {roles_sha256:''},{verified_at:date(-1500)}])
+  assert.throws(()=>buildCapacityBackupReceipt({...raw,...patch},local));
+ for(const verified_at of [date(-16),date(-3)])
+  assert.throws(()=>assertCapacityBackupRunEvidence({...raw,verified_at},receipt,evidence));
  for(const patch of [{id:Number(restoreId)},{head_sha:'d'.repeat(40)},{run_attempt:2},{actor:{id:123}},
   {conclusion:'failure'},{path:restore.path},{updated_at:undefined}])
-  assert.throws(()=>buildCapacityBackupReceipt(raw,{...evidence,backup:{...backup,...patch}}));
+  assert.throws(()=>assertCapacityBackupRunEvidence(raw,receipt,{...evidence,backup:{...backup,...patch}}));
  for(const patch of [{conclusion:'skipped'},{run_id:Number(restoreId)},{steps:[]}])
-  assert.throws(()=>buildCapacityBackupReceipt(raw,{...evidence,backupJobs:{...backupJobs,jobs:[{...job,...patch}]}}));
+  assert.throws(()=>assertCapacityBackupRunEvidence(raw,receipt,{...evidence,backupJobs:{...backupJobs,jobs:[{...job,...patch}]}}));
  for(const patch of [{id:Number(backupId)},{conclusion:'cancelled'},{path:backup.path},{updated_at:date(-14)},
-  {updated_at:date(-31*24*60)},{head_branch:'feature'}])
-  assert.throws(()=>buildCapacityBackupReceipt(raw,{...evidence,restore:{...restore,...patch}}));
+  {updated_at:date(-26)},{head_branch:'feature'}])
+  assert.throws(()=>assertCapacityBackupRunEvidence(raw,receipt,{...evidence,restore:{...restore,...patch}}));
+ assert.throws(()=>buildCapacityBackupReceipt(raw,{...local,restoreVerifiedAt:date(-31*24*60)}));
+ const laterRestore=buildCapacityBackupReceipt(raw,{...local,restoreVerifiedAt:date(-14)});
+ assert.throws(()=>assertCapacityBackupRunEvidence(raw,laterRestore,{...evidence,restore:{...restore,updated_at:date(-14)}}));
 });
 test('Canonical capacity command preserves the existing receipt envelope; foreign evidence and client changes fail',()=>{
  const f=canonicalFixture();assert.equal(hash(f.body.p_envelope),f.command.p_snapshot_fingerprint);

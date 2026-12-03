@@ -38,29 +38,33 @@ export function restoreRunMatchesReceipt(restore,receipt) {
   Date.parse(restore.updated_at)>=Date.parse(receipt.restore_verified_at)-60_000;
 }
 
-export function buildCapacityBackupReceipt(raw,{backupId,restoreId,backup,backupJobs,restore,now=Date.now()}) {
- const job=backupJobs?.jobs?.[0];
+export function buildCapacityBackupReceipt(raw,{backupId,restoreId,restoreVerifiedAt,now=Date.now()}) {
  if(!raw||Object.keys(raw).sort().join(',')!=='controller_commit,database_sha256,github_run_id,project,release_commit,roles_sha256,verified_at,version'||
-  raw.version!==1||raw.project!==stagingProject||raw.release_commit!==authorizedBackupRelease||raw.github_run_id!==backupId||
+  raw.version!==1||raw.project!==stagingProject||raw.release_commit!==authorizedBackupRelease||!runId(backupId)||raw.github_run_id!==backupId||
   !commit.test(raw.controller_commit??'')||!digest.test(raw.database_sha256??'')||!digest.test(raw.roles_sha256??'')||!fresh(raw.verified_at,now,dayMs)||
-  !successfulRun(backup,backupId,'.github/workflows/staging-private-database-backup.yml')||backup.head_sha!==raw.controller_commit||
+  !runId(restoreId)||!fresh(restoreVerifiedAt,now,30*dayMs))fail();
+ return {version:1,project:stagingProject,database_sha256:raw.database_sha256,roles_sha256:raw.roles_sha256,
+  verified_at:raw.verified_at,restore_run_id:restoreId,restore_verified_at:new Date(Date.parse(restoreVerifiedAt)).toISOString()};
+}
+
+export function assertCapacityBackupRunEvidence(raw,receipt,{backupId,backup,backupJobs,restore}) {
+ const job=backupJobs?.jobs?.[0];
+ if(!successfulRun(backup,backupId,'.github/workflows/staging-private-database-backup.yml')||backup.head_sha!==raw.controller_commit||
   backup.event!=='workflow_dispatch'||backup.head_branch!=='main'||backup.run_attempt!==1||backup.actor?.id!==270165082||
   backupJobs?.total_count!==1||!Array.isArray(backupJobs.jobs)||backupJobs.jobs.length!==1||job?.name!=='backup'||job.head_sha!==raw.controller_commit||
   job.run_id!==Number(backupId)||job.status!=='completed'||job.conclusion!=='success'||
   !Array.isArray(job.steps)||!job.steps.some(step=>step?.name==='Save and verify the private Staging database and role archives'&&step.conclusion==='success')||
   !Number.isFinite(Date.parse(backup.run_started_at))||Date.parse(raw.verified_at)<Date.parse(backup.run_started_at)||
   Date.parse(raw.verified_at)>Date.parse(backup.updated_at)||
-  !successfulRun(restore,restoreId,'.github/workflows/restore-drill-database.yml')||restore.event!=='workflow_dispatch'||restore.head_branch!=='main'||
-  !fresh(restore.updated_at,now,30*dayMs)||Date.parse(restore.updated_at)>Date.parse(backup.run_started_at))fail();
- return {version:1,project:stagingProject,database_sha256:raw.database_sha256,roles_sha256:raw.roles_sha256,
-  verified_at:raw.verified_at,restore_run_id:restoreId,restore_verified_at:restore.updated_at};
+  !restoreRunMatchesReceipt(restore,receipt)||restore.event!=='workflow_dispatch'||restore.head_branch!=='main'||
+  Date.parse(restore.updated_at)!==Date.parse(receipt.restore_verified_at)||Date.parse(receipt.restore_verified_at)>Date.parse(backup.run_started_at))fail();
 }
 
 async function prepareBackupReceipt(args,e) {
- const [input,output,backupId,restoreId]=args;
- if(args.length!==4||output!==resolve(output??'')||!runId(backupId)||!runId(restoreId))fail();
+ const [input,output,backupId,restoreId,restoreVerifiedAt]=args;
+ if(args.length!==5||output!==resolve(output??''))fail();
  const raw=JSON.parse(readPrivateReceipt(input));
- if(raw?.github_run_id!==backupId)fail();
+ const receipt=buildCapacityBackupReceipt(raw,{backupId,restoreId,restoreVerifiedAt});
  const get=async path=>{
   const headers={Accept:'application/vnd.github+json'};
   if(e.GITHUB_TOKEN)headers.Authorization=`Bearer ${e.GITHUB_TOKEN}`;
@@ -71,21 +75,22 @@ async function prepareBackupReceipt(args,e) {
   return response.json();
  };
  const [backup,backupJobs,restore]=await Promise.all([get(backupId),get(`${backupId}/attempts/1/jobs`),get(restoreId)]);
- const receipt=JSON.stringify(buildCapacityBackupReceipt(raw,{backupId,restoreId,backup,backupJobs,restore}))+'\n';
+ assertCapacityBackupRunEvidence(raw,receipt,{backupId,backup,backupJobs,restore});
+ const contents=JSON.stringify(receipt)+'\n';
  const file=openSync(output,'wx',0o600);
  try{
   fchmodSync(file,0o600);
-  writeFileSync(file,receipt);
+  writeFileSync(file,contents);
   fsyncSync(file);
  }finally{closeSync(file);}
- console.log(`CAPACITY_BACKUP_RECEIPT_SHA256=${hash(receipt)}`);
+ console.log(`CAPACITY_BACKUP_RECEIPT_SHA256=${hash(contents)}`);
 }
 export function installationRequest(e){
  if(e.GITHUB_REPOSITORY!=='FanMind/FanMind'||e.GITHUB_EVENT_NAME!=='workflow_dispatch'||e.GITHUB_ACTOR_ID!=='270165082'||e.GITHUB_REF!=='refs/heads/main'||! /^[a-f0-9]{40}$/u.test(e.GITHUB_SHA??'')||e.REVIEWED_COMMIT!==e.GITHUB_SHA||! /^[a-f0-9]{40}$/u.test(e.EXPECTED_LIVE??'')||!['verify','apply','acceptance'].includes(e.CAPACITY_ACTION)||e.CONFIRMATION!==`capacity-staging-${e.CAPACITY_ACTION}`)fail();
  if(e.FANMIND_RUNTIME_ENVIRONMENT!=='staging'||e.FANMIND_TARGET_API_ORIGIN!=='https://staging.fanmind.ch'||e.NEXT_PUBLIC_SUPABASE_URL!=='https://vshyhvgcmrlagvfnvomc.supabase.co'||e.FANMIND_TARGET_SUPABASE_PROJECT_REF!=='vshyhvgcmrlagvfnvomc'||e.FANMIND_PRODUCTION_SUPABASE_PROJECT_REF!=='drqkpdvtbbrrdwmtrodz')fail();
  if(!e.PGHOST||e.PGHOST!==e.FANMIND_TARGET_DB_HOST||!/^aws-[a-z0-9-]+\.pooler\.supabase\.com$/u.test(e.PGHOST)||e.PGPORT!=='5432'||e.PGDATABASE!=='postgres'||e.PGUSER!=='postgres.vshyhvgcmrlagvfnvomc'||e.PGSSLMODE!=='verify-full'||realpathSync(e.PGSSLROOTCERT??'')!==resolve('config/certificates/supabase-root-2021-ca.crt'))fail();
  if(!/^[a-f0-9]{64}$/u.test(e.REVIEWED_MARKER_SHA256??'')||e.PACKAGE_SHA256!==hash(readFileSync(CONTROL)))fail();
- if(e.CAPACITY_ACTION!=='verify'&&(e.FANMIND_ENABLE_NON_PRODUCTION_WRITES!=='true'||e.FANMIND_NON_PRODUCTION_WRITE_ACK!=='I_UNDERSTAND_NON_PRODUCTION_ONLY'))fail();
+ if(e.CAPACITY_ACTION!=='verify'&&(!runId(e.REVIEWED_RESTORE_RUN_ID)||e.FANMIND_ENABLE_NON_PRODUCTION_WRITES!=='true'||e.FANMIND_NON_PRODUCTION_WRITE_ACK!=='I_UNDERSTAND_NON_PRODUCTION_ONLY'))fail();
  if(e.CAPACITY_ACTION==='verify'&&(e.FANMIND_ENABLE_NON_PRODUCTION_WRITES!=='false'||e.FANMIND_NON_PRODUCTION_WRITE_ACK!==''))fail();
 }
 export function backupReceipt(e,now=Date.now()){
@@ -101,9 +106,10 @@ export async function runInstallation(e=process.env){
  const live=async()=>{const r=await fetch('https://staging.fanmind.ch/api/version',{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok)fail();const v=await r.json();if(v.application!=='fanmind'||v.runtimeEnvironment!=='staging'||v.releaseCommit!==e.EXPECTED_LIVE)fail();};
  await live();
  if(e.CAPACITY_ACTION!=='verify'){
-  const backup=backupReceipt(e);if(!/^[1-9][0-9]*$/u.test(e.INSTALL_SOURCE_PR??'')||!e.GITHUB_TOKEN)fail();
+  const backup=backupReceipt(e);
+  if(backup.restore_run_id!==e.REVIEWED_RESTORE_RUN_ID||! /^[1-9][0-9]*$/u.test(e.INSTALL_SOURCE_PR??'')||!e.GITHUB_TOKEN)fail();
   const api=async path=>{const r=await fetch('https://api.github.com/repos/FanMind/FanMind/'+path,{headers:{Authorization:'Bearer '+e.GITHUB_TOKEN,Accept:'application/vnd.github+json'},redirect:'error',signal:AbortSignal.timeout(10000)});if(!r.ok)fail();return r.json();};
-  const [branch,run,pr,checks,restore]=await Promise.all([api('branches/main'),api('actions/runs/'+e.GITHUB_RUN_ID),api('pulls/'+e.INSTALL_SOURCE_PR),api('commits/'+e.GITHUB_SHA+'/check-runs?per_page=100'),api('actions/runs/'+backup.restore_run_id)]);
+  const [branch,run,pr,checks,restore]=await Promise.all([api('branches/main'),api('actions/runs/'+e.GITHUB_RUN_ID),api('pulls/'+e.INSTALL_SOURCE_PR),api('commits/'+e.GITHUB_SHA+'/check-runs?per_page=100'),api('actions/runs/'+e.REVIEWED_RESTORE_RUN_ID)]);
   const prChecks=await api('commits/'+pr.head.sha+'/check-runs?per_page=100');
   if(!capacityInstallSourceReady(e,branch,run,pr,checks,prChecks)||!restoreRunMatchesReceipt(restore,backup))fail();
  }
