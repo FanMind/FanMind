@@ -192,12 +192,9 @@ test("every production start and smoke gate is bound to the production runtime",
   );
   assert.match(
     workflow,
-    /FANMIND_RELEASE_COMMIT="\$RELEASE_COMMIT"[\s\S]*?FANMIND_RUNTIME_ENVIRONMENT=production[\s\S]*?pm2 start npm --name fanmind --cwd "\$SOURCE_DIR" -- start/,
+    /export FANMIND_RELEASE_COMMIT="\$RELEASE_COMMIT"[\s\S]*?bash "\$DEPLOY_SCRIPT" "\$RELEASE_COMMIT"/u,
   );
-  assert.match(
-    workflow,
-    /FANMIND_EXPECTED_RELEASE_COMMIT="\$RELEASE_COMMIT"[\s\S]*?FANMIND_EXPECTED_RUNTIME_ENVIRONMENT=production[\s\S]*?npm run smoke:public/,
-  );
+  assert.doesNotMatch(workflow, /pm2 (?:start|reload|delete)\b/u);
 });
 
 test("plaintext environment stays shared and releases are retained safely", async () => {
@@ -443,16 +440,16 @@ test("active and previous symlink targets are protected from rebuild and retenti
 
 test("production workflow requires isolated deployment and refuses the legacy fallback", async () => {
   const workflow = await readFile(workflowPath, "utf8");
-  assert.match(workflow, /ISOLATED_DEPLOY_ENABLED="false"/);
-  assert.match(workflow, /FANMIND_ENABLE_ISOLATED_RELEASE_DEPLOY/);
-  assert.match(workflow, /if \[ "\$ISOLATED_DEPLOY_ENABLED" = "true" \]/);
-  assert.match(workflow, /deploy-isolated-release\.sh/);
+  const scriptStart = workflow.indexOf('DEPLOY_SCRIPT="$(mktemp');
+  assert.ok(scriptStart >= 0);
+  const gate = "grep -Eq '^[[:space:]]*FANMIND_ENABLE_ISOLATED_RELEASE_DEPLOY[[:space:]]*=[[:space:]]*true[[:space:]]*$' .env.production";
+  assert.ok(workflow.slice(0, scriptStart).trimEnd().endsWith(gate));
   assert.match(
-    workflow,
-    /In-place deployment is not permitted for this release/,
+    workflow.slice(scriptStart),
+    /git show "\$RELEASE_COMMIT:scripts\/operations\/deploy-isolated-release\.sh"[\s\S]*?bash "\$DEPLOY_SCRIPT" "\$RELEASE_COMMIT"/u,
   );
-  assert.match(workflow, /git reset --hard "\$RELEASE_COMMIT"/);
-  assert.match(workflow, /pm2 start npm --name fanmind --cwd "\$SOURCE_DIR" -- start/);
+  assert.match(workflow, /set -euo pipefail/u);
+  assert.doesNotMatch(workflow, /git reset --hard|pm2 (?:start|reload|delete)\b/u);
 });
 
 test("production deploy is pinned to the immutable triggering commit", async () => {
@@ -462,7 +459,10 @@ test("production deploy is pinned to the immutable triggering commit", async () 
     readFile("docs/operations/ISOLATED_RELEASE_DEPLOY.md", "utf8"),
   ]);
 
-  assert.match(workflow, /EXPECTED_RELEASE_COMMIT: \$\{\{ inputs\.reviewed_main_commit \}\}/u);
+  assert.match(workflow, /candidate: \$\{\{ steps\.approval\.outputs\.candidate \}\}/u);
+  assert.match(workflow, /node scripts\/operations\/production-release-preflight\.mjs\s+printf 'mode=%s\\ncandidate=%s/u);
+  assert.match(workflow, /EXPECTED_RELEASE_COMMIT: \$\{\{ needs\.validate\.outputs\.candidate \}\}/u);
+  assert.match(workflow, /\[\[ "\$GITHUB_REF" == refs\/heads\/main && "\$GITHUB_SHA" == "\$EXPECTED_RELEASE_COMMIT" \]\]/u);
   assert.match(workflow, /RELEASE_COMMIT="\$EXPECTED_RELEASE_COMMIT"/u);
   assert.match(
     workflow,
