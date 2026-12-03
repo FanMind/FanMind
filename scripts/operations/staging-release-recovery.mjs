@@ -134,12 +134,13 @@ export async function reconcileAutomaticStaging(env, options = {}) {
   const stat = regular(path);
   if ((stat.mode&0o777)!==0o600 || stat.uid!==process.getuid()) fail('receipt_unsafe');
   const receipt = JSON.parse(readRecoveryFile(path).toString('utf8'));
-  if (receipt.automatic === true && receipt.status === 'ready') pending.push({receipt,run});
+  if (receipt.status === 'ready') pending.push({receipt,run});
  }
  if (!pending.length) return 'NO_INTERRUPTED_RELEASE';
  if (pending.length !== 1 || env.GITHUB_EVENT_NAME !== 'workflow_run' || env.AUTOMATIC_STAGING_DEPLOY !== 'true') fail('interrupted_release');
  const [{receipt,run}] = pending;
  if (receipt.run !== run) fail('receipt_binding');
+ if (receipt.automatic !== true) fail('protected_restore_required');
  return recoverRelease('restore', {
   ...env,
   GITHUB_RUN_ID: run,

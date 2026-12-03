@@ -127,3 +127,15 @@ test('a later sealed run reconciles an interrupted Staging write before trusting
   assert.equal(await reconcileAutomaticStaging(later,h.options),'NO_INTERRUPTED_RELEASE');
  }finally{h.cleanup();}
 });
+
+test('an unfinished protected manual rollout cannot become an automatic rollback baseline', async () => {
+ const h=harness();try {
+  await h.prepare();
+  fs.writeFileSync(join(h.runtime,'src','page.js'),'partially copied protected rollout');
+  await assert.rejects(reconcileAutomaticStaging({
+   ...env,GITHUB_EVENT_NAME:'workflow_run',AUTOMATIC_STAGING_DEPLOY:'true',
+  },h.options), /protected_restore_required/);
+  assert.equal(await h.run('restore',{...env,GITHUB_RUN_ID:'54321',RECOVERY_RUN_ID:'12345'}),'PREVIOUS_RELEASE_RESTORED');
+  assert.equal(fs.readFileSync(join(h.runtime,'src','page.js'),'utf8'),'old-runtime');
+ }finally{h.cleanup();}
+});
