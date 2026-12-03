@@ -1,3 +1,5 @@
+export const STRIPE_OUTBOUND_API_VERSION = "2026-07-29.dahlia";
+
 function clean(value) {
   return typeof value === "string" ? value.trim() : "";
 }

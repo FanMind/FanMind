@@ -17,7 +17,7 @@ export function stripeCustomerPortalConfigured(env = process.env) {
     id(env.STRIPE_BILLING_PORTAL_CONFIGURATION, "bpc");
 }
 
-function validConfiguration(config, expectedId) {
+export function isRestrictedStripeInvoicePortalConfiguration(config, expectedId) {
   const features = config?.features;
   return config?.object === "billing_portal.configuration" && config.id === expectedId &&
     config.active === true && config.livemode === false && config.application === null &&
@@ -43,7 +43,7 @@ export async function createWorkspaceStripePortal(input, deps, env = process.env
       customer.livemode !== false || (customer.metadata?.workspace_id !== undefined &&
         customer.metadata.workspace_id !== input.workspaceId)) fail();
   const configuration = await deps.stripe.billingPortal.configurations.retrieve(configurationId);
-  if (!validConfiguration(configuration, configurationId) || !stripeCustomerPortalConfigured(env) ||
+  if (!isRestrictedStripeInvoicePortalConfiguration(configuration, configurationId) || !stripeCustomerPortalConfigured(env) ||
       env.STRIPE_BILLING_PORTAL_CONFIGURATION !== configurationId) fail();
   const session = await deps.stripe.billingPortal.sessions.create({
     configuration: configurationId, customer: customer.id, return_url: returnUrl,

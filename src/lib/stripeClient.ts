@@ -1,7 +1,8 @@
 import Stripe from "stripe";
+import { STRIPE_OUTBOUND_API_VERSION } from "@/lib/stripeKeyPolicy.mjs";
 export { createStripeIntegrationIdentifier } from "@/lib/stripeIntegrationIdentifierPolicy.mjs";
+export { STRIPE_OUTBOUND_API_VERSION };
 
-export const STRIPE_OUTBOUND_API_VERSION = "2026-07-29.dahlia" as const;
 export const STRIPE_SDK_VERSION = "22.4.0" as const;
 
 let cachedClient: Stripe | null = null;

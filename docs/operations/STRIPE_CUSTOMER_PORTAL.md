@@ -80,6 +80,29 @@ verfügbar. Es wird weder auf Live ausgewichen noch ein neues Konto angelegt.
 Die benötigte bpc-ID wird erst nach tatsächlicher Prüfung in der bestehenden
 Staging-Umgebung gebunden. Vorher bleibt die neue Funktion geschlossen.
 
+### Geschützte Bindung der vorhandenen Konfiguration
+
+Nach dem verifizierten Einmal-Backup des vorherigen Staging-Releases und der
+Bereitstellung des aktuellen geprüften Main-Commits verwendet der Owner den
+bestehenden Workflow `FanMind Staging Support and Media Runtime`. Aktion
+`bind-stripe-invoice-portal`, Bestätigung
+`staging-support-media-bind-stripe-invoice-portal` und
+`portal_configuration_id=bpc_1UibTlPSYMcFG13mYQaD1LCv`. Der
+`reviewed_commit` muss dem tatsächlich bereitgestellten aktuellen Main entsprechen.
+
+Der geschützte Staging-Runner prüft den privaten Backup-Beleg, den geladenen
+Testschlüssel, das Sandbox-Konto und die exakt eingebundene Konfiguration.
+Stripe erhält ausschließlich die zwei lesenden Account- und
+Konfigurationsabfragen über die gepinnte API-Version. Eine identische bereits
+geladene Bindung gilt als bestätigt und benötigt keinen Neustart. Duplikate,
+abweichende Werte und Overrides sperren die Änderung. Der Lauf ändert genau
+einen Wert in der privaten Staging-Konfiguration, verifiziert Dienst und
+Release nach dem Neustart und erhält die bestehende Billing-Freeze-Einstellung.
+Bei Fehler wird die eigene Änderung anhand der unveränderten Dateien und
+Overrides zurückgenommen und der frühere Laufzeitstand erneut geprüft.
+Der separate synthetische Hosted-Test bleibt nach jeder erfolgreichen Bindung
+offen.
+
 Die bisher offenen Steuer-, kontrollierten Capacity-Schema-, monatlichen
 Checkout-/Entitlement-/Vertrags- und vollständigen Lifecycle-Abnahmen bleiben
 offen. Das Portal allein macht keines der neuen Monatspakete verkaufsfähig.
