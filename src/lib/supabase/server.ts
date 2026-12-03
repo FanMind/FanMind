@@ -2168,25 +2168,33 @@ async function updateMetaMessengerSyncStatus(
 
 export async function disconnectFacebookSocialConnection(
   workspaceId: string,
-): Promise<SocialConnectionResult> {
+): Promise<boolean> {
   return disconnectMetaSocialConnection(workspaceId, "facebook");
 }
 
 export async function disconnectInstagramSocialConnection(
   workspaceId: string,
-): Promise<SocialConnectionResult> {
+): Promise<boolean> {
   return disconnectMetaSocialConnection(workspaceId, "instagram");
 }
 
 async function disconnectMetaSocialConnection(
   workspaceId: string,
   platform: "facebook" | "instagram",
-): Promise<SocialConnectionResult> {
+): Promise<boolean> {
   const accessToken = getServiceAccessToken();
-  if (!accessToken)
-    return socialConnectionError("Serverberechtigungen für das Trennen fehlen.");
+  if (!accessToken) return false;
 
-  const result = await postgrestUpdate<SocialConnectionRow>(
+  const scope: [string, SupabaseFilterValue][] = [
+    ["workspace_id", workspaceId],
+    ["platform", platform],
+  ];
+  const readbackColumns = [
+    "workspace_id", "platform", "status", "page_access_token_encrypted",
+    "token_last_four", "webhook_subscribed", "analytics_enabled",
+  ] as const;
+  type DisconnectReadback = Pick<SocialConnectionRow, (typeof readbackColumns)[number]>;
+  const updated = await postgrestUpdate<DisconnectReadback[]>(
     "social_connections",
     {
       status: "disconnected",
@@ -2197,19 +2205,36 @@ async function disconnectMetaSocialConnection(
       analytics_enabled: false,
     },
     accessToken,
-    [
-      ["workspace_id", workspaceId],
-      ["platform", platform],
-      ["status", "connected"],
-    ],
-    { select: SOCIAL_CONNECTION_SECRET_COLUMNS, single: true },
+    [...scope, ["status", "connected"]],
+    { select: readbackColumns.join(",") },
   );
 
-  if (result.error)
-    return socialConnectionError(
-      `${platform === "facebook" ? "Facebook" : "Instagram"}-Verbindung konnte nicht getrennt werden: ${result.error.message}`,
-    );
-  return { connection: result.data, error: null };
+  if (
+    !updated.error &&
+    (!Array.isArray(updated.data) || !updated.data.every((row) =>
+      row?.workspace_id === workspaceId &&
+      row.platform === platform &&
+      row.status === "disconnected" &&
+      row.page_access_token_encrypted === null &&
+      row.token_last_four === null &&
+      row.webhook_subscribed === false &&
+      row.analytics_enabled === false
+    ))
+  ) return false;
+
+  // An empty update or a lost response is safe only when the scoped database
+  // read finds no active connection or disconnected row with access left over.
+  const remaining = await postgrestSelect<{ id: string }[]>(
+    "social_connections",
+    accessToken,
+    "id",
+    scope,
+    1,
+    false,
+    undefined,
+    "(status.eq.connected,and(status.eq.disconnected,or(page_access_token_encrypted.not.is.null,token_last_four.not.is.null,webhook_subscribed.neq.false,analytics_enabled.neq.false)))",
+  );
+  return !remaining.error && Array.isArray(remaining.data) && remaining.data.length === 0;
 }
 
 export async function getWorkspaceProcessingEntitlement(
@@ -7870,6 +7895,7 @@ async function postgrestSelect<T>(
   limitCount?: number,
   single?: boolean,
   order?: string,
+  matchAny?: string,
 ): Promise<PostgrestResult<T>> {
   try {
     const url = new URL(getSupabaseRestUrl(table));
@@ -7888,6 +7914,10 @@ async function postgrestSelect<T>(
 
     if (order) {
       url.searchParams.set("order", order);
+    }
+
+    if (matchAny) {
+      url.searchParams.set("or", matchAny);
     }
 
     const response = await fetch(url.toString(), {

@@ -27,7 +27,10 @@ export async function POST(request: NextRequest) {
   if (areDemoConnectionsDisabled(data.user, workspaceResult.workspace))
     redirect("/channels?instagram_error=demo_disabled");
 
-  await disconnectInstagramSocialConnection(workspaceResult.workspace.id);
+  const disconnected = await disconnectInstagramSocialConnection(workspaceResult.workspace.id);
   revalidatePath("/channels");
+  if (!disconnected) {
+    redirect("/channels?instagram_error=disconnect_unconfirmed");
+  }
   redirect("/channels?disconnected=instagram");
 }

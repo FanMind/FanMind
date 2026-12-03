@@ -8,6 +8,8 @@ import * as security from '../src/lib/webhookSecurityPolicy.mjs';
 import * as dataPolicy from '../src/lib/metaDataHandlingPolicy.mjs';
 import { facebookCommentTarget } from '../src/lib/facebookCommentTarget.mjs';
 import * as instagramLinks from '../src/lib/instagramCommentTarget.mjs';
+import { isTrustedFanMindMutationRequest } from '../src/lib/httpMutationPolicy.mjs';
+import { canManageMetaConnections } from '../src/lib/metaIntegrationPolicy.mjs';
 
 const PAGE='1208778912321696', FAN='123456789', WORKSPACE='synthetic-workspace', CONTACT='synthetic-contact';
 const compile = source => ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
@@ -46,6 +48,124 @@ function declarationHarness(names,extra={}) {
     normalizeUrl:v=>v??null,normalizeMessageType:v=>v,conversationError:message=>({conversation:null,error:new Error(message)}),
     socialConnectionError:message=>({connection:null,error:new Error(message)}),withOptionalSchemaHint:v=>v,
     extractFacebookPageId:v=>{try {const u=new URL(v);return u.searchParams.get('asset_id')??u.searchParams.get('mailbox_id');}catch{return null;}},...extra});return exports;
+}
+
+for (const [platform, disconnect] of [
+  ['facebook', 'disconnectFacebookSocialConnection'],
+  ['instagram', 'disconnectInstagramSocialConnection'],
+]) {
+  test(`${platform} disconnect confirms all scoped rows and safely reconciles a retry`, async () => {
+    const active = {
+      workspace_id: WORKSPACE, platform, status: 'connected', webhook_subscribed: true,
+      analytics_enabled: true, page_access_token_encrypted: 'synthetic-token', token_last_four: '1234',
+    };
+    const cutoff = {
+      status: 'disconnected', webhook_subscribed: false, analytics_enabled: false,
+      page_access_token_encrypted: null, token_last_four: null,
+    };
+    const rows = [
+      { ...active, id: 'one' },
+      { ...active, id: 'two' },
+      { ...active, id: 'foreign-workspace', workspace_id: 'foreign-workspace' },
+      { ...active, id: 'foreign-platform', platform: 'foreign-platform' },
+      { ...active, id: 'expired', status: 'expired' },
+    ];
+    const calls = [];
+    let updateMode = 'failed';
+    let readMode = 'normal';
+    let role = 'owner';
+    const storage = declarationHarness([disconnect, 'disconnectMetaSocialConnection', 'postgrestUpdate', 'postgrestSelect'], {
+      getSupabaseRestUrl: table => `https://database.invalid/rest/v1/${table}`,
+      getSupabaseHeaders: token => { assert.equal(token, 'synthetic-service'); return {}; },
+      parseSupabaseServerError: async () => Error('private database details'),
+      fetch: async (target, options) => {
+        const url = new URL(target);
+        const patch = options.method === 'PATCH';
+        calls.push(patch ? 'PATCH' : 'GET');
+        assert.equal(url.pathname, '/rest/v1/social_connections');
+        assert.equal(url.searchParams.get('workspace_id'), `eq.${WORKSPACE}`);
+        assert.equal(url.searchParams.get('platform'), `eq.${platform}`);
+        assert.equal(options.cache, 'no-store');
+        const scoped = rows.filter(row => row.workspace_id === WORKSPACE && row.platform === platform);
+        if (patch) {
+          assert.equal(url.searchParams.get('status'), 'eq.connected');
+          assert.equal(options.headers.Prefer, 'return=representation');
+          assert.equal(url.searchParams.get('select'),
+            'workspace_id,platform,status,page_access_token_encrypted,token_last_four,webhook_subscribed,analytics_enabled');
+          const { disconnected_at, ...values } = JSON.parse(options.body);
+          assert.ok(!Number.isNaN(Date.parse(disconnected_at)));
+          assert.deepEqual(values, cutoff);
+          if (updateMode === 'failed') return Response.json({}, { status: 500 });
+          const affected = scoped.filter(row => row.status === 'connected');
+          for (const row of affected) Object.assign(row, values);
+          if (updateMode === 'response_lost') throw Error('private transport details');
+          if (updateMode === 'contradictory' && affected.length > 1) {
+            return Response.json([affected[0], { ...affected[1], analytics_enabled: true }]);
+          }
+          return Response.json(affected);
+        }
+        assert.equal(url.searchParams.get('select'), 'id');
+        assert.equal(url.searchParams.get('limit'), '1');
+        assert.equal(url.searchParams.get('or'),
+          '(status.eq.connected,and(status.eq.disconnected,or(page_access_token_encrypted.not.is.null,token_last_four.not.is.null,webhook_subscribed.neq.false,analytics_enabled.neq.false)))');
+        if (readMode === 'failed') return Response.json({}, { status: 500 });
+        if (readMode === 'malformed') return Response.json({});
+        const unsafe = scoped.find(row => row.status === 'connected' ||
+          (row.status === 'disconnected' && Object.entries(cutoff).some(([field, value]) => row[field] !== value)));
+        return Response.json(unsafe ? [{ id: unsafe.id }] : []);
+      },
+    });
+    const api = load(`src/app/api/integrations/${platform}/disconnect/route.ts`, {
+      'next/cache': { revalidatePath: path => calls.push(path) },
+      'next/navigation': { redirect: path => { throw Error(path); } },
+      'next/server': { NextResponse: Response },
+      '@/lib/demoMode': { areDemoConnectionsDisabled: () => false },
+      '@/lib/httpMutationPolicy.mjs': { isTrustedFanMindMutationRequest },
+      '@/lib/metaIntegrationPolicy.mjs': { canManageMetaConnections },
+      '@/lib/supabase/server': {
+        ...storage,
+        getSupabaseServerUser: async () => ({ data: { user: { id: 'synthetic-user' } } }),
+        getUserWorkspaceDashboard: async () => ({ workspace: { id: WORKSPACE, role } }),
+      },
+    });
+    const post = (origin = 'https://fanmind.invalid') =>
+      api.POST(new Request(`https://fanmind.invalid/api/integrations/${platform}/disconnect`, {
+        method: 'POST', headers: { origin },
+      }));
+    const unconfirmed = { message: `/channels?${platform}_error=disconnect_unconfirmed` };
+    const disconnected = { message: `/channels?disconnected=${platform}` };
+
+    assert.equal((await post('https://foreign.invalid')).status, 403);
+    role = 'member';
+    await assert.rejects(post(), { message: `/channels?${platform}_error=role` });
+    assert.deepEqual(calls, []);
+    role = 'owner';
+
+    await assert.rejects(post(), unconfirmed);
+    assert.deepEqual(calls.splice(0), ['PATCH', 'GET', '/channels']);
+    updateMode = 'contradictory';
+    await assert.rejects(post(), unconfirmed);
+    assert.deepEqual(calls.splice(0), ['PATCH', '/channels']);
+
+    for (const row of rows.slice(0, 2)) Object.assign(row, active);
+    updateMode = 'response_lost';
+    await assert.rejects(post(), disconnected);
+    assert.deepEqual(calls.splice(0), ['PATCH', 'GET', '/channels']);
+    for (const row of rows.slice(0, 2)) {
+      for (const [field, value] of Object.entries(cutoff)) assert.equal(row[field], value);
+    }
+    assert.deepEqual(rows.slice(2).map(row => row.status), ['connected', 'connected', 'expired']);
+
+    updateMode = 'normal';
+    await assert.rejects(post(), disconnected);
+    assert.deepEqual(calls.splice(0), ['PATCH', 'GET', '/channels']);
+    rows[1].page_access_token_encrypted = 'uncleared';
+    await assert.rejects(post(), unconfirmed);
+    rows[1].page_access_token_encrypted = null;
+    for (readMode of ['failed', 'malformed']) {
+      await assert.rejects(post(), unconfirmed);
+    }
+  });
 }
 
 test('real parser/processor keeps two posts and private messages in distinct source threads and provider chronology',async()=>{

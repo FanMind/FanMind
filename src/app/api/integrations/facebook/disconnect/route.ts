@@ -27,7 +27,10 @@ export async function POST(request: NextRequest) {
   if (areDemoConnectionsDisabled(data.user, workspaceResult.workspace))
     redirect("/channels?facebook_error=demo_disabled");
 
-  await disconnectFacebookSocialConnection(workspaceResult.workspace.id);
+  const disconnected = await disconnectFacebookSocialConnection(workspaceResult.workspace.id);
   revalidatePath("/channels");
+  if (!disconnected) {
+    redirect("/channels?facebook_error=disconnect_unconfirmed");
+  }
   redirect("/channels?disconnected=facebook");
 }
