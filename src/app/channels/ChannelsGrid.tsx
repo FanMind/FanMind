@@ -882,7 +882,9 @@ export function ChannelsGrid({
                       <ChannelConnectionSteps name="Facebook" />
                       {facebookError ? (
                         <p className={styles.modalNotice} role="alert">
-                          {facebookError === "page_selection_required"
+                          {facebookError === "disconnect_unconfirmed"
+                            ? "FanMind konnte die Trennung von Facebook nicht bestätigen. Prüfe den angezeigten Verbindungsstatus."
+                            : facebookError === "page_selection_required"
                             ? "Dieses Meta-Konto verwaltet mehrere Seiten. FanMind hat bewusst keine Seite automatisch gewählt. Die ausdrückliche Seitenauswahl wird vor dieser Verbindung benötigt."
                             : facebookError === "workspace_inactive"
                               ? "Die Freigabe deines Workspaces konnte nicht bestätigt werden. Bitte lass deinen Zugang im FanMind-Adminbereich prüfen und versuche die Verbindung danach erneut."
@@ -1014,7 +1016,9 @@ export function ChannelsGrid({
                       <ChannelConnectionSteps name="Instagram" />
                       {instagramError ? (
                         <p className={styles.modalNotice} role="alert">
-                          {instagramError === "workspace_inactive"
+                          {instagramError === "disconnect_unconfirmed"
+                            ? "FanMind konnte die Trennung von Instagram nicht bestätigen. Prüfe den angezeigten Verbindungsstatus."
+                            : instagramError === "workspace_inactive"
                             ? "Die Freigabe deines Workspaces konnte nicht bestätigt werden. Bitte lass deinen Zugang im FanMind-Adminbereich prüfen und versuche die Verbindung danach erneut."
                             : "Die Instagram-Verbindung wurde nicht abgeschlossen. Es wurden keine fremden Kontodaten oder Meta-Rohinhalte gespeichert."}
                         </p>

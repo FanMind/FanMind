@@ -27,7 +27,19 @@ export async function POST(request: NextRequest) {
   if (areDemoConnectionsDisabled(data.user, workspaceResult.workspace))
     redirect("/channels?instagram_error=demo_disabled");
 
-  await disconnectInstagramSocialConnection(workspaceResult.workspace.id);
+  const workspaceId = workspaceResult.workspace.id;
+  const { connection, error } = await disconnectInstagramSocialConnection(workspaceId);
   revalidatePath("/channels");
+  if (
+    error ||
+    connection?.workspace_id !== workspaceId ||
+    connection.platform !== "instagram" ||
+    connection.status !== "disconnected" ||
+    connection.webhook_subscribed !== false ||
+    connection.page_access_token_encrypted !== null ||
+    connection.token_last_four !== null
+  ) {
+    redirect("/channels?instagram_error=disconnect_unconfirmed");
+  }
   redirect("/channels?disconnected=instagram");
 }

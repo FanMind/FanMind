@@ -27,7 +27,19 @@ export async function POST(request: NextRequest) {
   if (areDemoConnectionsDisabled(data.user, workspaceResult.workspace))
     redirect("/channels?facebook_error=demo_disabled");
 
-  await disconnectFacebookSocialConnection(workspaceResult.workspace.id);
+  const workspaceId = workspaceResult.workspace.id;
+  const { connection, error } = await disconnectFacebookSocialConnection(workspaceId);
   revalidatePath("/channels");
+  if (
+    error ||
+    connection?.workspace_id !== workspaceId ||
+    connection.platform !== "facebook" ||
+    connection.status !== "disconnected" ||
+    connection.webhook_subscribed !== false ||
+    connection.page_access_token_encrypted !== null ||
+    connection.token_last_four !== null
+  ) {
+    redirect("/channels?facebook_error=disconnect_unconfirmed");
+  }
   redirect("/channels?disconnected=facebook");
 }
