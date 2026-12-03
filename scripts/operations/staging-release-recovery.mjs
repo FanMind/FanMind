@@ -74,7 +74,11 @@ export async function recoverRelease(action,env,options={}){
  const secretPath=options.secretPath??'/etc/fanmind-staging/runtime-secrets.env';
  const unitPath=options.unitPath??'/etc/systemd/system/fanmind-staging.service';
  const reviewedUnit=options.reviewedUnit??resolve('ops/systemd/fanmind-staging.service');
- function config(){if(readRecoveryFile(unitPath).compare(readRecoveryFile(reviewedUnit)))fail('service_unit_changed');return {environment:digest(readRecoveryFile(join(source,'.env.production'))),secrets:digest(readRecoveryFile(secretPath)),unit:digest(readRecoveryFile(unitPath))};}
+ function config(){
+  const unit=readRecoveryFile(unitPath);
+  if(action!=='restore'&&unit.compare(readRecoveryFile(reviewedUnit)))fail('service_unit_changed');
+  return {environment:digest(readRecoveryFile(join(source,'.env.production'))),secrets:digest(readRecoveryFile(secretPath)),unit:digest(unit)};
+ }
  function release(){return readRecoveryFile(join(source,'.release.env')).toString('utf8');}
  function save(r){const temp=receiptPath+'.'+randomBytes(8).toString('hex');try{fs.writeFileSync(temp,JSON.stringify(r),{mode:0o600,flag:'wx'});const fd=fs.openSync(temp,'r');try{fs.fsyncSync(fd);}finally{fs.closeSync(fd);}fs.renameSync(temp,receiptPath);const dir=fs.openSync(backup,'r');try{fs.fsyncSync(dir);}finally{fs.closeSync(dir);}}finally{if(fs.existsSync(temp))fs.unlinkSync(temp);}}
  if(action==='prepare'){
@@ -89,6 +93,7 @@ export async function recoverRelease(action,env,options={}){
   if(initial.hash!==copied.hash||initial.hash!==after.hash||release()!==before||JSON.stringify(config())!==JSON.stringify(flags))fail('snapshot_changed');
   await check(env.EXPECTED_CURRENT_RELEASE);
   save({version:1,run,source:env.GITHUB_SHA,previous:env.EXPECTED_CURRENT_RELEASE,status:'ready',automatic:env.GITHUB_EVENT_NAME==='workflow_run',operator:env.STAGING_OPERATOR_SESSION_ENABLED,fingerprint:copied.hash,sourceMode,flags,stableRelease:stableStagingRelease(before)});
+  if(env.GITHUB_EVENT_NAME==='workflow_run')invoke('sync',['-f',store]);
   return 'SNAPSHOT_READY';
  }
  if(!fs.existsSync(receiptPath)){

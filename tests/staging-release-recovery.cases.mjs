@@ -117,6 +117,10 @@ test('a later sealed run reconciles an interrupted Staging write before trusting
   await h.run('prepare',automated);
   fs.writeFileSync(join(h.runtime,'src','page.js'),'partially copied new source');
   await assert.rejects(reconcileAutomaticStaging(env,h.options), /interrupted_release/);
+  assert.ok(h.commands.some(([command,args])=>command==='sync'&&args[0]==='-f'));
+  // The pending receipt binds the previous installed unit even if the new
+  // protected candidate contains different unit bytes.
+  fs.writeFileSync(h.options.reviewedUnit,'successor candidate unit');
   const later={...automated,GITHUB_RUN_ID:'67890',GITHUB_SHA:'c'.repeat(40)};
   assert.equal(await reconcileAutomaticStaging(later,h.options),'PREVIOUS_RELEASE_RESTORED');
   assert.equal(fs.readFileSync(join(h.runtime,'src','page.js'),'utf8'),'old-runtime');

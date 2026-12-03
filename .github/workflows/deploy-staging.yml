@@ -323,9 +323,11 @@ jobs:
             node "$GITHUB_WORKSPACE/scripts/operations/staging-auto-release.mjs" --current "$EXPECTED_RELEASE_COMMIT"
           fi
           if [ "$AUTOMATIC_STAGING_DEPLOY" = true ]; then
+            RUNTIME_MODE="$(stat -c '%a' "$SOURCE_DIR")"
             rsync --archive --delete --exclude '.git/' --exclude '.env.production' --exclude '.release.env' \
               --exclude '.creator-runtime-recovery.env' --exclude '.next/cache/' \
               "$BUILD_DIR/" "$SOURCE_DIR/"
+            chmod "$RUNTIME_MODE" "$SOURCE_DIR"
             rm -rf -- "$BUILD_DIR"
             trap - EXIT
           else
