@@ -27,6 +27,26 @@ Actions are separate:
 
 Writes require the private600-mode owner-owned file supplied by protected FANMIND_STAGING_CAPACITY_BACKUP_RECEIPT, bound to its owner-reviewed SHA256. It contains exactly version, project, database_sha256, roles_sha256, verified_at, restore_run_id, restore_verified_at. Backup proof <=24h, restore proof <=30d; corresponding actual successful FanMind Isolated Database Restore Drill GitHub run is also checked. The source code creates no backup evidence or new secret. These external prerequisites remain to be provided/verified; the prior Web snapshot is not a DB backup.
 
+After the isolated Restore and the one-shot Staging backup have succeeded, use
+the existing installer in receipt preparation mode on the protected operator
+machine. Supply the original owner-only `backup-receipt.json` from the host, a
+new absolute output path, and the actual GitHub backup and Restore run IDs.
+
+```bash
+node scripts/operations/ai-capacity-staging-install.mjs --prepare-backup-receipt \
+  "$PRIVATE_HOST_BACKUP_RECEIPT" "$PRIVATE_CAPACITY_RECEIPT" \
+  "$STAGING_BACKUP_RUN_ID" "$ISOLATED_RESTORE_RUN_ID"
+```
+
+The command confirms both GitHub runs, their order, and the backup's exact
+approved release, source commit, and freshness. It carries the already verified
+database and roles checksums from the private host receipt into the existing
+seven-field proof, writes it once with private permissions, and emits only the
+SHA-256 for protected review. The same still-fresh file can bind base apply,
+rollback-only acceptance, and the Sandbox schema apply. The private file and
+both source run links remain the evidence; each protected action still
+rechecks the receipt, successful Restore, and its own admission.
+
 Failure before COMMIT rolls back. Unknown commit outcome means fresh read-only classification, never blind reapply. After COMMIT preserve additive schema, history, ledger and holds; forward repair only, no DROP/shared DB restore. No schema installation by Web deploy.
 
 ## Separately approved synthetic acceptance

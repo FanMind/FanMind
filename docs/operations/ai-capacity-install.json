@@ -10,7 +10,7 @@
     "scripts/operations/ai-capacity-staging-preflight.sql": "fce31e80a350a976e61c455814337a7a4096ee8bab3a95f02576019c53100fbe",
     "docs/operations/ai-capacity-installed-reference.json": "24a2ea1304c34157de50afe12ba92c451f2590e7dbcdc17b35ef1fd4c2620ac9",
     "scripts/operations/ai-capacity-install-contract.mjs": "5c6d43ac504e9c91071ffcb702272d11cd92d3384375348e5646e3224ad34818",
-    "scripts/operations/ai-capacity-staging-install.mjs": "418c3ed12adb8f1a1d4f49cc96ac93f97358f1b0ec010721fe68b2ba200984c1",
+    "scripts/operations/ai-capacity-staging-install.mjs": "4b285cbcbb69ed00011e96b50886a2f209035f635922e166e4ee726680ae2649",
     "scripts/operations/ai-capacity-synthetic-acceptance.mjs": "b42a4c46fb4066bc8a2b528f624887bdb0965b617bbc2b02be79d442e25d77dd",
     "src/lib/aiCapacityEntitlementWriter.mjs": "dc94196d912dd703d984968d0c248f7ffb77e0a92353bf810269b3c9fe72cc78",
     "src/lib/supportCapacityConfiguration.mjs": "8535f981ba34148d17eebc9e2f3742f12e94e56b0414d08eaa6f76ce5a8b4495",

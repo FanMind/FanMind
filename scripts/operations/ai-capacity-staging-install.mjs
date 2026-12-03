@@ -1,4 +1,4 @@
-import {readFileSync,rmSync,realpathSync,statSync} from 'node:fs';
+import {closeSync,constants,fchmodSync,fstatSync,fsyncSync,openSync,readFileSync,rmSync,realpathSync,writeFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -7,6 +7,79 @@ import {capacityInstallSourceReady} from './ai-capacity-install-source.mjs';
 import {syntheticAcceptanceSql} from './ai-capacity-synthetic-acceptance.mjs';
 import {sourcePackage,hash,catalogueSql,markerSql,installSql,baselinePredicate,observationSql,REFERENCE,CONTROL} from './ai-capacity-install-contract.mjs';
 const fail=()=>{throw Error('capacity_install_blocked');};
+const stagingProject='vshyhvgcmrlagvfnvomc';
+const authorizedBackupRelease='c3746dc9554e428e2229319258b1858266d6b982';
+const digest=/^[a-f0-9]{64}$/u;
+const commit=/^[a-f0-9]{40}$/u;
+const dayMs=86_400_000;
+const runId=value=>typeof value==='string'&&/^[1-9][0-9]{0,15}$/u.test(value)&&Number.isSafeInteger(Number(value));
+const fresh=(value,now,maxAge)=>typeof value==='string'&&Number.isFinite(Date.parse(value))&&Date.parse(value)<=now&&Date.parse(value)>=now-maxAge;
+
+function readPrivateReceipt(path) {
+ if(!path||realpathSync(path)!==path)fail();
+ const fd=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
+ try{
+  const before=fstatSync(fd,{bigint:true});
+  if(!before.isFile()||before.uid!==BigInt(process.getuid())||(before.mode&0o777n)!==0o600n||before.size<1n||before.size>16384n)fail();
+  const raw=readFileSync(fd);
+  const after=fstatSync(fd,{bigint:true});
+  if(BigInt(raw.length)!==before.size||after.size!==before.size||after.mtimeNs!==before.mtimeNs||after.ctimeNs!==before.ctimeNs)fail();
+  return raw;
+ }finally{closeSync(fd);}
+}
+
+function successfulRun(run,id,path) {
+ return runId(id)&&run?.id===Number(id)&&run.repository?.full_name==='FanMind/FanMind'&&run.path===path&&
+  run.status==='completed'&&run.conclusion==='success'&&Number.isFinite(Date.parse(run.updated_at));
+}
+
+export function restoreRunMatchesReceipt(restore,receipt) {
+ return successfulRun(restore,receipt.restore_run_id,'.github/workflows/restore-drill-database.yml')&&
+  Date.parse(restore.updated_at)>=Date.parse(receipt.restore_verified_at)-60_000;
+}
+
+export function buildCapacityBackupReceipt(raw,{backupId,restoreId,backup,backupJobs,restore,now=Date.now()}) {
+ const job=backupJobs?.jobs?.[0];
+ if(!raw||Object.keys(raw).sort().join(',')!=='controller_commit,database_sha256,github_run_id,project,release_commit,roles_sha256,verified_at,version'||
+  raw.version!==1||raw.project!==stagingProject||raw.release_commit!==authorizedBackupRelease||raw.github_run_id!==backupId||
+  !commit.test(raw.controller_commit??'')||!digest.test(raw.database_sha256??'')||!digest.test(raw.roles_sha256??'')||!fresh(raw.verified_at,now,dayMs)||
+  !successfulRun(backup,backupId,'.github/workflows/staging-private-database-backup.yml')||backup.head_sha!==raw.controller_commit||
+  backup.event!=='workflow_dispatch'||backup.head_branch!=='main'||backup.run_attempt!==1||backup.actor?.id!==270165082||
+  backupJobs?.total_count!==1||!Array.isArray(backupJobs.jobs)||backupJobs.jobs.length!==1||job?.name!=='backup'||job.head_sha!==raw.controller_commit||
+  job.run_id!==Number(backupId)||job.status!=='completed'||job.conclusion!=='success'||
+  !Array.isArray(job.steps)||!job.steps.some(step=>step?.name==='Save and verify the private Staging database and role archives'&&step.conclusion==='success')||
+  !Number.isFinite(Date.parse(backup.run_started_at))||Date.parse(raw.verified_at)<Date.parse(backup.run_started_at)||
+  Date.parse(raw.verified_at)>Date.parse(backup.updated_at)||
+  !successfulRun(restore,restoreId,'.github/workflows/restore-drill-database.yml')||restore.event!=='workflow_dispatch'||restore.head_branch!=='main'||
+  !fresh(restore.updated_at,now,30*dayMs)||Date.parse(restore.updated_at)>Date.parse(backup.run_started_at))fail();
+ return {version:1,project:stagingProject,database_sha256:raw.database_sha256,roles_sha256:raw.roles_sha256,
+  verified_at:raw.verified_at,restore_run_id:restoreId,restore_verified_at:restore.updated_at};
+}
+
+async function prepareBackupReceipt(args,e) {
+ const [input,output,backupId,restoreId]=args;
+ if(args.length!==4||output!==resolve(output??'')||!runId(backupId)||!runId(restoreId))fail();
+ const raw=JSON.parse(readPrivateReceipt(input));
+ if(raw?.github_run_id!==backupId)fail();
+ const get=async path=>{
+  const headers={Accept:'application/vnd.github+json'};
+  if(e.GITHUB_TOKEN)headers.Authorization=`Bearer ${e.GITHUB_TOKEN}`;
+  const response=await fetch(`https://api.github.com/repos/FanMind/FanMind/actions/runs/${path}`,{
+   headers,redirect:'error',signal:AbortSignal.timeout(10000),
+  });
+  if(!response.ok)fail();
+  return response.json();
+ };
+ const [backup,backupJobs,restore]=await Promise.all([get(backupId),get(`${backupId}/attempts/1/jobs`),get(restoreId)]);
+ const receipt=JSON.stringify(buildCapacityBackupReceipt(raw,{backupId,restoreId,backup,backupJobs,restore}))+'\n';
+ const file=openSync(output,'wx',0o600);
+ try{
+  fchmodSync(file,0o600);
+  writeFileSync(file,receipt);
+  fsyncSync(file);
+ }finally{closeSync(file);}
+ console.log(`CAPACITY_BACKUP_RECEIPT_SHA256=${hash(receipt)}`);
+}
 export function installationRequest(e){
  if(e.GITHUB_REPOSITORY!=='FanMind/FanMind'||e.GITHUB_EVENT_NAME!=='workflow_dispatch'||e.GITHUB_ACTOR_ID!=='270165082'||e.GITHUB_REF!=='refs/heads/main'||! /^[a-f0-9]{40}$/u.test(e.GITHUB_SHA??'')||e.REVIEWED_COMMIT!==e.GITHUB_SHA||! /^[a-f0-9]{40}$/u.test(e.EXPECTED_LIVE??'')||!['verify','apply','acceptance'].includes(e.CAPACITY_ACTION)||e.CONFIRMATION!==`capacity-staging-${e.CAPACITY_ACTION}`)fail();
  if(e.FANMIND_RUNTIME_ENVIRONMENT!=='staging'||e.FANMIND_TARGET_API_ORIGIN!=='https://staging.fanmind.ch'||e.NEXT_PUBLIC_SUPABASE_URL!=='https://vshyhvgcmrlagvfnvomc.supabase.co'||e.FANMIND_TARGET_SUPABASE_PROJECT_REF!=='vshyhvgcmrlagvfnvomc'||e.FANMIND_PRODUCTION_SUPABASE_PROJECT_REF!=='drqkpdvtbbrrdwmtrodz')fail();
@@ -16,9 +89,8 @@ export function installationRequest(e){
  if(e.CAPACITY_ACTION==='verify'&&(e.FANMIND_ENABLE_NON_PRODUCTION_WRITES!=='false'||e.FANMIND_NON_PRODUCTION_WRITE_ACK!==''))fail();
 }
 export function backupReceipt(e,now=Date.now()){
- const p=e.CAPACITY_BACKUP_RECEIPT;if(!p||realpathSync(p)!==p||!statSync(p).isFile()||(statSync(p).mode&0o777)!==0o600||statSync(p).uid!==process.getuid()||statSync(p).size>16384)fail();
- const raw=readFileSync(p);if(hash(raw)!==e.BACKUP_RECEIPT_SHA256)fail();const r=JSON.parse(raw);
- if(Object.keys(r).sort().join(',')!=='database_sha256,project,restore_run_id,restore_verified_at,roles_sha256,verified_at,version'||r.version!==1||r.project!=='vshyhvgcmrlagvfnvomc'||! /^[a-f0-9]{64}$/u.test(r.database_sha256)||! /^[a-f0-9]{64}$/u.test(r.roles_sha256)||! /^[0-9]+$/u.test(r.restore_run_id)||!Number.isFinite(Date.parse(r.verified_at))||Date.parse(r.verified_at)>now||Date.parse(r.verified_at)<now-86400000||!Number.isFinite(Date.parse(r.restore_verified_at))||Date.parse(r.restore_verified_at)>now||Date.parse(r.restore_verified_at)<now-30*86400000)fail();
+ const raw=readPrivateReceipt(e.CAPACITY_BACKUP_RECEIPT);if(hash(raw)!==e.BACKUP_RECEIPT_SHA256)fail();const r=JSON.parse(raw);
+ if(Object.keys(r).sort().join(',')!=='database_sha256,project,restore_run_id,restore_verified_at,roles_sha256,verified_at,version'||r.version!==1||r.project!==stagingProject||!digest.test(r.database_sha256)||!digest.test(r.roles_sha256)||!runId(r.restore_run_id)||!fresh(r.verified_at,now,dayMs)||!fresh(r.restore_verified_at,now,30*dayMs))fail();
  return r;
 }
 export async function runInstallation(e=process.env){
@@ -33,7 +105,7 @@ export async function runInstallation(e=process.env){
   const api=async path=>{const r=await fetch('https://api.github.com/repos/FanMind/FanMind/'+path,{headers:{Authorization:'Bearer '+e.GITHUB_TOKEN,Accept:'application/vnd.github+json'},redirect:'error',signal:AbortSignal.timeout(10000)});if(!r.ok)fail();return r.json();};
   const [branch,run,pr,checks,restore]=await Promise.all([api('branches/main'),api('actions/runs/'+e.GITHUB_RUN_ID),api('pulls/'+e.INSTALL_SOURCE_PR),api('commits/'+e.GITHUB_SHA+'/check-runs?per_page=100'),api('actions/runs/'+backup.restore_run_id)]);
   const prChecks=await api('commits/'+pr.head.sha+'/check-runs?per_page=100');
-  if(!capacityInstallSourceReady(e,branch,run,pr,checks,prChecks)||restore.repository?.full_name!=='FanMind/FanMind'||restore.path!=='.github/workflows/restore-drill-database.yml'||restore.conclusion!=='success'||restore.status!=='completed'||!Number.isFinite(Date.parse(restore.updated_at))||Date.parse(restore.updated_at)<Date.parse(backup.restore_verified_at)-60000)fail();
+  if(!capacityInstallSourceReady(e,branch,run,pr,checks,prChecks)||!restoreRunMatchesReceipt(restore,backup))fail();
  }
  const reference=JSON.parse(readFileSync(REFERENCE,'utf8'));if(hash(JSON.stringify(reference.catalogue))!==reference.catalogue_sha256)fail();
  const snapshot=privatePassfileSnapshot(e);
@@ -71,4 +143,14 @@ export async function runInstallation(e=process.env){
   console.log('CAPACITY_STAGING_INSTALL=INSTALLED_RUNTIME_OFF');
  }finally{rmSync(snapshot.directory,{recursive:true,force:true});}
 }
-if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){try{await runInstallation();}catch{console.error('CAPACITY_STAGING_INSTALL=BLOCK');process.exitCode=1;}}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
+ const preparing=process.argv[2]==='--prepare-backup-receipt';
+ try{
+  if(preparing)await prepareBackupReceipt(process.argv.slice(3),process.env);
+  else if(process.argv.length===2)await runInstallation();
+  else fail();
+ }catch{
+  console.error(preparing?'CAPACITY_BACKUP_RECEIPT=BLOCK':'CAPACITY_STAGING_INSTALL=BLOCK');
+  process.exitCode=1;
+ }
+}
