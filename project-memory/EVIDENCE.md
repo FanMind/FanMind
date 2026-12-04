@@ -12,6 +12,10 @@
 - Reference rotation updates `CREATOR_REFERENCE_ARTIFACT` in `scripts/operations/load-creator-reference.mjs`, then follows the existing review and source verification. The pinned November 29 archive and the separately pinned catalog bytes are reused.
 - The private reference is published to each existing runner-local directory only after the archive hash matches. The GitHub token is scoped to the GitHub API requests. Verify load failures before using the protected workflows. Source changes do not constitute Hosted acceptance.
 
+## Creator read-only transition preflight — 2026-12-04
+- The [first Hosted loader run](https://github.com/FanMind/FanMind/actions/runs/47391813913/job/145246987398) verified the archive and cleanup. Exact Provider diagnosis reported DRIFT, and the FanMind Creator functions and policies matched Legacy.
+- The diagnostic workflow now reports a separate read-only result from the same verifier used by the protected transition. Exact Provider diagnostics remain available. This result is an observation at the time of the query. The independently authorized transition still rechecks the target and its write prerequisites.
+
 ## EV-PRODUCTION-DATABASE-BACKUP-20261123 (historical)
 - Status: PARTIAL. [Read-only audit 45197669139 / job 137772374685](https://github.com/FanMind/FanMind/actions/runs/45197669139/job/137772374685) ran at 14:45 UTC against live app `bb799466d2c235195fedcb4d80568f9f0bd56969`. Database 61.26h exceeded 36h. Storage, server config and Full were within their separate thresholds. Runtime login and calculated boot/runner checks passed. The overall verifier failed.
 - A separate READ ONLY Production query at 20:02 UTC confirmed database jobs on 22/23 November and the Full job on 22 November were enqueued and claimed, then failed with `authorization_core_grant_matrix_invalid`. Latest validated DB backup finished 21 November 01:30:28 UTC, 2,560,586 bytes; local checksum and encrypted suffix, upload status and Offsite pair metadata recorded. Fresh local/Offsite acceptance remains open.
