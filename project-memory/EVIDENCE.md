@@ -7,6 +7,11 @@
 - The downloaded archive matched SHA-256 `570be511881b39ea9b4ba8f21a1468f4e8c4c55a424b8409219ffe4f06cc524a`. Its manifest matched the source, provider and parent contracts and both catalog file hashes matched the manifest. The existing runner rebuilt the original trusted reference with SHA-256 `0543eacab3872c71ec289100d62204fb2fd1660be242b14ae55bf007701b456c`.
 - All five existing downloads across diagnosis, transition/runtime and admission recovery use the same replacement pin in this source change. The previous drift diagnosis is consumed. After required source checks, independent review and merge, a new exact-Main diagnosis still requires its own authorization. Any transition or runtime activation remains separately gated.
 
+## Creator reference loading — 2026-12-04
+- R3 source continuation for the Creator workflows in Pilot Finishline #1258. The active source lock is scoped to the shared reference loader and its five callers.
+- Reference rotation updates `CREATOR_REFERENCE_ARTIFACT` in `scripts/operations/load-creator-reference.mjs`, then follows the existing review and source verification. The pinned November 29 archive and the separately pinned catalog bytes are reused.
+- The private reference is published to each existing runner-local directory only after the archive hash matches. The GitHub token is scoped to the GitHub API requests. Verify load failures before using the protected workflows. Source changes do not constitute Hosted acceptance.
+
 ## EV-PRODUCTION-DATABASE-BACKUP-20261123 (historical)
 - Status: PARTIAL. [Read-only audit 45197669139 / job 137772374685](https://github.com/FanMind/FanMind/actions/runs/45197669139/job/137772374685) ran at 14:45 UTC against live app `bb799466d2c235195fedcb4d80568f9f0bd56969`. Database 61.26h exceeded 36h. Storage, server config and Full were within their separate thresholds. Runtime login and calculated boot/runner checks passed. The overall verifier failed.
 - A separate READ ONLY Production query at 20:02 UTC confirmed database jobs on 22/23 November and the Full job on 22 November were enqueued and claimed, then failed with `authorization_core_grant_matrix_invalid`. Latest validated DB backup finished 21 November 01:30:28 UTC, 2,560,586 bytes; local checksum and encrypted suffix, upload status and Offsite pair metadata recorded. Fresh local/Offsite acceptance remains open.

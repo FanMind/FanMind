@@ -197,30 +197,7 @@ jobs:
           FANMIND_CREATOR_TRANSITION_REFERENCE_DIR: ${{ runner.temp }}/creator-transition-reference
         run: |
           set -euo pipefail
-          mkdir -m 700 "$FANMIND_CREATOR_TRANSITION_REFERENCE_DIR"
-          node --input-type=module <<'NODE'
-          import {writeFileSync} from "node:fs";
-          const id = 15326326330;
-          const headers = {Authorization: `Bearer ${process.env.GH_TOKEN}`, Accept: "application/vnd.github+json"};
-          let response = await fetch(`https://api.github.com/repos/FanMind/FanMind/actions/artifacts/${id}`, {
-            headers, redirect: "error", signal: AbortSignal.timeout(15000),
-          });
-          if (!response.ok) throw new Error("reference_metadata_unavailable");
-          const meta = await response.json();
-          if (meta.id !== id || meta.expired || meta.name !== "fanmind-creator-foundation-reference-a36219bc30479ca4220b33225b89516139c26fed" ||
-              meta.workflow_run?.id !== 46301157262 ||
-              meta.workflow_run?.head_sha !== "bf91ebdc445acc00d3a3b521826c5fa57903d5ed" ||
-              meta.digest !== "sha256:570be511881b39ea9b4ba8f21a1468f4e8c4c55a424b8409219ffe4f06cc524a") throw new Error("reference_metadata_mismatch");
-          response = await fetch(meta.archive_download_url, {
-            headers, redirect: "follow", signal: AbortSignal.timeout(30000),
-          });
-          if (!response.ok) throw new Error("reference_download_failed");
-          writeFileSync(`${process.env.RUNNER_TEMP}/creator-reference.zip`, Buffer.from(await response.arrayBuffer()), {mode: 0o600, flag: "wx"});
-          NODE
-          printf '%s  %s\n' '570be511881b39ea9b4ba8f21a1468f4e8c4c55a424b8409219ffe4f06cc524a' "$RUNNER_TEMP/creator-reference.zip" | sha256sum -c -
-          unzip -q "$RUNNER_TEMP/creator-reference.zip" -d "$FANMIND_CREATOR_TRANSITION_REFERENCE_DIR"
-          rm -f "$RUNNER_TEMP/creator-reference.zip"
-          chmod 600 "$FANMIND_CREATOR_TRANSITION_REFERENCE_DIR"/*.json
+          node scripts/operations/load-creator-reference.mjs "$FANMIND_CREATOR_TRANSITION_REFERENCE_DIR"
 
       - name: Prepare dedicated private database password file
         env:
@@ -252,7 +229,7 @@ jobs:
         if: ${{ always() }}
         run: |
           rm -rf "$RUNNER_TEMP/creator-transition-reference"
-          rm -f "$RUNNER_TEMP/fanmind-creator-transition.pgpass" "$RUNNER_TEMP/creator-reference.zip"
+          rm -f "$RUNNER_TEMP/fanmind-creator-transition.pgpass"
 
   runtime:
     name: Enable Creator runtime and prove authenticated Staging readback
@@ -302,30 +279,7 @@ jobs:
           FANMIND_CREATOR_TRANSITION_REFERENCE_DIR="$RUNNER_TEMP/creator-runtime-reference"
           export FANMIND_CREATOR_TRANSITION_REFERENCE_DIR
           echo "FANMIND_CREATOR_TRANSITION_REFERENCE_DIR=$FANMIND_CREATOR_TRANSITION_REFERENCE_DIR" >> "$GITHUB_ENV"
-          mkdir -m 700 "$FANMIND_CREATOR_TRANSITION_REFERENCE_DIR"
-          node --input-type=module <<'NODE'
-          import {writeFileSync} from "node:fs";
-          const id = 15326326330;
-          const headers = {Authorization: `Bearer ${process.env.GH_TOKEN}`, Accept: "application/vnd.github+json"};
-          let response = await fetch(`https://api.github.com/repos/FanMind/FanMind/actions/artifacts/${id}`, {
-            headers, redirect: "error", signal: AbortSignal.timeout(15000),
-          });
-          if (!response.ok) throw new Error("reference_metadata_unavailable");
-          const meta = await response.json();
-          if (meta.id !== id || meta.expired || meta.name !== "fanmind-creator-foundation-reference-a36219bc30479ca4220b33225b89516139c26fed" ||
-              meta.workflow_run?.id !== 46301157262 ||
-              meta.workflow_run?.head_sha !== "bf91ebdc445acc00d3a3b521826c5fa57903d5ed" ||
-              meta.digest !== "sha256:570be511881b39ea9b4ba8f21a1468f4e8c4c55a424b8409219ffe4f06cc524a") throw new Error("reference_metadata_mismatch");
-          response = await fetch(meta.archive_download_url, {
-            headers, redirect: "follow", signal: AbortSignal.timeout(30000),
-          });
-          if (!response.ok) throw new Error("reference_download_failed");
-          writeFileSync(`${process.env.RUNNER_TEMP}/creator-runtime-reference.zip`, Buffer.from(await response.arrayBuffer()), {mode: 0o600, flag: "wx"});
-          NODE
-          printf '%s  %s\n' '570be511881b39ea9b4ba8f21a1468f4e8c4c55a424b8409219ffe4f06cc524a' "$RUNNER_TEMP/creator-runtime-reference.zip" | sha256sum -c -
-          unzip -q "$RUNNER_TEMP/creator-runtime-reference.zip" -d "$FANMIND_CREATOR_TRANSITION_REFERENCE_DIR"
-          rm -f "$RUNNER_TEMP/creator-runtime-reference.zip"
-          chmod 600 "$FANMIND_CREATOR_TRANSITION_REFERENCE_DIR"/*.json
+          node scripts/operations/load-creator-reference.mjs "$FANMIND_CREATOR_TRANSITION_REFERENCE_DIR"
 
       - name: Prepare dedicated private database password file
         env:
@@ -455,7 +409,7 @@ jobs:
         if: ${{ always() }}
         run: |
           rm -rf "$RUNNER_TEMP/creator-runtime-reference"
-          rm -f "$RUNNER_TEMP/fanmind-creator-runtime.pgpass" "$RUNNER_TEMP/creator-runtime-reference.zip"
+          rm -f "$RUNNER_TEMP/fanmind-creator-runtime.pgpass"
 
   recover:
     name: Recover Creator runtime flag and RPC admission after failed protected run
@@ -573,34 +527,7 @@ jobs:
           FANMIND_CREATOR_TRANSITION_REFERENCE_DIR="$RUNNER_TEMP/creator-runtime-recovery-reference"
           export FANMIND_CREATOR_TRANSITION_REFERENCE_DIR
           echo "FANMIND_CREATOR_TRANSITION_REFERENCE_DIR=$FANMIND_CREATOR_TRANSITION_REFERENCE_DIR" >> "$GITHUB_ENV"
-          mkdir -m 700 "$FANMIND_CREATOR_TRANSITION_REFERENCE_DIR"
-          node --input-type=module <<'NODE'
-          import {writeFileSync} from "node:fs";
-          const id = 15326326330;
-          const headers = {Authorization: `Bearer ${process.env.GH_TOKEN}`, Accept: "application/vnd.github+json"};
-          let response = await fetch(`https://api.github.com/repos/FanMind/FanMind/actions/artifacts/${id}`, {
-            headers, redirect: "error", signal: AbortSignal.timeout(15000),
-          });
-          if (!response.ok) throw new Error("reference_metadata_unavailable");
-          const meta = await response.json();
-          if (meta.id !== id || meta.expired ||
-              meta.name !== "fanmind-creator-foundation-reference-a36219bc30479ca4220b33225b89516139c26fed" ||
-              meta.workflow_run?.id !== 46301157262 ||
-              meta.workflow_run?.head_sha !== "bf91ebdc445acc00d3a3b521826c5fa57903d5ed" ||
-              meta.digest !== "sha256:570be511881b39ea9b4ba8f21a1468f4e8c4c55a424b8409219ffe4f06cc524a") {
-            throw new Error("reference_metadata_mismatch");
-          }
-          response = await fetch(meta.archive_download_url, {
-            headers, redirect: "follow", signal: AbortSignal.timeout(30000),
-          });
-          if (!response.ok) throw new Error("reference_download_failed");
-          writeFileSync(`${process.env.RUNNER_TEMP}/creator-runtime-recovery-reference.zip`,
-            Buffer.from(await response.arrayBuffer()), {mode: 0o600, flag: "wx"});
-          NODE
-          printf '%s  %s\n' '570be511881b39ea9b4ba8f21a1468f4e8c4c55a424b8409219ffe4f06cc524a' "$RUNNER_TEMP/creator-runtime-recovery-reference.zip" | sha256sum -c -
-          unzip -q "$RUNNER_TEMP/creator-runtime-recovery-reference.zip" -d "$FANMIND_CREATOR_TRANSITION_REFERENCE_DIR"
-          rm -f "$RUNNER_TEMP/creator-runtime-recovery-reference.zip"
-          chmod 600 "$FANMIND_CREATOR_TRANSITION_REFERENCE_DIR"/*.json
+          node scripts/operations/load-creator-reference.mjs "$FANMIND_CREATOR_TRANSITION_REFERENCE_DIR"
 
       - name: Restore canonical Creator RPC admission only after runtime recovery
         env:
@@ -624,4 +551,4 @@ jobs:
         if: ${{ always() }}
         run: |
           rm -rf "$RUNNER_TEMP/creator-runtime-recovery-reference"
-          rm -f "$RUNNER_TEMP/fanmind-creator-runtime-recovery.pgpass" "$RUNNER_TEMP/creator-runtime-recovery-reference.zip"
+          rm -f "$RUNNER_TEMP/fanmind-creator-runtime-recovery.pgpass"

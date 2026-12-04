@@ -1,12 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import {execFileSync} from "node:child_process";
+import {createHash} from "node:crypto";
+import {mkdtemp, open, readdir, readFile, rm, stat, writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 
 import {
   evaluateCreatorRuntimeEnvironment,
   renderCreatorRuntime,
 } from "../scripts/operations/creator-runtime-staging.mjs";
 import * as creatorRuntime from "../scripts/operations/creator-runtime-staging.mjs";
+import {CREATOR_REFERENCE_ARTIFACT, loadCreatorReference} from "../scripts/operations/load-creator-reference.mjs";
 
 const env = {
   GITHUB_REF: "refs/heads/main",
@@ -18,6 +23,78 @@ const env = {
   FANMIND_TARGET_SUPABASE_PROJECT_REF: "vshyhvgcmrlagvfnvomc",
   FANMIND_PRODUCTION_SUPABASE_PROJECT_REF: "drqkpdvtbbrrdwmtrodz",
 };
+
+test("Creator reference loads pinned bytes into a private directory without forwarding credentials", async t => {
+  const runnerTemp = await mkdtemp(join(tmpdir(), "fanmind-reference-"));
+  t.after(() => rm(runnerTemp, {recursive: true, force: true}));
+  const names = ["legacy.json", "current.json", "manifest.json"];
+  for (const name of names) await writeFile(join(runnerTemp, name), JSON.stringify({name}));
+  const zip = join(runnerTemp, "fixture.zip");
+  execFileSync("zip", ["-q", zip, ...names], {cwd: runnerTemp});
+  const archive = await readFile(zip);
+  const pin = {...CREATOR_REFERENCE_ARTIFACT, sha256: createHash("sha256").update(archive).digest("hex")};
+  const api = `https://api.github.com/repos/FanMind/FanMind/actions/artifacts/${pin.id}`;
+  const token = "local-test-token";
+  const signedUrl = "https://artifacts.example.invalid/private?signature=synthetic";
+  const meta = {
+    id: pin.id, name: pin.name, expired: false, digest: `sha256:${pin.sha256}`,
+    archive_download_url: `${api}/zip`,
+    workflow_run: {id: pin.runId, head_sha: pin.sourceHead},
+  };
+  function fetchFixture({metadata = meta, bytes = archive, location = signedUrl} = {}) {
+    return async (url, options) => {
+      if (String(url) === api) {
+        assert.equal(options.headers.Authorization, `Bearer ${token}`);
+        assert.equal(options.redirect, "error");
+        return Response.json(metadata);
+      }
+      if (String(url) === `${api}/zip`) {
+        assert.equal(options.headers.Authorization, `Bearer ${token}`);
+        assert.equal(options.redirect, "manual");
+        return new Response(null, {status: 302, headers: {location}});
+      }
+      assert.equal(String(url), signedUrl);
+      assert.equal(options.headers, undefined);
+      assert.equal(options.redirect, "error");
+      return new Response(bytes);
+    };
+  }
+  const destination = join(runnerTemp, "creator-transition-reference");
+  const options = {runnerTemp, token, pin};
+  for (const [fixture, failure] of [
+    [{metadata: {...meta, expired: true}}, /reference_metadata_mismatch/u],
+    [{metadata: {...meta, workflow_run: {...meta.workflow_run, id: 1}}}, /reference_metadata_mismatch/u],
+    [{metadata: {...meta, archive_download_url: signedUrl}}, /reference_metadata_mismatch/u],
+    [{location: "http://artifacts.example.invalid/private"}, /reference_download_failed/u],
+    [{bytes: Buffer.from("wrong archive")}, /reference_archive_digest/u],
+  ]) {
+    await assert.rejects(loadCreatorReference(destination, {...options, fetchImpl: fetchFixture(fixture)}), failure);
+    await assert.rejects(stat(destination), {code: "ENOENT"});
+  }
+  const incompleteZip = join(runnerTemp, "incomplete.zip");
+  execFileSync("zip", ["-q", incompleteZip, "legacy.json"], {cwd: runnerTemp});
+  const incomplete = await readFile(incompleteZip);
+  const incompletePin = {...pin, sha256: createHash("sha256").update(incomplete).digest("hex")};
+  await assert.rejects(loadCreatorReference(destination, {
+    ...options, pin: incompletePin,
+    fetchImpl: fetchFixture({metadata: {...meta, digest: `sha256:${incompletePin.sha256}`}, bytes: incomplete}),
+  }));
+  await assert.rejects(stat(destination), {code: "ENOENT"});
+  await loadCreatorReference(destination, {...options, fetchImpl: fetchFixture()});
+  assert.equal((await stat(destination)).mode & 0o777, 0o700);
+  assert.deepEqual((await readdir(destination)).sort(), names.toSorted());
+  for (const name of names) {
+    const file = await open(join(destination, name), "r");
+    try {
+      assert.equal((await file.stat()).mode & 0o777, 0o600);
+      assert.deepEqual(JSON.parse(await file.readFile("utf8")), {name});
+    } finally {
+      await file.close();
+    }
+  }
+  await assert.rejects(loadCreatorReference(destination, {...options, fetchImpl: fetchFixture()}), {code: "EEXIST"});
+  assert.deepEqual((await readdir(destination)).sort(), names.toSorted());
+});
 
 test("Creator runtime activation is Staging-only and exact-head bound", () => {
   assert.equal(evaluateCreatorRuntimeEnvironment(env).ok, true);
@@ -131,37 +208,14 @@ test("Creator protected workflow binds deploy, owner workspace, service unit and
   assert.match(recovery, /test "\$\(git rev-parse HEAD\)" = "\$FANMIND_CREATOR_TRANSITION_REVIEWED_COMMIT"/u);
   assert.match(workflow, /FANMIND_CREATOR_TRANSITION_REFERENCE_DIR="\$RUNNER_TEMP\/creator-runtime-reference"/u);
   assert.match(recovery, /FANMIND_CREATOR_TRANSITION_REFERENCE_DIR="\$RUNNER_TEMP\/creator-admission-recovery-reference"/u);
-  assert.match(workflow, /actions\/artifacts\/\$\{id\}/u);
-  assert.match(recovery, /actions\/artifacts\/\$\{id\}/u);
   assert.match(
     ci,
     /name: fanmind-creator-foundation-reference-\$\{\{ github\.sha \}\}[\s\S]*retention-days: 90/u,
   );
-  const refreshedReferencePin = [
-    "const id = 15326326330;",
-    "fanmind-creator-foundation-reference-a36219bc30479ca4220b33225b89516139c26fed",
-    "meta.workflow_run?.id !== 46301157262",
-    'meta.workflow_run?.head_sha !== "bf91ebdc445acc00d3a3b521826c5fa57903d5ed"',
-  ];
-  const refreshedReferenceDigest = "570be511881b39ea9b4ba8f21a1468f4e8c4c55a424b8409219ffe4f06cc524a";
-  const retiredReferencePin = [
-    "13079301340",
-    "96332518aba47b0fac0825b56dfd3eb2ebc6a3d8",
-    "41295151183",
-    "36b17e16fc2bb7b145fa9aa9a518cd202f8fc362",
-    "287c0a1e6a0015dbe67353da640503227c7f6be958f8c5d51497a1a9c91b1ac1",
-    "10916053961",
-    "fanmind-creator-foundation-reference-b323361cafc3829e470f6da611c7ab7d8c8664f6",
-    "36273161074",
-    "3cd67cedbcdc051be855d09de8d5ea3225179217",
-    "c570ffde509a3c90f7a451aec06a2463c84ac84a82bdfceaaae3a1f4aef6776c",
-  ];
-  for (const [source, expectedDownloaders] of [[workflow, 3], [diagnosis, 1], [recovery, 1]]) {
-    for (const pin of refreshedReferencePin) {
-      assert.equal(source.split(pin).length - 1, expectedDownloaders);
-    }
-    assert.equal(source.split(refreshedReferenceDigest).length - 1, expectedDownloaders * 2);
-    for (const retiredPin of retiredReferencePin) assert.equal(source.includes(retiredPin), false);
+  for (const [source, expectedCalls] of [[workflow, 3], [diagnosis, 1], [recovery, 1]]) {
+    const calls = source.match(/node scripts\/operations\/load-creator-reference\.mjs "\$FANMIND_CREATOR_TRANSITION_REFERENCE_DIR"/gu);
+    assert.equal(calls?.length, expectedCalls);
+    assert.doesNotMatch(source, /archive_download_url|actions\/artifacts\/|unzip -q|15326326330/u);
   }
   assert.match(workflow, /trap 'rollback_flag \$\?' EXIT ERR/u);
   assert.match(workflow, /trap 'rollback_flag 130' INT/u);
