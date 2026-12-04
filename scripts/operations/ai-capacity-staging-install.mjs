@@ -68,7 +68,7 @@ export function assertCapacityBackupRunEvidence(raw,receipt,{backupId,backup,bac
   !Number.isFinite(Date.parse(backup.run_started_at))||Date.parse(raw.verified_at)<Date.parse(backup.run_started_at)||
   Date.parse(raw.verified_at)>Date.parse(backup.updated_at)||
   !restoreRunMatchesReceipt(restore,receipt)||restore.event!=='workflow_dispatch'||restore.head_branch!=='main'||
-  Date.parse(restore.updated_at)!==Date.parse(receipt.restore_verified_at)||Date.parse(receipt.restore_verified_at)>Date.parse(backup.run_started_at))fail();
+  Date.parse(restore.updated_at)!==Date.parse(receipt.restore_verified_at)||Date.parse(receipt.restore_verified_at)>=Date.parse(backup.run_started_at))fail();
 }
 
 export function capacityGitHubApi(token) {
@@ -127,7 +127,7 @@ export async function checkRestoreBeforeBackup(e,get=capacityGitHubApi(e.GITHUB_
   backup.path!==`.github/workflows/${backupWorkflow}`||backup.event!=='workflow_dispatch'||
   backup.head_branch!=='main'||backup.head_sha!==e.GITHUB_SHA||backup.actor?.id!==270165082||
   backup.run_attempt!==1||backup.status!=='in_progress'||!fresh(backup.run_started_at,now,dayMs)||
-  Date.parse(restore.updated_at)>Date.parse(backup.run_started_at))fail();
+  Date.parse(restore.updated_at)>=Date.parse(backup.run_started_at))fail();
  const run=await qualifyRestore(get,restore,id,now);
  return run.run_attempt;
 }

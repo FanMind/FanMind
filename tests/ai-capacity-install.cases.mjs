@@ -152,8 +152,8 @@ test('one verified host backup and earlier successful Restore compose the shared
  const currentBackup={...backup,status:'in_progress',conclusion:null};
  const preclaimGet=async path=>path===`actions/runs/${backupId}`?currentBackup:fixtureGet(path);
  assert.equal(await checkRestoreBeforeBackup(backupEnv,preclaimGet,now),2);
- await assert.rejects(checkRestoreBeforeBackup(backupEnv,async path=>path===`actions/runs/${backupId}`
-  ? {...currentBackup,run_started_at:date(-26)} : fixtureGet(path),now));
+ for(const started of [date(-26),date(-25)]) await assert.rejects(checkRestoreBeforeBackup(backupEnv,async path=>path===`actions/runs/${backupId}`
+  ? {...currentBackup,run_started_at:started} : fixtureGet(path),now));
  let active=bytes;
  const bound=await capacityBackupForWrite(fixtureGet,{now,checkArchives,read:()=>active});
  assert.deepEqual(bound.receipt,receipt);
@@ -171,6 +171,7 @@ test('one verified host backup and earlier successful Restore compose the shared
   [`actions/runs/${restoreId}`,{...restoreRun,run_attempt:3}],
   [`actions/runs/${restoreId}`,{...restoreRun,path:backup.path}],
   [`actions/runs/${restoreId}`,{...restoreRun,updated_at:date(-10)}],
+  [`actions/runs/${restoreId}`,{...restoreRun,updated_at:date(-15)}],
   [`actions/runs/${restoreId}/attempts/2/jobs?per_page=100`,{total_count:3,jobs:[...jobs.slice(0,2),{...jobs[2],steps:jobs[2].steps.slice(0,2)}]}],
   ['check-runs/4/annotations?per_page=100',[]],
   ['check-runs/4/annotations?per_page=100',Array(2).fill(endpoints['check-runs/4/annotations?per_page=100'][0])],
