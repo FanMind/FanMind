@@ -196,7 +196,7 @@ jobs:
           if output="$(node "$runner" --verify --hosted-dimensions 2>&1)"; then
             mapfile -t lines <<< "$output"
             test "${#lines[@]}" -eq 3
-            dimension='(namespace_grants|auth_uid_contract|protected_role_attributes|api_role_memberships|auth_schema_owner_memberships|auth_uid_owner_memberships|auth_create_grantee_memberships|fanmind_catalog)'
+            dimension='(namespace_grants|auth_uid_contract|protected_role_attributes|api_role_memberships|auth_schema_owner_memberships|auth_uid_owner_memberships|auth_create_grantee_memberships|realtime_admin_memberships|fanmind_catalog)'
             [[ "${lines[0]}" =~ ^CREATOR_HOSTED_TRANSITION_CONTRACT=(LEGACY_EXACT|CURRENT_EXACT|DRIFT)$ ]]
             [[ "${lines[1]}" =~ ^CREATOR_HOSTED_LEGACY_DRIFT=(none|$dimension(,$dimension)*)$ ]]
             [[ "${lines[2]}" =~ ^CREATOR_HOSTED_CURRENT_DRIFT=(none|$dimension(,$dimension)*)$ ]]

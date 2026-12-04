@@ -179,6 +179,29 @@ test("PG17 reconciles exact historical/current catalogs and rejects real contrac
       assert.equal(verifyHostedCurrent(unsafe), "[]");
     }
 
+    sql("CREATE ROLE supabase_realtime_admin NOLOGIN NOINHERIT; GRANT anon, authenticated, service_role TO supabase_realtime_admin WITH INHERIT FALSE;");
+    try {
+      const observed = JSON.parse(sql(query, databases[1])).catalog;
+      assert.equal(verifyHostedCurrent(observed), "[2]");
+      const expectProviderGrantor = structuredClone(observed);
+      for (const edge of expectProviderGrantor.memberships.filter(edge => edge.member === "supabase_realtime_admin")) {
+        edge.grantor = "supabase_admin";
+      }
+      assert.equal(verifyHostedCurrent(expectProviderGrantor), "[]");
+      assert.match(diagnoseHostedCurrent(expectProviderGrantor), /CREATOR_HOSTED_CURRENT_DRIFT=api_role_memberships,realtime_admin_memberships/u);
+      for (const mutate of [
+        expected => { expected.roles.find(row => row.name === "supabase_realtime_admin").canLogin = true; },
+        expected => { expected.memberships.push({role: "supabase_realtime_admin", member: "anon", grantor: "postgres", adminOption: false, inheritOption: false, setOption: true}); },
+        expected => { expected.memberships.push({role: "pg_read_all_data", member: "supabase_realtime_admin", grantor: "postgres", adminOption: false, inheritOption: false, setOption: true}); },
+      ]) {
+        const unsafe = structuredClone(observed);
+        mutate(unsafe);
+        assert.equal(verifyHostedCurrent(unsafe), "[]");
+      }
+    } finally {
+      sql("DROP ROLE supabase_realtime_admin;");
+    }
+
     const roleProfile = creatorFoundationHostedPg17RoleProfile();
     assert.throws(() => buildCreatorFoundationReference({legacy, current, roleProfile: {roles: current.catalog.roles, memberships: [], provenance: [], providerContract: creatorFoundationUpstreamProviderContract()}, querySha256: digest(query)}), /role_profile_contract/u);
     const reference = buildCreatorFoundationReference({ legacy, current, roleProfile, querySha256: digest(query) });

@@ -51,6 +51,20 @@ test("Creator target transition is bound to the accepted private reference", () 
   });
 });
 
+test("Creator Hosted comparison pins the Realtime role and its exact grants", () => {
+  const {roles, memberships} = creatorTransitionRunner.expectedHostedCatalog({catalog: {}});
+  const role = roles.find(row => row.name === "supabase_realtime_admin");
+  assert.deepEqual(role, {
+    name: "supabase_realtime_admin", superuser: false, inherit: false, createRole: false,
+    createDb: false, canLogin: false, replication: false, bypassRls: false,
+    connectionLimit: -1, validUntil: null, config: ["search_path=public, extensions, realtime"],
+  });
+  assert.deepEqual(memberships.filter(edge => edge.member === role.name), ["anon", "authenticated", "service_role"].map(apiRole => ({
+    role: apiRole, member: role.name, grantor: "supabase_admin",
+    adminOption: false, inheritOption: false, setOption: true,
+  })));
+});
+
 test("Creator target transition rejects a symlinked private reference", () => {
   const directory = mkdtempSync(join(tmpdir(), "fanmind-creator-reference-"));
   const sourceDirectory = join(directory, "source");
