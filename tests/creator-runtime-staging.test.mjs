@@ -258,8 +258,8 @@ test("Creator protected workflow binds deploy, owner workspace, service unit and
   const hostedStep = diagnosis.match(/- name: Check the Hosted transition contract without a deploy or write[\s\S]*?run: \|\n([\s\S]*?)\n\n/u)?.[1];
   assert.ok(hostedStep);
   const stub = `node() {
-    test "$#" -eq 2 && test "$1" = scripts/operations/creator-foundation-transition-staging-runner.mjs &&
-      test "$2" = --verify || return 98
+    test "$#" -eq 3 && test "$1" = scripts/operations/creator-foundation-transition-staging-runner.mjs &&
+      test "$2" = --verify && test "$3" = --hosted-dimensions || return 98
     printf '%s\\n' "$VERIFY_OUTPUT"
     return "$VERIFY_STATUS"
   }
@@ -268,21 +268,24 @@ test("Creator protected workflow binds deploy, owner workspace, service unit and
     encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
     env: {PATH: process.env.PATH, VERIFY_OUTPUT: output, VERIFY_STATUS: String(status)},
   }).trim();
-  for (const state of ["LEGACY_EXACT", "CURRENT_EXACT"]) {
+  for (const [state, legacy, current] of [
+    ["LEGACY_EXACT", "none", "fanmind_catalog"],
+    ["CURRENT_EXACT", "fanmind_catalog", "none"],
+    ["DRIFT", "auth_uid_owner_memberships", "auth_uid_owner_memberships,fanmind_catalog"],
+  ]) {
     const output = [
-      `CREATOR_TARGET_TRANSITION_STATE=${state}`,
-      "CREATOR_TARGET_TRANSITION_PROVIDER_CONTRACT=EFFECTIVE",
-      "CREATOR_TARGET_TRANSITION_APPLY=not_requested",
-      "CREATOR_TARGET_TRANSITION_RUNTIME_ACTIVATED=false",
+      `CREATOR_HOSTED_TRANSITION_CONTRACT=${state}`,
+      `CREATOR_HOSTED_LEGACY_DRIFT=${legacy}`,
+      `CREATOR_HOSTED_CURRENT_DRIFT=${current}`,
     ].join("\n");
-    assert.equal(verify(output, 0), `CREATOR_HOSTED_TRANSITION_CONTRACT=${state}`);
+    assert.equal(verify(output, 0), output);
   }
-  assert.equal(verify("CREATOR_TARGET_TRANSITION_ERROR=hosted_contract_drift", 1), "CREATOR_HOSTED_TRANSITION_CONTRACT=DRIFT");
   assert.throws(() => verify("private database response", 1), error =>
     error.status === 1 && error.stdout === "CREATOR_HOSTED_TRANSITION_CONTRACT=ERROR\n" &&
     !error.stderr.includes("private database response"));
-  assert.throws(() => verify("CREATOR_TARGET_TRANSITION_ERROR=hosted_contract_drift", 2));
   assert.throws(() => verify("CREATOR_TARGET_TRANSITION_STATE=LEGACY_EXACT", 0));
+  assert.throws(() => verify("CREATOR_HOSTED_TRANSITION_CONTRACT=DRIFT\nCREATOR_HOSTED_LEGACY_DRIFT=private_role\nCREATOR_HOSTED_CURRENT_DRIFT=none", 0),
+    error => !error.stdout.includes("private_role") && !error.stderr.includes("private_role"));
   assert.doesNotMatch(diagnosis, /creator-foundation-transition-staging-runner\.mjs --apply/u);
   assert.doesNotMatch(diagnosis, /deploy-staging\.yml/u);
   assert.doesNotMatch(diagnosis, /FANMIND_ENABLE_NON_PRODUCTION_WRITES/u);

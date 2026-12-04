@@ -133,26 +133,29 @@ function admissionClosedCatalog(snapshot) {
   return catalog;
 }
 
-// Keep the full FanMind, parent and namespace contracts. For auth.uid(),
-// retain its definition, owner and effective ACL, including grant options.
-// Check what API roles can assume and who can assume or inherit API roles
-// or roles with ownership or CREATE authority in the pinned Supabase auth contract.
-function hostedCatalogProjection(catalog) {
-  const apiRoles = "'anon', 'authenticated', 'service_role', 'authenticator'";
-  const protectedRoles = `${apiRoles}, 'supabase_admin', 'supabase_auth_admin', 'dashboard_user'`;
-  return `(${catalog} - ARRAY['namespaces', 'authUidFunctions', 'roles', 'memberships'])
-    || pg_catalog.jsonb_build_object(
-      'namespaces', (SELECT pg_catalog.jsonb_agg(item ORDER BY item->>'schema' COLLATE "C")
-        FROM pg_catalog.jsonb_array_elements(${catalog}->'namespaces') AS entry(item)),
-      'authUidFunctions', (SELECT pg_catalog.jsonb_agg(item - 'directAcl' ORDER BY (item - 'directAcl')::text COLLATE "C")
-        FROM pg_catalog.jsonb_array_elements(${catalog}->'authUidFunctions') AS entry(item)),
-      'roles', (SELECT pg_catalog.jsonb_agg(item ORDER BY item->>'name' COLLATE "C")
-        FROM pg_catalog.jsonb_array_elements(${catalog}->'roles') AS entry(item)
-        WHERE item->>'name' IN (${protectedRoles})),
-      'memberships', (
+const HOSTED_API_ROLES = "'anon', 'authenticated', 'service_role', 'authenticator'";
+const HOSTED_MEMBERSHIP_SCOPES = [
+  ["api_role_memberships", HOSTED_API_ROLES, HOSTED_API_ROLES],
+  ["auth_schema_owner_memberships", "'supabase_admin'"],
+  ["auth_uid_owner_memberships", "'supabase_auth_admin'"],
+  ["auth_create_grantee_memberships", "'dashboard_user'"],
+];
+const HOSTED_CATALOG_SECTIONS = [
+  ["namespace_grants", "namespaces"],
+  ["auth_uid_contract", "authUidFunctions"],
+  ["protected_role_attributes", "roles"],
+];
+const HOSTED_DRIFT_DIMENSIONS = [
+  ...HOSTED_CATALOG_SECTIONS.map(([name]) => name),
+  ...HOSTED_MEMBERSHIP_SCOPES.map(([name]) => name),
+  "fanmind_catalog",
+];
+
+function hostedMembershipsSql(catalog, roots, outgoing) {
+  return `(
         WITH RECURSIVE protected_members(name) AS (
           SELECT item->>'name' FROM pg_catalog.jsonb_array_elements(${catalog}->'roles') AS entry(item)
-          WHERE item->>'name' IN (${protectedRoles})
+          WHERE item->>'name' IN (${roots})
           UNION
           SELECT membership.item->>'member'
           FROM protected_members
@@ -162,17 +165,40 @@ function hostedCatalogProjection(catalog) {
         SELECT pg_catalog.jsonb_agg(edge ORDER BY edge::text COLLATE "C")
         FROM (SELECT DISTINCT item - 'grantor' AS edge
           FROM pg_catalog.jsonb_array_elements(${catalog}->'memberships') AS entry(item)
-          WHERE item->>'member' IN (${apiRoles}) OR item->>'role' IN (SELECT name FROM protected_members)) AS distinct_edges
-      )
+          WHERE item->>'role' IN (SELECT name FROM protected_members)${outgoing ? " OR item->>'member' IN (" + outgoing + ")" : ""}) AS distinct_edges
+      )`;
+}
+
+// Keep the full FanMind, parent and namespace contracts. For auth.uid(),
+// retain its definition, owner and effective ACL, including grant options.
+// Check what API roles can assume and who can assume or inherit API roles
+// or roles with ownership or CREATE authority in the pinned Supabase auth contract.
+function hostedCatalogProjection(catalog) {
+  const apiRoles = HOSTED_API_ROLES;
+  const protectedRoles = HOSTED_MEMBERSHIP_SCOPES.map(([, roots]) => roots).join(", ");
+  return `(${catalog} - ARRAY['namespaces', 'authUidFunctions', 'roles', 'memberships'])
+    || pg_catalog.jsonb_build_object(
+      'namespaces', (SELECT pg_catalog.jsonb_agg(item ORDER BY item->>'schema' COLLATE "C")
+        FROM pg_catalog.jsonb_array_elements(${catalog}->'namespaces') AS entry(item)),
+      'authUidFunctions', (SELECT pg_catalog.jsonb_agg(item - 'directAcl' ORDER BY (item - 'directAcl')::text COLLATE "C")
+        FROM pg_catalog.jsonb_array_elements(${catalog}->'authUidFunctions') AS entry(item)),
+      'roles', (SELECT pg_catalog.jsonb_agg(item ORDER BY item->>'name' COLLATE "C")
+        FROM pg_catalog.jsonb_array_elements(${catalog}->'roles') AS entry(item)
+        WHERE item->>'name' IN (${protectedRoles})),
+      'memberships', ${hostedMembershipsSql(catalog, protectedRoles, apiRoles)}
     )`;
 }
 
-function hostedCatalogMatchesSql(expectedCatalogs, tag) {
+function hostedReferencesSql(expectedCatalogs, tag) {
   if (!Array.isArray(expectedCatalogs) || expectedCatalogs.length === 0) fail("catalog_guard_contract");
+  return `pg_catalog.jsonb_array_elements(${dollarJson(expectedCatalogs, `${tag}_catalogs`)})
+      WITH ORDINALITY AS reference(catalog, ordinality)`;
+}
+
+function hostedCatalogMatchesSql(expectedCatalogs, tag) {
   return `SELECT reference.ordinality
     FROM (${catalogQueryBody()}) AS snapshot
-    CROSS JOIN pg_catalog.jsonb_array_elements(${dollarJson(expectedCatalogs, `${tag}_catalogs`)})
-      WITH ORDINALITY AS reference(catalog, ordinality)
+    CROSS JOIN ${hostedReferencesSql(expectedCatalogs, tag)}
     WHERE (${hostedCatalogProjection("(snapshot.jsonb_build_object->'catalog')")})
       = (${hostedCatalogProjection("reference.catalog")})`;
 }
@@ -196,6 +222,59 @@ SELECT COALESCE(pg_catalog.jsonb_agg(matches.ordinality ORDER BY matches.ordinal
 FROM (${hostedCatalogMatchesSql(expectedCatalogs, "fm_verify")}) AS matches;
 ROLLBACK;
 `;
+}
+
+export function buildHostedCreatorDriftSql(expectedCatalogs) {
+  const providerKeys = "ARRAY['namespaces', 'authUidFunctions', 'roles', 'memberships']";
+  const dimensions = [
+    ...HOSTED_CATALOG_SECTIONS.map(([name, section]) =>
+      `('${name}', (actual->'${section}') IS DISTINCT FROM (expected->'${section}'))`),
+    ...HOSTED_MEMBERSHIP_SCOPES.map(([name, roots, outgoing]) =>
+      `('${name}', ${hostedMembershipsSql("actual_catalog", roots, outgoing)} IS DISTINCT FROM ${hostedMembershipsSql("expected_catalog", roots, outgoing)})`),
+    `('fanmind_catalog', (actual - ${providerKeys}) IS DISTINCT FROM (expected - ${providerKeys}))`,
+  ];
+  return `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL search_path = pg_catalog;
+WITH catalogs AS (
+  SELECT snapshot.jsonb_build_object->'catalog' AS actual_catalog,
+    reference.catalog AS expected_catalog, reference.ordinality
+  FROM (${catalogQueryBody()}) AS snapshot
+  CROSS JOIN ${hostedReferencesSql(expectedCatalogs, "fm_hosted_drift")}
+), projected AS MATERIALIZED (
+  SELECT *, ${hostedCatalogProjection("actual_catalog")} AS actual,
+    ${hostedCatalogProjection("expected_catalog")} AS expected
+  FROM catalogs
+)
+SELECT pg_catalog.jsonb_agg(pg_catalog.jsonb_build_object(
+  'matches', actual = expected,
+  'dimensions', COALESCE((
+    SELECT pg_catalog.jsonb_agg(name ORDER BY name COLLATE "C")
+    FROM (VALUES ${dimensions.join(",\n      ")}) AS differences(name, changed)
+    WHERE changed
+  ), '[]'::jsonb)
+) ORDER BY ordinality)
+FROM projected;
+ROLLBACK;
+`;
+}
+
+export function formatHostedCreatorDrift(output) {
+  let variants;
+  try { variants = JSON.parse(output); } catch { fail("hosted_diagnostic_invalid"); }
+  if (!Array.isArray(variants) || variants.length !== 2 ||
+    variants.some(variant => typeof variant?.matches !== "boolean" ||
+      !Array.isArray(variant.dimensions) ||
+      variant.dimensions.some(dimension => !HOSTED_DRIFT_DIMENSIONS.includes(dimension)) ||
+      [...new Set(variant.dimensions)].sort().join(",") !== variant.dimensions.join(",") ||
+      variant.matches !== (variant.dimensions.length === 0)) ||
+    variants.every(variant => variant.matches)) fail("hosted_diagnostic_invalid");
+  const [legacy, current] = variants;
+  const state = legacy.matches ? "LEGACY_EXACT" : current.matches ? "CURRENT_EXACT" : "DRIFT";
+  return [
+    `CREATOR_HOSTED_TRANSITION_CONTRACT=${state}`,
+    `CREATOR_HOSTED_LEGACY_DRIFT=${legacy.dimensions.join(",") || "none"}`,
+    `CREATOR_HOSTED_CURRENT_DRIFT=${current.dimensions.join(",") || "none"}`,
+  ].join("\n");
 }
 
 export function buildAtomicCreatorTransitionSql({legacy, current}) {
@@ -536,7 +615,8 @@ function verifyTarget(environment, trusted) {
 export async function main(args = process.argv.slice(2), environment = process.env) {
   const mode = args[0] ?? "--check";
   const includeProviderDimensions = mode === "--verify" && args.length === 2 && args[1] === "--provider-dimensions";
-  if (args.length > 1 && !includeProviderDimensions) fail("mode_invalid");
+  const includeHostedDimensions = mode === "--verify" && args.length === 2 && args[1] === "--hosted-dimensions";
+  if (args.length > 1 && !includeProviderDimensions && !includeHostedDimensions) fail("mode_invalid");
   const referenceDirectory = clean(environment.FANMIND_CREATOR_TRANSITION_REFERENCE_DIR);
   if (mode === "--check") {
     buildCreatorFoundationTransitionSource();
@@ -577,6 +657,9 @@ export async function main(args = process.argv.slice(2), environment = process.e
       output: formatCreatorTransitionVerification(before.classification, dimensions)};
   }
   const expected = [trusted.legacy, trusted.current].map(expectedHostedCatalog);
+  if (includeHostedDimensions) {
+    return {exitCode: 0, output: formatHostedCreatorDrift(runPsql(buildHostedCreatorDriftSql(expected), environment))};
+  }
   const matches = runPsql(buildHostedCreatorCatalogVerificationSql(expected), environment);
   if (matches !== "[1]" && matches !== "[2]") fail("hosted_contract_drift");
   if (mode === "--verify") {

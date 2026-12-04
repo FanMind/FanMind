@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import test from "node:test";
 import { buildCreatorFoundationCatalogSql } from "../scripts/operations/creator-foundation-reconciliation-catalog.mjs";
-import { buildHostedCreatorCatalogVerificationSql } from "../scripts/operations/creator-foundation-transition-staging-runner.mjs";
+import { buildHostedCreatorCatalogVerificationSql, buildHostedCreatorDriftSql, formatHostedCreatorDrift } from "../scripts/operations/creator-foundation-transition-staging-runner.mjs";
 import {
   buildCreatorFoundationReference,
   classifyCreatorFoundationSnapshot,
@@ -140,6 +140,21 @@ test("PG17 reconciles exact historical/current catalogs and rejects real contrac
       adminOption: false, inheritOption: false, setOption: true,
     });
     assert.equal(verifyHostedCurrent(providerVariation), "[2]");
+    const diagnoseHostedCurrent = expected =>
+      formatHostedCreatorDrift(sql(buildHostedCreatorDriftSql([legacy.catalog, expected]), databases[1]));
+    assert.match(diagnoseHostedCurrent(providerVariation), /CREATOR_HOSTED_TRANSITION_CONTRACT=CURRENT_EXACT\nCREATOR_HOSTED_LEGACY_DRIFT=fanmind_catalog\nCREATOR_HOSTED_CURRENT_DRIFT=none/u);
+    for (const [role, dimension] of [
+      ["service_role", "api_role_memberships"],
+      ["supabase_admin", "auth_schema_owner_memberships"],
+      ["supabase_auth_admin", "auth_uid_owner_memberships"],
+      ["dashboard_user", "auth_create_grantee_memberships"],
+    ]) {
+      const variant = structuredClone(providerVariation);
+      variant.memberships[0].role = role;
+      const diagnosis = diagnoseHostedCurrent(variant);
+      assert.equal(diagnosis.split("\n").at(-1), `CREATOR_HOSTED_CURRENT_DRIFT=${dimension}`);
+      assert.doesNotMatch(diagnosis, /unrelated_platform_role|grantor/u);
+    }
 
     for (const change of [
       expected => { expected.authUidFunctions[0].effectiveAcl[0].grantable = true; },

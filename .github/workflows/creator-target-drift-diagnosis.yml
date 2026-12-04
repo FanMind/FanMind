@@ -193,16 +193,14 @@ jobs:
         run: |
           set -euo pipefail
           runner=scripts/operations/creator-foundation-transition-staging-runner.mjs
-          if output="$(node "$runner" --verify 2>&1)"; then
+          if output="$(node "$runner" --verify --hosted-dimensions 2>&1)"; then
             mapfile -t lines <<< "$output"
-            test "${#lines[@]}" -eq 4
-            [[ "${lines[0]}" =~ ^CREATOR_TARGET_TRANSITION_STATE=(LEGACY_EXACT|CURRENT_EXACT)$ ]]
-            test "${lines[1]}" = 'CREATOR_TARGET_TRANSITION_PROVIDER_CONTRACT=EFFECTIVE'
-            test "${lines[2]}" = 'CREATOR_TARGET_TRANSITION_APPLY=not_requested'
-            test "${lines[3]}" = 'CREATOR_TARGET_TRANSITION_RUNTIME_ACTIVATED=false'
-            printf 'CREATOR_HOSTED_TRANSITION_CONTRACT=%s\n' "${lines[0]#*=}"
-          elif [[ $? -eq 1 && "$output" == 'CREATOR_TARGET_TRANSITION_ERROR=hosted_contract_drift' ]]; then
-            printf '%s\n' 'CREATOR_HOSTED_TRANSITION_CONTRACT=DRIFT'
+            test "${#lines[@]}" -eq 3
+            dimension='(namespace_grants|auth_uid_contract|protected_role_attributes|api_role_memberships|auth_schema_owner_memberships|auth_uid_owner_memberships|auth_create_grantee_memberships|fanmind_catalog)'
+            [[ "${lines[0]}" =~ ^CREATOR_HOSTED_TRANSITION_CONTRACT=(LEGACY_EXACT|CURRENT_EXACT|DRIFT)$ ]]
+            [[ "${lines[1]}" =~ ^CREATOR_HOSTED_LEGACY_DRIFT=(none|$dimension(,$dimension)*)$ ]]
+            [[ "${lines[2]}" =~ ^CREATOR_HOSTED_CURRENT_DRIFT=(none|$dimension(,$dimension)*)$ ]]
+            printf '%s\n' "${lines[@]}"
           else
             printf '%s\n' 'CREATOR_HOSTED_TRANSITION_CONTRACT=ERROR'
             exit 1
