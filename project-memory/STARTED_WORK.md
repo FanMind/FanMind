@@ -1,3 +1,8 @@
+## FM-CREATOR-001 — Hosted effective permissions — 2026-12-04
+- Scope: owner-assigned source continuation in [PR #1590](https://github.com/FanMind/FanMind/pull/1590) and [Pilot Finishline #1258](https://github.com/FanMind/FanMind/issues/1258#issuecomment-7410157564).
+- Risk/status: R3, implemented and locally verified, independent review and required CI pending.
+- Lock: `LOCK-FM-CREATOR-HOSTED-PERMISSIONS-20261204`; [source receipt](receipts/creator-hosted-permissions-20261204.md).
+
 ## FM-FACEBOOK-PRODUCTION-1464-20261113
 - Risk: R4; Status: SOURCE_REVIEW_AND_REQUIRED_CI; current Owner-authorized Issue1464 / PR1482.
 - Existing Staging acceptance consumed from issuecomment6860293997. Production has missing/invalid Facebook config; dedicated existing app2214477125984114 has Production callback but remains unpublished.

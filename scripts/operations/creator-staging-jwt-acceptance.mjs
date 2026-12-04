@@ -19,7 +19,7 @@ const TABLES = ['creators', 'creator_voice_profiles', 'creator_sales_playbooks',
 function revisionConflict(result) { return result.status === 409 && result.data?.code === 'PT409' && result.data?.message === 'creator_revision_conflict'; }
 function deniedWrite(result) { return result.status === 403 && result.data?.code === '42501'; }
 function requireFact(ok, code) { if (!ok) throw new Error(code); }
-const FAILURE_CODES = new Set(['target','reviewed_commit','confirmation','runtime_must_remain_off','run_identity','fixture_identity','credentials','network_redirect','request_target','response_bound','response_format','login','login_identity','read','fixture_changed','bundle_cardinality','fixture_not_empty','owner_identity','member_identity','create','one_creator','direct_write','foreign_read','foreign_write','member_read','member_write','style_isolation','draft_save','draft_approval','stale_revision','reapproval','concurrent_revision','current_revision','cleanup_incomplete_verify_before_retry','disclosure_target','disclosure_body','disclosure_bound','disclosure_release','disclosure_identity','disclosure_session','disclosure_response','disclosure_format','disclosure_own_data','disclosure_foreign_data','disclosure_writing_style','disclosure_secret']);
+const FAILURE_CODES = new Set(['target','reviewed_commit','confirmation','runtime_must_remain_off','run_identity','fixture_identity','credentials','network_redirect','request_target','response_bound','response_format','login','login_identity','read','fixture_changed','bundle_cardinality','fixture_not_empty','owner_identity','member_identity','create','one_creator','direct_write','anonymous_read','foreign_read','foreign_write','member_read','member_write','style_isolation','draft_save','draft_approval','stale_revision','reapproval','concurrent_revision','current_revision','cleanup_incomplete_verify_before_retry','disclosure_target','disclosure_body','disclosure_bound','disclosure_release','disclosure_identity','disclosure_session','disclosure_response','disclosure_format','disclosure_own_data','disclosure_foreign_data','disclosure_writing_style','disclosure_secret']);
 export function creatorAcceptanceFailureCode(error) {
   if (error?.name === 'TimeoutError' || error?.name === 'AbortError') return 'request_timeout';
   return error instanceof Error && FAILURE_CODES.has(error.message) ? error.message : 'failed_verify_before_retry';
@@ -118,6 +118,16 @@ export async function runCreatorJwtAcceptance(env, {
     requireFact(response.ok && Array.isArray(response.data), 'read');
     return response.data;
   }
+  async function verifyAnonymousReadDenied() {
+    for (const fixture of fixtures) {
+      for (const table of TABLES) {
+        const response = await request(`/rest/v1/${table}`, null, {
+          query: { select: 'workspace_id', workspace_id: `eq.${fixture.workspaceId}`, limit: '1' },
+        });
+        requireFact([401, 403].includes(response.status) && response.data?.code === '42501', 'anonymous_read');
+      }
+    }
+  }
   async function verifyFixture(fixture) {
     const response = await request('/rest/v1/workspaces', serviceKey, { admin: true, query: { select: 'id,name,owner_user_id,billing_status,workspace_access_mode,test_access_flags', id: `eq.${fixture.workspaceId}`, limit: '2' } });
     const list = response.data;
@@ -151,6 +161,8 @@ export async function runCreatorJwtAcceptance(env, {
     }
     requireFact(fixtures[0].actor.id !== fixtures[1].actor.id, 'owner_identity');
     if (!cleanupOnly) {
+    await verifyAnonymousReadDenied();
+    report('anonymous_read_denied');
     const member = await login(STAGING_SYNTHETIC_MEMBER_EMAIL, env.FANMIND_STAGING_E2E_MEMBER_PASSWORD);
     requireFact(fixtures.every(f => f.actor.id !== member.id), 'member_identity');
     report('authenticated');
@@ -217,7 +229,7 @@ export async function runCreatorJwtAcceptance(env, {
   requireFact(cleanup.length === 0, 'cleanup_incomplete_verify_before_retry');
   if (failure) throw failure;
   if (cleanupOnly) return { result: 'PASS', cleanupOnly, bundleCascadeCleanup: 'PASS', runtimeActivated: false };
-  return { result: 'PASS', cleanupOnly, ownerMemberForeign: 'PASS', oneWritingStyle: 'PASS', revisionsAndApproval: 'PASS', bundleCascadeCleanup: 'PASS', disclosure: 'PASS', runtimeActivated: false, providerCalls: 0, qualityAcceptance: false };
+  return { result: 'PASS', cleanupOnly, anonymousRead: 'PASS', ownerMemberForeign: 'PASS', oneWritingStyle: 'PASS', revisionsAndApproval: 'PASS', bundleCascadeCleanup: 'PASS', disclosure: 'PASS', runtimeActivated: false, providerCalls: 0, qualityAcceptance: false };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

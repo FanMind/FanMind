@@ -24,7 +24,7 @@ function environment() { return {
   FANMIND_STAGING_E2E_PASSWORD: 'SyntheticPrimaryOnly1234!', FANMIND_STAGING_E2E_SECONDARY_PASSWORD: 'SyntheticSecondaryOnly1234!', FANMIND_STAGING_E2E_MEMBER_PASSWORD: 'Fm1!'+'a'.repeat(64),
   FANMIND_STAGING_SUPABASE_ANON_KEY: 'sb_publishable_synthetic', FANMIND_STAGING_SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_synthetic',
 }; }
-function harness({ changedFixture = false, preexisting = false, interruptedCreate = false, failedDelete = false, legacyKeys = false } = {}) {
+function harness({ changedFixture = false, preexisting = false, interruptedCreate = false, failedDelete = false, legacyKeys = false, anonymousStatus = 401, anonymousCode = '42501' } = {}) {
   const env = environment(); const calls = []; const saved = new Map(); const logouts = [];
   if (legacyKeys) { env.FANMIND_STAGING_SUPABASE_ANON_KEY = 'eyJ.synthetic.anon'; env.FANMIND_STAGING_SUPABASE_SERVICE_ROLE_KEY = 'eyJ.synthetic.service'; }
   if (preexisting) saved.set(primary, { id: creator, workspace_id: primary, internal_notes: 'Existing data, never ours' });
@@ -33,13 +33,15 @@ function harness({ changedFixture = false, preexisting = false, interruptedCreat
   async function fetchImpl(url, init) {
     assert.equal(url.origin, 'https://stagingref.supabase.co'); assert.equal(init.redirect, 'error');
     const service = init.headers.apikey === env.FANMIND_STAGING_SUPABASE_SERVICE_ROLE_KEY;
-    if (service || url.pathname === '/auth/v1/token') {
+    const anonymous = !service && init.method === 'GET' && url.searchParams.get('select') === 'workspace_id';
+    if (service || anonymous || url.pathname === '/auth/v1/token') {
       assert.equal(init.headers.Authorization, legacyKeys ? `Bearer ${init.headers.apikey}` : undefined);
     } else {
       assert.match(init.headers.Authorization, /^Bearer (synthetic-|fanmind-ai-member-staging)/u);
     }
-    calls.push({ path:url.pathname, method:init.method, query:Object.fromEntries(url.searchParams), body:init.body ? JSON.parse(init.body) : null });
+    calls.push({ path:url.pathname, method:init.method, anonymous, query:Object.fromEntries(url.searchParams), body:init.body ? JSON.parse(init.body) : null });
     const current = calls.at(-1);
+    if (anonymous) return json(anonymousStatus === 200 ? [] : {code: anonymousCode}, anonymousStatus);
     if (url.pathname === '/auth/v1/token') return json({ access_token: current.body.email });
     if (url.pathname === '/auth/v1/user') { const email=init.headers.Authorization.slice(7); return json({ id:users.get(email), email }); }
     if (url.pathname === '/auth/v1/logout') { logouts.push(init.headers.Authorization); return json(null,204); }
@@ -85,6 +87,20 @@ test('lost create response still removes only the exact run-marked bundle and cl
   const h=harness({interruptedCreate:true});await assert.rejects(runCreatorJwtAcceptance(h.env,h));
   assert.equal(h.saved.size,0);assert.equal(h.calls.filter(c=>c.method==='DELETE').length,1);assert.equal(h.logouts.length,3);
   const deletion=h.calls.find(c=>c.method==='DELETE');assert.equal(deletion.query.workspace_id,`eq.${primary}`);assert.match(deletion.query.internal_notes,/123:1:a{40}$/u);
+  const anonymousReads = h.calls.filter(call => call.anonymous);
+  assert.equal(anonymousReads.length, 8);
+  assert.deepEqual([...new Set(anonymousReads.map(call => call.query.workspace_id))], [`eq.${primary}`, `eq.${secondary}`]);
+  assert.ok(anonymousReads.every(call => call.method === 'GET' && call.query.limit === '1' && call.body === null));
+  assert.ok(h.calls.indexOf(anonymousReads.at(-1)) < h.calls.findIndex(call => call.path.includes('/rpc/')));
+});
+test('anonymous access or an unrelated API failure blocks the run before creating a bundle', async () => {
+  for (const options of [{anonymousStatus: 200}, {anonymousCode: 'PGRST301'}, {anonymousStatus: 503}]) {
+    const h = harness(options);
+    await assert.rejects(runCreatorJwtAcceptance(h.env, h), /^Error: anonymous_read$/u);
+    assert.ok(h.calls.some(call => call.anonymous));
+    assert.equal(h.calls.some(call => call.path.includes('/rpc/') || call.method === 'DELETE'), false);
+    assert.equal(h.logouts.length, 2);
+  }
 });
 test('unconfirmed cleanup fails closed and a fresh cleanup invocation can finish the same run', async () => {
   const h=harness({interruptedCreate:true,failedDelete:true});await assert.rejects(runCreatorJwtAcceptance(h.env,h),/cleanup_incomplete/);assert.equal(h.saved.size,1);
