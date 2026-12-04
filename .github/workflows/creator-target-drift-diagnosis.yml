@@ -187,6 +187,27 @@ jobs:
           [[ "${lines[7]}" =~ ^CREATOR_TARGET_TRANSITION_PROVIDER_DIMENSIONS=(none|$dimension(,$dimension)*)$ ]]
           printf '%s\n' "${lines[@]}"
 
+      - name: Check the Hosted transition contract without a deploy or write
+        env:
+          FANMIND_CREATOR_TRANSITION_REFERENCE_DIR: ${{ runner.temp }}/creator-drift-diagnosis-reference
+        run: |
+          set -euo pipefail
+          runner=scripts/operations/creator-foundation-transition-staging-runner.mjs
+          if output="$(node "$runner" --verify 2>&1)"; then
+            mapfile -t lines <<< "$output"
+            test "${#lines[@]}" -eq 4
+            [[ "${lines[0]}" =~ ^CREATOR_TARGET_TRANSITION_STATE=(LEGACY_EXACT|CURRENT_EXACT)$ ]]
+            test "${lines[1]}" = 'CREATOR_TARGET_TRANSITION_PROVIDER_CONTRACT=EFFECTIVE'
+            test "${lines[2]}" = 'CREATOR_TARGET_TRANSITION_APPLY=not_requested'
+            test "${lines[3]}" = 'CREATOR_TARGET_TRANSITION_RUNTIME_ACTIVATED=false'
+            printf 'CREATOR_HOSTED_TRANSITION_CONTRACT=%s\n' "${lines[0]#*=}"
+          elif [[ $? -eq 1 && "$output" == 'CREATOR_TARGET_TRANSITION_ERROR=hosted_contract_drift' ]]; then
+            printf '%s\n' 'CREATOR_HOSTED_TRANSITION_CONTRACT=DRIFT'
+          else
+            printf '%s\n' 'CREATOR_HOSTED_TRANSITION_CONTRACT=ERROR'
+            exit 1
+          fi
+
       - name: Remove private diagnosis evidence
         if: ${{ always() }}
         run: |
