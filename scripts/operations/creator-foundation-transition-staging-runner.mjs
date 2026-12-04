@@ -12,6 +12,7 @@ import {
   compareCreatorFoundationCatalogs,
 } from "./creator-foundation-reconciliation-preflight.mjs";
 import { creatorFoundationHostedPg17RoleProfile } from "./creator-foundation-reconciliation-provider.mjs";
+import { CREATOR_REFERENCE_ARTIFACT } from "./load-creator-reference.mjs";
 import {
   buildCreatorFoundationTransitionSource,
   CREATOR_FOUNDATION_TRANSITION_ACCEPTED_INPUTS,
@@ -26,9 +27,6 @@ const TABLES = Object.freeze([
 ]);
 const EXPECTED_PROJECT = "vshyhvgcmrlagvfnvomc";
 const EXPECTED_PRODUCTION_PROJECT = "drqkpdvtbbrrdwmtrodz";
-const EXPECTED_REFERENCE_ARTIFACT = 10916053961;
-const EXPECTED_REFERENCE_RUN = 36273161074;
-const EXPECTED_REFERENCE_HEAD = "3cd67cedbcdc051be855d09de8d5ea3225179217";
 const MAX_REFERENCE_BYTES = 2 * 1024 * 1024;
 const sha256 = value => createHash("sha256").update(value).digest("hex");
 const fail = code => { throw new Error(`CREATOR_TARGET_TRANSITION_ERROR=${code}`); };
@@ -36,9 +34,9 @@ const clean = value => typeof value === "string" ? value.trim() : "";
 const normalizedHost = value => clean(value).toLowerCase().replace(/\.$/u, "");
 
 export const CREATOR_TARGET_TRANSITION_REFERENCE = Object.freeze({
-  artifactId: EXPECTED_REFERENCE_ARTIFACT,
-  runId: EXPECTED_REFERENCE_RUN,
-  sourceHead: EXPECTED_REFERENCE_HEAD,
+  artifactId: CREATOR_REFERENCE_ARTIFACT.id,
+  runId: CREATOR_REFERENCE_ARTIFACT.runId,
+  sourceHead: CREATOR_REFERENCE_ARTIFACT.sourceHead,
   referenceSha256: CREATOR_FOUNDATION_TRANSITION_ACCEPTED_INPUTS.referenceSha256,
 });
 
@@ -544,7 +542,7 @@ export async function main(args = process.argv.slice(2), environment = process.e
     buildCreatorFoundationTransitionSource();
     return {
       exitCode: 0,
-      output: `CREATOR_TARGET_TRANSITION_SOURCE=VERIFIED\nCREATOR_TARGET_TRANSITION_REFERENCE_ARTIFACT=${EXPECTED_REFERENCE_ARTIFACT}\nCREATOR_TARGET_TRANSITION_TRANSPORT=PROTECTED_STAGING_ONLY`,
+      output: `CREATOR_TARGET_TRANSITION_SOURCE=VERIFIED\nCREATOR_TARGET_TRANSITION_REFERENCE_ARTIFACT=${CREATOR_TARGET_TRANSITION_REFERENCE.artifactId}\nCREATOR_TARGET_TRANSITION_TRANSPORT=PROTECTED_STAGING_ONLY`,
     };
   }
   if (mode === "--restore-admission") {

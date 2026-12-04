@@ -16,6 +16,7 @@ import {
   formatCreatorTransitionVerification,
 } from "../scripts/operations/creator-foundation-transition-staging-runner.mjs";
 import * as creatorTransitionRunner from "../scripts/operations/creator-foundation-transition-staging-runner.mjs";
+import { CREATOR_REFERENCE_ARTIFACT } from "../scripts/operations/load-creator-reference.mjs";
 import {creatorFoundationHostedPg17RoleProfile} from "../scripts/operations/creator-foundation-reconciliation-provider.mjs";
 
 const baseEnvironment = {
@@ -43,9 +44,9 @@ const baseEnvironment = {
 
 test("Creator target transition is bound to the accepted private reference", () => {
   assert.deepEqual(CREATOR_TARGET_TRANSITION_REFERENCE, {
-    artifactId: 10916053961,
-    runId: 36273161074,
-    sourceHead: "3cd67cedbcdc051be855d09de8d5ea3225179217",
+    artifactId: CREATOR_REFERENCE_ARTIFACT.id,
+    runId: CREATOR_REFERENCE_ARTIFACT.runId,
+    sourceHead: CREATOR_REFERENCE_ARTIFACT.sourceHead,
     referenceSha256: "0543eacab3872c71ec289100d62204fb2fd1660be242b14ae55bf007701b456c",
   });
 });
