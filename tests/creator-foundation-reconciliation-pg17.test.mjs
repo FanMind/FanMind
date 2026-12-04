@@ -134,7 +134,6 @@ test("PG17 reconciles exact historical/current catalogs and rejects real contrac
       sql(buildHostedCreatorCatalogVerificationSql([legacy.catalog, expected]), databases[1]);
     const providerVariation = structuredClone(current.catalog);
     providerVariation.authUidFunctions[0].directAcl = [];
-    providerVariation.namespaces.find(row => row.schema === "auth").directAcl = [];
     providerVariation.roles.push({...providerVariation.roles[0], name: "unrelated_platform_role"});
     providerVariation.memberships.push({
       role: "pg_monitor", member: "unrelated_platform_role", grantor: "postgres",
@@ -146,10 +145,16 @@ test("PG17 reconciles exact historical/current catalogs and rejects real contrac
       expected => { expected.authUidFunctions[0].effectiveAcl[0].grantable = true; },
       expected => { expected.authUidFunctions[0].bodySha256 = "0".repeat(64); },
       expected => { expected.namespaces.find(row => row.schema === "auth").effectiveAcl[0].allowed = true; },
+      expected => { expected.namespaces.find(row => row.schema === "auth").directAcl.push({
+        grantor: "supabase_admin", grantee: "unrelated_platform_role", privilege: "CREATE", grantable: false,
+      }); },
       expected => { expected.namespaces.find(row => row.schema === "public").directAcl = []; },
       expected => { expected.roles.find(row => row.name === "anon").bypassRls = true; },
       expected => { expected.memberships[0].member = "authenticated"; },
       expected => { expected.memberships[0].role = "service_role"; },
+      expected => { expected.memberships[0].role = "supabase_admin"; },
+      expected => { expected.memberships[0].role = "supabase_auth_admin"; },
+      expected => { expected.memberships[0].role = "dashboard_user"; },
       expected => { expected.functions[0].effectiveAcl[0].grantable = true; },
       expected => { expected.policies[0].using = "true"; },
       expected => { expected.parentChecks.allSatisfied = false; },

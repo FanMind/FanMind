@@ -135,37 +135,36 @@ function admissionClosedCatalog(snapshot) {
   return catalog;
 }
 
-// Keep the full FanMind and parent contracts. For Supabase auth objects,
-// retain definitions, owners and effective ACLs, including grant options.
-// Check both what the API roles can assume and who can assume or inherit
-// them. The exact diagnostic still reports grantors and unrelated roles.
+// Keep the full FanMind, parent and namespace contracts. For auth.uid(),
+// retain its definition, owner and effective ACL, including grant options.
+// Check what API roles can assume and who can assume or inherit API roles
+// or roles with ownership or CREATE authority in the pinned Supabase auth contract.
 function hostedCatalogProjection(catalog) {
-  const apiRoles = "('anon', 'authenticated', 'service_role', 'authenticator')";
+  const apiRoles = "'anon', 'authenticated', 'service_role', 'authenticator'";
+  const protectedRoles = `${apiRoles}, 'supabase_admin', 'supabase_auth_admin', 'dashboard_user'`;
   return `(${catalog} - ARRAY['namespaces', 'authUidFunctions', 'roles', 'memberships'])
     || pg_catalog.jsonb_build_object(
-      'namespaces', (SELECT pg_catalog.jsonb_agg(
-        CASE WHEN item->>'schema' = 'auth' THEN item - 'directAcl' ELSE item END
-        ORDER BY item->>'schema' COLLATE "C")
+      'namespaces', (SELECT pg_catalog.jsonb_agg(item ORDER BY item->>'schema' COLLATE "C")
         FROM pg_catalog.jsonb_array_elements(${catalog}->'namespaces') AS entry(item)),
       'authUidFunctions', (SELECT pg_catalog.jsonb_agg(item - 'directAcl' ORDER BY (item - 'directAcl')::text COLLATE "C")
         FROM pg_catalog.jsonb_array_elements(${catalog}->'authUidFunctions') AS entry(item)),
       'roles', (SELECT pg_catalog.jsonb_agg(item ORDER BY item->>'name' COLLATE "C")
         FROM pg_catalog.jsonb_array_elements(${catalog}->'roles') AS entry(item)
-        WHERE item->>'name' IN ${apiRoles}),
+        WHERE item->>'name' IN (${protectedRoles})),
       'memberships', (
-        WITH RECURSIVE api_members(name) AS (
+        WITH RECURSIVE protected_members(name) AS (
           SELECT item->>'name' FROM pg_catalog.jsonb_array_elements(${catalog}->'roles') AS entry(item)
-          WHERE item->>'name' IN ${apiRoles}
+          WHERE item->>'name' IN (${protectedRoles})
           UNION
           SELECT membership.item->>'member'
-          FROM api_members
+          FROM protected_members
           JOIN pg_catalog.jsonb_array_elements(${catalog}->'memberships') AS membership(item)
-            ON membership.item->>'role' = api_members.name
+            ON membership.item->>'role' = protected_members.name
         )
         SELECT pg_catalog.jsonb_agg(edge ORDER BY edge::text COLLATE "C")
         FROM (SELECT DISTINCT item - 'grantor' AS edge
           FROM pg_catalog.jsonb_array_elements(${catalog}->'memberships') AS entry(item)
-          WHERE item->>'member' IN ${apiRoles} OR item->>'role' IN (SELECT name FROM api_members)) AS distinct_edges
+          WHERE item->>'member' IN (${apiRoles}) OR item->>'role' IN (SELECT name FROM protected_members)) AS distinct_edges
       )
     )`;
 }
