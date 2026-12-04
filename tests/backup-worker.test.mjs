@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { extractProductionBody } from '../scripts/operations/monthly-release-control.mjs';
 
 const fixtureRoot = await mkdtemp(join(tmpdir(), 'fanmind-backup-worker-fixture-'));
 const requiredExtensions = [
@@ -438,16 +439,15 @@ test('systemd unit loads optional release env after required worker env and keep
   assert.match(backupWorkerUnit, /NoNewPrivileges=true/);
 });
 
-test('deployment workflow records a verified release only after either deployment path succeeds', () => {
-  const indexOfRequired = (needle) => {
-    const index = deployWorkflow.indexOf(needle);
+test('deployment workflow records a verified release only after the isolated deployment succeeds', () => {
+  assert.match(deployWorkflow, /EXPECTED_RELEASE_COMMIT: \$\{\{ needs\.validate\.outputs\.candidate \}\}/u);
+  const body = extractProductionBody(deployWorkflow);
+  const indexOfRequired = (needle, start = 0) => {
+    const index = body.indexOf(needle, start);
     assert.notEqual(index, -1, `Missing workflow command: ${needle}`);
     return index;
   };
 
-  const expectedCommitIndex = indexOfRequired(
-    'EXPECTED_RELEASE_COMMIT: ${{ inputs.reviewed_main_commit }}',
-  );
   const commitValidationIndex = indexOfRequired('^[0-9a-f]{40}$');
   const fetchIndex = indexOfRequired('git fetch --prune origin main');
   const ancestryIndex = indexOfRequired(
@@ -456,14 +456,8 @@ test('deployment workflow records a verified release only after either deploymen
   const releaseCommitIndex = indexOfRequired(
     'RELEASE_COMMIT="$EXPECTED_RELEASE_COMMIT"',
   );
-  const isolatedGateIndex = indexOfRequired('ISOLATED_DEPLOY_ENABLED="false"');
+  const isolatedGateIndex = indexOfRequired('FANMIND_ENABLE_ISOLATED_RELEASE_DEPLOY', releaseCommitIndex);
   const isolatedDeployIndex = indexOfRequired('bash "$DEPLOY_SCRIPT" "$RELEASE_COMMIT"');
-  const resetIndex = indexOfRequired('git reset --hard "$RELEASE_COMMIT"');
-  const npmCiIndex = indexOfRequired('npm ci --no-audit --no-fund');
-  const buildIndex = indexOfRequired('npm run build');
-  const pm2StartIndex = indexOfRequired('pm2 start npm --name fanmind --cwd "$SOURCE_DIR" -- start');
-  const nginxIndex = indexOfRequired('sudo nginx -t');
-  const healthcheckIndex = indexOfRequired('Health check passed.');
   const sourceSyncCheckIndex = indexOfRequired('Source checkout is not synchronized after deployment.');
   const helperInstallIndex = indexOfRequired('sudo install -o root -g root -m 0755 scripts/operations/write-backup-release-env.sh /usr/local/lib/fanmind-ops/write-backup-release-env.sh');
   const caInstallIndex = indexOfRequired('sudo install -o root -g root -m 0644 config/certificates/supabase-root-2021-ca.crt /usr/local/lib/fanmind-ops/supabase-root-2021-ca.crt');
@@ -476,20 +470,12 @@ test('deployment workflow records a verified release only after either deploymen
   const workerRestartIndex = indexOfRequired('sudo systemctl restart fanmind-backup-worker.service');
   const inactiveWorkerMessageIndex = indexOfRequired('Backup worker is not active; not starting it.');
 
-  assert.ok(expectedCommitIndex < commitValidationIndex);
   assert.ok(commitValidationIndex < fetchIndex);
   assert.ok(fetchIndex < ancestryIndex);
   assert.ok(ancestryIndex < releaseCommitIndex);
   assert.ok(releaseCommitIndex < isolatedGateIndex, 'deployment mode is selected only after exact commit binding');
   assert.ok(isolatedGateIndex < isolatedDeployIndex, 'isolated deployment remains behind its explicit gate');
-  assert.ok(isolatedGateIndex < resetIndex, 'legacy reset remains in the disabled branch');
-  assert.ok(resetIndex < npmCiIndex);
-  assert.ok(npmCiIndex < buildIndex);
-  assert.ok(buildIndex < pm2StartIndex);
-  assert.ok(pm2StartIndex < nginxIndex);
-  assert.ok(nginxIndex < healthcheckIndex);
   assert.ok(isolatedDeployIndex < sourceSyncCheckIndex, 'the isolated script must return successfully before common post-deploy work');
-  assert.ok(healthcheckIndex < sourceSyncCheckIndex, 'legacy healthcheck must pass before common post-deploy work');
   assert.ok(sourceSyncCheckIndex < helperInstallIndex);
   assert.ok(helperInstallIndex < caInstallIndex);
   assert.ok(caInstallIndex < authorizationHelperInstallIndex);

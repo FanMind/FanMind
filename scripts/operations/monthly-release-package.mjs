@@ -9,6 +9,8 @@ export const BUDGET_SECONDS = Object.freeze({ preflight: 600, deploy: 1200, test
 const SHA = /^[a-f0-9]{40}$/u;
 const REPO = "FanMind/FanMind";
 const PREPARATION_PATH = ".github/workflows/monthly-release-prepare.yml";
+const DEPLOY_STAGING_PATH = ".github/workflows/deploy-staging.yml";
+const AUTOMATIC_STAGING_PROOF = "Verify automatic Staging deployment completed";
 const hash = value => createHash("sha256").update(value).digest("hex");
 const json = value => `${JSON.stringify(value, null, 2)}\n`;
 function requireValue(condition) { if (!condition) throw new Error("monthly_release_blocked"); }
@@ -117,8 +119,10 @@ export function verifySource(root, manifest) {
 export function stagingRun(run, candidate, allowedPaths) {
   requireValue(run?.repository?.full_name === REPO && run.head_sha === candidate && run.head_branch === "main"
     && run.status === "completed" && run.conclusion === "success"
-    && Number.isSafeInteger(run.id) && Number.isSafeInteger(run.run_attempt) && run.run_attempt >= 1
-    && run.event === "workflow_dispatch" && allowedPaths.includes(run.path));
+    && Number.isSafeInteger(run.id) && run.id > 0 && Number.isSafeInteger(run.run_attempt) && run.run_attempt >= 1
+    && (run.event === "workflow_dispatch" || (run.event === "workflow_run" && run.path === DEPLOY_STAGING_PATH
+      && run.head_repository?.full_name === REPO))
+    && allowedPaths.includes(run.path));
   const start = Date.parse(run.run_started_at), end = Date.parse(run.updated_at);
   requireValue(Number.isFinite(start) && Number.isFinite(end) && end >= start);
   return { id: run.id, attempt: run.run_attempt, path: run.path, candidate, elapsedUpperBoundSeconds: Math.ceil((end - start) / 1000) };
@@ -128,7 +132,7 @@ function completedSuccessfully(item) {
   return item.status === "completed" && item.conclusion === "success";
 }
 
-async function requireExecutedJob(run, get, alternatives) {
+async function executedJob(run, get, alternatives) {
   const payload = await get(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);
   requireValue(Array.isArray(payload?.jobs) && payload.total_count <= 100 && payload.jobs.length === payload.total_count);
   const matched = alternatives.filter(({ name, steps = [] }) => {
@@ -138,8 +142,13 @@ async function requireExecutedJob(run, get, alternatives) {
       return matches.length === 1 && completedSuccessfully(matches[0]);
     });
   });
-  requireValue(matched.length === 1);
+  return matched.length === 1;
 }
+
+const STAGING_DEPLOYMENT_JOBS = Object.freeze({
+  workflow_dispatch: { name: "Deploy exact reviewed commit to isolated staging" },
+  workflow_run: { name: AUTOMATIC_STAGING_PROOF, steps: [AUTOMATIC_STAGING_PROOF] },
+});
 
 const ACCEPTANCE_JOBS = Object.freeze({
   ".github/workflows/browser-e2e-staging.yml": "Synthetic login and contact read-only flow",
@@ -173,27 +182,35 @@ const EXPLICIT_ACCEPTANCE_JOBS = Object.freeze({
 // the actual attempt, executed job, ordering, source and protected branch.
 export async function discoverStaging(candidate, get) {
   requireValue(SHA.test(candidate));
-  const deploymentPath = ".github/workflows/deploy-staging.yml";
-  const paths = [deploymentPath, ...Object.keys(ACCEPTANCE_JOBS)];
-  const groups = await Promise.all(paths.map(async path => {
+  const paths = Object.keys(ACCEPTANCE_JOBS);
+  const listRuns = async (path, event) => {
     const workflow = path.split("/").at(-1);
-    const data = await get(`actions/workflows/${workflow}/runs?head_sha=${candidate}&branch=main&event=workflow_dispatch&per_page=100`);
+    const data = await get(`actions/workflows/${workflow}/runs?head_sha=${candidate}&branch=main&event=${event}&per_page=100`);
     requireValue(Array.isArray(data?.workflow_runs) && data.total_count === data.workflow_runs.length
       && data.total_count <= 100 && data.workflow_runs.every(run => run.path === path && run.head_sha === candidate
-        && run.head_branch === "main" && run.event === "workflow_dispatch" && run.repository?.full_name === REPO));
+        && run.head_branch === "main" && run.event === event && run.repository?.full_name === REPO));
     return data.workflow_runs;
+  };
+  const [dispatched, automatic, ...groups] = await Promise.all([
+    listRuns(DEPLOY_STAGING_PATH, "workflow_dispatch"), listRuns(DEPLOY_STAGING_PATH, "workflow_run"),
+    ...paths.map(path => listRuns(path, "workflow_dispatch")),
+  ]);
+  const completedAutomatically = await Promise.all(automatic.filter(completedSuccessfully).map(async run => {
+    stagingRun(run, candidate, [DEPLOY_STAGING_PATH]);
+    return await executedJob(run, get, [STAGING_DEPLOYMENT_JOBS.workflow_run]) ? run : null;
   }));
   // Multiple deployments (including restore attempts) require explicit selection.
-  requireValue(groups[0].length === 1);
-  const deployment = groups[0][0];
-  stagingRun(deployment, candidate, [deploymentPath]);
+  const deployments = [...dispatched, ...completedAutomatically.filter(Boolean)];
+  requireValue(deployments.length === 1);
+  const deployment = deployments[0];
+  stagingRun(deployment, candidate, [DEPLOY_STAGING_PATH]);
   const acceptanceIds = [];
-  for (const [i, runs] of groups.slice(1).entries()) {
+  for (const [i, runs] of groups.entries()) {
     // An ongoing run may lack a start time. Never silently discard it.
     requireValue(runs.every(run => Number.isFinite(Date.parse(run.run_started_at))));
     const subsequent = runs.filter(run => Date.parse(run.run_started_at) >= Date.parse(deployment.updated_at));
     requireValue(subsequent.length <= 1);
-    if (subsequent.length) acceptanceIds.push(stagingRun(subsequent[0], candidate, [paths[i + 1]]).id);
+    if (subsequent.length) acceptanceIds.push(stagingRun(subsequent[0], candidate, [paths[i]]).id);
   }
   requireValue(acceptanceIds.length > 0);
   return { deploymentId: deployment.id, acceptanceIds };
@@ -247,9 +264,9 @@ export async function collectEvidence(candidate, deploymentId, acceptanceIds, ge
     && value.base?.ref === "main" && value.head?.repo?.full_name === REPO && SHA.test(value.head?.sha));
   requireValue(!!pr);
   requireValue(completeChecks(await readCompleteCheckRuns(get, pr.head.sha), REQUIRED_PR_CHECKS));
-  const staging = stagingRun(deployment, candidate, [".github/workflows/deploy-staging.yml"]);
+  const staging = stagingRun(deployment, candidate, [DEPLOY_STAGING_PATH]);
   requireValue(deployment.id === deploymentId);
-  await requireExecutedJob(deployment, get, [{ name: "Deploy exact reviewed commit to isolated staging" }]);
+  requireValue(await executedJob(deployment, get, [STAGING_DEPLOYMENT_JOBS[deployment.event]]));
   // This records selected evidence, never asserts that every feature is accepted.
   const acceptances = [];
   for (const id of acceptanceIds) {
@@ -264,7 +281,7 @@ export async function collectEvidence(candidate, deploymentId, acceptanceIds, ge
       alternatives.push({ name: ACCEPTANCE_JOBS[run.path], steps: REQUIRED_ACCEPTANCE_STEPS[run.path] });
     }
     if (Object.hasOwn(EXPLICIT_ACCEPTANCE_JOBS, run.path)) alternatives.push(EXPLICIT_ACCEPTANCE_JOBS[run.path]);
-    await requireExecutedJob(run, get, alternatives);
+    requireValue(await executedJob(run, get, alternatives));
     acceptances.push(evidence);
   }
   return { staging, acceptances, sourceChecks: "PASS_AT_PREPARATION_ONLY", completeFeatureAcceptance: false };

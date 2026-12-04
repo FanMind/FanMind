@@ -5,29 +5,24 @@ on:
     inputs:
       reviewed_main_commit:
         type: string
-        required: true
+        required: false
+        description: Legacy individual release only
       confirmation:
         type: string
         required: true
-        description: deploy-reviewed-chatadmin
+        description: Prepared monthly approval token (legacy individual release uses deploy-reviewed-chatadmin)
       expected_current_release:
         type: string
-        required: true
-      monthly_release_sha256:
-        description: Approved monthly source package SHA256 (empty retains separately approved existing releases)
-        type: string
         required: false
-        default: ''
+        description: Legacy individual release only
       support_must_remain_disabled:
-        description: Verify Support stays off before and after this deployment
+        description: Legacy individual release only. Verify Support stays off before and after deployment
         type: boolean
         default: false
-        required: true
       support_help_ui:
-        description: Build the existing in-app Help UI only when Support is already enabled
+        description: Legacy individual release only. Build the Help UI when Support is already enabled
         type: boolean
         default: false
-        required: true
 
 concurrency:
   group: fanmind-production-deploy
@@ -47,6 +42,12 @@ jobs:
       checks: read
       actions: read
       pull-requests: read
+    outputs:
+      mode: ${{ steps.approval.outputs.mode }}
+      candidate: ${{ steps.approval.outputs.candidate }}
+      base: ${{ steps.approval.outputs.base }}
+      package: ${{ steps.approval.outputs.package }}
+      admission: ${{ steps.approval.outputs.admission }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -56,11 +57,37 @@ jobs:
         with:
           node-version: '24'
       - name: Verify Owner, protected current main and completed checks
+        id: approval
         env:
           GITHUB_TOKEN: ${{ github.token }}
           REVIEWED_MAIN_COMMIT: ${{ inputs.reviewed_main_commit }}
+          EXPECTED_CURRENT_RELEASE: ${{ inputs.expected_current_release }}
           CONFIRMATION: ${{ inputs.confirmation }}
-        run: node scripts/operations/production-release-preflight.mjs
+          SUPPORT_DISABLED: ${{ inputs.support_must_remain_disabled }}
+          SUPPORT_HELP: ${{ inputs.support_help_ui }}
+        run: |
+          set -euo pipefail
+          mode=legacy
+          package=''
+          admission=''
+          if [[ "$CONFIRMATION" =~ ^monthly:([a-f0-9]{40}):([a-f0-9]{40}):([a-f0-9]{64}):([a-f0-9]{64})$ ]]; then
+            mode=monthly
+            base="${BASH_REMATCH[1]}"
+            candidate="${BASH_REMATCH[2]}"
+            package="${BASH_REMATCH[3]}"
+            admission="${BASH_REMATCH[4]}"
+            [[ "$candidate" == "$GITHUB_SHA" && "$base" != "$candidate" && "$GITHUB_RUN_ATTEMPT" == 1 ]]
+            [[ -z "$REVIEWED_MAIN_COMMIT" && -z "$EXPECTED_CURRENT_RELEASE" ]]
+            [[ "$SUPPORT_DISABLED" == false && "$SUPPORT_HELP" == false ]]
+            export REVIEWED_MAIN_COMMIT="$candidate" CONFIRMATION='deploy-reviewed-chatadmin'
+          else
+            [[ "$EXPECTED_CURRENT_RELEASE" =~ ^[a-f0-9]{40}$ ]]
+            base="$EXPECTED_CURRENT_RELEASE"
+            candidate="$REVIEWED_MAIN_COMMIT"
+          fi
+          node scripts/operations/production-release-preflight.mjs
+          printf 'mode=%s\ncandidate=%s\nbase=%s\npackage=%s\nadmission=%s\n' \
+            "$mode" "$candidate" "$base" "$package" "$admission" >> "$GITHUB_OUTPUT"
 
   deploy:
     name: Deploy to Exoscale production
@@ -72,7 +99,7 @@ jobs:
       checks: read
       actions: read
       pull-requests: read
-    timeout-minutes: ${{ inputs.monthly_release_sha256 != '' && 90 || 45 }}
+    timeout-minutes: ${{ needs.validate.outputs.mode == 'monthly' && 90 || 45 }}
     runs-on:
       - self-hosted
       - fanmind-prod
@@ -83,17 +110,20 @@ jobs:
     steps:
       - name: Deploy on fanmind-prod-01
         env:
-          GITHUB_TOKEN: ${{ inputs.monthly_release_sha256 != '' && github.token || '' }}
-          MONTHLY_RELEASE_SHA256: ${{ inputs.monthly_release_sha256 }}
-          EXPECTED_RELEASE_COMMIT: ${{ inputs.reviewed_main_commit }}
-          EXPECTED_CURRENT_RELEASE: ${{ inputs.expected_current_release }}
+          GITHUB_TOKEN: ${{ needs.validate.outputs.mode == 'monthly' && github.token || '' }}
+          RELEASE_MODE: ${{ needs.validate.outputs.mode }}
+          MONTHLY_RELEASE_SHA256: ${{ needs.validate.outputs.package }}
+          MONTHLY_ADMISSION_SHA256: ${{ needs.validate.outputs.admission }}
+          EXPECTED_RELEASE_COMMIT: ${{ needs.validate.outputs.candidate }}
+          EXPECTED_CURRENT_RELEASE: ${{ needs.validate.outputs.base }}
           FANMIND_REQUIRE_SUPPORT_DISABLED: ${{ inputs.support_must_remain_disabled }}
           FANMIND_SUPPORT_HELP_BUILD_ENABLE: ${{ inputs.support_help_ui && 'true' || 'false' }}
         run: |
           set -euo pipefail
           unset FANMIND_MONTHLY_CONTROL FANMIND_MONTHLY_PHASE_DEADLINE
 
-          if [[ -n "$MONTHLY_RELEASE_SHA256" ]]; then
+          if [[ "$RELEASE_MODE" == monthly ]]; then
+            [[ "$MONTHLY_RELEASE_SHA256" =~ ^[a-f0-9]{64}$ && "$MONTHLY_ADMISSION_SHA256" =~ ^[a-f0-9]{64}$ ]]
             export MONTHLY_RELEASE_STARTED_MS="$(awk '{print int($1 * 1000)}' /proc/uptime)"
             cd /var/www/fanmind
             [[ "$EXPECTED_RELEASE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
@@ -111,6 +141,7 @@ jobs:
               node "$REVIEWED_TREE/scripts/operations/monthly-release-control.mjs" run "$REVIEWED_TREE"
             exit $?
           fi
+          [[ "$RELEASE_MODE" == legacy && -z "$MONTHLY_RELEASE_SHA256" && -z "$MONTHLY_ADMISSION_SHA256" ]]
           # BEGIN_REVIEWED_PRODUCTION_BODY
           monthly_host_boundary() {
             if [[ -n "${FANMIND_MONTHLY_CONTROL:-}" ]]; then
@@ -167,65 +198,15 @@ jobs:
           # ChatAdmin fan runtime is still capability-gated in the database; Production has exactly one enabled workspace.
           export FANMIND_CHAT_ADMIN_CHARACTER_FANS_ENABLED=true
 
-          ISOLATED_DEPLOY_ENABLED="false"
-          if grep -Eq '^[[:space:]]*FANMIND_ENABLE_ISOLATED_RELEASE_DEPLOY[[:space:]]*=[[:space:]]*true[[:space:]]*$' .env.production; then
-            ISOLATED_DEPLOY_ENABLED="true"
-          fi
-
-          if [ "$ISOLATED_DEPLOY_ENABLED" = "true" ]; then
-            echo "Using opt-in isolated release deployment."
-            DEPLOY_SCRIPT="$(mktemp /tmp/fanmind-isolated-deploy.XXXXXX.sh)"
-            trap 'rm -f "$DEPLOY_SCRIPT"' EXIT
-            git show "$RELEASE_COMMIT:scripts/operations/deploy-isolated-release.sh" > "$DEPLOY_SCRIPT"
-            chmod 0700 "$DEPLOY_SCRIPT"
-            FANMIND_SOURCE_DIR="$SOURCE_DIR" \
-              bash "$DEPLOY_SCRIPT" "$RELEASE_COMMIT"
-            rm -f "$DEPLOY_SCRIPT"
-            trap - EXIT
-          else
-            echo "In-place deployment is not permitted for this release." >&2
-            exit 1
-            git reset --hard "$RELEASE_COMMIT"
-
-            npm ci --no-audit --no-fund
-            npm run verify:truth
-            npm run lint
-            npm run test:operations
-            npm run test:release-integrations
-            npm run build
-
-            pm2 delete fanmind >/dev/null 2>&1 || true
-            FANMIND_RELEASE_COMMIT="$RELEASE_COMMIT" \
-              FANMIND_RUNTIME_ENVIRONMENT=production \
-              NODE_ENV=production \
-              pm2 start npm --name fanmind --cwd "$SOURCE_DIR" -- start
-            pm2 save
-
-            monthly_host_boundary
-            sudo nginx -t
-
-            for attempt in 1 2 3 4 5 6 7 8 9 10; do
-              if curl -fsSL --max-time 15 https://fanmind.ch/login -o /dev/null; then
-                echo "Health check passed."
-                break
-              fi
-
-              if [ "$attempt" = "10" ]; then
-                echo "Health check failed after 10 attempts." >&2
-                curl -I https://fanmind.ch/login || true
-                curl -L https://fanmind.ch/login -o /dev/null -w 'HTTP_STATUS=%{http_code}\n' || true
-                exit 1
-              fi
-
-              echo "Application not ready yet, retrying..."
-              sleep 3
-            done
-
-            FANMIND_SMOKE_BASE_URL="https://fanmind.ch" \
-              FANMIND_EXPECTED_RELEASE_COMMIT="$RELEASE_COMMIT" \
-              FANMIND_EXPECTED_RUNTIME_ENVIRONMENT=production \
-              npm run smoke:public
-          fi
+          # Recheck the runtime opt-in just before the isolated switch path.
+          grep -Eq '^[[:space:]]*FANMIND_ENABLE_ISOLATED_RELEASE_DEPLOY[[:space:]]*=[[:space:]]*true[[:space:]]*$' .env.production
+          DEPLOY_SCRIPT="$(mktemp /tmp/fanmind-isolated-deploy.XXXXXX.sh)"
+          trap 'rm -f "$DEPLOY_SCRIPT"' EXIT
+          git show "$RELEASE_COMMIT:scripts/operations/deploy-isolated-release.sh" > "$DEPLOY_SCRIPT"
+          chmod 0700 "$DEPLOY_SCRIPT"
+          FANMIND_SOURCE_DIR="$SOURCE_DIR" bash "$DEPLOY_SCRIPT" "$RELEASE_COMMIT"
+          rm -f "$DEPLOY_SCRIPT"
+          trap - EXIT
 
           cd "$SOURCE_DIR"
           if [ "$(git rev-parse HEAD)" != "$RELEASE_COMMIT" ]; then

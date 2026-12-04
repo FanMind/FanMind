@@ -15,6 +15,7 @@ const truthPolicyPath = "scripts/public-product-truth.mjs";
 const healthPolicyPath = "scripts/public-health-policy.mjs";
 const workflowPath = ".github/workflows/final-go-live-readiness.yml";
 const deployWorkflowPath = ".github/workflows/deploy-fanmind.yml";
+const isolatedDeployPath = "scripts/operations/deploy-isolated-release.sh";
 const runbookPath = "docs/operations/FINAL_GO_LIVE_SMOKE_TEST.md";
 const salesFiles = [
   "docs/sales/FANMIND_SALES_ONE_PAGER.md",
@@ -50,12 +51,13 @@ test("roadmap separates accepted staging from open end-to-end acceptance", async
 });
 
 test("go-live and deploy smoke gates share live truth and blocking-only health policies", async () => {
-  const [goLive, deploySmoke, truthPolicy, healthPolicy, deployWorkflow] = await Promise.all([
+  const [goLive, deploySmoke, truthPolicy, healthPolicy, deployWorkflow, isolatedDeploy] = await Promise.all([
     read(smokeScriptPath),
     read(deploySmokePath),
     read(truthPolicyPath),
     read(healthPolicyPath),
     read(deployWorkflowPath),
+    read(isolatedDeployPath),
   ]);
 
   assert.doesNotMatch(goLive, /method:\s*"(?:POST|PUT|PATCH|DELETE)"/u);
@@ -67,10 +69,10 @@ test("go-live and deploy smoke gates share live truth and blocking-only health p
   assert.match(deploySmoke, /\/api\/version/u);
   assert.match(deploySmoke, /\/api\/health/u);
   assert.match(deploySmoke, /live German product truth/u);
-  assert.match(deployWorkflow, /npm run smoke:public/u);
+  assert.match(deployWorkflow, /git show "\$RELEASE_COMMIT:scripts\/operations\/deploy-isolated-release\.sh" > "\$DEPLOY_SCRIPT"[\s\S]*?bash "\$DEPLOY_SCRIPT" "\$RELEASE_COMMIT"/u);
   assert.match(
-    deployWorkflow,
-    /FANMIND_EXPECTED_RUNTIME_ENVIRONMENT=production/u,
+    isolatedDeploy,
+    /FANMIND_EXPECTED_RELEASE_COMMIT="\$RELEASE_COMMIT"[\s\S]*?FANMIND_EXPECTED_RUNTIME_ENVIRONMENT=production[\s\S]*?npm run smoke:public/u,
   );
   assert.match(healthPolicy, /OPTIONAL_PUBLIC_HEALTH_COMPONENTS/u);
   assert.match(healthPolicy, /email_config/u);

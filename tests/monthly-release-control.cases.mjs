@@ -113,6 +113,9 @@ test('phase timeout, failure and interrupted-state recovery never reuse journal 
   now = 0;
   const resumed = await runRelease(a, { ...deps, deploy: async () => { deploys++; }, tests: async () => {}, closeout: async () => {} }, failed);
   assert.equal(resumed.state, 'COMPLETE'); assert.equal(deploys, 2);
+  const replay = await runRelease(a, { ...deps, deploy: async () => assert.fail('completed release replay') }, resumed);
+  assert.equal(replay.failure, 'release_already_complete');
+  assert.equal(saved.attempt, resumed.attempt, 'completed journal is preserved');
   const wrong = await runRelease(a, { ...deps, packageHash: 'e'.repeat(64) }, failed);
   assert.equal(wrong.failure, 'resume_identity');
   now = 0;
@@ -226,18 +229,27 @@ raise SystemExit('unapproved fixture command: '+cmd)
   const a = admission(manifest);a.coverage=manifest.changes.map(x=>({path:x.path,kind:'staging',runId:2}));
   const receipt={target:'production',base:old,candidate:target,path:sqlPath,sqlSha256:sha256(sourceSql),action:'verify',result:'PASS',runId:4,jobId:44,runAttempt:1,verifiedAt:iso(-60000)};
   a.sql=[{path:sqlPath,sha256:sha256(sourceSql),decision:'verified_applied',backwardCompatible:true,controller:api['actions/runs/4'].path,postflightSha256:sha256(JSON.stringify(receipt))}];
-  const packageHash=hash(a), proof={admission:a,restoreVerified:true,rehearsalVerified:true,sqlReceipts:[receipt],codeSha256:Object.fromEntries(VERIFIER_FILES.map(p=>[p,sha256(readFileSync(join(source,p)))]))};
-  assert.equal(validatePrivateProof(proof,source),a);
+  const packageHash=hash(a), approvalHash=sha256(JSON.stringify(a,null,2)+'\n');
+  const proof={admission:a,admissionSha256:approvalHash,restoreVerified:true,rehearsalVerified:true,sqlReceipts:[receipt],codeSha256:Object.fromEntries(VERIFIER_FILES.map(p=>[p,sha256(readFileSync(join(source,p)))]))};
+  assert.equal(validatePrivateProof(proof,source,approvalHash),a);
+  assert.throws(()=>validatePrivateProof(proof,source,packageHash),/admission_digest/u);
+  const changed=structuredClone(a);
+  changed.configuration.supportHelp=!a.configuration.supportHelp;
+  assert.throws(()=>validatePrivateProof({...proof,admission:changed},source,approvalHash),/admission_digest/u);
   assert.throws(()=>validateSqlReceipt({...receipt,sqlSha256:'f'.repeat(64)},a.sql[0],a));
   await assert.rejects(verifySqlProvenance(a,[receipt],get,async()=>iso(-60000)+' TRIGGER_FUNCTION_HARDENING_PRODUCTION_ACTION=apply\n'+iso(-60000)+' TRIGGER_FUNCTION_HARDENING_PRODUCTION_RESULT=applied\n'));
-  assert.throws(()=>validatePrivateProof({...proof,restoreVerified:false},source));
+  assert.throws(()=>validatePrivateProof({...proof,restoreVerified:false},source,approvalHash),/private_proof_not_verified/u);
   const command=async(file,args)=>{
     if(file.endsWith('read-only-production-audit.sh')) {if(container)assert.equal(query(`SELECT count(*) FROM ${schema}.monthly_release_fixture;`),'1');return {stdout:monthlyAuditFixture(live(),target,healthyBackup)};}
     if(file==='/usr/bin/git')return execAsync(file,args);
     assert.equal(file,'curl');return execAsync('/usr/bin/curl',args.map(x=>x.replace('https://fanmind.ch',origin)));
   };
   const phaseCommand=async(file,args,ms,options={})=>{
-    if(file==='bash') options={...options,input:options.input.replaceAll('/var/www/fanmind',source)};
+    if(file==='bash') {
+      assert.equal(options.env.FANMIND_REQUIRE_SUPPORT_DISABLED,String(a.configuration.supportDisabled));
+      assert.equal(options.env.FANMIND_SUPPORT_HELP_BUILD_ENABLE,String(a.configuration.supportHelp));
+      options={...options,input:options.input.replaceAll('/var/www/fanmind',source)};
+    }
     if(file==='/usr/bin/timeout') {args=[...args];args[2]='10';if(injectSmoke)failSmoke=true;}
     if(process.env.MONTHLY_REHEARSAL_DEBUG)console.error('FIXTURE_PHASE_START',file);
     const debugPath=join(root,'command.log'), fd=openSync(debugPath,'a+',0o600);

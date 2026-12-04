@@ -297,7 +297,7 @@ jobs:
         env:
           FANMIND_CREATOR_PG17_CONTAINER_ID: ${{ job.services.pg17_source.id }}
           FANMIND_WORKSPACE_ACL_PG17_REQUIRED: "true"
-        run: node --test tests/workspace-server-owned-fields.test.mjs
+        run: node --test --test-concurrency=1 tests/workspace-billing-acl-pg17.cases.mjs tests/workspace-provisioning-recovery.cases.mjs
 
       - name: Prove Capacity grant reserve settle release reconciliation in PostgreSQL 17
         env:

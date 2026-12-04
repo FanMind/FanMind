@@ -3,7 +3,7 @@ import { readFileSync, realpathSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { body, catalogueSql, hash, literal, markerSql, REFERENCE, sourcePackage } from './ai-capacity-install-contract.mjs';
-import { backupReceipt } from './ai-capacity-staging-install.mjs';
+import { backupReceipt, restoreRunMatchesReceipt } from './ai-capacity-staging-install.mjs';
 import { monthlySqlQueries } from './monthly-release-sql-verify.mjs';
 import { completeChecks, readCompleteCheckRuns, REQUIRED_MAIN_CHECKS, REQUIRED_PR_CHECKS } from './production-release-preflight.mjs';
 import { privatePassfileSnapshot } from './website-chat-retention-staging-runner.mjs';
@@ -246,10 +246,7 @@ async function assertSandboxApplySource(e) {
     pr.merge_commit_sha !== e.GITHUB_SHA || !pr.merged_at || pr.base?.ref !== 'main' || pr.head?.repo?.full_name !== repository ||
     !completeChecks(checks, REQUIRED_MAIN_CHECKS, run.check_suite_id) ||
     !completeChecks(await readCompleteCheckRuns(get, pr.head.sha), REQUIRED_PR_CHECKS) ||
-    restore.id !== Number(e.REVIEWED_RESTORE_RUN_ID) || restore.repository?.full_name !== repository ||
-    restore.path !== '.github/workflows/restore-drill-database.yml' ||
-    restore.status !== 'completed' || restore.conclusion !== 'success' || !Number.isFinite(Date.parse(restore.updated_at)) ||
-    Date.parse(restore.updated_at) < Date.parse(backup.restore_verified_at) - 60000) fail();
+    !restoreRunMatchesReceipt(restore, backup)) fail();
 }
 
 async function run(e) {

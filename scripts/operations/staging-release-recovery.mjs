@@ -30,7 +30,7 @@ function privateDirectory(path){if(!fs.existsSync(path))fs.mkdirSync(path,{mode:
 function envMap(text){
  const out={};for(const line of text.split(/\r?\n/u)){if(!line)continue;const m=/^([A-Z][A-Z0-9_]*)=(.*)$/u.exec(line);if(!m||Object.hasOwn(out,m[1]))fail('release_metadata_invalid');out[m[1]]=m[2];}return out;
 }
-function stableRelease(text){const map=envMap(text);delete map.FANMIND_RELEASE_COMMIT;return JSON.stringify(Object.entries(map).sort(([a],[b])=>a.localeCompare(b)));}
+export function stableStagingRelease(text){const map=envMap(text);delete map.FANMIND_RELEASE_COMMIT;return JSON.stringify(Object.entries(map).sort(([a],[b])=>a.localeCompare(b)));}
 function excluded(path){return EXCLUDES.some(x=>path===x||path.startsWith(x+'/'));}
 export function treeFingerprint(root){
  directory(root);const hash=createHash('sha256');let bytes=0,entries=0;
@@ -46,13 +46,17 @@ export function treeFingerprint(root){
  }}walk(root);return {hash:hash.digest('hex'),bytes,entries};
 }
 export function assertRecoveryBoundary(env,action){
- if(!['prepare','accept','restore'].includes(action)||env.GITHUB_REPOSITORY!=='FanMind/FanMind'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||!SHA.test(env.GITHUB_SHA??'')||env.REVIEWED_RELEASE_COMMIT!==env.GITHUB_SHA||!SHA.test(env.EXPECTED_CURRENT_RELEASE??'')||env.EXPECTED_CURRENT_RELEASE===env.GITHUB_SHA||!RUN.test(env.GITHUB_RUN_ID??'')||!RUN.test(env.RECOVERY_RUN_ID||env.GITHUB_RUN_ID))fail('recovery_boundary');
+ const automatic=env.GITHUB_EVENT_NAME==='workflow_run'&&env.AUTOMATIC_STAGING_DEPLOY==='true'&&!env.RECOVERY_RUN_ID;
+ if(!['prepare','accept','restore'].includes(action)||env.GITHUB_REPOSITORY!=='FanMind/FanMind'||env.GITHUB_REF!=='refs/heads/main'||(!automatic&&env.GITHUB_EVENT_NAME!=='workflow_dispatch')||!SHA.test(env.GITHUB_SHA??'')||env.REVIEWED_RELEASE_COMMIT!==env.GITHUB_SHA||!SHA.test(env.EXPECTED_CURRENT_RELEASE??'')||env.EXPECTED_CURRENT_RELEASE===env.GITHUB_SHA||!RUN.test(env.GITHUB_RUN_ID??'')||!RUN.test(env.RECOVERY_RUN_ID||env.GITHUB_RUN_ID))fail('recovery_boundary');
  if(action==='prepare'&&env.RECOVERY_RUN_ID&&env.RECOVERY_RUN_ID!==env.GITHUB_RUN_ID)fail('recovery_run_mismatch');
- if(env.BILLING_WRITE_FREEZE!=='preserve'||env.STAGING_OPERATOR_SESSION_ENABLED!=='true'||env.OPERATOR_SESSION_PRESERVATION_CONFIRMATION!=='preserve-approved-operator-session'||env.FANMIND_STAGING_RELEASE_RECOVERY_CONFIRM||env.FANMIND_STAGING_RELEASE_RECOVERY_PREVIOUS_COMMIT)fail('preservation_boundary');
+ const preserved=automatic
+  ? ['true','false'].includes(env.STAGING_OPERATOR_SESSION_ENABLED)&&!env.OPERATOR_SESSION_PRESERVATION_CONFIRMATION
+  : env.STAGING_OPERATOR_SESSION_ENABLED==='true'&&env.OPERATOR_SESSION_PRESERVATION_CONFIRMATION==='preserve-approved-operator-session';
+ if(env.BILLING_WRITE_FREEZE!=='preserve'||!preserved||env.FANMIND_STAGING_RELEASE_RECOVERY_CONFIRM||env.FANMIND_STAGING_RELEASE_RECOVERY_PREVIOUS_COMMIT)fail('preservation_boundary');
 }
 function execute(command,args){const r=spawnSync(command,args,{encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:300000,maxBuffer:1024*1024});if(r.status!==0||r.error)fail('host_command_failed');return r.stdout;}
 async function publicJson(path){const r=await fetch(ORIGIN+path,{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok)fail('public_probe_failed');const text=await r.text();if(text.length>65536)fail('public_probe_failed');return JSON.parse(text);}
-async function probe(commit){const v=await publicJson('/api/version');if(v.application!=='fanmind'||v.runtimeEnvironment!=='staging'||v.releaseCommit!==commit)fail('live_release_changed');const h=await publicJson('/api/health');if(!evaluatePublicHealth(h).ok)fail('health_failed');}
+export async function probeStagingRelease(commit){const v=await publicJson('/api/version');if(v.application!=='fanmind'||v.runtimeEnvironment!=='staging'||v.releaseCommit!==commit)fail('live_release_changed');const h=await publicJson('/api/health');if(!evaluatePublicHealth(h).ok)fail('health_failed');}
 function copy(source,dest){execute('rsync',['--archive','--checksum','--delete',...EXCLUDES.flatMap(x=>['--exclude',x]),source+'/',dest+'/']);}
 async function waitProbe(fn,commit){const deadline=Date.now()+45000;for(;;){try{return await fn(commit);}catch(error){if(Date.now()>=deadline)throw error;await new Promise(r=>setTimeout(r,1000));}}}
 
@@ -66,16 +70,20 @@ export async function recoverRelease(action,env,options={}){
  if(store===source||store.startsWith(source+'/'))fail('snapshot_inside_runtime');
  const run=env.RECOVERY_RUN_ID||env.GITHUB_RUN_ID;
  const backup=join(store,run),runtime=join(backup,'runtime'),receiptPath=join(backup,'receipt.json');
- const invoke=options.execute??execute,copyFiles=options.copy??copy,check=options.probe??probe;
+ const invoke=options.execute??execute,copyFiles=options.copy??copy,check=options.probe??probeStagingRelease;
  const secretPath=options.secretPath??'/etc/fanmind-staging/runtime-secrets.env';
  const unitPath=options.unitPath??'/etc/systemd/system/fanmind-staging.service';
  const reviewedUnit=options.reviewedUnit??resolve('ops/systemd/fanmind-staging.service');
- function config(){if(readRecoveryFile(unitPath).compare(readRecoveryFile(reviewedUnit)))fail('service_unit_changed');return {environment:digest(readRecoveryFile(join(source,'.env.production'))),secrets:digest(readRecoveryFile(secretPath)),unit:digest(readRecoveryFile(unitPath))};}
+ function config(){
+  const unit=readRecoveryFile(unitPath);
+  if(action!=='restore'&&unit.compare(readRecoveryFile(reviewedUnit)))fail('service_unit_changed');
+  return {environment:digest(readRecoveryFile(join(source,'.env.production'))),secrets:digest(readRecoveryFile(secretPath)),unit:digest(unit)};
+ }
  function release(){return readRecoveryFile(join(source,'.release.env')).toString('utf8');}
  function save(r){const temp=receiptPath+'.'+randomBytes(8).toString('hex');try{fs.writeFileSync(temp,JSON.stringify(r),{mode:0o600,flag:'wx'});const fd=fs.openSync(temp,'r');try{fs.fsyncSync(fd);}finally{fs.closeSync(fd);}fs.renameSync(temp,receiptPath);const dir=fs.openSync(backup,'r');try{fs.fsyncSync(dir);}finally{fs.closeSync(dir);}}finally{if(fs.existsSync(temp))fs.unlinkSync(temp);}}
  if(action==='prepare'){
   directory(source);const sourceMode=fs.statSync(source).mode&0o777;const before=release(),map=envMap(before);
-  if(map.FANMIND_RELEASE_COMMIT!==env.EXPECTED_CURRENT_RELEASE||map.FANMIND_RUNTIME_ENVIRONMENT!=='staging'||readOperatorSessionState(before)!=='true'||!['true','false'].includes(map.FANMIND_STRIPE_BILLING_WRITE_FREEZE))fail('old_release_mismatch');
+  if(map.FANMIND_RELEASE_COMMIT!==env.EXPECTED_CURRENT_RELEASE||map.FANMIND_RUNTIME_ENVIRONMENT!=='staging'||readOperatorSessionState(before)!==env.STAGING_OPERATOR_SESSION_ENABLED||!['true','false'].includes(map.FANMIND_STRIPE_BILLING_WRITE_FREEZE))fail('old_release_mismatch');
   regular(join(source,'.next','BUILD_ID'));const flags=config();
   invoke('systemctl',['is-active','--quiet','fanmind-staging.service']);await check(env.EXPECTED_CURRENT_RELEASE);
   privateDirectory(store);if(fs.existsSync(backup))fail('snapshot_already_exists');
@@ -84,7 +92,8 @@ export async function recoverRelease(action,env,options={}){
   const copied=treeFingerprint(runtime),after=treeFingerprint(source);
   if(initial.hash!==copied.hash||initial.hash!==after.hash||release()!==before||JSON.stringify(config())!==JSON.stringify(flags))fail('snapshot_changed');
   await check(env.EXPECTED_CURRENT_RELEASE);
-  save({version:1,run,source:env.GITHUB_SHA,previous:env.EXPECTED_CURRENT_RELEASE,status:'ready',fingerprint:copied.hash,sourceMode,flags,stableRelease:stableRelease(before)});
+  save({version:1,run,source:env.GITHUB_SHA,previous:env.EXPECTED_CURRENT_RELEASE,status:'ready',automatic:env.GITHUB_EVENT_NAME==='workflow_run',operator:env.STAGING_OPERATOR_SESSION_ENABLED,fingerprint:copied.hash,sourceMode,flags,stableRelease:stableStagingRelease(before)});
+  if(env.GITHUB_EVENT_NAME==='workflow_run')invoke('sync',['-f',store]);
   return 'SNAPSHOT_READY';
  }
  if(!fs.existsSync(receiptPath)){
@@ -97,7 +106,7 @@ export async function recoverRelease(action,env,options={}){
  if(JSON.stringify(config())!==JSON.stringify(receipt.flags))fail('configuration_changed');
  if(treeFingerprint(runtime).hash!==receipt.fingerprint)fail('snapshot_corrupted');
  const live=release(),metadata=envMap(live);
- if(![receipt.previous,receipt.source].includes(metadata.FANMIND_RELEASE_COMMIT)||stableRelease(live)!==receipt.stableRelease)fail('release_state_changed');
+ if(![receipt.previous,receipt.source].includes(metadata.FANMIND_RELEASE_COMMIT)||stableStagingRelease(live)!==receipt.stableRelease)fail('release_state_changed');
  if(action==='accept'){
   if(metadata.FANMIND_RELEASE_COMMIT!==receipt.source)fail('new_release_missing');
   await check(receipt.source);save({...receipt,status:'accepted'});return 'RELEASE_ACCEPTED_SNAPSHOT_RETAINED';
@@ -111,6 +120,39 @@ export async function recoverRelease(action,env,options={}){
  if(JSON.stringify(config())!==JSON.stringify(receipt.flags)||release()!==readRecoveryFile(join(runtime,'.release.env')).toString('utf8'))fail('restored_state_changed');
  save({...receipt,status:'restored'});return 'PREVIOUS_RELEASE_RESTORED';
 }
+export async function reconcileAutomaticStaging(env, options = {}) {
+ const home = options.home ?? homedir();
+ const store = join(home, '.fanmind-staging-recovery');
+ if (!fs.existsSync(store)) return 'NO_INTERRUPTED_RELEASE';
+ directory(store,true);
+ const pending = [];
+ for (const run of fs.readdirSync(store).filter(name => RUN.test(name))) {
+  const snapshot = join(store,run);
+  directory(snapshot,true);
+  const path = join(snapshot,'receipt.json');
+  if (!fs.existsSync(path)) continue; // An incomplete snapshot cannot have modified live files.
+  const stat = regular(path);
+  if ((stat.mode&0o777)!==0o600 || stat.uid!==process.getuid()) fail('receipt_unsafe');
+  const receipt = JSON.parse(readRecoveryFile(path).toString('utf8'));
+  if (receipt.status === 'ready') pending.push({receipt,run});
+ }
+ if (!pending.length) return 'NO_INTERRUPTED_RELEASE';
+ if (pending.length !== 1 || env.GITHUB_EVENT_NAME !== 'workflow_run' || env.AUTOMATIC_STAGING_DEPLOY !== 'true') fail('interrupted_release');
+ const [{receipt,run}] = pending;
+ if (receipt.run !== run) fail('receipt_binding');
+ if (receipt.automatic !== true) fail('protected_restore_required');
+ return recoverRelease('restore', {
+  ...env,
+  GITHUB_RUN_ID: run,
+  GITHUB_SHA: receipt.source,
+  REVIEWED_RELEASE_COMMIT: receipt.source,
+  EXPECTED_CURRENT_RELEASE: receipt.previous,
+  STAGING_OPERATOR_SESSION_ENABLED: receipt.operator,
+  BILLING_WRITE_FREEZE: 'preserve',
+ },options);
+}
+
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
- recoverRelease(process.argv[2],process.env).then(result=>console.log(`STAGING_RELEASE_RECOVERY=${result}`)).catch(error=>{console.error(`STAGING_RELEASE_RECOVERY_ERROR=${/^[a-z_]+$/u.test(error?.message??'')?error.message:'operation_failed'}`);process.exitCode=1;});
+ const run = process.argv[2] === 'reconcile' ? reconcileAutomaticStaging(process.env) : recoverRelease(process.argv[2],process.env);
+ run.then(result=>console.log(`STAGING_RELEASE_RECOVERY=${result}`)).catch(error=>{console.error(`STAGING_RELEASE_RECOVERY_ERROR=${/^[a-z_]+$/u.test(error?.message??'')?error.message:'operation_failed'}`);process.exitCode=1;});
 }

@@ -12,7 +12,8 @@ async function main() {
   // Every module in the installed verifier closure is root-owned, non-writable,
   // and independently compared to the exact reviewed candidate by its caller.
   for (const file of VERIFIER_FILES) codeSha256[file] = sha256(readPinnedFile(join(root, file), null, 0, 0o644));
-  const a = JSON.parse(readPinnedFile(`/etc/fanmind-release/${hash}.json`, null, 0, 0o600));
+  const admissionBytes = readPinnedFile(`/etc/fanmind-release/${hash}.json`, null, 0, 0o600);
+  const a = JSON.parse(admissionBytes);
   validateAdmission(a, hash, base, candidate);
   const dir = mkdtempSync(join(tmpdir(), 'fanmind-monthly-proof-'));
   try {
@@ -37,7 +38,7 @@ async function main() {
       const bytes = readPinnedFile(`/etc/fanmind-release/${hash}.sql-${index}.json`, item.postflightSha256, 0, 0o600);
       const receipt = JSON.parse(bytes); validateSqlReceipt(receipt, item, a); return receipt;
     });
-    process.stdout.write(JSON.stringify({ admission: a, codeSha256, restoreVerified: true, rehearsalVerified: true, sqlReceipts }));
+    process.stdout.write(JSON.stringify({ admission: a, admissionSha256: sha256(admissionBytes), codeSha256, restoreVerified: true, rehearsalVerified: true, sqlReceipts }));
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch(() => { process.stderr.write('MONTHLY_PRIVATE_EVIDENCE=BLOCK\n'); process.exitCode = 1; });

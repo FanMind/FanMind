@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { monthlySqlQueries } from "../scripts/operations/monthly-release-sql-verify.mjs";
 import { proveMonthlySqlNative } from "./monthly-release-sql-native.cases.mjs";
-import { buildWorkspaceRecoverySql, recoveryFunctionSql, recoveryPostflightSql, RECOVERY_PATH } from "../scripts/operations/workspace-provisioning-recovery.mjs";
+import { buildWorkspaceRecoverySql, recoveryPostflightSql } from "../scripts/operations/workspace-provisioning-recovery.mjs";
 
 const required = process.env.FANMIND_WORKSPACE_ACL_PG17_REQUIRED === "true";
 const container = process.env.FANMIND_CREATOR_PG17_CONTAINER_ID ?? "";
@@ -30,19 +30,6 @@ const data = () => sql("select jsonb_build_object('workspaces',(select jsonb_agg
 const state = () => JSON.parse(sql(recoveryPostflightSql()));
 const ownerIndexCount = () => sql("select count(*) from pg_index i where i.indrelid='public.workspaces'::regclass and i.indisunique and i.indkey::text=(select attnum::text from pg_attribute where attrelid=i.indrelid and attname='owner_user_id');");
 const memberIndexCount = () => sql("select count(*) from pg_index where indrelid='public.workspace_members'::regclass;");
-
-test("Workspace structural recovery is deterministic, pinned, existing-only and offline", () => {
-  assert.equal(readFileSync(RECOVERY_PATH, "utf8"), recovery);
-  assert.equal(recovery, buildWorkspaceRecoverySql());
-  const fn = recoveryFunctionSql();
-  assert.match(fn, /workspace_provisioning_new_admission_disabled/u);
-  assert.doesNotMatch(fn, /insert into public\.workspaces|payment_terms_accepted_at|starter_paid_setup|starter_no_setup_commitment/u);
-  assert.match(fn, /v_user_id uuid := auth\.uid\(\)/u);
-  assert.match(fn, /security invoker/u);
-  assert.match(fn, /workspace_provisioning_owner_membership_required/u);
-  assert.doesNotMatch(fn, /\b(?:insert|update|delete)\b/iu);
-  assert.doesNotMatch(recovery, /create unique index workspace_members|update public\.workspaces|delete from|insert into supabase_migrations/u);
-});
 
 test("structural recovery executes against existing contracts in isolated PostgreSQL 17", { skip: !required }, async t => {
   assert.equal(sql("select current_setting('server_version_num')::int/10000;", "postgres"), "17");

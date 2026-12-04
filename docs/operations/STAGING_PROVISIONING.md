@@ -11,7 +11,7 @@ Eine klar abgegrenzte Nicht-Production-Umgebung für schreibende Stripe-, Referr
 - sichere Vorlage `.env.staging.example`;
 - zusätzlicher Baseline-Check `npm run staging:preflight`;
 - manueller GitHub-Workflow `FanMind Staging Readiness`;
-- manueller, `main`-gebundener und commit-genauer Deploy-Workflow `Deploy FanMind Staging` für einen ausschließlich mit `fanmind-staging` gekennzeichneten Self-Hosted Runner;
+- commit-genauer Workflow `Deploy FanMind Staging` mit automatischer Übernahme freigegebener Web-Änderungen von `main` und dem bestehenden geschützten manuellen Pfad für andere Änderungen;
 - manueller, `main`-gebundener Workflow `Provision FanMind Staging Host`, der
   auf dem bestehenden Exoscale-Host ausschließlich den getrennten Linux-Nutzer,
   Release-Pfad, private Runtime-Dateien, systemd-Anwendungsdienst, nginx-vHost
@@ -27,6 +27,32 @@ Eine klar abgegrenzte Nicht-Production-Umgebung für schreibende Stripe-, Referr
   `FanMind Staging Stripe Webhook Readiness`, der URL, Testmodus, Aktivstatus,
   explizite API-Version und die exakte minimale Eventmenge des Stripe-
   Testwebhooks prüft, ohne Endpoint- oder Billing-Ressourcen zu verändern.
+
+## Automatische Übernahme von Main
+
+Ein erfolgreicher Browser-E2E-Lauf auf dem aktuellen geschützten `main` löst
+`Deploy FanMind Staging` aus. Der Workflow übernimmt die Pflichtprüfungen des
+gemergten PR einschließlich CodeQL nur bei identischem Git-Tree. Auf dem Host
+prüft er den vollständigen Unterschied zum vorhandenen Staging-Stand. Reguläre
+Dateien für Stylesheets, statische Bilder und Fonts, Dokumentation und Tests
+sind für die automatische Übernahme zugelassen. Änderungen an ausführbarem
+Anwendungscode, Abhängigkeiten, Infrastruktur, Provider-Konfiguration oder
+SQL bleiben beim bestehenden manuellen Verfahren.
+
+Der Host baut zuerst in einem separaten Arbeitsverzeichnis. Vor dem Kopieren
+des geprüften Builds erstellt er die vorhandene private Rückfallsicherung.
+Zum erfolgreichen Abschluss gehören exakte Version, öffentlicher Smoke und
+die Prüfung der unveränderten Billing-Konfiguration. Der Lauf behält seinen
+Fehlerstatus, wenn der neue Stand fehlschlägt. Der Rückfall stellt den letzten
+geprüften Webstand aus dem privaten Beleg wieder her. Ein späterer automatischer
+Lauf bereinigt einen unterbrochenen Rollout anhand desselben Belegs, bevor er
+dem alten Webstand vertraut. Einen unbelegten Stand meldet er als Fehler.
+
+Für diesen Webpfad ist kein Datenbank-Restore nötig. Der vorhandene
+einmalige Staging-Backupauftrag auf `c3746dc9554e428e2229319258b1858266d6b982`
+hat Vorrang. Der erste Übergang danach umfasst Workflow- und SQL-Änderungen
+und benötigt den bestehenden geschützten Staging-Deploy. Ein zurückgestellter
+oder bereits vorhandener Stand erzeugt keinen neuen Nachweis für Production.
 
 ## Externer Ressourcenstand
 

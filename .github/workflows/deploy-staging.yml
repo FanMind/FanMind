@@ -1,6 +1,10 @@
 name: Deploy FanMind Staging
 
 on:
+  workflow_run:
+    workflows: [FanMind Browser E2E]
+    branches: [main]
+    types: [completed]
   workflow_call:
     inputs:
       confirmation:
@@ -94,15 +98,51 @@ concurrency:
   # Reusable workflows inherit the caller's immutable workflow and event identity.
   group: ${{ github.workflow == 'FanMind Creator Target Transition and Runtime' && github.event_name == 'issue_comment' && format('fanmind-staging-deploy-chained-{0}', github.sha) || 'fanmind-staging-deploy' }}
   cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read
 
 jobs:
+  ordinary-web-source:
+    if: >-
+      github.event_name == 'workflow_run' && github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == 'FanMind/FanMind' &&
+      github.event.workflow_run.head_sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      pull-requests: read
+    outputs:
+      candidate: ${{ steps.seal.outputs.candidate }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+      - name: Reuse the exact protected source and main browser checks
+        id: seal
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMPLETED_RUN_ID: ${{ github.event.workflow_run.id }}
+        run: node scripts/operations/staging-auto-release.mjs --seal "$GITHUB_SHA" "$COMPLETED_RUN_ID"
+
   deploy-staging:
-    name: Deploy exact reviewed commit to isolated staging
+    name: ${{ github.event_name == 'workflow_run' && 'Verify automatic Staging deployment completed' || 'Deploy exact reviewed commit to isolated staging' }}
+    needs: ordinary-web-source
     timeout-minutes: 45
     if: >-
+      !cancelled() &&
+      ((github.event_name == 'workflow_run' && needs.ordinary-web-source.result == 'success' &&
+        needs.ordinary-web-source.outputs.candidate == github.sha) ||
+      (github.event_name != 'workflow_run' && needs.ordinary-web-source.result == 'skipped' &&
       inputs.support_release_action != 'restore' &&
       (github.ref == 'refs/heads/main' ||
         ((github.ref == 'refs/heads/fix/facebook-page-discovery-staging' ||
@@ -110,7 +150,7 @@ jobs:
          github.event_name == 'workflow_dispatch' &&
          inputs.reviewed_commit == github.sha &&
          inputs.billing_write_freeze == 'preserve')) &&
-      inputs.confirmation == 'deploy-staging-only'
+      inputs.confirmation == 'deploy-staging-only'))
     environment: staging
     runs-on: [self-hosted, fanmind-staging, exoscale, linux, x64]
 
@@ -118,8 +158,9 @@ jobs:
       - name: Checkout exact reviewed staging release
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
-          fetch-depth: 1
+          fetch-depth: ${{ github.event_name == 'workflow_run' && '0' || '1' }}
 
       - name: Read redacted Facebook discovery counters on Staging
         if: github.ref == 'refs/heads/fix/facebook-page-discovery-staging'
@@ -128,6 +169,7 @@ jobs:
         run: node scripts/operations/staging-facebook-discovery-diagnostics.mjs
 
       - name: Deploy on isolated staging host
+        id: deploy
         env:
           EXPECTED_RELEASE_COMMIT: ${{ github.sha }}
           REVIEWED_RELEASE_COMMIT: ${{ inputs.reviewed_commit }}
@@ -151,6 +193,14 @@ jobs:
           ENV_FILE="$SOURCE_DIR/.env.production"
           RUNTIME_SECRET_FILE="/etc/fanmind-staging/runtime-secrets.env"
 
+          AUTOMATIC_STAGING_DEPLOY=false
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+            AUTOMATIC_STAGING_DEPLOY=true
+            node "$GITHUB_WORKSPACE/scripts/operations/staging-auto-release.mjs" --current "$EXPECTED_RELEASE_COMMIT"
+          fi
+          export AUTOMATIC_STAGING_DEPLOY
+          node "$GITHUB_WORKSPACE/scripts/operations/staging-release-recovery.mjs" reconcile
+
           # Read only the fixed flag from existing release metadata. Never source
           # the private file or expose other environment values to workflow logs.
           CURRENT_STAGING_OPERATOR_SESSION_ENABLED="$(node --input-type=module -e '
@@ -163,6 +213,29 @@ jobs:
             } catch (error) { if (error?.code !== "ENOENT") process.exit(1); }
           ')"
           export CURRENT_STAGING_OPERATOR_SESSION_ENABLED
+          if [ "$AUTOMATIC_STAGING_DEPLOY" = true ]; then
+            REVIEWED_RELEASE_COMMIT="$EXPECTED_RELEASE_COMMIT"
+            BILLING_WRITE_FREEZE=preserve
+            STAGING_OPERATOR_SESSION_ENABLED="$CURRENT_STAGING_OPERATOR_SESSION_ENABLED"
+            EXPECTED_CURRENT_RELEASE="$(sed -nE 's/^FANMIND_RELEASE_COMMIT=([0-9a-f]{40})$/\1/p' "$SOURCE_DIR/.release.env")"
+            if [ "$EXPECTED_CURRENT_RELEASE" = "$EXPECTED_RELEASE_COMMIT" ]; then
+              node "$GITHUB_WORKSPACE/scripts/operations/staging-auto-release.mjs" --already-current "$EXPECTED_RELEASE_COMMIT"
+              echo "AUTOMATIC_STAGING=ALREADY_CURRENT"
+              exit 0
+            fi
+            AUTO_RANGE="$(node "$GITHUB_WORKSPACE/scripts/operations/staging-auto-release.mjs" --review-range \
+              "$EXPECTED_RELEASE_COMMIT" "$EXPECTED_CURRENT_RELEASE")"
+            case "$AUTO_RANGE" in
+              PROTECTED_CHANGE|MANDATORY_BACKUP_PENDING)
+                echo "AUTOMATIC_STAGING=DEFERRED_$AUTO_RANGE"
+                exit 0
+                ;;
+              ORDINARY_WEB) ;;
+              *) exit 1 ;;
+            esac
+          fi
+          export AUTOMATIC_STAGING_DEPLOY REVIEWED_RELEASE_COMMIT BILLING_WRITE_FREEZE
+          export STAGING_OPERATOR_SESSION_ENABLED EXPECTED_CURRENT_RELEASE
           node --input-type=module -e '
             import { isReviewedStagingSourceAllowed } from "./scripts/operations/staging-reviewed-source-policy.mjs";
             if (!isReviewedStagingSourceAllowed(process.env)) process.exit(1);
@@ -223,16 +296,49 @@ jobs:
             echo "rsync is required for an isolated credential-free release copy." >&2
             exit 1
           fi
-          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$STAGING_OPERATOR_SESSION_ENABLED" = true ]; then
+          if [ "$AUTOMATIC_STAGING_DEPLOY" = true ]; then
+            BUILD_DIR="$(mktemp -d "$RUNNER_TEMP/fanmind-staging-build.XXXXXX")"
+            trap 'rm -rf -- "$BUILD_DIR"' EXIT
+            rsync --archive --exclude '.git/' "$GITHUB_WORKSPACE/" "$BUILD_DIR/"
+            (
+              cd "$BUILD_DIR"
+              set -a
+              . "$ENV_FILE"
+              . "$RUNTIME_SECRET_FILE"
+              set +a
+              npm ci --no-audit --no-fund
+              npm run staging:preflight
+              NEXT_PUBLIC_FANMIND_INAPP_HELP_ENABLED=true NEXT_DEPLOYMENT_ID="$EXPECTED_RELEASE_COMMIT" npm run build
+            )
+            test -f "$BUILD_DIR/.next/BUILD_ID"
+            node -e 'if (require(process.argv[1]).config?.deploymentId !== process.argv[2]) process.exit(1)' \
+              "$BUILD_DIR/.next/required-server-files.json" "$EXPECTED_RELEASE_COMMIT"
+          fi
+          if [ "$AUTOMATIC_STAGING_DEPLOY" = true ] || { [ "$GITHUB_REF" = refs/heads/main ] && [ "$STAGING_OPERATOR_SESSION_ENABLED" = true ]; }; then
             BILLING_WRITE_FREEZE=preserve node "$GITHUB_WORKSPACE/scripts/operations/staging-release-recovery.mjs" prepare
           fi
-          rsync --archive --delete \
-            --exclude '.git/' \
-            --exclude '.env.production' \
-            --exclude '.release.env' \
-            --exclude '.creator-runtime-recovery.env' \
-            --exclude '.next/' \
-            "$GITHUB_WORKSPACE/" "$SOURCE_DIR/"
+          if [ "$AUTOMATIC_STAGING_DEPLOY" = true ]; then
+            printf 'AUTOMATIC_STAGING_PREVIOUS=%s\nAUTOMATIC_STAGING_OPERATOR=%s\n' \
+              "$EXPECTED_CURRENT_RELEASE" "$STAGING_OPERATOR_SESSION_ENABLED" >> "$GITHUB_ENV"
+            node "$GITHUB_WORKSPACE/scripts/operations/staging-auto-release.mjs" --current "$EXPECTED_RELEASE_COMMIT"
+          fi
+          if [ "$AUTOMATIC_STAGING_DEPLOY" = true ]; then
+            RUNTIME_MODE="$(stat -c '%a' "$SOURCE_DIR")"
+            rsync --archive --delete --exclude '.git/' --exclude '.env.production' --exclude '.release.env' \
+              --exclude '.creator-runtime-recovery.env' --exclude '.next/cache/' \
+              "$BUILD_DIR/" "$SOURCE_DIR/"
+            chmod "$RUNTIME_MODE" "$SOURCE_DIR"
+            rm -rf -- "$BUILD_DIR"
+            trap - EXIT
+          else
+            rsync --archive --delete \
+              --exclude '.git/' \
+              --exclude '.env.production' \
+              --exclude '.release.env' \
+              --exclude '.creator-runtime-recovery.env' \
+              --exclude '.next/' \
+              "$GITHUB_WORKSPACE/" "$SOURCE_DIR/"
+          fi
           if [ -e "$SOURCE_DIR/.git" ]; then
             echo "Git metadata must not persist in the staging runtime path." >&2
             exit 1
@@ -247,19 +353,21 @@ jobs:
           . "$RUNTIME_SECRET_FILE"
           set +a
 
-          npm ci --no-audit --no-fund
-          npm run staging:preflight
-          npm run verify:truth
-          npm run lint
-          # Git-backed source checks belong to the reviewed checkout, never the gitless runtime.
-          (
-            cd "$GITHUB_WORKSPACE"
+          if [ "$AUTOMATIC_STAGING_DEPLOY" != true ]; then
             npm ci --no-audit --no-fund
-            npm run test:operations
-          )
-          npm run test:release-integrations
-          # Staging-only customer help UI; diagnostics and repair retain their server gates.
-          NEXT_PUBLIC_FANMIND_INAPP_HELP_ENABLED=true NEXT_DEPLOYMENT_ID="$EXPECTED_RELEASE_COMMIT" npm run build
+            npm run staging:preflight
+            npm run verify:truth
+            npm run lint
+            # Git-backed source checks belong to the reviewed checkout, never the gitless runtime.
+            (
+              cd "$GITHUB_WORKSPACE"
+              npm ci --no-audit --no-fund
+              npm run test:operations
+            )
+            npm run test:release-integrations
+            # Staging-only customer help UI; diagnostics and repair retain their server gates.
+            NEXT_PUBLIC_FANMIND_INAPP_HELP_ENABLED=true NEXT_DEPLOYMENT_ID="$EXPECTED_RELEASE_COMMIT" npm run build
+          fi
 
           FANMIND_REQUIRED_DEPLOYMENT_ID="$EXPECTED_RELEASE_COMMIT" \
             node -e '
@@ -280,6 +388,9 @@ jobs:
               );
             '
 
+          if [ "$AUTOMATIC_STAGING_DEPLOY" = true ]; then
+            node "$GITHUB_WORKSPACE/scripts/operations/staging-auto-release.mjs" --current "$EXPECTED_RELEASE_COMMIT"
+          fi
           RELEASE_ENV_TMP="$(mktemp "$SOURCE_DIR/.release.env.XXXXXX")"
           trap 'rm -f "$RELEASE_ENV_TMP"' EXIT
           chmod 0600 "$RELEASE_ENV_TMP"
@@ -288,11 +399,17 @@ jobs:
           printf '%s\n' "$BILLING_CAPTURE_STATE" >> "$RELEASE_ENV_TMP"
           printf 'FANMIND_STAGING_OPERATOR_SESSION_ENABLED=%s\n' \
             "$STAGING_OPERATOR_SESSION_ENABLED" >> "$RELEASE_ENV_TMP"
+          if [ "$AUTOMATIC_STAGING_DEPLOY" = true ]; then
+            node "$GITHUB_WORKSPACE/scripts/operations/staging-auto-release.mjs" --preserve-metadata \
+              "$SOURCE_DIR/.release.env" "$RELEASE_ENV_TMP"
+          fi
           mv "$RELEASE_ENV_TMP" "$SOURCE_DIR/.release.env"
           trap - EXIT
 
-          pm2 delete fanmind-staging >/dev/null 2>&1 || true
-          sudo systemctl enable fanmind-staging.service
+          if [ "$AUTOMATIC_STAGING_DEPLOY" != true ]; then
+            pm2 delete fanmind-staging >/dev/null 2>&1 || true
+            sudo systemctl enable fanmind-staging.service
+          fi
           sudo systemctl restart fanmind-staging.service
           sudo systemctl is-active --quiet fanmind-staging.service
           sudo nginx -t
@@ -353,12 +470,21 @@ jobs:
               --verify "$STAGING_BASE_URL" "$EXPECTED_RELEASE_COMMIT"
           fi
           echo "STAGING_BILLING_WRITE_FREEZE=$BILLING_WRITE_FREEZE"
-          if [ "$GITHUB_REF" = refs/heads/main ] && [ "$STAGING_OPERATOR_SESSION_ENABLED" = true ]; then
+          if [ "$AUTOMATIC_STAGING_DEPLOY" = true ] || { [ "$GITHUB_REF" = refs/heads/main ] && [ "$STAGING_OPERATOR_SESSION_ENABLED" = true ]; }; then
             BILLING_WRITE_FREEZE=preserve node "$GITHUB_WORKSPACE/scripts/operations/staging-release-recovery.mjs" accept
           fi
+          if [ "$AUTOMATIC_STAGING_DEPLOY" = true ]; then
+            printf 'automatic_deployed=%s\n' "$EXPECTED_RELEASE_COMMIT" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Restore the private pre-release snapshot after a failed Support rollout
-        if: (failure() || cancelled()) && github.ref == 'refs/heads/main' && inputs.staging_operator_session_enabled
+      - name: Verify automatic Staging deployment completed
+        if: github.event_name == 'workflow_run' && steps.deploy.outputs.automatic_deployed == github.sha
+        env:
+          AUTOMATIC_DEPLOYMENT_SHA: ${{ steps.deploy.outputs.automatic_deployed }}
+        run: test "$AUTOMATIC_DEPLOYMENT_SHA" = "$GITHUB_SHA"
+
+      - name: Restore the private snapshot after a failed Staging rollout
+        if: (failure() || cancelled()) && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_run' || inputs.staging_operator_session_enabled)
         env:
           REVIEWED_RELEASE_COMMIT: ${{ inputs.reviewed_commit }}
           EXPECTED_CURRENT_RELEASE: ${{ inputs.expected_current_release }}
@@ -368,7 +494,14 @@ jobs:
           FANMIND_STAGING_RELEASE_RECOVERY_CONFIRM: ${{ inputs.release_state_recovery_confirmation }}
           FANMIND_STAGING_RELEASE_RECOVERY_PREVIOUS_COMMIT: ${{ inputs.previous_release_commit }}
           AUTOMATIC_FAILURE_RECOVERY: 'true'
-        run: node scripts/operations/staging-release-recovery.mjs restore
+        run: |
+          set -euo pipefail
+          if [ "$GITHUB_EVENT_NAME" = workflow_run ]; then
+            [ -n "${AUTOMATIC_STAGING_PREVIOUS:-}" ] || exit 0
+            export AUTOMATIC_STAGING_DEPLOY=true REVIEWED_RELEASE_COMMIT="$GITHUB_SHA" BILLING_WRITE_FREEZE=preserve
+            export EXPECTED_CURRENT_RELEASE="$AUTOMATIC_STAGING_PREVIOUS" STAGING_OPERATOR_SESSION_ENABLED="$AUTOMATIC_STAGING_OPERATOR"
+          fi
+          node scripts/operations/staging-release-recovery.mjs restore
 
   restore-support-release:
     name: Restore only the receipt-bound prior Staging release

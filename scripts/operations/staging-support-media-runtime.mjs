@@ -81,7 +81,7 @@ export function assertPortalBackupOrder(receipt,now=Date.now()){
   !Number.isFinite(verified)||verified>now)fail('portal_backup_order_unconfirmed');
 }
 
-function assertPrivatePortalBackupOrder(){
+export function assertPrivatePortalBackupOrder(){
  try{
   if(realpathSync(PORTAL_BACKUP_RECEIPT)!==PORTAL_BACKUP_RECEIPT)fail('portal_backup_order_unconfirmed');
   assertPortalBackupOrder(JSON.parse(privateFile(PORTAL_BACKUP_RECEIPT)));

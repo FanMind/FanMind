@@ -396,6 +396,7 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
     HOSTED_CHECKOUT_V7_0_1_SHA,
   ]);
   assert.deepEqual(stagingDeployWorkflow?.checkoutShas, [
+    HOSTED_CHECKOUT_V7_0_1_SHA, // Exact source checks execute without access to the Staging runner.
     HOSTED_CHECKOUT_V7_0_1_SHA,
     HOSTED_CHECKOUT_V7_0_1_SHA, // Receipt-bound Support recovery uses the same protected checkout.
   ]);

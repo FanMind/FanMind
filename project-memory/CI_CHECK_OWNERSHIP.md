@@ -13,6 +13,22 @@ Extends the work in #1561, #1562 and #1571 from the 114-workflow baseline alread
 
 The protected-main release checks keep their separate provenance. No prior test is marked successful by a selector. The existing Execution Policy binds evidence to inputs, tools, exact target and freshness. Executor handoffs reuse the canonical run, and infrastructure failures on unchanged input use failed-job reruns where safe.
 
+## Test entry ownership
+
+The Operations report runs the Workspace authorization, commercial model and
+Workspace server policy tests once through their explicit entry files. Referral
+and Workspace processing no longer register those same cases a second time.
+The existing required PostgreSQL check runs the two native Workspace fixtures
+serially against its isolated cluster. Its proof still includes Billing ACL,
+provisioning recovery and rollback checks. The deterministic SQL and Workspace
+source checks remain in Operations. The required contexts and report artefacts
+retain their existing names.
+
+The previous candidate emitted each of the seven commercial and three
+authorization results twice in Operations. It also repeated 19 Workspace source
+cases in the PostgreSQL job. The change removes those 29 redundant test
+executions per required CI run. [Operations baseline](https://github.com/FanMind/FanMind/actions/runs/47144654117/job/144389235893) · [PostgreSQL baseline](https://github.com/FanMind/FanMind/actions/runs/47144654117/job/144389235815)
+
 ## Mobile consolidation and historical duplicate workload
 
 Mobile CI and Mobile Native CI run automatically on their existing relevant PR paths. Topic-branch pushes no longer start a second run. Each workflow keeps a manual diagnostic. Mobile CI owns the shared isolated Expo prebuild and secret-boundary check on PRs. Native CI still generates each platform project for its independent compile.

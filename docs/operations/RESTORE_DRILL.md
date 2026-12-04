@@ -408,11 +408,14 @@ use of step-scoped Restore values. GitHub cannot enforce one-job JIT lifecycle
 or outbound firewall policy, so the external runner controller and host
 firewall are mandatory parts of this boundary.
 
-### Read-only resource readiness before the drill
+### Read-only resource readiness and diagnostics
 
-Before enabling either restore write gate, run the manual GitHub workflow
-`FanMind Restore Drill Resource Readiness` from `main`. Its first job is the
-secret-free host gate above. Its protected second job is bound to the GitHub
+The normal entry point is the protected database-restore workflow. It runs both
+read-only resource phases below on the actual restore runner before enabling
+either restore write gate. Dispatch `FanMind Restore Drill Resource Readiness`
+from `main` to diagnose changed or unconfirmed resources
+before authorizing a restore. Its first job is the secret-free host gate above.
+Its protected second job is bound to the GitHub
 Environment `restore-drill`, runner group `fanmind-restore-drill` and the exact
 five-label route `self-hosted`, `fanmind-restore`, `fanmind-restore-01`,
 `linux`, `x64`.
@@ -526,15 +529,16 @@ inspection and cleanup evidence remain mandatory.
 
 ### Controlled database restore workflow
 
-After the read-only phases pass, the manual workflow
-`FanMind Isolated Database Restore Drill` provides the controlled bridge for
+The manual workflow `FanMind Isolated Database Restore Drill` provides the controlled bridge for
 the database portion. It accepts only `main`, requires
 `reviewed_commit == github.sha`, binds the exact Production commit recorded in
 the selected full backup and requires the confirmation
 `run-isolated-database-restore`. It first runs the secret-free fixed host gate
 on one JIT runner, then re-checks that gate on a second environment-bound JIT
-runner before checkout. It re-runs resource readiness and target compatibility
-before either write gate is enabled.
+runner before checkout. It runs resource readiness and target compatibility
+once in that protected job before either write gate is enabled. A standalone
+diagnostic dispatch is unnecessary for the normal route. Its result cannot
+substitute for either live pre-write check.
 
 The write step then:
 

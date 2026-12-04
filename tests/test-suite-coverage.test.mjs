@@ -81,6 +81,11 @@ test("every tracked Node policy test is owned by the required FanMind CI", async
   assert.deepEqual([...actual].sort(), expected, "integration step must execute exactly the tests not covered by Operations");
   for (const file of actual) ciOwnedTests.add(file);
 
+  const workspaceNativeStep = workflow.split("      - name: Prove existing Workspace Billing ACL contract and rollback in PostgreSQL 17\n")[1]?.split("\n      - name:")[0];
+  assert.match(workspaceNativeStep ?? "", /^\s*FANMIND_WORKSPACE_ACL_PG17_REQUIRED: "true"$/mu);
+  assert.match(workspaceNativeStep ?? "", /^\s*run: node --test --test-concurrency=1 tests\/workspace-billing-acl-pg17\.cases\.mjs tests\/workspace-provisioning-recovery\.cases\.mjs$/mu);
+  assert.ok(operations.has("tests/workspace-server-owned-fields.test.mjs"), "Operations must retain the Workspace source checks");
+
   const capacityStep = workflow.split("      - name: Prove Capacity grant reserve settle release reconciliation in PostgreSQL 17\n")[1]?.split("\n      - name:")[0];
   const nativeCommand = capacityStep?.split("\n").find(line => line.trim().startsWith("run: node --test "));
   assert.ok(nativeCommand, "required native Capacity command");
@@ -96,4 +101,9 @@ test("every tracked Node policy test is owned by the required FanMind CI", async
   const orphaned = trackedTests.filter((testPath) => !ciOwnedTests.has(testPath));
 
   assert.deepEqual(orphaned, [], `Node policy tests missing from required CI: ${orphaned.join(", ")}`);
+  const sources = await Promise.all(trackedTests.map(file => readFile(path.join(repoRoot, file), "utf8")));
+  const duplicateEntries = trackedTests.filter((_, index) =>
+    /^\s*import\s+["']\.\/[^"']+\.test\.mjs["']/mu.test(sources[index]),
+  );
+  assert.deepEqual(duplicateEntries, [], "CI test entry files must not re-register another tracked entry's tests");
 });
