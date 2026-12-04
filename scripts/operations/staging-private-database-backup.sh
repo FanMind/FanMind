@@ -64,6 +64,9 @@ phase=restore
 restore_attempt="$(node scripts/operations/ai-capacity-staging-install.mjs --check-restore)"
 [[ "$restore_attempt" =~ ^[1-9][0-9]*$ ]]
 unset GITHUB_TOKEN
+read_https https://api.github.com/repos/FanMind/FanMind/branches/main |
+  jq -e --arg sha "$CONTROLLER_COMMIT" '.protected == true and .commit.sha == $sha' >/dev/null
+check_staging
 
 phase=claim
 # An interrupted claim remains visible and blocks another export. Reconcile it privately.

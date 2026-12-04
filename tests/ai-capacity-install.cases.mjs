@@ -10,7 +10,7 @@ import {REQUIRED_MAIN_CHECKS,REQUIRED_PR_CHECKS} from '../scripts/operations/pro
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {sourcePackage,installSql,catalogueSql,markerSql,PATHS,REFERENCE,literal,hash} from '../scripts/operations/ai-capacity-install-contract.mjs';
-import {installationRequest,backupReceipt,buildCapacityBackupReceipt,assertCapacityBackupRunEvidence,restoreRunMatchesReceipt,capacityBackupForWrite,assertCapacityArchives} from '../scripts/operations/ai-capacity-staging-install.mjs';
+import {installationRequest,backupReceipt,buildCapacityBackupReceipt,assertCapacityBackupRunEvidence,restoreRunMatchesReceipt,capacityBackupForWrite,assertCapacityArchives,checkRestoreBeforeBackup} from '../scripts/operations/ai-capacity-staging-install.mjs';
 import {syntheticAcceptanceSql} from '../scripts/operations/ai-capacity-synthetic-acceptance.mjs';
 import {capacityEntitlementCommand} from '../src/lib/aiCapacityEntitlementWriter.mjs';
 import {supportCapacityConfiguration} from '../src/lib/supportCapacityConfiguration.mjs';
@@ -148,6 +148,12 @@ test('one verified host backup and earlier successful Restore compose the shared
  };
  const checkArchives=()=>{};
  const fixtureGet=async path=>{assert.ok(Object.hasOwn(endpoints,path));return endpoints[path];};
+ const backupEnv={GITHUB_SHA:backup.head_sha,GITHUB_RUN_ID:backupId,REVIEWED_RESTORE_RUN_ID:restoreId};
+ const currentBackup={...backup,status:'in_progress',conclusion:null};
+ const preclaimGet=async path=>path===`actions/runs/${backupId}`?currentBackup:fixtureGet(path);
+ assert.equal(await checkRestoreBeforeBackup(backupEnv,preclaimGet,now),2);
+ await assert.rejects(checkRestoreBeforeBackup(backupEnv,async path=>path===`actions/runs/${backupId}`
+  ? {...currentBackup,run_started_at:date(-26)} : fixtureGet(path),now));
  let active=bytes;
  const bound=await capacityBackupForWrite(fixtureGet,{now,checkArchives,read:()=>active});
  assert.deepEqual(bound.receipt,receipt);

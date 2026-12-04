@@ -10,7 +10,7 @@
     "scripts/operations/ai-capacity-staging-preflight.sql": "fce31e80a350a976e61c455814337a7a4096ee8bab3a95f02576019c53100fbe",
     "docs/operations/ai-capacity-installed-reference.json": "24a2ea1304c34157de50afe12ba92c451f2590e7dbcdc17b35ef1fd4c2620ac9",
     "scripts/operations/ai-capacity-install-contract.mjs": "5c6d43ac504e9c91071ffcb702272d11cd92d3384375348e5646e3224ad34818",
-    "scripts/operations/ai-capacity-staging-install.mjs": "195825f11a848d6ef86a376304a48112e3e3c4630a01ab8415dd3c7eb9212bb9",
+    "scripts/operations/ai-capacity-staging-install.mjs": "b04365ea864e9b7dfaab8702d588637237d9b5d6df34489556df33dbeb0cd482",
     "scripts/operations/ai-capacity-synthetic-acceptance.mjs": "b42a4c46fb4066bc8a2b528f624887bdb0965b617bbc2b02be79d442e25d77dd",
     "src/lib/aiCapacityEntitlementWriter.mjs": "dc94196d912dd703d984968d0c248f7ffb77e0a92353bf810269b3c9fe72cc78",
     "src/lib/supportCapacityConfiguration.mjs": "8535f981ba34148d17eebc9e2f3742f12e94e56b0414d08eaa6f76ce5a8b4495",
@@ -21,6 +21,6 @@
     "config/certificates/supabase-root-2021-ca.crt": "700723581420dd1ac98fd7e9ac529f0ef210eadcaf87fc868a3ad7d114c2f3b7",
     "scripts/operations/run-capacity-staging.sh": "33a310cf47b1b80dd5c9778ce9654a1117b4b11dff3269c48f08f0eecb8a9609",
     ".github/workflows/staging-private-database-backup.yml": "0763757ee964fcff531daa2264b6f50f81dac7acbe0485704da6dad1614aff15",
-    "scripts/operations/staging-private-database-backup.sh": "f4ceb288143b097828fa0f1f92d6a2edfdba904e108f6ba12cbfb0c1325ec8e8"
+    "scripts/operations/staging-private-database-backup.sh": "d93965ab4b80e70f3b5e4da56f3a2d6ea69b128124e92d5b4ade30617db9874d"
   }
 }

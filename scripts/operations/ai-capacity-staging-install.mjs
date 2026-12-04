@@ -118,11 +118,17 @@ async function qualifyRestore(get,run,id,now) {
  return run;
 }
 
-async function checkRestore(e,now=Date.now()) {
+export async function checkRestoreBeforeBackup(e,get=capacityGitHubApi(e.GITHUB_TOKEN),now=Date.now()) {
  const id=e.REVIEWED_RESTORE_RUN_ID;
- if(!runId(id))fail();
- const get=capacityGitHubApi(e.GITHUB_TOKEN);
- const run=await qualifyRestore(get,await get(`actions/runs/${id}`),id,now);
+ const backupId=e.GITHUB_RUN_ID;
+ if(!runId(id)||!runId(backupId))fail();
+ const [restore,backup]=await Promise.all([get(`actions/runs/${id}`),get(`actions/runs/${backupId}`)]);
+ if(backup.id!==Number(backupId)||backup.repository?.full_name!=='FanMind/FanMind'||
+  backup.path!==`.github/workflows/${backupWorkflow}`||backup.event!=='workflow_dispatch'||
+  backup.head_branch!=='main'||backup.head_sha!==e.GITHUB_SHA||backup.actor?.id!==270165082||
+  backup.run_attempt!==1||backup.status!=='in_progress'||!fresh(backup.run_started_at,now,dayMs)||
+  Date.parse(restore.updated_at)>Date.parse(backup.run_started_at))fail();
+ const run=await qualifyRestore(get,restore,id,now);
  return run.run_attempt;
 }
 
@@ -276,7 +282,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const command=process.argv[2];
  try{
   if(command==='--prepare-backup-receipt')await prepareBackupReceipt(process.argv.slice(3),process.env);
-  else if(command==='--check-restore')console.log(await checkRestore(process.env));
+  else if(command==='--check-restore')console.log(await checkRestoreBeforeBackup(process.env));
   else if(command===undefined)await runInstallation();
   else fail();
  }catch(error){
