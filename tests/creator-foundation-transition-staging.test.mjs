@@ -207,7 +207,18 @@ test("Creator provider drift quarantines values and distinguishes ACL, role and 
 test("Creator provider dimensions cannot enter an apply or admission recovery mode", async () => {
   for (const mode of ["--apply", "--restore-admission", "--verify-closed"]) {
     await assert.rejects(creatorTransitionRunner.main([mode, "--provider-dimensions"], {}), /mode_invalid/u);
+    await assert.rejects(creatorTransitionRunner.main([mode, "--hosted-dimensions"], {}), /mode_invalid/u);
   }
+});
+
+test("Hosted diagnostics reject unbounded or inconsistent database output", () => {
+  const {formatHostedCreatorDrift} = creatorTransitionRunner;
+  for (const variants of [
+    [{matches: false, dimensions: ["private_role"]}, {matches: true, dimensions: []}],
+    [{matches: false, dimensions: []}, {matches: false, dimensions: ["fanmind_catalog"]}],
+    [{matches: true, dimensions: []}, {matches: true, dimensions: []}],
+    [{matches: false, dimensions: ["fanmind_catalog", "fanmind_catalog"]}, {matches: true, dimensions: []}],
+  ]) assert.throws(() => formatHostedCreatorDrift(JSON.stringify(variants)), /hosted_diagnostic_invalid/u);
 });
 
 test("Atomic Creator target SQL rechecks Legacy under lock and Current before commit", () => {
