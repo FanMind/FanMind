@@ -89,14 +89,29 @@ export function buildTrustedCreatorTransitionReference(referenceDirectory) {
   return {legacy, current, reference, referenceJson};
 }
 
-function expectedHostedCatalog(snapshot) {
+// Hosted supplement only. The independently pinned base reference and its
+// checksum are verified before this tenant role is included in the comparison.
+// Source: supabase/realtime@d9a1eccd22b720fd008bb969f46fa353942ca55a
+// priv/repo/tenant_db_dump_17.sql (role bootstrap).
+const REALTIME_ROLE = "supabase_realtime_admin";
+const REALTIME_ROLE_ATTRIBUTES = {
+  name: REALTIME_ROLE, superuser: false, inherit: false, createRole: false,
+  createDb: false, canLogin: false, replication: false, bypassRls: false,
+  connectionLimit: -1, validUntil: null, config: ["search_path=public, extensions, realtime"],
+};
+const REALTIME_MEMBERSHIPS = ["anon", "authenticated", "service_role"].map(role => ({
+  role, member: REALTIME_ROLE, grantor: "supabase_admin",
+  adminOption: false, inheritOption: false, setOption: true,
+}));
+
+export function expectedHostedCatalog(snapshot) {
   const profile = creatorFoundationHostedPg17RoleProfile();
   return {
     ...structuredClone(snapshot.catalog),
     namespaces: structuredClone(profile.providerContract.namespaces),
     authUidFunctions: structuredClone(profile.providerContract.authUidFunctions),
-    roles: structuredClone(profile.roles),
-    memberships: structuredClone(profile.memberships),
+    roles: structuredClone([...profile.roles, REALTIME_ROLE_ATTRIBUTES]),
+    memberships: structuredClone([...profile.memberships, ...REALTIME_MEMBERSHIPS]),
   };
 }
 
@@ -139,6 +154,7 @@ const HOSTED_MEMBERSHIP_SCOPES = [
   ["auth_schema_owner_memberships", "'supabase_admin'"],
   ["auth_uid_owner_memberships", "'supabase_auth_admin'"],
   ["auth_create_grantee_memberships", "'dashboard_user'"],
+  ["realtime_admin_memberships", `'${REALTIME_ROLE}'`, `'${REALTIME_ROLE}'`],
 ];
 const HOSTED_CATALOG_SECTIONS = [
   ["namespace_grants", "namespaces"],
@@ -163,7 +179,7 @@ function hostedMembershipsSql(catalog, roots, outgoing) {
             ON membership.item->>'role' = protected_members.name
         )
         SELECT pg_catalog.jsonb_agg(edge ORDER BY edge::text COLLATE "C")
-        FROM (SELECT DISTINCT item - 'grantor' AS edge
+        FROM (SELECT DISTINCT CASE WHEN item->>'member' = '${REALTIME_ROLE}' THEN item ELSE item - 'grantor' END AS edge
           FROM pg_catalog.jsonb_array_elements(${catalog}->'memberships') AS entry(item)
           WHERE item->>'role' IN (SELECT name FROM protected_members)${outgoing ? " OR item->>'member' IN (" + outgoing + ")" : ""}) AS distinct_edges
       )`;
@@ -174,8 +190,8 @@ function hostedMembershipsSql(catalog, roots, outgoing) {
 // Check what API roles can assume and who can assume or inherit API roles
 // or roles with ownership or CREATE authority in the pinned Supabase auth contract.
 function hostedCatalogProjection(catalog) {
-  const apiRoles = HOSTED_API_ROLES;
   const protectedRoles = HOSTED_MEMBERSHIP_SCOPES.map(([, roots]) => roots).join(", ");
+  const outgoingRoles = HOSTED_MEMBERSHIP_SCOPES.flatMap(([, , roles]) => roles ? [roles] : []).join(", ");
   return `(${catalog} - ARRAY['namespaces', 'authUidFunctions', 'roles', 'memberships'])
     || pg_catalog.jsonb_build_object(
       'namespaces', (SELECT pg_catalog.jsonb_agg(item ORDER BY item->>'schema' COLLATE "C")
@@ -185,7 +201,7 @@ function hostedCatalogProjection(catalog) {
       'roles', (SELECT pg_catalog.jsonb_agg(item ORDER BY item->>'name' COLLATE "C")
         FROM pg_catalog.jsonb_array_elements(${catalog}->'roles') AS entry(item)
         WHERE item->>'name' IN (${protectedRoles})),
-      'memberships', ${hostedMembershipsSql(catalog, protectedRoles, apiRoles)}
+      'memberships', ${hostedMembershipsSql(catalog, protectedRoles, outgoingRoles)}
     )`;
 }
 
