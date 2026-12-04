@@ -1,6 +1,6 @@
-import {closeSync,constants,fchmodSync,fstatSync,fsyncSync,openSync,readFileSync,rmSync,realpathSync,writeFileSync} from 'node:fs';
+import {closeSync,constants,fchmodSync,fstatSync,fsyncSync,lstatSync,openSync,readFileSync,rmSync,realpathSync,writeFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
-import {resolve} from 'node:path';
+import {dirname,join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {privatePassfileSnapshot} from './website-chat-retention-staging-runner.mjs';
 import {capacityInstallSourceReady} from './ai-capacity-install-source.mjs';
@@ -12,6 +12,17 @@ const authorizedBackupRelease='c3746dc9554e428e2229319258b1858266d6b982';
 const digest=/^[a-f0-9]{64}$/u;
 const commit=/^[a-f0-9]{40}$/u;
 const dayMs=86_400_000;
+const backupWorkflow='staging-private-database-backup.yml';
+const restoreWorkflow='restore-drill-database.yml';
+const backupReceiptPath='/var/backups/fanmind-staging/owner-20261201-c3746dc/backup-receipt.json';
+const restoreJob='Restore verified full backup to the empty disposable database';
+const requiredRestoreSteps=[
+ 'Verify isolated resources without writes',
+ 'Verify isolated PostgreSQL 17 target read-only',
+ 'Decrypt privately and restore the exact database dump',
+ 'Upload private database restore receipts',
+ 'Remove plaintext dump and private receipts from the runner',
+];
 const runId=value=>typeof value==='string'&&/^[1-9][0-9]{0,15}$/u.test(value)&&Number.isSafeInteger(Number(value));
 const fresh=(value,now,maxAge)=>typeof value==='string'&&Number.isFinite(Date.parse(value))&&Date.parse(value)<=now&&Date.parse(value)>=now-maxAge;
 
@@ -20,10 +31,10 @@ function readPrivateReceipt(path) {
  const fd=openSync(path,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK);
  try{
   const before=fstatSync(fd,{bigint:true});
-  if(!before.isFile()||before.uid!==BigInt(process.getuid())||(before.mode&0o777n)!==0o600n||before.size<1n||before.size>16384n)fail();
+  if(!before.isFile()||before.nlink!==1n||before.uid!==BigInt(process.getuid())||(before.mode&0o777n)!==0o600n||before.size<1n||before.size>16384n)fail();
   const raw=readFileSync(fd);
   const after=fstatSync(fd,{bigint:true});
-  if(BigInt(raw.length)!==before.size||after.size!==before.size||after.mtimeNs!==before.mtimeNs||after.ctimeNs!==before.ctimeNs)fail();
+  if(BigInt(raw.length)!==before.size||after.nlink!==1n||after.size!==before.size||after.mtimeNs!==before.mtimeNs||after.ctimeNs!==before.ctimeNs)fail();
   return raw;
  }finally{closeSync(fd);}
 }
@@ -57,7 +68,122 @@ export function assertCapacityBackupRunEvidence(raw,receipt,{backupId,backup,bac
   !Number.isFinite(Date.parse(backup.run_started_at))||Date.parse(raw.verified_at)<Date.parse(backup.run_started_at)||
   Date.parse(raw.verified_at)>Date.parse(backup.updated_at)||
   !restoreRunMatchesReceipt(restore,receipt)||restore.event!=='workflow_dispatch'||restore.head_branch!=='main'||
-  Date.parse(restore.updated_at)!==Date.parse(receipt.restore_verified_at)||Date.parse(receipt.restore_verified_at)>Date.parse(backup.run_started_at))fail();
+  Date.parse(restore.updated_at)!==Date.parse(receipt.restore_verified_at)||Date.parse(receipt.restore_verified_at)>=Date.parse(backup.run_started_at))fail();
+}
+
+export function capacityGitHubApi(token) {
+ if(!token)fail();
+ return async path=>{
+  const response=await fetch('https://api.github.com/repos/FanMind/FanMind/'+path,{
+   headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github+json'},
+   redirect:'error',signal:AbortSignal.timeout(10000),
+  });
+  if(!response.ok)fail();
+  return response.json();
+ };
+}
+
+function successfulStep(job,name) {
+ const steps=job?.steps?.filter(step=>step.name===name)??[];
+ return steps.length===1&&steps[0].conclusion==='success';
+}
+
+function runJob(inventory,run,name) {
+ if(!Array.isArray(inventory.jobs)||inventory.total_count!==inventory.jobs.length)fail();
+ const matches=inventory.jobs.filter(job=>job.name===name);
+ const job=matches[0];
+ if(matches.length!==1||!Number.isSafeInteger(job.id)||job.id<1||job.run_id!==run.id||
+  job.run_attempt!==run.run_attempt||job.head_sha!==run.head_sha||job.status!=='completed'||job.conclusion!=='success')fail();
+ return job;
+}
+
+async function currentSuccessfulRun(get,workflow,selectedId) {
+ const inventory=await get(`actions/workflows/${workflow}/runs?branch=main&event=workflow_dispatch&status=success&per_page=100`);
+ const matches=inventory.workflow_runs?.filter(run=>String(run.id)===selectedId)??[];
+ if(matches.length!==1||!Number.isSafeInteger(matches[0].id)||matches[0].id<1)fail();
+ return get(`actions/runs/${matches[0].id}`);
+}
+
+async function qualifyRestore(get,run,id,now) {
+ if(!successfulRun(run,id,`.github/workflows/${restoreWorkflow}`)||
+  run.event!=='workflow_dispatch'||run.head_branch!=='main'||!commit.test(run.head_sha??'')||
+  !Number.isSafeInteger(run.run_attempt)||run.run_attempt<1||!fresh(run.updated_at,now,30*dayMs))fail();
+ const jobs=await get(`actions/runs/${run.id}/attempts/${run.run_attempt}/jobs?per_page=100`);
+ const job=runJob(jobs,run,restoreJob);
+ const dispatch=runJob(jobs,run,'Reject an invalid database-restore dispatch');
+ const host=runJob(jobs,run,'Verify the isolated restore host before loading the environment');
+ if(!successfulStep(dispatch,'Validate main, reviewed commits, and the exact confirmation')||
+  !successfulStep(host,'Verify the preinstalled isolated restore host gate without Restore secrets')||
+  !requiredRestoreSteps.every(step=>successfulStep(job,step)))fail();
+ return run;
+}
+
+export async function checkRestoreBeforeBackup(e,get=capacityGitHubApi(e.GITHUB_TOKEN),now=Date.now()) {
+ const id=e.REVIEWED_RESTORE_RUN_ID;
+ const backupId=e.GITHUB_RUN_ID;
+ if(!runId(id)||!runId(backupId))fail();
+ const [restore,backup]=await Promise.all([get(`actions/runs/${id}`),get(`actions/runs/${backupId}`)]);
+ if(backup.id!==Number(backupId)||backup.repository?.full_name!=='FanMind/FanMind'||
+  backup.path!==`.github/workflows/${backupWorkflow}`||backup.event!=='workflow_dispatch'||
+  backup.head_branch!=='main'||backup.head_sha!==e.GITHUB_SHA||backup.actor?.id!==270165082||
+  backup.run_attempt!==1||backup.status!=='in_progress'||!fresh(backup.run_started_at,now,dayMs)||
+  Date.parse(restore.updated_at)>=Date.parse(backup.run_started_at))fail();
+ const run=await qualifyRestore(get,restore,id,now);
+ return run.run_attempt;
+}
+
+export function assertCapacityArchives(receipt,directory=dirname(backupReceiptPath)) {
+ if(realpathSync(directory)!==directory)fail();
+ const root=lstatSync(directory);
+ if(!root.isDirectory()||root.uid!==process.getuid()||(root.mode&0o777)!==0o700)fail();
+ for(const [name,sha] of [['database.dump.age',receipt.database_sha256],['roles.sql.age',receipt.roles_sha256]]){
+  const archive=lstatSync(join(directory,name));
+  if(!archive.isFile()||archive.nlink!==1||archive.uid!==process.getuid()||(archive.mode&0o777)!==0o600||archive.size<1)fail();
+  if(readPrivateReceipt(join(directory,name+'.sha256')).toString('utf8')!==`${sha}  ${name}\n`)fail();
+ }
+}
+
+export async function capacityBackupForWrite(get,{now=Date.now(),read=()=>readPrivateReceipt(backupReceiptPath),checkArchives=assertCapacityArchives}={}) {
+ let phase='LOCAL_RECEIPT';
+ try{
+  const bytes=read();
+  const {restore_run_id:restoreId,restore_attempt:restoreAttempt,nonce,...raw}=JSON.parse(bytes);
+  const backupId=raw.github_run_id;
+  if(!runId(backupId)||!runId(restoreId)||!digest.test(nonce??'')||
+   !Number.isSafeInteger(restoreAttempt)||restoreAttempt<1)fail();
+  phase='RUN_PROVENANCE';
+  const [backup,restore]=await Promise.all([
+   currentSuccessfulRun(get,backupWorkflow,backupId),
+   currentSuccessfulRun(get,restoreWorkflow,restoreId),
+  ]);
+  const receipt=buildCapacityBackupReceipt(raw,{backupId,restoreId,restoreVerifiedAt:restore.updated_at,now});
+  if(restore.run_attempt!==restoreAttempt||backup.run_attempt!==1)fail();
+  const [backupJobs]=await Promise.all([
+   get(`actions/runs/${backup.id}/attempts/1/jobs?per_page=100`),
+   qualifyRestore(get,restore,restoreId,now),
+  ]);
+  assertCapacityBackupRunEvidence(raw,receipt,{backupId,backup,backupJobs,restore});
+  const job=runJob(backupJobs,backup,'backup');
+  phase='RECEIPT_SEAL';
+  const annotations=await get(`check-runs/${job.id}/annotations?per_page=100`);
+  const seals=annotations.filter(entry=>entry.title==='FanMind private backup commitment');
+  if(seals.length!==1||seals[0].path!=='scripts/operations/staging-private-database-backup.sh'||
+   seals[0].annotation_level!=='notice'||seals[0].message!==hash(bytes))fail();
+  const assertCurrent=(at=Date.now())=>{
+   try{
+    if(!fresh(receipt.verified_at,at,dayMs)||!fresh(receipt.restore_verified_at,at,30*dayMs)||!read().equals(bytes))fail();
+    checkArchives(receipt);
+   }catch{throw Error('CAPACITY_EVIDENCE=BLOCKED_CHANGED_OR_EXPIRED');}
+  };
+  assertCurrent(now);
+  return {receipt,assertCurrent};
+ }catch{throw Error(`CAPACITY_EVIDENCE=BLOCKED_${phase}`);}
+}
+
+export function reportCapacityEvidenceFailure(error) {
+ if(/^CAPACITY_EVIDENCE=BLOCKED_(LOCAL_RECEIPT|RUN_PROVENANCE|RECEIPT_SEAL|CHANGED_OR_EXPIRED)$/u.test(error?.message??'')){
+  console.error(error.message);
+ }
 }
 
 async function prepareBackupReceipt(args,e) {
@@ -90,7 +216,7 @@ export function installationRequest(e){
  if(e.FANMIND_RUNTIME_ENVIRONMENT!=='staging'||e.FANMIND_TARGET_API_ORIGIN!=='https://staging.fanmind.ch'||e.NEXT_PUBLIC_SUPABASE_URL!=='https://vshyhvgcmrlagvfnvomc.supabase.co'||e.FANMIND_TARGET_SUPABASE_PROJECT_REF!=='vshyhvgcmrlagvfnvomc'||e.FANMIND_PRODUCTION_SUPABASE_PROJECT_REF!=='drqkpdvtbbrrdwmtrodz')fail();
  if(!e.PGHOST||e.PGHOST!==e.FANMIND_TARGET_DB_HOST||!/^aws-[a-z0-9-]+\.pooler\.supabase\.com$/u.test(e.PGHOST)||e.PGPORT!=='5432'||e.PGDATABASE!=='postgres'||e.PGUSER!=='postgres.vshyhvgcmrlagvfnvomc'||e.PGSSLMODE!=='verify-full'||realpathSync(e.PGSSLROOTCERT??'')!==resolve('config/certificates/supabase-root-2021-ca.crt'))fail();
  if(!/^[a-f0-9]{64}$/u.test(e.REVIEWED_MARKER_SHA256??'')||e.PACKAGE_SHA256!==hash(readFileSync(CONTROL)))fail();
- if(e.CAPACITY_ACTION!=='verify'&&(!runId(e.REVIEWED_RESTORE_RUN_ID)||e.FANMIND_ENABLE_NON_PRODUCTION_WRITES!=='true'||e.FANMIND_NON_PRODUCTION_WRITE_ACK!=='I_UNDERSTAND_NON_PRODUCTION_ONLY'))fail();
+ if(e.CAPACITY_ACTION!=='verify'&&(e.GITHUB_RUN_ATTEMPT!=='1'||e.FANMIND_ENABLE_NON_PRODUCTION_WRITES!=='true'||e.FANMIND_NON_PRODUCTION_WRITE_ACK!=='I_UNDERSTAND_NON_PRODUCTION_ONLY'))fail();
  if(e.CAPACITY_ACTION==='verify'&&(e.FANMIND_ENABLE_NON_PRODUCTION_WRITES!=='false'||e.FANMIND_NON_PRODUCTION_WRITE_ACK!==''))fail();
 }
 export function backupReceipt(e,now=Date.now()){
@@ -105,13 +231,14 @@ export async function runInstallation(e=process.env){
  if(git(['ls-remote','origin','refs/heads/main']).split(/\s/u)[0]!==e.GITHUB_SHA)fail();
  const live=async()=>{const r=await fetch('https://staging.fanmind.ch/api/version',{redirect:'error',cache:'no-store',signal:AbortSignal.timeout(10000)});if(!r.ok)fail();const v=await r.json();if(v.application!=='fanmind'||v.runtimeEnvironment!=='staging'||v.releaseCommit!==e.EXPECTED_LIVE)fail();};
  await live();
+ let backup;
  if(e.CAPACITY_ACTION!=='verify'){
-  const backup=backupReceipt(e);
-  if(backup.restore_run_id!==e.REVIEWED_RESTORE_RUN_ID||! /^[1-9][0-9]*$/u.test(e.INSTALL_SOURCE_PR??'')||!e.GITHUB_TOKEN)fail();
-  const api=async path=>{const r=await fetch('https://api.github.com/repos/FanMind/FanMind/'+path,{headers:{Authorization:'Bearer '+e.GITHUB_TOKEN,Accept:'application/vnd.github+json'},redirect:'error',signal:AbortSignal.timeout(10000)});if(!r.ok)fail();return r.json();};
-  const [branch,run,pr,checks,restore]=await Promise.all([api('branches/main'),api('actions/runs/'+e.GITHUB_RUN_ID),api('pulls/'+e.INSTALL_SOURCE_PR),api('commits/'+e.GITHUB_SHA+'/check-runs?per_page=100'),api('actions/runs/'+e.REVIEWED_RESTORE_RUN_ID)]);
+  if(!/^[1-9][0-9]*$/u.test(e.INSTALL_SOURCE_PR??''))fail();
+  const api=capacityGitHubApi(e.GITHUB_TOKEN);
+  const [branch,run,pr,checks,evidence]=await Promise.all([api('branches/main'),api('actions/runs/'+e.GITHUB_RUN_ID),api('pulls/'+e.INSTALL_SOURCE_PR),api('commits/'+e.GITHUB_SHA+'/check-runs?per_page=100'),capacityBackupForWrite(api)]);
   const prChecks=await api('commits/'+pr.head.sha+'/check-runs?per_page=100');
-  if(!capacityInstallSourceReady(e,branch,run,pr,checks,prChecks)||!restoreRunMatchesReceipt(restore,backup))fail();
+  if(run.run_attempt!==1||!capacityInstallSourceReady(e,branch,run,pr,checks,prChecks))fail();
+  backup=evidence;
  }
  const reference=JSON.parse(readFileSync(REFERENCE,'utf8'));if(hash(JSON.stringify(reference.catalogue))!==reference.catalogue_sha256)fail();
  const snapshot=privatePassfileSnapshot(e);
@@ -130,7 +257,8 @@ export async function runInstallation(e=process.env){
     const before=read(`SELECT jsonb_build_object('policy',to_jsonb(p),'grants',(SELECT count(*) FROM public.ai_capacity_grants),'reservations',(SELECT count(*) FROM public.ai_capacity_reservations),'allocations',(SELECT count(*) FROM public.ai_capacity_reservation_allocations),'ledger',(SELECT count(*) FROM public.ai_capacity_ledger_events),'entitlements',(SELECT count(*) FROM public.ai_capacity_workspace_entitlements)) FROM public.ai_capacity_admin_policy p`);
     const fx=JSON.parse(e.CAPACITY_FX_SNAPSHOT??'null');
     if(fx?.source!=='https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml'||!/^ecb-usd-eur-/u.test(fx.version??''))fail();
-    await live();query(syntheticAcceptanceSql({workspaceA:e.CAPACITY_WORKSPACE_A,workspaceB:e.CAPACITY_WORKSPACE_B,runId:e.GITHUB_RUN_ID,fx}),true);
+    await live();if(git(['ls-remote','origin','refs/heads/main']).split(/\s/u)[0]!==e.GITHUB_SHA)fail();
+    backup.assertCurrent();query(syntheticAcceptanceSql({workspaceA:e.CAPACITY_WORKSPACE_A,workspaceB:e.CAPACITY_WORKSPACE_B,runId:e.GITHUB_RUN_ID,fx}),true);
     const after=read(`SELECT jsonb_build_object('policy',to_jsonb(p),'grants',(SELECT count(*) FROM public.ai_capacity_grants),'reservations',(SELECT count(*) FROM public.ai_capacity_reservations),'allocations',(SELECT count(*) FROM public.ai_capacity_reservation_allocations),'ledger',(SELECT count(*) FROM public.ai_capacity_ledger_events),'entitlements',(SELECT count(*) FROM public.ai_capacity_workspace_entitlements)) FROM public.ai_capacity_admin_policy p`);
     if(before!==after||canonical(JSON.parse(read(catalogueSql())))!==canonical(reference.catalogue))fail();
     console.log('CAPACITY_STAGING_ACCEPTANCE=PASS_ROLLBACK_VERIFIED');return;
@@ -144,19 +272,22 @@ export async function runInstallation(e=process.env){
    console.log('CAPACITY_STAGING_INSTALL=RECONCILIATION_REQUIRED_RUNTIME_OFF');return;
   }
   await live();if(git(['ls-remote','origin','refs/heads/main']).split(/\s/u)[0]!==e.GITHUB_SHA)fail();
+  backup.assertCurrent();
   query(installSql(e.REVIEWED_MARKER_SHA256,reference),true);
   if(canonical(JSON.parse(read(catalogueSql())))!==canonical(reference.catalogue))fail();
   console.log('CAPACITY_STAGING_INSTALL=INSTALLED_RUNTIME_OFF');
  }finally{rmSync(snapshot.directory,{recursive:true,force:true});}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- const preparing=process.argv[2]==='--prepare-backup-receipt';
+ const command=process.argv[2];
  try{
-  if(preparing)await prepareBackupReceipt(process.argv.slice(3),process.env);
-  else if(process.argv.length===2)await runInstallation();
+  if(command==='--prepare-backup-receipt')await prepareBackupReceipt(process.argv.slice(3),process.env);
+  else if(command==='--check-restore')console.log(await checkRestoreBeforeBackup(process.env));
+  else if(command===undefined)await runInstallation();
   else fail();
- }catch{
-  console.error(preparing?'CAPACITY_BACKUP_RECEIPT=BLOCK':'CAPACITY_STAGING_INSTALL=BLOCK');
+ }catch(error){
+  reportCapacityEvidenceFailure(error);
+  console.error('CAPACITY_STAGING_INSTALL=BLOCK');
   process.exitCode=1;
  }
 }

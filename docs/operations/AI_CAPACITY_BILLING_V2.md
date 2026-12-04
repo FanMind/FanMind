@@ -398,10 +398,9 @@ SHA-256 and reviewed Capacity migration-history SHA-256. It can report `ABSENT`,
 Package sales must stay disabled throughout schema verification and install.
 
 A separate Owner authorization for one Staging `apply` must name those same
-identities, the reviewed source PR merged as current Main, and the private
-Staging database/roles and isolated Restore receipt SHA-256. Enter the reviewed
-public GitHub Restore run ID separately as `restore_run_id`. The controller
-matches it to the private receipt before reading that run from GitHub. The existing receipt
+identities and the reviewed source PR merged as current Main. The protected
+Staging runner derives the [private Backup and Restore proof](STAGING_PRIVATE_DATABASE_BACKUP.md)
+from the bound original backup and exact preceding Restore. The proof
 requires at most 24 hours since the backup and 30 days since isolated Restore
 verification. The action validates the successful Restore run and exact required
 source checks. It installs both absent layers together, or adds only the customer

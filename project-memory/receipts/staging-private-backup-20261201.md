@@ -16,3 +16,13 @@ Restore is tracked in #874 and Exoscale #1205176. The earlier database postcheck
 remains accepted for its artifact. A fresh eligible Restore and verified private
 backup remain open. No backup execution, runner change, Restore or install is
 claimed by this source receipt.
+
+## Automatic Capacity handoff
+
+The protected backup workflow binds the selected successful Restore attempt
+before claiming the one-shot order. Both Capacity write workflows consume the
+same private original on the existing Staging runner. They verify the
+successful backup job's salted commitment, the bound Restore and the archive
+sidecars, then assemble the seven-field proof in memory. The hosted Verify
+route and distinct Owner approvals remain in place. The rollout must still
+prove the real protected handoff once an eligible Hosted-Restore exists.

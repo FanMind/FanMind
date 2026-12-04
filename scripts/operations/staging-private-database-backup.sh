@@ -60,6 +60,14 @@ read_https https://api.github.com/repos/FanMind/FanMind/branches/main |
   jq -e --arg sha "$CONTROLLER_COMMIT" '.protected == true and .commit.sha == $sha' >/dev/null
 check_staging
 
+phase=restore
+restore_attempt="$(node scripts/operations/ai-capacity-staging-install.mjs --check-restore)"
+[[ "$restore_attempt" =~ ^[1-9][0-9]*$ ]]
+unset GITHUB_TOKEN
+read_https https://api.github.com/repos/FanMind/FanMind/branches/main |
+  jq -e --arg sha "$CONTROLLER_COMMIT" '.protected == true and .commit.sha == $sha' >/dev/null
+check_staging
+
 phase=claim
 # An interrupted claim remains visible and blocks another export. Reconcile it privately.
 mkdir -- "$order"
@@ -118,10 +126,16 @@ read -r db_sha _ < "$order/database.dump.age.sha256"
 read -r roles_sha _ < "$order/roles.sql.age.sha256"
 jq -cn --arg project "$project" --arg commit "$release" --arg database "$db_sha" \
   --arg roles "$roles_sha" --arg controller "$CONTROLLER_COMMIT" --arg run "$GITHUB_RUN_ID" \
+  --arg restore "$REVIEWED_RESTORE_RUN_ID" --argjson attempt "$restore_attempt" \
+  --arg nonce "$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("hex"))')" \
   --arg verified "$(date -u +%FT%TZ)" \
-  '{version:1,project:$project,release_commit:$commit,database_sha256:$database,roles_sha256:$roles,verified_at:$verified,controller_commit:$controller,github_run_id:$run}' \
+  '{version:1,project:$project,release_commit:$commit,database_sha256:$database,roles_sha256:$roles,verified_at:$verified,controller_commit:$controller,github_run_id:$run,restore_run_id:$restore,restore_attempt:$attempt,nonce:$nonce}' \
   > "$order/backup-receipt.json.pending"
 sync -f "$order"
 mv -- "$order/backup-receipt.json.pending" "$order/backup-receipt.json"
 sync -f "$order"
+# Publish an opaque commitment to the sealed receipt, never an archive digest.
+read -r receipt_commitment _ < <(sha256sum -- "$order/backup-receipt.json")
+[[ "$receipt_commitment" =~ ^[a-f0-9]{64}$ ]]
+printf '::notice file=scripts/operations/staging-private-database-backup.sh,title=FanMind private backup commitment::%s\n' "$receipt_commitment"
 printf 'STAGING_PRIVATE_BACKUP=VERIFIED\n'

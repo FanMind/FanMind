@@ -3,9 +3,9 @@
   "target": "vshyhvgcmrlagvfnvomc",
   "production": "drqkpdvtbbrrdwmtrodz",
   "sha256": {
-    ".github/workflows/capacity-sandbox-schema-staging.yml": "24d9ef0d25ddc6705af25c80acb6b79e1d33e90c20995a197217dbb65ebb8df9",
+    ".github/workflows/capacity-sandbox-schema-staging.yml": "088c6b611ed8ae175e4d91eed5c1870a4994d350640b72fddc5dd84516c8a92d",
     "config/certificates/supabase-root-2021-ca.crt": "700723581420dd1ac98fd7e9ac529f0ef210eadcaf87fc868a3ad7d114c2f3b7",
-    "scripts/operations/capacity-sandbox-schema-staging.mjs": "243b6faff5383ef41750e54b5fb5e9b2047571b6838c0a5f9b5af8107fbf5761",
+    "scripts/operations/capacity-sandbox-schema-staging.mjs": "9a4a7dfbb5ff45839a02cf349f7416aac3b9a428e675b2259b7803b3ef2f16fb",
     "scripts/operations/monthly-release-control.mjs": "632e5c9631d2763d435ea3ef214c31b3245b32f5736ba84e9272e7c3e2ce9f85",
     "scripts/operations/monthly-release-sql-verify.mjs": "0c8caf1687d2162ac900254aa7a623f91f9180f4d35ba80b625e928829810ceb",
     "scripts/operations/production-release-preflight.mjs": "59ba5bb53fe4e03be5ba76ac19aff6fa0b5e68fb7c242f5be553b640426fede7",
