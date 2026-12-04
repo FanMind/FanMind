@@ -451,19 +451,24 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
   assert.match(mediaPrices.source, /environment: staging/u);
   assert.match(mediaPrices.source, /inputs\.reviewed_commit == github\.sha/u);
   assert.doesNotMatch(mediaPrices.source, /SERVICE_ROLE|permissions:\s*write-all|pull_request:/u);
-  const capacityInstall = hostedWorkflows.find(workflow => workflow.file === 'ai-capacity-staging-install.yml');
+  const capacityInstall = workflowRecords.find(workflow => workflow.file === 'ai-capacity-staging-install.yml');
   assert.deepEqual(capacityInstall?.checkoutShas, [HOSTED_CHECKOUT_V7_0_1_SHA]);
   assert.match(capacityInstall.source, /environment: staging/u);
   assert.match(capacityInstall.source, /group: fanmind-staging-deploy/u);
   assert.match(capacityInstall.source, /inputs\.reviewed_commit == github\.sha/u);
   assert.doesNotMatch(capacityInstall.source, /SERVICE_ROLE|permissions:\s*write-all|pull_request:/u);
-  const capacitySandbox = hostedWorkflows.find(workflow => workflow.file === 'capacity-sandbox-schema-staging.yml');
+  const capacitySandbox = workflowRecords.find(workflow => workflow.file === 'capacity-sandbox-schema-staging.yml');
   assert.deepEqual(capacitySandbox?.checkoutShas, [HOSTED_CHECKOUT_V7_0_1_SHA]);
   for (const boundary of ["environment: staging", "group: fanmind-staging-deploy", "persist-credentials: false",
     "github.actor_id == '270165082'", "inputs.reviewed_commit == github.sha", "github.run_attempt == '1'"]) {
     assert.ok(capacitySandbox.source.includes(boundary), boundary);
   }
   assert.doesNotMatch(capacitySandbox.source, /SERVICE_ROLE|permissions:\s*write-all|pull_request:|schedule:/u);
+  for (const consumer of [capacityInstall, capacitySandbox]) {
+    assert.match(consumer.source, /inputs\.action == 'verify' && '\["ubuntu-24\.04"\]' \|\| '\["self-hosted","fanmind-staging","exoscale","linux","x64"\]'/u);
+    assert.match(consumer.source, /run-capacity-staging\.sh/u);
+    assert.doesNotMatch(consumer.source, /upload-artifact|FANMIND_STAGING_CAPACITY_BACKUP_RECEIPT|backup_receipt_sha256|restore_run_id/u);
+  }
   const monthlyPrepare = hostedWorkflows.find(workflow => workflow.file === 'monthly-release-prepare.yml');
   assert.deepEqual(monthlyPrepare?.checkoutShas, [HOSTED_CHECKOUT_V7_0_1_SHA]);
   assert.match(monthlyPrepare.source, /persist-credentials: false/u);

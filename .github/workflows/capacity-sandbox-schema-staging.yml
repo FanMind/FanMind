@@ -26,12 +26,6 @@ on:
         description: Owner-reviewed unchanged Capacity migration-history SHA256
         type: string
         required: true
-      backup_receipt_sha256:
-        description: Owner-reviewed private database/roles backup and Restore receipt SHA256 (apply only)
-        type: string
-      restore_run_id:
-        description: Public GitHub Actions ID of the approved isolated Restore run (apply only)
-        type: string
       confirmation:
         description: capacity-sandbox-schema-verify or capacity-sandbox-schema-apply
         type: string
@@ -49,19 +43,19 @@ concurrency:
 
 jobs:
   sandbox-schema:
-    if: github.ref == 'refs/heads/main' && github.actor_id == '270165082' && inputs.reviewed_commit == github.sha && inputs.confirmation == format('capacity-sandbox-schema-{0}', inputs.action) && (inputs.action == 'verify' || github.run_attempt == '1')
+    if: github.repository == 'FanMind/FanMind' && github.ref == 'refs/heads/main' && github.actor_id == '270165082' && inputs.reviewed_commit == github.sha && inputs.confirmation == format('capacity-sandbox-schema-{0}', inputs.action) && (inputs.action == 'verify' || github.run_attempt == '1')
     environment: staging
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # Verify keeps its hosted runner. Only explicitly authorized writes read the host-local receipt.
+    runs-on: ${{ fromJSON(inputs.action == 'verify' && '["ubuntu-24.04"]' || '["self-hosted","fanmind-staging","exoscale","linux","x64"]') }}
+    timeout-minutes: 8
     env:
+      GITHUB_TOKEN: ${{ github.token }}
       CAPACITY_ACTION: ${{ inputs.action }}
       REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
       EXPECTED_LIVE: ${{ inputs.expected_live }}
       INSTALL_SOURCE_PR: ${{ inputs.source_pr }}
       PACKAGE_SHA256: ${{ inputs.package_sha256 }}
       REVIEWED_MARKER_SHA256: ${{ inputs.marker_sha256 }}
-      BACKUP_RECEIPT_SHA256: ${{ inputs.backup_receipt_sha256 }}
-      REVIEWED_RESTORE_RUN_ID: ${{ inputs.restore_run_id }}
       CONFIRMATION: ${{ inputs.confirmation }}
       FANMIND_RUNTIME_ENVIRONMENT: staging
       FANMIND_TARGET_API_ORIGIN: ${{ vars.FANMIND_STAGING_APP_URL }}
@@ -86,31 +80,9 @@ jobs:
           node-version: '24'
       - name: Validate checkout SQL and controller pins
         run: node scripts/operations/capacity-sandbox-schema-staging.mjs --check
-      - name: Prepare private database connection and backup receipt
+      - name: Run the authorized Capacity action
         env:
-          PGPASSFILE: ${{ runner.temp }}/capacity-sandbox-schema.pgpass
-          CAPACITY_BACKUP_RECEIPT: ${{ runner.temp }}/capacity-sandbox-schema-backup.json
           PASSWORD: ${{ secrets.FANMIND_STAGING_DB_PASSWORD }}
-          BACKUP_RECEIPT: ${{ secrets.FANMIND_STAGING_CAPACITY_BACKUP_RECEIPT }}
-        run: |
-          set -euo pipefail
-          umask 077
-          case "$PASSWORD" in ''|*$'\n'*|*$'\r'*) exit 1 ;; esac
-          ESCAPED="${PASSWORD//\\/\\\\}"
-          ESCAPED="${ESCAPED//:/\\:}"
-          printf '%s:%s:%s:%s:%s\n' "$PGHOST" "$PGPORT" "$PGDATABASE" "$PGUSER" "$ESCAPED" > "$PGPASSFILE"
-          if [[ "$CAPACITY_ACTION" == apply ]]; then
-            printf '%s' "$BACKUP_RECEIPT" > "$CAPACITY_BACKUP_RECEIPT"
-          fi
-      - name: Classify or separately apply the Staging-only schema
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          PGPASSFILE: ${{ runner.temp }}/capacity-sandbox-schema.pgpass
-          CAPACITY_BACKUP_RECEIPT: ${{ runner.temp }}/capacity-sandbox-schema-backup.json
-        run: node scripts/operations/capacity-sandbox-schema-staging.mjs
-      - name: Remove private files
-        if: always()
-        env:
-          PGPASSFILE: ${{ runner.temp }}/capacity-sandbox-schema.pgpass
-          CAPACITY_BACKUP_RECEIPT: ${{ runner.temp }}/capacity-sandbox-schema-backup.json
-        run: rm -f "$PGPASSFILE" "$CAPACITY_BACKUP_RECEIPT"
+          BASH_ENV: ''
+        shell: /usr/bin/bash --noprofile --norc -p -euo pipefail {0}
+        run: /usr/bin/bash --noprofile --norc -p scripts/operations/run-capacity-staging.sh sandbox

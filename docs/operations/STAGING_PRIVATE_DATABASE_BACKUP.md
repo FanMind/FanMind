@@ -27,8 +27,8 @@ the live release and uses a read-only PostgreSQL session with verified TLS,
 retains ownership and ACLs in the database archive, and exports roles without
 password hashes. Plaintext and the passfile are temporary in private tmpfs.
 The existing age and checksum tooling writes and checks two encrypted pairs.
-The verified receipt remains on the host. Actions output is a fixed status
-marker.
+The verified receipt remains on the host. Actions output includes a fixed status
+marker and the salted commitment described below.
 
 The fixed directory `owner-20261201-c3746dc` is the create-once claim. If it
 exists after an ambiguous run, inspect the receipt and encrypted pairs in
@@ -39,12 +39,30 @@ until the operator removes them or the host reboots. An Actions rerun cannot aut
 
 ## Capacity handoff and Restore
 
-The private backup receipt binds the release, controller and run to both
-archive digests and their verification time. For the existing Capacity
-installer, combine those verified digests with the successful eligible
-Restore run ID and verification time in its existing seven-field private
-format. Check freshness within 24 hours and 30 days respectively. Keep the
-separate installation approval and exact Main/Staging checks.
+The backup dispatch selects the exact successful isolated Restore via
+`restore_run_id`. Before claiming the one shot, the backup controller validates
+the Restore attempt, the successful host and target checks, the database
+postcheck step, receipt upload and runner cleanup. The finalized backup binds
+that Restore ID and attempt to the Staging release, backup controller and run,
+the verified archive digests and their verification time.
+
+The private receipt stays on the Staging host. GitHub receives a notice on
+the backup job with a salted commitment to the finalized private receipt.
+The random salt and the archive digests remain on the host. A Capacity write
+uses that same protected runner and checks the commitment against the exact
+successful job. The controller derives the Restore timestamp from GitHub and
+constructs the existing seven-field Capacity proof in memory. The consumer checks the original receipt again at the write boundary and
+requires both private archives and their matching checksum files in place. Missing evidence, a replaced
+receipt or an expired proof blocks the write. Backup freshness remains 24 hours
+and Restore freshness remains 30 days.
+
+Basis apply, rollback-only acceptance and Checkout schema apply remain
+separate Owner dispatches. Their forms carry the reviewed source, package
+and live target. The shared protected deployment lock serializes the actions.
+An ambiguous result requires read-only verification before a new approval.
+Read-only Capacity verification continues on the GitHub-hosted runner.
+No extra host identity, new secret, network transfer of private files or
+public Actions artifact is needed.
 
 The existing Restore workflow authenticates its isolated host and approved
 one-job runners. A replacement needs the same separate Postgres and network

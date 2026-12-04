@@ -25,28 +25,23 @@ Actions are separate:
 2. apply: atomically install cold reviewed package, keeping Runtime/Freeze/Sales/Mode flags unchanged. No generic db push, skip-on-partial or automatic retry. An already exact installation is observed without reapplying.
 3. acceptance: requires installed exact catalogue and a NEW action-specific protected approval. It runs synthetic accounting inside an unconditional ROLLBACK and then verifies unchanged schema, policy and all monetary/projection counts.
 
-Writes require the private600-mode owner-owned file supplied by protected FANMIND_STAGING_CAPACITY_BACKUP_RECEIPT, bound to its owner-reviewed SHA256. It contains exactly version, project, database_sha256, roles_sha256, verified_at, restore_run_id, restore_verified_at. Backup proof <=24h, restore proof <=30d. The separately reviewed public `restore_run_id` workflow input must equal the private receipt ID and identify the actual successful FanMind Isolated Database Restore Drill GitHub run. These external prerequisites remain to be provided and verified.
+Writes require a successful one-shot Staging backup after the exact
+qualifying isolated Restore. The backup dispatch selects that Restore once.
+The protected Staging runner reads the original private receipt in place
+and verifies the exact backup job, its salted receipt commitment and the
+bound Restore attempt. It derives the Restore timestamp from GitHub and
+builds the existing seven-field proof in memory. The backup must be at most
+24 hours old and the Restore at most 30 days old. Both write consumers use
+this path. Read-only Verify keeps its GitHub-hosted runner.
 
-After the isolated Restore and the one-shot Staging backup have succeeded, use
-the existing installer in receipt preparation mode on the protected operator
-machine. Supply the original owner-only `backup-receipt.json` from the host, a
-new absolute output path, the actual GitHub backup and Restore run IDs, and the
-successful Restore run's `updated_at` timestamp.
-
-```bash
-node scripts/operations/ai-capacity-staging-install.mjs --prepare-backup-receipt \
-  "$PRIVATE_HOST_BACKUP_RECEIPT" "$PRIVATE_CAPACITY_RECEIPT" \
-  "$STAGING_BACKUP_RUN_ID" "$ISOLATED_RESTORE_RUN_ID" "$ISOLATED_RESTORE_VERIFIED_AT"
-```
-
-The command confirms both GitHub runs, the supplied Restore timestamp, their order, and the backup's exact
-approved release, source commit, and freshness. It carries the already verified
-database and roles checksums from the private host receipt into the existing
-seven-field proof, writes it once with private permissions, and emits only the
-SHA-256 for protected review. The same still-fresh file can bind base apply,
-rollback-only acceptance, and the Sandbox schema apply. The private file and
-both source run links remain the evidence; each protected action still
-rechecks the receipt, successful Restore, and its own admission.
+Base apply, rollback-only acceptance and Checkout schema apply each require
+their own protected action with the existing source, manifest, migration
+history and live target. GitHub reruns cannot repeat a write action.
+The private backup receipt, archive digests and private database credentials
+stay within the Staging runner boundary. No per-backup GitHub Secret update
+or receipt SHA-256 dispatch input is required. The previous offline receipt
+tool remains available for legacy diagnostics. See the [backup runbook](STAGING_PRIVATE_DATABASE_BACKUP.md)
+for the private custody and interrupted-run handling.
 
 Failure before COMMIT rolls back. Unknown commit outcome means fresh read-only classification, never blind reapply. After COMMIT preserve additive schema, history, ledger and holds; forward repair only, no DROP/shared DB restore. No schema installation by Web deploy.
 

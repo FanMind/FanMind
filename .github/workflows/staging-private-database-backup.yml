@@ -10,9 +10,14 @@ on:
       expected_live:
         description: Exact Owner-authorized Staging release
         required: true
+      restore_run_id:
+        description: Exact qualifying isolated Restore run ID
+        required: true
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: fanmind-staging-deploy
@@ -36,6 +41,8 @@ jobs:
       - name: Save and verify the private Staging database and role archives
         env:
           BASH_ENV: ''
+          GITHUB_TOKEN: ${{ github.token }}
+          REVIEWED_RESTORE_RUN_ID: ${{ inputs.restore_run_id }}
           CONTROLLER_COMMIT: ${{ inputs.reviewed_controller_commit }}
           EXPECTED_LIVE: ${{ inputs.expected_live }}
           SOURCE_PROJECT: ${{ vars.FANMIND_STAGING_SUPABASE_PROJECT_REF }}
