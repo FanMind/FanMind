@@ -27,14 +27,6 @@ on:
         description: Owner-reviewed unchanged Capacity migration-history digest
         type: string
         required: true
-      backup_receipt_sha256:
-        description: Owner-reviewed private backup and restore receipt digest, required for writes
-        type: string
-        required: false
-      restore_run_id:
-        description: Public GitHub Actions ID of the approved isolated Restore, required for writes
-        type: string
-        required: false
       workspace_a:
         description: Acceptance only; approved synthetic A Workspace UUID
         type: string
@@ -61,10 +53,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   capacity:
-    if: github.ref == 'refs/heads/main' && github.actor_id == '270165082' && inputs.reviewed_commit == github.sha && inputs.confirmation == format('capacity-staging-{0}', inputs.action)
+    if: github.repository == 'FanMind/FanMind' && github.ref == 'refs/heads/main' && github.actor_id == '270165082' && inputs.reviewed_commit == github.sha && inputs.confirmation == format('capacity-staging-{0}', inputs.action) && (inputs.action == 'verify' || github.run_attempt == '1')
     environment: staging
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # Verify keeps its hosted runner. Only explicitly authorized writes read the host-local receipt.
+    runs-on: ${{ fromJSON(inputs.action == 'verify' && '["ubuntu-24.04"]' || '["self-hosted","fanmind-staging","exoscale","linux","x64"]') }}
+    timeout-minutes: 8
     env:
       GITHUB_TOKEN: ${{ github.token }}
       CAPACITY_ACTION: ${{ inputs.action }}
@@ -73,8 +66,6 @@ jobs:
       INSTALL_SOURCE_PR: ${{ inputs.source_pr }}
       PACKAGE_SHA256: ${{ inputs.package_sha256 }}
       REVIEWED_MARKER_SHA256: ${{ inputs.marker_sha256 }}
-      BACKUP_RECEIPT_SHA256: ${{ inputs.backup_receipt_sha256 }}
-      REVIEWED_RESTORE_RUN_ID: ${{ inputs.restore_run_id }}
       CAPACITY_WORKSPACE_A: ${{ inputs.workspace_a }}
       CAPACITY_WORKSPACE_B: ${{ inputs.workspace_b }}
       CAPACITY_FX_SNAPSHOT: ${{ inputs.fx_snapshot }}
@@ -97,31 +88,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
           node-version: '24'
-      - name: Prepare private target connection and reviewed backup evidence
+      - name: Run the authorized Capacity action
         env:
-          PGPASSFILE: ${{ runner.temp }}/capacity.pgpass
-          CAPACITY_BACKUP_RECEIPT: ${{ runner.temp }}/capacity-backup.json
           PASSWORD: ${{ secrets.FANMIND_STAGING_DB_PASSWORD }}
-          BACKUP_RECEIPT: ${{ secrets.FANMIND_STAGING_CAPACITY_BACKUP_RECEIPT }}
-        run: |
-          set -euo pipefail
-          umask 077
-          case "$PASSWORD" in ''|*$'\n'*|*$'\r'*) exit 1 ;; esac
-          ESCAPED="${PASSWORD//\\/\\\\}"
-          ESCAPED="${ESCAPED//:/\\:}"
-          printf '%s:%s:%s:%s:%s\n' "$PGHOST" "$PGPORT" "$PGDATABASE" "$PGUSER" "$ESCAPED" > "$PGPASSFILE"
-          printf '%s' "$BACKUP_RECEIPT" > "$CAPACITY_BACKUP_RECEIPT"
-      - name: Verify, install atomically or run separately approved rollback-only acceptance
-        env:
-          PGPASSFILE: ${{ runner.temp }}/capacity.pgpass
-          CAPACITY_BACKUP_RECEIPT: ${{ runner.temp }}/capacity-backup.json
-        run: node scripts/operations/ai-capacity-staging-install.mjs
-      - name: Remove private files
-        if: always()
-        env:
-          PGPASSFILE: ${{ runner.temp }}/capacity.pgpass
-          CAPACITY_BACKUP_RECEIPT: ${{ runner.temp }}/capacity-backup.json
-        run: rm -f "$PGPASSFILE" "$CAPACITY_BACKUP_RECEIPT"
+          BASH_ENV: ''
+        shell: /usr/bin/bash --noprofile --norc -p -euo pipefail {0}
+        run: /usr/bin/bash --noprofile --norc -p scripts/operations/run-capacity-staging.sh capacity

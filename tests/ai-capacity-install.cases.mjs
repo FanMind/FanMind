@@ -10,7 +10,7 @@ import {REQUIRED_MAIN_CHECKS,REQUIRED_PR_CHECKS} from '../scripts/operations/pro
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {sourcePackage,installSql,catalogueSql,markerSql,PATHS,REFERENCE,literal,hash} from '../scripts/operations/ai-capacity-install-contract.mjs';
-import {installationRequest,backupReceipt,buildCapacityBackupReceipt,assertCapacityBackupRunEvidence,restoreRunMatchesReceipt} from '../scripts/operations/ai-capacity-staging-install.mjs';
+import {installationRequest,backupReceipt,buildCapacityBackupReceipt,assertCapacityBackupRunEvidence,restoreRunMatchesReceipt,capacityBackupForWrite,assertCapacityArchives} from '../scripts/operations/ai-capacity-staging-install.mjs';
 import {syntheticAcceptanceSql} from '../scripts/operations/ai-capacity-synthetic-acceptance.mjs';
 import {capacityEntitlementCommand} from '../src/lib/aiCapacityEntitlementWriter.mjs';
 import {supportCapacityConfiguration} from '../src/lib/supportCapacityConfiguration.mjs';
@@ -41,9 +41,9 @@ test('Capacity install keeps every source pin and refuses Production, stale sour
  for(const action of ['apply','acceptance']){
   const write={...e,CAPACITY_ACTION:action,CONFIRMATION:`capacity-staging-${action}`,
    FANMIND_ENABLE_NON_PRODUCTION_WRITES:'true',FANMIND_NON_PRODUCTION_WRITE_ACK:'I_UNDERSTAND_NON_PRODUCTION_ONLY'};
-  assert.doesNotThrow(()=>installationRequest({...write,REVIEWED_RESTORE_RUN_ID:'910002'}));
-  for(const id of [undefined,'0910002','910002/jobs','9007199254740992'])
-   assert.throws(()=>installationRequest({...write,REVIEWED_RESTORE_RUN_ID:id}));
+  assert.doesNotThrow(()=>installationRequest({...write,GITHUB_RUN_ATTEMPT:'1'}));
+  for(const attempt of [undefined,'2'])
+   assert.throws(()=>installationRequest({...write,GITHUB_RUN_ATTEMPT:attempt}));
  }
  for(const patch of [{GITHUB_ACTOR_ID:'other'},{FANMIND_RUNTIME_ENVIRONMENT:'production'},{PGUSER:'postgres.drqkpdvtbbrrdwmtrodz'},{GITHUB_REF:'refs/heads/feature'},{PGPORT:'6543'},{CAPACITY_ACTION:'apply'},{REVIEWED_COMMIT:'b'.repeat(40)},{PACKAGE_SHA256:'d'.repeat(64)},{FANMIND_ENABLE_NON_PRODUCTION_WRITES:'true'},{NEXT_PUBLIC_SUPABASE_URL:'https://drqkpdvtbbrrdwmtrodz.supabase.co'}])assert.throws(()=>installationRequest({...e,...patch}));
 });
@@ -61,7 +61,7 @@ test('Private backup receipt requires the owner-bound digest, fresh database/rol
  const receipt={version:1,project:'vshyhvgcmrlagvfnvomc',database_sha256:'a'.repeat(64),roles_sha256:'b'.repeat(64),verified_at:new Date(now-1000).toISOString(),restore_run_id:'1350',restore_verified_at:new Date(now-1000).toISOString()};
  try{for(const [patch,ok] of [[{},true],[{project:'drqkpdvtbbrrdwmtrodz'},false],[{verified_at:new Date(now-2*86400000).toISOString()},false],[{restore_verified_at:new Date(now-31*86400000).toISOString()},false],[{roles_sha256:''},false]]){const raw=JSON.stringify({...receipt,...patch});writeFileSync(file,raw,{mode:0o600});const e={CAPACITY_BACKUP_RECEIPT:file,BACKUP_RECEIPT_SHA256:hash(raw)};if(ok){assert.doesNotThrow(()=>backupReceipt(e,now));assert.throws(()=>backupReceipt({...e,BACKUP_RECEIPT_SHA256:'c'.repeat(64)},now));}else assert.throws(()=>backupReceipt(e,now));}}finally{rmSync(dir,{recursive:true,force:true});}
 });
-test('one verified host backup and earlier successful Restore compose the shared Capacity receipt',()=>{
+test('one verified host backup and earlier successful Restore compose the shared Capacity receipt',async()=>{
  const now=Date.parse('2026-12-03T17:00:00Z');
  const date=minutes=>new Date(now+minutes*60_000).toISOString();
  const backupId='910001',restoreId='910002';
@@ -122,6 +122,64 @@ test('one verified host backup and earlier successful Restore compose the shared
  assert.throws(()=>buildCapacityBackupReceipt(raw,{...local,restoreVerifiedAt:date(-31*24*60)}));
  const laterRestore=buildCapacityBackupReceipt(raw,{...local,restoreVerifiedAt:date(-14)});
  assert.throws(()=>assertCapacityBackupRunEvidence(raw,laterRestore,{...evidence,restore:{...restore,updated_at:date(-14)}}));
+ const sealed={...raw,restore_run_id:restoreId,restore_attempt:2,nonce:'d'.repeat(64)};
+ const bytes=Buffer.from(JSON.stringify(sealed));
+ const restoreRun={...restore,head_sha:'e'.repeat(40),run_attempt:2};
+ const qualifiedJob=(id,name,steps)=>({id,name,run_id:restoreRun.id,run_attempt:2,head_sha:restoreRun.head_sha,
+  status:'completed',conclusion:'success',steps:steps.map(name=>({name,conclusion:'success'}))});
+ const jobs=[
+  qualifiedJob(1,'Reject an invalid database-restore dispatch',['Validate main, reviewed commits, and the exact confirmation']),
+  qualifiedJob(2,'Verify the isolated restore host before loading the environment',['Verify the preinstalled isolated restore host gate without Restore secrets']),
+  qualifiedJob(3,'Restore verified full backup to the empty disposable database',[
+   'Verify isolated resources without writes','Verify isolated PostgreSQL 17 target read-only',
+   'Decrypt privately and restore the exact database dump','Upload private database restore receipts',
+   'Remove plaintext dump and private receipts from the runner']),
+ ];
+ const sealedJob={...job,id:4,run_attempt:1};
+ const endpoints={
+  'actions/workflows/staging-private-database-backup.yml/runs?branch=main&event=workflow_dispatch&status=success&per_page=100':{workflow_runs:[backup]},
+  'actions/workflows/restore-drill-database.yml/runs?branch=main&event=workflow_dispatch&status=success&per_page=100':{workflow_runs:[restoreRun]},
+  [`actions/runs/${backupId}`]:backup,
+  [`actions/runs/${restoreId}`]:restoreRun,
+  [`actions/runs/${backupId}/attempts/1/jobs?per_page=100`]:{total_count:1,jobs:[sealedJob]},
+  [`actions/runs/${restoreId}/attempts/2/jobs?per_page=100`]:{total_count:3,jobs},
+  'check-runs/4/annotations?per_page=100':[{title:'FanMind private backup commitment',
+   path:'scripts/operations/staging-private-database-backup.sh',annotation_level:'notice',message:hash(bytes)}],
+ };
+ const checkArchives=()=>{};
+ const fixtureGet=async path=>{assert.ok(Object.hasOwn(endpoints,path));return endpoints[path];};
+ let active=bytes;
+ const bound=await capacityBackupForWrite(fixtureGet,{now,checkArchives,read:()=>active});
+ assert.deepEqual(bound.receipt,receipt);
+ await capacityBackupForWrite(fixtureGet,{now,checkArchives,read:()=>active}); // A separate authorized consumer uses the same original.
+ assert.doesNotThrow(()=>bound.assertCurrent(now));
+ assert.throws(()=>bound.assertCurrent(now+25*60*60_000));
+ active=Buffer.from(JSON.stringify({...sealed,roles_sha256:'f'.repeat(64)}));
+ assert.throws(()=>bound.assertCurrent(now));
+ await assert.rejects(capacityBackupForWrite(fixtureGet,{now,checkArchives,read:()=>active}));
+ await assert.rejects(capacityBackupForWrite(fixtureGet,{now,checkArchives,read:()=>{throw new Error('missing');}}));
+ await assert.rejects(capacityBackupForWrite(fixtureGet,{now,checkArchives,read:()=>bytes.subarray(0,40)}));
+ for(const [path,value] of [
+  ['actions/workflows/staging-private-database-backup.yml/runs?branch=main&event=workflow_dispatch&status=success&per_page=100',{workflow_runs:[backup,backup]}],
+  [`actions/runs/${backupId}`,{...backup,head_sha:'f'.repeat(40)}],
+  [`actions/runs/${restoreId}`,{...restoreRun,run_attempt:3}],
+  [`actions/runs/${restoreId}`,{...restoreRun,path:backup.path}],
+  [`actions/runs/${restoreId}`,{...restoreRun,updated_at:date(-10)}],
+  [`actions/runs/${restoreId}/attempts/2/jobs?per_page=100`,{total_count:3,jobs:[...jobs.slice(0,2),{...jobs[2],steps:jobs[2].steps.slice(0,2)}]}],
+  ['check-runs/4/annotations?per_page=100',[]],
+  ['check-runs/4/annotations?per_page=100',Array(2).fill(endpoints['check-runs/4/annotations?per_page=100'][0])],
+ ]) await assert.rejects(capacityBackupForWrite(async key=>key===path?value:fixtureGet(key),{now,checkArchives,read:()=>bytes}));
+ const archiveDir=mkdtempSync(join(tmpdir(),'capacity-archive-custody-'));
+ try{
+  for(const [name,sha] of [['database.dump.age',receipt.database_sha256],['roles.sql.age',receipt.roles_sha256]]){
+   writeFileSync(join(archiveDir,name),'synthetic encrypted bytes',{mode:0o600});
+   writeFileSync(join(archiveDir,name+'.sha256'),`${sha}  ${name}\n`,{mode:0o600});
+  }
+  assert.doesNotThrow(()=>assertCapacityArchives(receipt,archiveDir));
+  rmSync(join(archiveDir,'roles.sql.age'));
+  assert.throws(()=>assertCapacityArchives(receipt,archiveDir));
+ }finally{rmSync(archiveDir,{recursive:true,force:true});}
+
 });
 test('Canonical capacity command preserves the existing receipt envelope; foreign evidence and client changes fail',()=>{
  const f=canonicalFixture();assert.equal(hash(f.body.p_envelope),f.command.p_snapshot_fingerprint);
