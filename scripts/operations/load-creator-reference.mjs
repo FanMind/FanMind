@@ -1,7 +1,7 @@
 import {execFileSync} from "node:child_process";
 import {createHash} from "node:crypto";
-import {mkdir, rm, writeFile} from "node:fs/promises";
-import {basename, dirname, join, resolve} from "node:path";
+import {mkdir, rm} from "node:fs/promises";
+import {basename, dirname, resolve} from "node:path";
 import {pathToFileURL} from "node:url";
 
 export const CREATOR_REFERENCE_ARTIFACT = Object.freeze({
@@ -20,6 +20,30 @@ const DIAGNOSTICS = new Set([
   "reference_environment", "reference_metadata_unavailable", "reference_metadata_mismatch",
   "reference_download_failed", "reference_archive_size", "reference_archive_digest",
 ]);
+
+// Read the verified ZIP from stdin so the original archive never needs a
+// temporary file. Only copy the exact reference entries to the private directory.
+const EXTRACT_REFERENCE = `
+import io
+import os
+import sys
+import zipfile
+
+destination, limit, *names = sys.argv[1:]
+limit = int(limit)
+with zipfile.ZipFile(io.BytesIO(sys.stdin.buffer.read())) as archive:
+    for name in names:
+        entries = [entry for entry in archive.infolist() if entry.filename == name]
+        if len(entries) != 1 or entries[0].file_size > limit:
+            raise ValueError("invalid reference entry")
+        with archive.open(entries[0]) as source:
+            contents = source.read(limit + 1)
+        if len(contents) != entries[0].file_size:
+            raise ValueError("invalid reference size")
+        fd = os.open(os.path.join(destination, name), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as target:
+            target.write(contents)
+`;
 
 async function readArchive(response) {
   const chunks = [];
@@ -72,16 +96,11 @@ export async function loadCreatorReference(destination, {
   }
 
   await mkdir(destination, {mode: 0o700});
-  const archive = join(destination, "reference.zip");
   try {
-    await writeFile(archive, data, {mode: 0o600, flag: "wx"});
-    for (const name of FILES) {
-      const contents = execFileSync("unzip", ["-p", archive, name], {
-        maxBuffer: MAX_FILE_BYTES, timeout: 10000, stdio: ["ignore", "pipe", "pipe"],
-      });
-      await writeFile(join(destination, name), contents, {mode: 0o600, flag: "wx"});
-    }
-    await rm(archive);
+    execFileSync("python3", ["-I", "-c", EXTRACT_REFERENCE, destination, String(MAX_FILE_BYTES), ...FILES], {
+      input: data, timeout: 10000, stdio: ["pipe", "pipe", "pipe"],
+      env: {PATH: process.env.PATH ?? "/usr/bin:/bin"},
+    });
   } catch (error) {
     await rm(destination, {recursive: true, force: true});
     throw error;

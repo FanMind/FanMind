@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {createHash} from "node:crypto";
-import {mkdtemp, readdir, readFile, rm, stat, writeFile} from "node:fs/promises";
+import {mkdtemp, open, readdir, readFile, rm, stat, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -84,9 +84,13 @@ test("Creator reference loads pinned bytes into a private directory without forw
   assert.equal((await stat(destination)).mode & 0o777, 0o700);
   assert.deepEqual((await readdir(destination)).sort(), names.toSorted());
   for (const name of names) {
-    const file = join(destination, name);
-    assert.equal((await stat(file)).mode & 0o777, 0o600);
-    assert.deepEqual(JSON.parse(await readFile(file, "utf8")), {name});
+    const file = await open(join(destination, name), "r");
+    try {
+      assert.equal((await file.stat()).mode & 0o777, 0o600);
+      assert.deepEqual(JSON.parse(await file.readFile("utf8")), {name});
+    } finally {
+      await file.close();
+    }
   }
   await assert.rejects(loadCreatorReference(destination, {...options, fetchImpl: fetchFixture()}), {code: "EEXIST"});
   assert.deepEqual((await readdir(destination)).sort(), names.toSorted());
