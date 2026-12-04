@@ -1,3 +1,8 @@
+## LOCK-FM-CREATOR-HOSTED-PERMISSIONS-20261204
+- Task: FM-CREATOR-001 / [PR #1590](https://github.com/FanMind/FanMind/pull/1590)
+- Risk/status: R3, source work reserved for this PR through review and required CI.
+- Boundary: Creator Hosted comparison and anonymous JWT acceptance only. The paused protected transition retains its own lock and authorization.
+
 ## LOCK-FM-FACEBOOK-PRODUCTION-1464-20261113
 - Risk: R4; Status: ACTIVE_SOURCE_REVIEW. Holder: Facebook Production Work session / independent Guardian facebook_production_guardian.
 - Scope: Issue1464 / PR1482; exact existing Production app2214477125984114 and FanMind Page1208778912321696, protected Production runtime configuration and normal Creator acceptance.
