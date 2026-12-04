@@ -135,13 +135,56 @@ function admissionClosedCatalog(snapshot) {
   return catalog;
 }
 
-function exactCatalogGuard(expected, tag, errorCode) {
+// Keep the full FanMind and parent contracts. For Supabase auth objects,
+// retain definitions, owners and effective ACLs, including grant options.
+// Check both what the API roles can assume and who can assume or inherit
+// them. The exact diagnostic still reports grantors and unrelated roles.
+function hostedCatalogProjection(catalog) {
+  const apiRoles = "('anon', 'authenticated', 'service_role', 'authenticator')";
+  return `(${catalog} - ARRAY['namespaces', 'authUidFunctions', 'roles', 'memberships'])
+    || pg_catalog.jsonb_build_object(
+      'namespaces', (SELECT pg_catalog.jsonb_agg(
+        CASE WHEN item->>'schema' = 'auth' THEN item - 'directAcl' ELSE item END
+        ORDER BY item->>'schema' COLLATE "C")
+        FROM pg_catalog.jsonb_array_elements(${catalog}->'namespaces') AS entry(item)),
+      'authUidFunctions', (SELECT pg_catalog.jsonb_agg(item - 'directAcl' ORDER BY (item - 'directAcl')::text COLLATE "C")
+        FROM pg_catalog.jsonb_array_elements(${catalog}->'authUidFunctions') AS entry(item)),
+      'roles', (SELECT pg_catalog.jsonb_agg(item ORDER BY item->>'name' COLLATE "C")
+        FROM pg_catalog.jsonb_array_elements(${catalog}->'roles') AS entry(item)
+        WHERE item->>'name' IN ${apiRoles}),
+      'memberships', (
+        WITH RECURSIVE api_members(name) AS (
+          SELECT item->>'name' FROM pg_catalog.jsonb_array_elements(${catalog}->'roles') AS entry(item)
+          WHERE item->>'name' IN ${apiRoles}
+          UNION
+          SELECT membership.item->>'member'
+          FROM api_members
+          JOIN pg_catalog.jsonb_array_elements(${catalog}->'memberships') AS membership(item)
+            ON membership.item->>'role' = api_members.name
+        )
+        SELECT pg_catalog.jsonb_agg(edge ORDER BY edge::text COLLATE "C")
+        FROM (SELECT DISTINCT item - 'grantor' AS edge
+          FROM pg_catalog.jsonb_array_elements(${catalog}->'memberships') AS entry(item)
+          WHERE item->>'member' IN ${apiRoles} OR item->>'role' IN (SELECT name FROM api_members)) AS distinct_edges
+      )
+    )`;
+}
+
+function hostedCatalogMatchesSql(expectedCatalogs, tag) {
+  if (!Array.isArray(expectedCatalogs) || expectedCatalogs.length === 0) fail("catalog_guard_contract");
+  return `SELECT reference.ordinality
+    FROM (${catalogQueryBody()}) AS snapshot
+    CROSS JOIN pg_catalog.jsonb_array_elements(${dollarJson(expectedCatalogs, `${tag}_catalogs`)})
+      WITH ORDINALITY AS reference(catalog, ordinality)
+    WHERE (${hostedCatalogProjection("(snapshot.jsonb_build_object->'catalog')")})
+      = (${hostedCatalogProjection("reference.catalog")})`;
+}
+
+function hostedCatalogGuard(expectedCatalogs, tag, errorCode) {
   return `DO $${tag}$
 BEGIN
   IF NOT EXISTS (
-    SELECT 1
-    FROM (${catalogQueryBody()}) AS snapshot
-    WHERE snapshot.jsonb_build_object->'catalog' = ${dollarJson(expected, `${tag}_catalog`)}
+    ${hostedCatalogMatchesSql(expectedCatalogs, tag)}
   ) THEN
     RAISE EXCEPTION '${errorCode}';
   END IF;
@@ -149,24 +192,13 @@ END
 $${tag}$;`;
 }
 
-function exactCatalogAnyGuard(expectedCatalogs, tag, errorCode) {
-  if (!Array.isArray(expectedCatalogs) || expectedCatalogs.length === 0) {
-    fail("catalog_guard_contract");
-  }
-  const predicates = expectedCatalogs.map((expected, index) =>
-    `snapshot.jsonb_build_object->'catalog' = ${dollarJson(expected, `${tag}_catalog_${index}`)}`
-  ).join("\n      OR ");
-  return `DO $${tag}$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1
-    FROM (${catalogQueryBody()}) AS snapshot
-    WHERE ${predicates}
-  ) THEN
-    RAISE EXCEPTION '${errorCode}';
-  END IF;
-END
-$${tag}$;`;
+export function buildHostedCreatorCatalogVerificationSql(expectedCatalogs) {
+  return `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL search_path = pg_catalog;
+SELECT COALESCE(pg_catalog.jsonb_agg(matches.ordinality ORDER BY matches.ordinality), '[]'::jsonb)
+FROM (${hostedCatalogMatchesSql(expectedCatalogs, "fm_verify")}) AS matches;
+ROLLBACK;
+`;
 }
 
 export function buildAtomicCreatorTransitionSql({legacy, current}) {
@@ -199,9 +231,9 @@ BEGIN
   END IF;
 END
 $fm_guard$;
-${exactCatalogGuard(legacyCatalog, "fm_legacy", "CREATOR_TARGET_TRANSITION_PRECONDITION_DRIFT")}
+${hostedCatalogGuard([legacyCatalog], "fm_legacy", "CREATOR_TARGET_TRANSITION_PRECONDITION_DRIFT")}
 ${artifact.sql}
-${exactCatalogGuard(currentCatalog, "fm_current", "CREATOR_TARGET_TRANSITION_POSTFLIGHT_DRIFT")}
+${hostedCatalogGuard([currentCatalog], "fm_current", "CREATOR_TARGET_TRANSITION_POSTFLIGHT_DRIFT")}
 COMMIT;
 SELECT 'CREATOR_TARGET_TRANSITION_APPLY=COMMITTED';
 SELECT 'CREATOR_TARGET_TRANSITION_POSTFLIGHT=CURRENT_EXACT';
@@ -253,7 +285,7 @@ SET LOCAL statement_timeout = '60s';
 SET LOCAL lock_timeout = '5s';
 SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('fanmind_creator_foundation_transition_v1', 0));
 LOCK TABLE public.creators, public.creator_voice_profiles, public.creator_sales_playbooks, public.creator_commercial_events IN SHARE ROW EXCLUSIVE MODE;
-${exactCatalogGuard(expected, "fm_admission_source", "CREATOR_TARGET_TRANSITION_ADMISSION_SOURCE_DRIFT")}
+${hostedCatalogGuard([expected], "fm_admission_source", "CREATOR_TARGET_TRANSITION_ADMISSION_SOURCE_DRIFT")}
 REVOKE EXECUTE ON FUNCTION public.save_creator_bundle(uuid,uuid,integer,jsonb,jsonb,jsonb,boolean) FROM authenticated;
 REVOKE EXECUTE ON FUNCTION public.record_creator_fan_review(uuid,uuid,jsonb,jsonb) FROM authenticated;
 COMMIT;
@@ -289,10 +321,10 @@ SET LOCAL search_path = pg_catalog;
 SET LOCAL statement_timeout = '60s';
 SELECT pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('fanmind_creator_foundation_transition_v1', 0));
 LOCK TABLE public.creators, public.creator_voice_profiles, public.creator_sales_playbooks, public.creator_commercial_events IN SHARE ROW EXCLUSIVE MODE;
-${exactCatalogAnyGuard([...openCatalogs, ...closedCatalogs], "fm_admission_restore_source", "CREATOR_TARGET_TRANSITION_ADMISSION_RESTORE_SOURCE_DRIFT")}
+${hostedCatalogGuard([...openCatalogs, ...closedCatalogs], "fm_admission_restore_source", "CREATOR_TARGET_TRANSITION_ADMISSION_RESTORE_SOURCE_DRIFT")}
 GRANT EXECUTE ON FUNCTION public.save_creator_bundle(uuid,uuid,integer,jsonb,jsonb,jsonb,boolean) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.record_creator_fan_review(uuid,uuid,jsonb,jsonb) TO authenticated;
-${exactCatalogAnyGuard(openCatalogs, "fm_admission_restore_postflight", "CREATOR_TARGET_TRANSITION_ADMISSION_RESTORE_POSTFLIGHT_DRIFT")}
+${hostedCatalogGuard(openCatalogs, "fm_admission_restore_postflight", "CREATOR_TARGET_TRANSITION_ADMISSION_RESTORE_POSTFLIGHT_DRIFT")}
 COMMIT;
 SELECT 'CREATOR_TARGET_TRANSITION_ADMISSION=OPEN';
 `;
@@ -492,15 +524,8 @@ export function formatCreatorTransitionVerification(classification, providerDime
 }
 
 function verifyAdmissionClosedTarget(environment, trusted, variant = "current") {
-  const output = runPsql(buildCreatorFoundationCatalogSql(), environment);
-  let snapshot;
-  try { snapshot = JSON.parse(output); } catch { fail("snapshot_invalid"); }
-  const expected = admissionClosedCatalog(trusted[variant]);
-  const differingSections = compareCreatorFoundationCatalogs(snapshot.catalog, expected);
-  if (snapshot.catalog?.parentChecks?.allSatisfied !== true || differingSections.length !== 0) {
-    fail(`${variant}_admission_closed_drift`);
-  }
-  return snapshot;
+  const output = runPsql(buildHostedCreatorCatalogVerificationSql([admissionClosedCatalog(trusted[variant])]), environment);
+  if (output !== "[1]") fail(`${variant}_admission_closed_drift`);
 }
 
 function verifyTarget(environment, trusted) {
@@ -548,13 +573,25 @@ export async function main(args = process.argv.slice(2), environment = process.e
   const requested = mode.slice(2);
   if (!evaluateCreatorTargetEnvironment(environment, {mode: requested}).ok) fail("environment_invalid");
   const trusted = buildTrustedCreatorTransitionReference(referenceDirectory);
-  const before = verifyTarget(environment, trusted);
-  if (mode === "--verify") {
-    const dimensions = includeProviderDimensions ? describeCreatorProviderDrift(before.classification, before.snapshot.catalog, trusted.reference.roleProfile) : undefined;
+  if (includeProviderDimensions) {
+    const before = verifyTarget(environment, trusted);
+    const dimensions = describeCreatorProviderDrift(before.classification, before.snapshot.catalog, trusted.reference.roleProfile);
     return {exitCode: before.classification.status.endsWith("_EXACT") ? 0 : 2,
       output: formatCreatorTransitionVerification(before.classification, dimensions)};
   }
-  if (before.classification.status === "CURRENT_EXACT") {
+  const expected = [trusted.legacy, trusted.current].map(expectedHostedCatalog);
+  const matches = runPsql(buildHostedCreatorCatalogVerificationSql(expected), environment);
+  if (matches !== "[1]" && matches !== "[2]") fail("hosted_contract_drift");
+  if (mode === "--verify") {
+    const state = matches === "[1]" ? "LEGACY_EXACT" : "CURRENT_EXACT";
+    return {exitCode: 0, output: [
+      `CREATOR_TARGET_TRANSITION_STATE=${state}`,
+      "CREATOR_TARGET_TRANSITION_PROVIDER_CONTRACT=EFFECTIVE",
+      "CREATOR_TARGET_TRANSITION_APPLY=not_requested",
+      "CREATOR_TARGET_TRANSITION_RUNTIME_ACTIVATED=false",
+    ].join("\n")};
+  }
+  if (matches === "[2]") {
     const gated = runPsql(buildCreatorRpcAdmissionCloseSql({current: trusted.current}), environment, "admission_gate_failed");
     if (!gated.includes("CREATOR_TARGET_TRANSITION_ADMISSION=CLOSED")) fail("admission_gate_failed");
     verifyAdmissionClosedTarget(environment, trusted, "current");
@@ -562,7 +599,6 @@ export async function main(args = process.argv.slice(2), environment = process.e
     if (!safety.includes("CREATOR_TARGET_TRANSITION_SAFETY=PASS")) fail("target_safety_failed");
     return {exitCode: 0, output: "CREATOR_TARGET_TRANSITION_STATE=CURRENT_EXACT\nCREATOR_TARGET_TRANSITION_APPLY=not_requested\nCREATOR_TARGET_TRANSITION_POSTFLIGHT=CURRENT_EXACT\nCREATOR_TARGET_TRANSITION_ADMISSION=CLOSED"};
   }
-  if (before.classification.status !== "LEGACY_EXACT") fail("precondition_not_legacy_exact");
   const gated = runPsql(buildCreatorRpcAdmissionCloseSql({legacy: trusted.legacy}), environment, "admission_gate_failed");
   if (!gated.includes("CREATOR_TARGET_TRANSITION_ADMISSION=CLOSED")) fail("admission_gate_failed");
   verifyAdmissionClosedTarget(environment, trusted, "legacy");

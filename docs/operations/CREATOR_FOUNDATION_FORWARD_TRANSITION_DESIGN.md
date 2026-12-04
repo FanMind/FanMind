@@ -66,4 +66,8 @@ Fehler vor COMMIT müssen alles zurückrollen; Nachweis umfasst Helper-Abwesenhe
 
 ## Gesicherte Evidenz und Lesepfad
 
+Der geschützte Hosted-Staging-Controller verwendet den gepinnten Legacy- und Current-Katalog als Referenz für FanMind und seine abhängigen Objekte. Beim Supabase-`auth`-Schema und bei `auth.uid()` vergleicht er Eigentümer, Funktionsdefinition und die wirksamen Rechte einschließlich Grant-Optionen für `anon`, `authenticated` und `service_role`. Die Attribute und ausgehenden Rollenmitgliedschaften dieser Rollen und von `authenticator` bleiben Teil der Prüfung. Die genaue Zuordnung von Grantors und das Inventar anderer Supabase-Rollen dienen weiter der separaten lesenden Diagnose. Der Controller verwendet dieselbe Vergleichsregel bei Prüfung, Übergang und Wiederöffnung der Creator-RPCs.
+
+Die vorhandene Hosted-JWT-Abnahme fordert vor dem Erstellen der Test-Bundles einen eindeutigen PostgreSQL-Berechtigungsfehler für anonyme Lesezugriffe auf die vier Creator-Tabellen in beiden synthetischen Test-Workspaces. Ein leerer Erfolg oder ein anderer API-Fehler erfüllt dieses Kriterium nicht. Die Abnahme erfordert weiterhin den freigegebenen Staging-Stand und die vorhandenen Testkonten.
+
 Tatsächliche Receipt: `project-memory/receipts/creator-foundation-staging-catalog-observation.json`. Unabhängige, redigierte Diagnose: `project-memory/receipts/creator-foundation-staging-catalog-diagnostic.json`. Die private Evidenzdatei `FanMind-Creator-Staging-Evidence-private-20260926.zip` enthält den unveränderten Katalog, das tatsächliche Classifier-Ergebnis und die isolierten CI-Referenzen; SHA256 `53a58c1ff8377cb1c64e61308594b4cb6eec4932cc68d43da9466c27cdf93d61`. Keine Rollen-Konfigurationswerte gehören ins Repository.

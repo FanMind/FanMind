@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import test from "node:test";
 import { buildCreatorFoundationCatalogSql } from "../scripts/operations/creator-foundation-reconciliation-catalog.mjs";
+import { buildHostedCreatorCatalogVerificationSql } from "../scripts/operations/creator-foundation-transition-staging-runner.mjs";
 import {
   buildCreatorFoundationReference,
   classifyCreatorFoundationSnapshot,
@@ -129,6 +130,35 @@ test("PG17 reconciles exact historical/current catalogs and rejects real contrac
     const provider = creatorFoundationUpstreamProviderContract();
     assert.deepEqual([...current.catalog.namespaces].sort((a, b) => a.schema.localeCompare(b.schema)), provider.namespaces);
     assert.deepEqual(current.catalog.authUidFunctions, provider.authUidFunctions);
+    const verifyHostedCurrent = expected =>
+      sql(buildHostedCreatorCatalogVerificationSql([legacy.catalog, expected]), databases[1]);
+    const providerVariation = structuredClone(current.catalog);
+    providerVariation.authUidFunctions[0].directAcl = [];
+    providerVariation.namespaces.find(row => row.schema === "auth").directAcl = [];
+    providerVariation.roles.push({...providerVariation.roles[0], name: "unrelated_platform_role"});
+    providerVariation.memberships.push({
+      role: "pg_monitor", member: "unrelated_platform_role", grantor: "postgres",
+      adminOption: false, inheritOption: false, setOption: true,
+    });
+    assert.equal(verifyHostedCurrent(providerVariation), "[2]");
+
+    for (const change of [
+      expected => { expected.authUidFunctions[0].effectiveAcl[0].grantable = true; },
+      expected => { expected.authUidFunctions[0].bodySha256 = "0".repeat(64); },
+      expected => { expected.namespaces.find(row => row.schema === "auth").effectiveAcl[0].allowed = true; },
+      expected => { expected.namespaces.find(row => row.schema === "public").directAcl = []; },
+      expected => { expected.roles.find(row => row.name === "anon").bypassRls = true; },
+      expected => { expected.memberships[0].member = "authenticated"; },
+      expected => { expected.memberships[0].role = "service_role"; },
+      expected => { expected.functions[0].effectiveAcl[0].grantable = true; },
+      expected => { expected.policies[0].using = "true"; },
+      expected => { expected.parentChecks.allSatisfied = false; },
+    ]) {
+      const unsafe = structuredClone(providerVariation);
+      change(unsafe);
+      assert.equal(verifyHostedCurrent(unsafe), "[]");
+    }
+
     const roleProfile = creatorFoundationHostedPg17RoleProfile();
     assert.throws(() => buildCreatorFoundationReference({legacy, current, roleProfile: {roles: current.catalog.roles, memberships: [], provenance: [], providerContract: creatorFoundationUpstreamProviderContract()}, querySha256: digest(query)}), /role_profile_contract/u);
     const reference = buildCreatorFoundationReference({ legacy, current, roleProfile, querySha256: digest(query) });
