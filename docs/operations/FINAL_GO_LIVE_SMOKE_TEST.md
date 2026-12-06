@@ -6,6 +6,29 @@ Dieser Test trennt automatische, read-only Prüfungen von den wenigen Schritten,
 
 Produktionsdaten werden nicht gelöscht, verändert oder wiederhergestellt. Referral-Billing, Social-Senden und nicht freigegebene KI-Add-ons bleiben deaktiviert.
 
+## Integrierter Pilot-Smoke auf Staging
+
+Vor dem Start den Release-Commit mit `/api/version` und
+`runtimeEnvironment=staging` bestätigen. Den erfolgreichen Restore und das
+gebundene einmalige Staging-Backup samt Workflow-Run belegen. Die Schritte zum
+Test-Checkout und zum Rechnungsportal stehen in
+[Capacity Billing](AI_CAPACITY_BILLING_V2.md) und
+[Stripe Customer Portal](STRIPE_CUSTOMER_PORTAL.md). Für diesen Pilot ausschließlich
+synthetische Konten und Stripe-Testmodus verwenden.
+
+| Ablauf | Erforderlicher Nachweis auf dem Pilot-Commit |
+| --- | --- |
+| Registrierung und Zugriff | Bestätigungs-E-Mail, erster Login, Workspace-Erstellung und abgewiesener Zugriff aus einem zweiten synthetischen Workspace |
+| Creator, CRM und ChatAdmin | Gebundener Creator-Kontext, Kontaktdetail, KI-Antwortvorschlag, manuelles Kopieren, gespeichertes Follow-up und private Medien im vorgesehenen Dienstkontext |
+| Billing und Rechnungen | Testzahlung, Webhook und Freischaltung, KI-Kontingent und Verbrauch, richtige Rechnung im Testportal, Paketwechsel zum Periodenwechsel, Verlängerung, fehlgeschlagene Zahlung und Wiederherstellung, Kündigung und Rücknahme |
+| Datenschutz und Betrieb | Löschpfade einschließlich physischer Medienbereinigung, gesunder Zielstand, verlinkte Backup- und Restore-Belege |
+
+Je Ablauf den tatsächlichen Status, Zeitpunkt und Beleg am zentralen
+[Pilot-Issue #1258](https://github.com/FanMind/FanMind/issues/1258) festhalten.
+Android-Build und [Play-Realgerätabnahme](../mobile/DEVICE_ACCEPTANCE.md) mit ihren
+jeweiligen Release-Belegen erfassen. Der Live-Billing-Ablauf in Gate C gehört zum
+separaten Production-Verfahren und setzt dessen konkrete Freigabe voraus.
+
 ## Gate A – automatisch und read-only
 
 Ausführen:
