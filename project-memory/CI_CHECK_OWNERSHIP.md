@@ -29,6 +29,14 @@ authorization results twice in Operations. It also repeated 19 Workspace source
 cases in the PostgreSQL job. The change removes those 29 redundant test
 executions per required CI run. [Operations baseline](https://github.com/FanMind/FanMind/actions/runs/47144654117/job/144389235893) · [PostgreSQL baseline](https://github.com/FanMind/FanMind/actions/runs/47144654117/job/144389235815)
 
+The required PostgreSQL Creator and provider job owns the five native-only
+Creator, social and ChatAdmin test entries. Running them in Operations
+registered seven skipped cases. The pure media schema profile test was
+registered twice in Operations and once again in PostgreSQL because both
+entry files imported a test-registering helper. The API policy test now owns
+that assertion. The PostgreSQL job still executes the real database cases,
+and the required CI coverage check enforces their native ownership.
+
 ## Mobile consolidation and historical duplicate workload
 
 Mobile CI and Mobile Native CI run automatically on their existing relevant PR paths. Topic-branch pushes no longer start a second run. Each workflow keeps a manual diagnostic. Mobile CI owns the shared isolated Expo prebuild and secret-boundary check on PRs. Native CI still generates each platform project for its independent compile.
