@@ -64,18 +64,23 @@ file. All 19 checks are mandatory:
 1. install the signed build;
 2. login with the dedicated synthetic account in the receipt-bound environment;
 3. open one valid `fanmind://reset-password` recovery link;
-4. reject invalid, expired and already-used recovery links without revealing
-   account state;
-5. change the password and login again after a full app restart;
-6. prove the offline contact fallback on a transport failure and that it stays
-   read-only;
-7. prove that auth, RLS and server failures never expose the cache;
-8. reject expired cache data;
-9. logout and prove session, Workspace and registered local cache state are
-   purged;
-10. visually verify the FanMind app icon and dark wordmark splashscreen;
-11. create and cancel an account-deletion request through the authenticated
-    Mobile flow.
+4. reject an invalid recovery link without revealing account state;
+5. reject an expired recovery link without revealing account state;
+6. reject an already-used recovery link without revealing account state;
+7. change the password;
+8. log in with the new password after a full app restart;
+9. prove the offline contact fallback on a transport failure;
+10. verify that the offline contact fallback stays read-only;
+11. verify that an authentication failure never exposes the cache;
+12. verify that an RLS denial never exposes the cache;
+13. verify that a server error never exposes the cache;
+14. reject expired cache data;
+15. logout and prove session, Workspace and registered local cache state are
+    purged;
+16. visually verify the FanMind app icon;
+17. visually verify the dark wordmark splashscreen;
+18. create an account-deletion request through the authenticated Mobile flow;
+19. cancel the account-deletion request through the authenticated Mobile flow.
 
 FanMind must never send a reply automatically. No customer or Production data
 may be used, and no secret may be recorded. Open issues make the acceptance
