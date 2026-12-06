@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import './chat-admin-media-schema.cases.mjs';
 import './chat-admin-media-host-readiness.cases.mjs';
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
@@ -9,6 +8,30 @@ import * as mediaPolicy from "../src/lib/chatAdminMediaPolicy.mjs";
 import * as mutationPolicy from "../src/lib/httpMutationPolicy.mjs";
 import { WorkspaceAuthorizationError } from "../src/lib/workspaceAuthorizationPolicy.mjs";
 import { deleteOwnedChatAdminMedia } from "../src/lib/chatAdminMediaDeletion.mjs";
+import {
+  CATALOGUE_MEDIA_SHA256,
+  loadMediaSchemaProfile,
+  mediaSchemaProfileSql,
+  mediaSchemaStateSql,
+} from "../scripts/operations/chat-admin-media-schema-profile.mjs";
+import { mediaRuntimePreflightSql } from "../scripts/operations/staging-support-media-preflight.mjs";
+
+test('media schema profiles are explicit, pinned and retain the original reference',()=>{
+ const initial=loadMediaSchemaProfile(),extended=loadMediaSchemaProfile('extended');
+ assert.deepEqual(initial.reference,JSON.parse(readFileSync('docs/operations/chat-admin-media-runtime-reference.json')));
+ assert.equal(extended.extended.sourceSha256,CATALOGUE_MEDIA_SHA256);
+ assert.deepEqual(extended.reference.catalogue.tables.map(t=>t.name),['chat_character_media','chat_character_media_folders','chat_character_media_policies']);
+ assert.equal(extended.reference.catalogue.functions.length,7);
+ assert.throws(()=>loadMediaSchemaProfile('auto'),/profile_invalid/);
+ assert.throws(()=>mediaSchemaProfileSql({...extended,profile:"extended' OR true"}),/profile_invalid/);
+ assert.match(mediaSchemaStateSql(extended),/ELSE 'block'/);
+ const sql=mediaSchemaProfileSql(extended);
+ assert.match(sql,/BEGIN READ ONLY/);assert.match(sql,/ROLLBACK/);
+ const guards=mediaRuntimePreflightSql(extended.initialSource,'a'.repeat(40),'11111111-1111-4111-8111-111111111111','a'.repeat(40),extended);
+ assert.match(guards,/file_size_limit=26214400/);assert.match(guards,/chat_media_folder_update/);
+ assert.equal((guards.match(/md5\(p.prosrc\)/g)||[]).length,7);
+});
+
 const w="11111111-1111-4111-8111-111111111111",c="22222222-2222-4222-8222-222222222222",id="33333333-3333-4333-8333-333333333333";
 const compile=path=>ts.transpileModule(readFileSync(path,"utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 class NextResponse extends Response{static json(value,init){return new NextResponse(JSON.stringify(value),{...init,headers:{"content-type":"application/json",...init?.headers}});}}

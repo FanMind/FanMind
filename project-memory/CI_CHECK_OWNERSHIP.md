@@ -29,6 +29,11 @@ authorization results twice in Operations. It also repeated 19 Workspace source
 cases in the PostgreSQL job. The change removes those 29 redundant test
 executions per required CI run. [Operations baseline](https://github.com/FanMind/FanMind/actions/runs/47144654117/job/144389235893) · [PostgreSQL baseline](https://github.com/FanMind/FanMind/actions/runs/47144654117/job/144389235815)
 
+The pure ChatAdmin media schema profile test was registered twice in Operations
+and once more in the required PostgreSQL job through a shared helper. The API
+policy test now owns that assertion. The native job continues to exercise both
+database profiles. This removes two executions per complete required CI run.
+
 ## Mobile consolidation and historical duplicate workload
 
 Mobile CI and Mobile Native CI run automatically on their existing relevant PR paths. Topic-branch pushes no longer start a second run. Each workflow keeps a manual diagnostic. Mobile CI owns the shared isolated Expo prebuild and secret-boundary check on PRs. Native CI still generates each platform project for its independent compile.
