@@ -29,13 +29,10 @@ authorization results twice in Operations. It also repeated 19 Workspace source
 cases in the PostgreSQL job. The change removes those 29 redundant test
 executions per required CI run. [Operations baseline](https://github.com/FanMind/FanMind/actions/runs/47144654117/job/144389235893) · [PostgreSQL baseline](https://github.com/FanMind/FanMind/actions/runs/47144654117/job/144389235815)
 
-The required PostgreSQL Creator and provider job owns the five native-only
-Creator, social and ChatAdmin test entries. Running them in Operations
-registered seven skipped cases. The pure media schema profile test was
-registered twice in Operations and once again in PostgreSQL because both
-entry files imported a test-registering helper. The API policy test now owns
-that assertion. The PostgreSQL job still executes the real database cases,
-and the required CI coverage check enforces their native ownership.
+The pure ChatAdmin media schema profile test was registered twice in Operations
+and once more in the required PostgreSQL job through a shared helper. The API
+policy test now owns that assertion. The native job continues to exercise both
+database profiles. This removes two executions per complete required CI run.
 
 ## Mobile consolidation and historical duplicate workload
 

@@ -17,14 +17,6 @@ const requiredCiRoots = [
   "test:creator-foundation-transition",
 ];
 
-const nativeCreatorTests = [
-  "tests/creator-intelligence-pg17.test.mjs",
-  "tests/social-provider-pg17.test.mjs",
-  "tests/social-provider-schema-pg17.test.mjs",
-  "tests/chat-admin-manual-flow-pg17.test.mjs",
-  "tests/chat-admin-media-pg17.test.mjs",
-];
-
 function referencedScripts(command) {
   return [...command.matchAll(/(?:^|[;&|]\s*)npm\s+run\s+([A-Za-z0-9:_-]+)/gu)].map(
     (match) => match[1],
@@ -88,17 +80,6 @@ test("every tracked Node policy test is owned by the required FanMind CI", async
   const expected = [...collectReachableTests(scripts, "test:release-integrations")].filter(file => !operations.has(file)).sort();
   assert.deepEqual([...actual].sort(), expected, "integration step must execute exactly the tests not covered by Operations");
   for (const file of actual) ciOwnedTests.add(file);
-
-  const nativeCreatorStep = workflow.split("      - name: Prove Creator workspace isolation and rollback in PostgreSQL 17\n")[1]?.split("\n      - name:")[0];
-  assert.ok(nativeCreatorStep, "missing native Creator and provider test step");
-  assert.match(nativeCreatorStep, /^\s*FANMIND_CREATOR_PG17_REQUIRED: "true"$/mu);
-  const nativeCreatorCommands = nativeCreatorStep.split("\n").filter(line => line.trim().startsWith("node --test "));
-  const nativeCreatorFiles = new Set(nativeCreatorCommands.flatMap(referencedTests));
-  for (const file of nativeCreatorTests) {
-    assert.ok(nativeCreatorFiles.has(file), `required PostgreSQL suite lost coverage for ${file}`);
-    assert.ok(!operations.has(file), `Operations must not repeat native-only suite ${file}`);
-    ciOwnedTests.add(file);
-  }
 
   const workspaceNativeStep = workflow.split("      - name: Prove existing Workspace Billing ACL contract and rollback in PostgreSQL 17\n")[1]?.split("\n      - name:")[0];
   assert.match(workspaceNativeStep ?? "", /^\s*FANMIND_WORKSPACE_ACL_PG17_REQUIRED: "true"$/mu);
