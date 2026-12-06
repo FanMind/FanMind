@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated": "2026-11-29",
+  "updated": "2026-12-06",
   "selection_rule": "Choose the lowest-priority-number unresolved action whose prerequisites are satisfied and that is safe under current standing authorization. If an earlier unresolved action is owner-required or DEFERRED_BY_OWNER, only later actions explicitly marked parallel_safe=true may be selected. Deferral never closes or downgrades the earlier gate.",
   "actions": [
     {
@@ -64,10 +64,10 @@
     },
     {
       "id": "NBA-RESTORE-STORAGE-R4-AUTH",
-      "priority": 10,
+      "priority": -3,
       "task": "FM-RST-001",
       "gate": "restore",
-      "title": "Isolierten Storage-Restore exakt freigeben",
+      "title": "Recovery-Host und Voraussetzungen für den vollständigen Restore prüfen",
       "requires_owner": true,
       "parallel_safe": false,
       "deferred_owner_id": "FM-RST-OWNER-007",
@@ -82,7 +82,7 @@
       "roadmap_items": [
         { "phase": 5, "label": "Vollständiger Restore-Test" }
       ],
-      "instruction": "Owner resumed Restore completion on 2026-09-08. DB_POSTCHECKED and repository Storage preparation/controller are accepted. Obtain the exact distinct disposable Storage target/cost decision and artifact/commit/bucket/cleanup authorization; prior local-only choice did not authorize a provider target. Never repeat database Restore or use Production/FanMind Staging as target."
+      "instruction": "Existing Recovery and Exoscale case #1205176: https://github.com/FanMind/FanMind/issues/1258#issuecomment-7425205913. Retain the artifact-bound DB_POSTCHECKED receipt. On 6 December the isolated database workflow had zero successful runs and the one-time Staging backup had zero runs. First verify the existing host, current runner-group policy/JIT, private artifact and separately admitted workflow. A full hosted Restore and the linked one-time encrypted Staging backup precede Capacity. Isolated Storage and configuration recovery remain open. Keep the separate FM-RST-OWNER-007 target, cost, artifact, bucket and cleanup decision for real Storage. The existing scoped Recovery policies govern any protected dispatch."
     },
     {
       "id": "NBA-SECURITY-PROTECTED",
@@ -467,7 +467,7 @@
       "priority": -1,
       "task": "FM-CREATOR-001",
       "gate": "creator_foundation_target_transition_runtime",
-      "title": "Creator-PG17-Referenz nach belegtem Drift erneuern",
+      "title": "Gebundenen Creator-Übergang und Hosted-JWT-Abnahme abschließen",
       "requires_owner": true,
       "parallel_safe": false,
       "prerequisite_gates": [
@@ -486,7 +486,7 @@
         { "phase": 7, "label": "Creator-Profile & getrenntes Fanwissen" },
         { "phase": 7, "label": "Kaufdaten & Lernen aus bestätigten Chats" }
       ],
-      "instruction": "The Owner-authorized read-only diagnosis was consumed in run 41300503008. It reported DRIFT in authUidFunctions, functions, memberships, policies and roles, with no APPLY or runtime activation. PR #1397 merged the bounded per-section diagnostics. The pin still references the artifact documented to expire on 2026-11-08. Review the existing reference-refresh path and validate a supported private PG17 reference before any new exact-main diagnosis. Limit remediation to evidenced sections. A new protected target observation or transition/runtime requires its own authorization.",
+      "instruction": "PR #1577 refreshed the private PG17 reference. PRs #1590 and #1595 merged the Hosted comparison updates. On 4 December, https://github.com/FanMind/FanMind/actions/runs/47410562913/job/145312796022 verified the private reference and observed LEGACY_EXACT on the protected Staging database without deployment or writes. The prior exact-main diagnosis was consumed. Confirm fresh target and reference binding under the existing protected transition, then complete runtime and anonymous/authenticated JWT acceptance. Retain the Provider follow-up and target admission rules.",
       "owner_action_id": "FM-CREATOR-OWNER-TARGET-DRIFT-DIAGNOSIS-20260927"
     }
   ],

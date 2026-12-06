@@ -7,7 +7,7 @@
 - Risk: R3 protected read-only Staging diagnosis.
 - Current evidence: protected run `36321009852` consumed the prior transition command, deployed main `8bf23be6af739086354c58548ea43c3910c17ee1`, classified the target as DRIFT, requested no APPLY, skipped runtime and then failed recovery on disallowed sudo file operations. No SQL APPLY, runtime activation or Production mutation occurred.
 - Technical source prerequisite: SATISFIED by PR #1214 final head `9ad10f2600d9b0b829f052287f81a202ef933383`, normal merge `bc85493f8fc25ff90c965208bd20c7dc64641158`, exact-head CI/review with zero open P0/P1/P2, and the merged bounded diagnostics/recovery correction.
-- Consumed: Owner command on #874 completed in run 41300503008. Refresh and verify the pinned private PG17 reference through the existing #1396 path before requesting any fresh exact-main diagnosis. Reuse the documented differing sections and request separate authorization for any later target observation, transition or runtime activation.
+- Consumed: Owner command on #874 completed in run 41300503008. The reference refresh is complete in #1577. Use the [Creator continuation](NEXT_BEST_ACTIONS.json) for the recorded read-only Hosted finding and the current protected transition and acceptance requirements.
 - Result: authUidFunctions, functions, memberships, policies and roles differed from the pinned reference. PR #1397 merged bounded section diagnostics.
 - Boundaries: no deploy, SQL APPLY, runtime/config change, Production access, raw/private catalog output or automatic transition retry. A later transition command requires completed reviewed drift remediation and a distinct fresh authorization.
 

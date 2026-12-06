@@ -1,6 +1,8 @@
 ## FM-CREATOR-001 — Hosted effective permissions — 2026-12-04
+- Updated: 2026-12-06
+- Reconciliation: The source PR #1590 merged as 8b2a2c6ee5559d7eca7e402f31e54068ddc7bf92. #1595 merged the pinned Realtime role and the [Hosted read-only check](https://github.com/FanMind/FanMind/actions/runs/47410562913/job/145312796022) subsequently found LEGACY_EXACT. Remaining Hosted acceptance follows [the canonical task](TASK_LEDGER.md#fm-creator-001).
+- Status: VERIFIED
 - Scope: owner-assigned source continuation in [PR #1590](https://github.com/FanMind/FanMind/pull/1590) and [Pilot Finishline #1258](https://github.com/FanMind/FanMind/issues/1258#issuecomment-7410157564).
-- Risk/status: R3, implemented and locally verified, independent review and required CI pending.
 - Lock: `LOCK-FM-CREATOR-HOSTED-PERMISSIONS-20261204`; [source receipt](receipts/creator-hosted-permissions-20261204.md).
 
 ## FM-FACEBOOK-PRODUCTION-1464-20261113
@@ -65,16 +67,17 @@
 - Action: NBA-CREATOR-FOUNDATION-TARGET-TRANSITION-RUNTIME
 - Risk: R4
 - Status: PARTIAL
-- Updated: 2026-10-31
+- Updated: 2026-12-06
+- Reconciliation: Historical reference refresh and drift workflow instructions are superseded by the current [Creator task](TASK_LEDGER.md#fm-creator-001). The protected rollout and runtime still have their own acceptance.
 - Work lock: LOCK-FM-CREATOR-TARGET-TRANSITION-RUNTIME-20260927 (PAUSED)
 - Exact source correction: PR #1214 final head `9ad10f2600d9b0b829f052287f81a202ef933383`, normal merge/current main `bc85493f8fc25ff90c965208bd20c7dc64641158`.
-- Remaining result: reviewed remediation of evidenced differing sections, followed by separately authorized transition and runtime acceptance.
+- Remaining result after the bounded comparison updates: separately authorized transition and runtime acceptance.
 - Expected files/contracts for the next Builder-owned remediation: only files/contracts proven by the diagnosis; no speculative target repair. The merged PR #1214 diagnostics/recovery source is accepted and must not be rebuilt.
 - Acceptance criteria: any fresh protected diagnosis must bind exact main and a valid reference, remain read-only and emit bounded diagnostics. Remediation requires exact-head checks and independent review. Any later transition/runtime requires fresh authorization and target prerequisites.
 - Negative/regression boundary: no replay of consumed transition command; no SQL APPLY/runtime activation from diagnosis; no Production binding; no private/raw catalog output; no active worker reservation while waiting for owner action.
 - Protected execution evidence: run `36321009852` authenticated the prior exact command and deployed main `8bf23be6af739086354c58548ea43c3910c17ee1` to Staging, then classified DRIFT with `APPLY=not_requested`; runtime was skipped and no Production mutation occurred. Receipt: `project-memory/receipts/creator-target-transition-runtime-36321009852-1.json`.
 - Completion stage: source recovery #1214 and section diagnostics #1397 merged. Read-only run 41300503008 consumed the authorization and reported DRIFT.
-- Exact next step: Refresh and verify the pinned private PG17 reference through the existing #1396 path before requesting any fresh exact-main diagnosis. Reuse the documented differing sections and request separate authorization for any later target observation, transition or runtime activation.
+- Exact next step: The reference refresh is complete in #1577. Use the [Creator continuation](NEXT_BEST_ACTIONS.json) for the recorded read-only Hosted finding and the current protected transition and acceptance requirements.
 
 ## FM-CREATOR-001 — PR #1210 post-merge closeout P2 correction — 2026-09-27
 - Task: FM-CREATOR-001
@@ -298,7 +301,8 @@
 ## FM-BILL-003 — paid activation engineering
 - Date: 2026-09-10
 - Status: PARTIAL
-- Updated: 2026-10-31
+- Updated: 2026-12-06
+- Reconciliation: See the current [Billing task](TASK_LEDGER.md#fm-bill-003) for the merged customer chain, remaining hosted Sandbox and independent commercial activation.
 - Risk: R4
 - Work lock: LOCK-FM-BILL-003-20260910
 - Completed so far: exact revision submission implemented for both entry points/all three offers; nine executable behavior tests and 1,252 Operations tests pass, along with truth/lint/type/build checks. Production read confirms the retained rollout prerequisites.
@@ -598,7 +602,8 @@ Canonical register for FanMind work that has started but is not yet fully comple
 
 ## FM-WEB-004
 - Started: 2026-09-04 Europe/Vienna
-- Updated: 2026-10-31
+- Updated: 2026-12-06
+- Reconciliation: Current evidence and remaining work are tracked in [the canonical task](TASK_LEDGER.md#fm-web-004).
 - Status: IMPLEMENTED_NOT_VERIFIED
 - Risk: R3
 - Change request: FM-CR-017; continues FM-WEB-003.
@@ -612,7 +617,8 @@ Canonical register for FanMind work that has started but is not yet fully comple
 
 ## FM-WEB-003
 - Started: 2026-09-04 Europe/Vienna
-- Updated: 2026-10-31
+- Updated: 2026-12-06
+- Reconciliation: Current evidence and remaining work are tracked in [the canonical task](TASK_LEDGER.md#fm-web-003).
 - Status: IMPLEMENTED_NOT_VERIFIED
 - Risk: R3
 - Change request: FM-CR-016; continues FM-WEB-001/FM-WEB-002.
@@ -628,7 +634,8 @@ Canonical register for FanMind work that has started but is not yet fully comple
 
 ## FM-WEB-002
 - Started: 2026-09-04 Europe/Vienna
-- Updated: 2026-10-31
+- Updated: 2026-12-06
+- Reconciliation: Current evidence and remaining work are tracked in [the canonical task](TASK_LEDGER.md#fm-web-002).
 - Status: IMPLEMENTED_NOT_VERIFIED
 - Risk: R3
 - Change request: FM-CR-015; continues FM-WEB-001/FM-CR-014.
@@ -645,7 +652,8 @@ Canonical register for FanMind work that has started but is not yet fully comple
 
 ## FM-WEB-001
 - Started: 2026-09-04 Europe/Vienna
-- Updated: 2026-10-31
+- Updated: 2026-12-06
+- Reconciliation: Current evidence and remaining work are tracked in [the canonical task](TASK_LEDGER.md#fm-web-001).
 - Status: IMPLEMENTED_NOT_VERIFIED
 - Risk: R3
 - Change request: FM-CR-014; extends accepted roadmap decision FM-CR-012.
@@ -737,7 +745,8 @@ Canonical register for FanMind work that has started but is not yet fully comple
 
 ## FM-RST-001
 - Started: 2026-08-17
-- Updated: 2026-10-31
+- Updated: 2026-12-06
+- Reconciliation: Current evidence and remaining work are tracked in [the canonical task](TASK_LEDGER.md#fm-rst-001).
 - Status: PARTIAL
 - Risk: R4
 - Scope: Complete the isolated real FanMind Restore drill without touching Production or Supabase Staging; preserve the accepted read-only chain and the now receipt-bound five-extension baseline while keeping every later Restore transition separately protected.
@@ -755,7 +764,8 @@ Canonical register for FanMind work that has started but is not yet fully comple
 - Owner action needed: none for the local-only repository proof. A later real isolated Storage mutation requires a new owner decision because the 2026-09-07 choice explicitly declined an additional Supabase project/Preview branch.
 ## FM-MOB-001
 - Started: before 2026-08-19
-- Updated: 2026-10-31
+- Updated: 2026-12-06
+- Reconciliation: Current evidence and remaining work are tracked in [the canonical task](TASK_LEDGER.md#fm-mob-001).
 - Status: IMPLEMENTED_NOT_VERIFIED
 - Risk: R3
 - Scope: Signed Android/iOS Mobile release and real-device/store acceptance; the merged repository implementation now binds both read-only resource readiness and the separately protected signed-build path to the exact remote EAS project record.
@@ -778,7 +788,8 @@ Canonical register for FanMind work that has started but is not yet fully comple
 
 ## FM-AI-001
 - Started: before 2026-08-19
-- Updated: 2026-10-31
+- Updated: 2026-12-06
+- Reconciliation: Current evidence and remaining work are tracked in [the canonical task](TASK_LEDGER.md#fm-ai-001).
 - Status: PARTIAL
 - Risk: R3
 - Scope: KI Standard/Plus/Ultra product, quality, cost, Stripe lifecycle and activation readiness.
@@ -795,7 +806,8 @@ Canonical register for FanMind work that has started but is not yet fully comple
 
 ## FM-META-001
 - Started: before 2026-08-19
-- Updated: 2026-10-31
+- Updated: 2026-12-06
+- Reconciliation: Current evidence and remaining work are tracked in [the canonical task](TASK_LEDGER.md#fm-meta-001).
 - Status: PARTIAL
 - Risk: R3
 - Scope: Meta Events Manager/external Meta acceptance and final non-Social security proof.
@@ -810,8 +822,9 @@ Canonical register for FanMind work that has started but is not yet fully comple
 - Owner action needed: external Meta account/access and legal approval where required.
 
 ## FM-SOC3-001 / FM-CR-044 — Facebook/Instagram inbound continuation — 2026-09-19
-- Status: IN_PROGRESS
-- Updated: 2026-10-31
+- Status: SUPERSEDED
+- Updated: 2026-12-06
+- Reconciliation: The historical source continuation is superseded by the current [Phase 3 task](TASK_LEDGER.md#fm-soc3-001) and its open target acceptance.
 - Risk: R3
 - Work lock: LOCK-FM-SOCIAL-INBOUND-20260919
 - Baseline: current Production/main `a5fb5e133d3ef49f745bed6d3e599d24d73bb493`; owner-confirmed Admin-CRM login works; read-only Production countercheck found zero Facebook/Instagram social connections for Admin-CRM workspaces.
@@ -825,7 +838,8 @@ Canonical register for FanMind work that has started but is not yet fully comple
 
 ## FM-SOC3-001
 - Started: foundation work before 2026-08-19
-- Updated: 2026-10-31
+- Updated: 2026-12-06
+- Reconciliation: Current evidence and remaining work are tracked in [the canonical task](TASK_LEDGER.md#fm-soc3-001).
 - Status: PARTIAL
 - Risk: R3
 - Scope: Phase 3 real Facebook, Instagram and WhatsApp connectors.
@@ -841,7 +855,8 @@ Canonical register for FanMind work that has started but is not yet fully comple
 
 ## FM-SOC7-001
 - Started: feasibility assessment before 2026-08-19
-- Updated: 2026-10-31
+- Updated: 2026-12-06
+- Reconciliation: Follow the [canonical task](TASK_LEDGER.md#fm-soc7-001) for current provider and product acceptance.
 - Status: PARTIAL
 - Risk: R3
 - Scope: Phase 7 TikTok, X/Twitter, Discord and conditional OnlyFans.
@@ -857,7 +872,8 @@ Canonical register for FanMind work that has started but is not yet fully comple
 
 ## FM-SALES-001
 - Started: sales materials prepared before 2026-08-19
-- Updated: 2026-10-31
+- Updated: 2026-12-06
+- Reconciliation: Current evidence and remaining work are tracked in [the canonical task](TASK_LEDGER.md#fm-sales-001).
 - Status: BLOCKED
 - Risk: R2
 - Scope: final technical sales handoff to Gerhard.
@@ -873,7 +889,8 @@ Canonical register for FanMind work that has started but is not yet fully comple
 
 ## FM-LEGAL-001
 - Started: before 2026-08-19
-- Updated: 2026-10-31
+- Updated: 2026-12-06
+- Reconciliation: Current evidence and remaining work are tracked in [the canonical task](TASK_LEDGER.md#fm-legal-001).
 - Status: BLOCKED
 - Risk: R3
 - Scope: final external law/tax/AVV/provider evidence.
@@ -889,7 +906,8 @@ Canonical register for FanMind work that has started but is not yet fully comple
 
 ## FM-SEC-001
 - Started: 2026-08-20
-- Updated: 2026-10-31
+- Updated: 2026-12-06
+- Reconciliation: Follow the [canonical task](TASK_LEDGER.md#fm-sec-001) and its distinct RPC-exception loop.
 - Status: PARTIAL
 - Risk: R3
 - Scope: reconcile fresh live Supabase Production/Staging security advisors with the controlled hardening design before any database/Auth mutation.
@@ -973,8 +991,9 @@ Canonical register for FanMind work that has started but is not yet fully comple
 - Third review follow-through #1112: all 23 focused tests (including the native kernel proof) and all 13 checks passed on 67608cc432b3391377a93ab9ea37803347283796. The completed review found four further gaps. Corrections bind all managed unit definitions and timer-launched services to reviewed full-file hashes, reject Conditions/Asserts/drop-ins, protect every runner PATH entry, and require an independent root-owned reference for the exact runner registration and nginx/PM2/runner unit hashes. Audit/deploy never bootstrap that reference from current files. Local result is 25 passes plus the documented native-kernel-only skip; all 26 must pass in native CI. Reference installation and authenticated recovery are still unverified; no boot-ready claim or reboot.
 - Second review follow-through #1112: the prior d57bef906fe21f83c1c752894e874428536b3445 passed all 13 remote checks; the completed review found three further reboot gaps. PM2 now requires its exact kill stop command and no post-stop hook; runner registration requires safe GitHub service endpoints; persisted native runner executables must match the kernel-held images of the running service by inode, stable metadata, ELF format and SHA-256. Local focused result: 22 passed, one native-kernel proof skipped because this workspace denies or hides /proc process images. That proof is mandatory and cannot skip in GitHub Actions. Current-head CI/review and installed target evidence remain pending; no service mutation or reboot.
 - Review follow-through #1112 (09:41 UTC): five blocking startup gaps were corrected before merge: NeedDaemonReload=no for every unit; rejected PM2 Node/loader overrides and service launch hooks; actual runner command/registration/artifact binding with official v2.337.0 script fingerprints; resolved release symlink plus Next deployment ID. Twenty-one focused tests pass, including the corresponding failing paths and secret redaction. Current-head remote CI/review and installed target evidence remain pending; no service mutation or reboot.
-- Status: IN_PROGRESS
-- Updated: 2026-10-31
+- Status: BLOCKED
+- Updated: 2026-12-06
+- Reconciliation: The source prerequisites merged through #1117. Retain the blocked Production reboot lock for independently bound host/reference/recovery/idle preflight and the separate controlled reboot.
 - Risk: R4
 - Change: FM-CR-036; Work lock: LOCK-FM-OPS-REBOOT-20260912.
 - Baseline: clean exact main c2342d66ff0fa9f9656360f326cc9ec60f1aaa80 / tree 4509e2931478c0af046def29760ca139ac51b45f; independently verified Production audit and exact authenticated Exoscale instance. Drift/freshness preflights passed; prior backup closure reconciled from its final durable receipt.
@@ -982,8 +1001,9 @@ Canonical register for FanMind work that has started but is not yet fully comple
 - Exact next step: finish current-head PR/CI/review for the approved published source, normal deploy and installed boot-readiness readout; resolve only demonstrated startup gaps, then the already requested controlled reboot with before/after evidence.
 - Recovery: readout failure leaves running services unchanged; source revert uses the existing isolated release path. Reboot recovery requires working autostarts and the existing provider console/authorized host access; portal console currently reaches Linux login only. Do not reset credentials or reinstall the instance.
 ## FM-OPS-001 — official runner update layout — 2026-09-13
-- Status: IN_PROGRESS
-- Updated: 2026-10-31
+- Status: VERIFIED
+- Updated: 2026-12-06
+- Reconciliation: [#1117](https://github.com/FanMind/FanMind/pull/1117) merged as 4d6d0c4f0ba675f8b7d503ffa831264c54e4b61b. The bounded source package is complete. Any installed evidence or reboot belongs to the blocked Production reboot lock.
 - Risk: R4
 - Change: FM-CR-036; retain LOCK-FM-OPS-REBOOT-20260912.
 - Prior source: #1116 final receipt 5653464231 confirms reviewed/deployed main 89c804c6e595d7eaa18b1e9d15a9f6e2e2d52fa6, tree 5d3c20b288b3e2efc91e572d302f886c43e953b0, Deploy 34758542991 and installed audit 34758613627. Its earlier source-pending notes are historical.
@@ -995,8 +1015,9 @@ Canonical register for FanMind work that has started but is not yet fully comple
 - Exact next step: implement the bounded layout correction, verify its negative/native paths, then review/CI/normal rollout and host binding. Owner action needed: subsequent authenticated host observations only; reuse existing source publication authority.
 
 ## FM-OPS-001 — runner registration compatibility — 2026-09-13
-- Status: IN_PROGRESS
-- Updated: 2026-10-31
+- Status: PRODUCTION_CONFIRMED
+- Updated: 2026-12-06
+- Reconciliation: [#1116](https://github.com/FanMind/FanMind/pull/1116) merged as 89c804c6e595d7eaa18b1e9d15a9f6e2e2d52fa6. The bounded source and rollout are complete in recorded receipt 5653464231. Reboot remains separate.
 - Risk: R4
 - Change: FM-CR-036; retain LOCK-FM-OPS-REBOOT-20260912.
 - Authorization: the owner's explicit continuation covers demonstrated boot prerequisites, reviewed source publication and normal rollout; the controlled restart remains conditional on actual boot/recovery evidence.
@@ -1010,8 +1031,9 @@ Canonical register for FanMind work that has started but is not yet fully comple
 ## FM-OPS-001 — Ubuntu nginx condition correction — 2026-09-13
 - Related source finding: actions/runner v2.337.0 IOUtil.SaveObject writes settings with Encoding.UTF8; its optional leading UTF-8 BOM currently makes the collector's JSON.parse fail. Accept exactly one leading BOM for parsing after hashing the complete original source. Reproduce it in the existing runner fixture; do not claim this is the cause of the owner's unavailable read until host metadata is inspected.
 - Date: 2026-09-13
-- Status: IN_PROGRESS
-- Updated: 2026-10-31
+- Status: PRODUCTION_CONFIRMED
+- Updated: 2026-12-06
+- Reconciliation: [#1115](https://github.com/FanMind/FanMind/pull/1115) merged as 1bdf55838208788b361f48d8cc45a92c4571173a. The bounded source and rollout are complete in recorded receipt 5652891341. Reboot remains separate.
 - Risk: R4
 - Change: FM-CR-036; existing LOCK-FM-OPS-REBOOT-20260912 retained.
 - Exact next step: verify the bounded source correction, complete current-head review/CI and normal rollout, then resume demonstrated host prerequisites and installed boot proof.
@@ -1023,7 +1045,8 @@ Canonical register for FanMind work that has started but is not yet fully comple
 - Recovery: reviewed source revert through the existing isolated release deployment. No unit rewrite, permissions change, credential access, database action or extra backup in this package.
 ## FM-REG-003 — Admin access for confirmed registrations — 2026-09-15
 - Status: IN_PROGRESS
-- Updated: 2026-10-31
+- Updated: 2026-12-06
+- Reconciliation: Follow the [canonical task](TASK_LEDGER.md#fm-reg-003) for the remaining synthetic acceptance; the original real login scope is complete.
 - Risk: R4
 - Change: FM-CR-041
 - Lock: LOCK-FM-REG-003-ADMIN-CRM-ACCESS-20260915
@@ -1189,8 +1212,9 @@ Canonical register for FanMind work that has started but is not yet fully comple
 
 ## FM-ADMINCHAT-STAGING-HARNESS-20261011-01 — four-offer end-acceptance preparation
 - Date: 2026-10-11
-- Status: PARTIAL
-- Updated: 2026-10-31
+- Status: VERIFIED
+- Updated: 2026-12-06
+- Reconciliation: The reviewed repository preparation is finished and the existing lock is paused. The [current ChatAdmin evidence](https://github.com/FanMind/FanMind/issues/1425#issuecomment-7355624859) proves its own read-only scope. The four-offer product acceptance is still a protected target test.
 - Risk: R3
 - Lock: LOCK-FM-ADMINCHAT-STAGING-HARNESS-20261011
 - Owner: direct Owner/Secretary assignment; FanMind Builder implementation.
@@ -1215,8 +1239,9 @@ Canonical register for FanMind work that has started but is not yet fully comple
 
 ## FM-CHATADMIN-LIVE-REPAIR-20261014 — source merged; product acceptance paused
 - Date: 2026-10-14; reconciled 2026-10-30
-- Status: PARTIAL
-- Updated: 2026-10-31
+- Status: VERIFIED
+- Updated: 2026-12-06
+- Reconciliation: Repository repair is complete (#1322). The [current ChatAdmin evidence](https://github.com/FanMind/FanMind/issues/1425#issuecomment-7355624859) does not establish price-save or multi-turn runtime acceptance, which remains under the paused product boundary below.
 - Risk: R3
 - Work lock: LOCK-FM-CHATADMIN-LIVE-REPAIR-20261014 (`PAUSED`)
 - Source completion: PR #1322 head `779b36dead7554cdb1c8e542314654c95748fb20` merged as `b745fba58ab731bfe0111a4e637825d6a5441d2e` on 2026-10-14. No source writer remains.
@@ -1394,8 +1419,9 @@ receipts/capacity-v2-safe-block-diagnostics-20261017.md.
 
 ## FM-AI-001 / FM-CR-052 — Capacity Staging baseline classification — 2026-10-25
 
-- Status: IMPLEMENTED_NOT_VERIFIED
-- Updated: 2026-10-31
+- Status: SUPERSEDED
+- Updated: 2026-12-06
+- Reconciliation: The October observation is superseded for current routing by the 4 December Capacity verifier in [Pilot evidence](https://github.com/FanMind/FanMind/issues/1258#issuecomment-7425205913). See [the canonical Capacity task](TASK_LEDGER.md#fm-ai-001).
 - Risk: R3
 - Context: repository diagnostic under the existing R4 Capacity lock.
 - Baseline: exact main `7368305db778165d6a6dd8f83265445a6863a25b`; failed read-only run `40224444403` reported only `schema_md5` and `capacity_generic_migration_marker_absent`.

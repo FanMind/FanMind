@@ -3,8 +3,8 @@
 - Action/task: NBA-CREATOR-FOUNDATION-TARGET-TRANSITION-RUNTIME / FM-CREATOR-001
 - Accepted source dependency: PR #1214 final head `9ad10f2600d9b0b829f052287f81a202ef933383` merged as exact main `bc85493f8fc25ff90c965208bd20c7dc64641158`; prior PR #1207 reference/profile and PR #1209 transition source remain accepted/consumed.
 - Attempt-1 evidence: run `36321009852` deployed prior main, target state DRIFT, APPLY not requested, runtime skipped; no SQL/runtime/Production mutation. Receipt: `project-memory/receipts/creator-target-transition-runtime-36321009852-1.json`.
-- Current dependency: Refresh and verify the pinned private PG17 reference through the existing #1396 path before requesting any fresh exact-main diagnosis. Reuse the documented differing sections and request separate authorization for any later target observation, transition or runtime activation.
-- After diagnosis 41300503008: remediation scope is limited to authUidFunctions, functions, memberships, policies and roles. Any later transition/runtime requires separate fresh authorization.
+- Current dependency: The reference refresh is complete in #1577. Use the [Creator continuation](NEXT_BEST_ACTIONS.json) for the recorded read-only Hosted finding and the current protected transition and acceptance requirements.
+- Historical diagnosis 41300503008 scoped remediation to authUidFunctions, functions, memberships, policies and roles. Any later transition/runtime requires separate fresh authorization.
 - Runtime dependency remains: successful CURRENT_EXACT database postflight plus exact deployed release before any flag enable; authenticated synthetic `GET /api/creators` must prove enabled runtime with zero Creator rows.
 - Boundary: Staging diagnosis only at this step; no Production/provider/customer/Billing/Restore/Mobile mutation.
 

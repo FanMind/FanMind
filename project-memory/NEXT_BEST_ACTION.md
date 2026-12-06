@@ -4,15 +4,15 @@ Generated from `FINISHLINE_STATE.json`, `NEXT_BEST_ACTIONS.json`, `DEFERRED_OWNE
 
 - Sales ready: `false`
 - Phase 8 started: `true`
-- Selected action: `NBA-CREATOR-FOUNDATION-TARGET-TRANSITION-RUNTIME`
-- Task: `FM-CREATOR-001`
-- Gate: `creator_foundation_target_transition_runtime` (`IN_PROGRESS`)
+- Selected action: `NBA-RESTORE-STORAGE-R4-AUTH`
+- Task: `FM-RST-001`
+- Gate: `restore` (`PARTIAL`)
 - Selection status: `OWNER_ACTION_REQUIRED`
-- Title: Creator-PG17-Referenz nach belegtem Drift erneuern
+- Title: Recovery-Host und Voraussetzungen für den vollständigen Restore prüfen
 
 ## Instruction
 
-The Owner-authorized read-only diagnosis was consumed in run 41300503008. It reported DRIFT in authUidFunctions, functions, memberships, policies and roles, with no APPLY or runtime activation. PR #1397 merged the bounded per-section diagnostics. The pin still references the artifact documented to expire on 2026-11-08. Review the existing reference-refresh path and validate a supported private PG17 reference before any new exact-main diagnosis. Limit remediation to evidenced sections. A new protected target observation or transition/runtime requires its own authorization.
+Existing Recovery and Exoscale case #1205176: https://github.com/FanMind/FanMind/issues/1258#issuecomment-7425205913. Retain the artifact-bound DB_POSTCHECKED receipt. On 6 December the isolated database workflow had zero successful runs and the one-time Staging backup had zero runs. First verify the existing host, current runner-group policy/JIT, private artifact and separately admitted workflow. A full hosted Restore and the linked one-time encrypted Staging backup precede Capacity. Isolated Storage and configuration recovery remain open. Keep the separate FM-RST-OWNER-007 target, cost, artifact, bucket and cleanup decision for real Storage. The existing scoped Recovery policies govern any protected dispatch.
 
 ## Why this action
 
@@ -33,6 +33,7 @@ owner/platform action required
 
 ## Candidate evaluation
 
+- `NBA-RESTORE-STORAGE-R4-AUTH` priority -3: **OWNER_ACTION_REQUIRED** — owner/platform action required
 - `NBA-PRODUCTION-DATABASE-BACKUP-TRIAGE` priority -2: **DONE** — gate production_ops is VERIFIED
 - `NBA-CREATOR-FOUNDATION-TARGET-TRANSITION-RUNTIME` priority -1: **OWNER_ACTION_REQUIRED** — owner/platform action required
 - `NBA-CHATADMIN-STAGING-VERIFY` priority 0: **DONE** — gate chatadmin_staging_verify is VERIFIED
@@ -45,7 +46,6 @@ owner/platform action required
 - `NBA-ADMIN-CRM-SYNTHETIC-LIFECYCLE` priority 7: **OWNER_ACTION_REQUIRED** — owner/platform action required
 - `NBA-SOCIAL-INBOUND-CURRENT-ACCOUNT` priority 8: **OWNER_ACTION_REQUIRED** — owner/platform action required
 - `NBA-CREATOR-SOCIAL-EXTERNAL` priority 9: **OWNER_ACTION_REQUIRED** — owner/platform action required
-- `NBA-RESTORE-STORAGE-R4-AUTH` priority 10: **OWNER_ACTION_REQUIRED** — owner/platform action required
 - `NBA-PHASE7-EXTERNAL` priority 11: **OWNER_ACTION_REQUIRED** — owner/platform action required
 - `NBA-CREATOR-FOUNDATION-RECONCILIATION-PREFLIGHT` priority 12: **DONE** — gate creator_foundation_reconciliation_preflight is ACCEPTED
 - `NBA-CREATOR-FOUNDATION-STAGING-CATALOG` priority 13: **DONE** — gate creator_foundation_staging_catalog is RECONCILED

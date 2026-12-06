@@ -1,0 +1,5 @@
+# Pilot-Smoke und Android-Abnahme, 6. Dezember 2026
+
+- Öffentlicher Go-live-Smoke: 18 Prüfungen bestanden auf Staging `c3746dc9554e428e2229319258b1858266d6b982` und Production `bb799466d2c235195fedcb4d80568f9f0bd56969`. Staging meldete sieben gesunde Pflichtkomponenten und die optionale E-Mail-Komponente als unbekannt. Preise und Produkttexte passten auf beiden Zielständen.
+- Android: Der lokale Expo-Export mit Platzhalterkonfiguration am Prüfstand `7965e9c26cd862f0f01dfe4d34f3d8908ca16c51` bestand. Die Mobile-Dateien und der Native-Workflow entsprechen dem [erfolgreichen Debug-APK-Job](https://github.com/FanMind/FanMind/actions/runs/46964143882/job/143772907224). Die Play-Installation und Gerätebeobachtungen sind weiterhin offen.
+- Der Staging-Smoke in [#1258](https://github.com/FanMind/FanMind/issues/1258) verlangt den eingebundenen Restore- und Backup-Nachweis, eine synthetische Kundenkette im Stripe-Testmodus und die fachlichen Zielabnahmen auf demselben Release. Der öffentliche Lese-Smoke und der Android-Build sind Teilnachweise mit eigenem Prüfgegenstand.

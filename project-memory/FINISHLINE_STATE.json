@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated": "2026-12-01",
+  "updated": "2026-12-06",
   "repository": "FanMind/FanMind",
   "master_issue": 874,
   "phase8_started": true,
@@ -31,7 +31,7 @@
       "risk": "R4",
       "state": "PARTIAL",
       "required_for_sales": true,
-      "evidence": "Existing #1512 Recovery scope / Exoscale #1205176. The 1 December observation in issue #874 confirms fanmind-restore-01 and the exported snapshot. The console disconnect leaves host login, isolated Storage/configuration recovery and private admission receipts open. Retain the accepted artifact-bound database Restore postcheck."
+      "evidence": "Existing Recovery and Exoscale case #1205176: https://github.com/FanMind/FanMind/issues/1258#issuecomment-7425205913. Retain the artifact-bound DB_POSTCHECKED receipt. On 6 December the isolated database workflow had zero successful runs and the one-time Staging backup had zero runs. First verify the existing host, current runner-group policy/JIT, private artifact and separately admitted workflow. A full hosted Restore and the linked one-time encrypted Staging backup precede Capacity. Isolated Storage and configuration recovery remain open."
     },
     "mobile": {
       "task": "FM-MOB-001",
@@ -177,7 +177,7 @@
       "risk": "R4",
       "state": "IN_PROGRESS",
       "required_for_sales": false,
-      "evidence": "The Owner-authorized read-only diagnosis was consumed in run 41300503008. It reported DRIFT in authUidFunctions, functions, memberships, policies and roles, with no APPLY or runtime activation. PR #1397 merged the bounded per-section diagnostics. The pin still references the artifact documented to expire on 2026-11-08. Review the existing reference-refresh path and validate a supported private PG17 reference before any new exact-main diagnosis. Limit remediation to evidenced sections. A new protected target observation or transition/runtime requires its own authorization."
+      "evidence": "PR #1577 refreshed the private PG17 reference. PRs #1590 and #1595 merged the Hosted comparison updates. On 4 December, https://github.com/FanMind/FanMind/actions/runs/47410562913/job/145312796022 verified the private reference and observed LEGACY_EXACT on the protected Staging database without deployment or writes. The prior exact-main diagnosis was consumed. Confirm fresh target and reference binding under the existing protected transition, then complete runtime and anonymous/authenticated JWT acceptance. Retain the Provider follow-up and target admission rules."
     }
   },
   "sales_required_states": [
