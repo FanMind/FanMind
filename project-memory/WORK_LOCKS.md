@@ -1,6 +1,9 @@
 ## LOCK-FM-CREATOR-HOSTED-PERMISSIONS-20261204
+- Status: RELEASED
+- Risk: R3
+- Updated: 2026-12-06
+- Reconciliation: Source scope ended with PR #1590 merge. The distinct protected transition retains its own lock.
 - Task: FM-CREATOR-001 / [PR #1590](https://github.com/FanMind/FanMind/pull/1590)
-- Risk/status: R3, source work reserved for this PR through review and required CI.
 - Boundary: Creator Hosted comparison and anonymous JWT acceptance only. The paused protected transition retains its own lock and authorization.
 
 ## LOCK-FM-FACEBOOK-PRODUCTION-1464-20261113
