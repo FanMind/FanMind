@@ -233,8 +233,8 @@ Owner-authorized remaining Support1350 preparation. Preserve1491 acceptance. Pro
 - Authorization: transition consumed fail-closed (36321009852). Diagnosis consumed read-only (41300503008).
 - Lock: LOCK-FM-CREATOR-TARGET-TRANSITION-RUNTIME-20260927 (PAUSED; zero Builder worker slots while owner-gated).
 - Attempt-1 target result: run `36321009852` deployed prior main, classified DRIFT, requested no APPLY and skipped runtime; SQL APPLY/runtime/Production mutation counts are zero.
-- Remaining deliverable: reviewed remediation limited to the five evidenced differing sections, then distinct fresh transition/runtime authorization and target acceptance.
-- Exact next: Refresh and verify the pinned private PG17 reference through the existing #1396 path before requesting any fresh exact-main diagnosis. Reuse the documented differing sections and request separate authorization for any later target observation, transition or runtime activation.
+- Historical remediation: the five differing sections were the scoped follow-up to 41300503008. The remaining deliverable is separately admitted transition, runtime and target acceptance.
+- Exact next: The reference refresh is complete in #1577. Use the [Creator continuation](NEXT_BEST_ACTIONS.json) for the recorded read-only Hosted finding and the current protected transition and acceptance requirements.
 - Boundary: no Production, real customer/fan data, provider/model send, Billing/Restore/Mobile mutation or secret publication.
 
 ## FM-CREATOR-001 — bounded profile reconciliation and transition design

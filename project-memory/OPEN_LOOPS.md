@@ -13,7 +13,7 @@
 - Status: IN_PROGRESS overall. Bounded read-only diagnosis completed. Transition and runtime remain fail-closed.
 - Attempt 1: run `36321009852` deployed prior main, classified DRIFT, requested no APPLY and skipped runtime; no SQL APPLY/runtime/Production mutation occurred.
 - Source correction: PR #1214 final head `9ad10f2600d9b0b829f052287f81a202ef933383` merged normally as `bc85493f8fc25ff90c965208bd20c7dc64641158`; bounded diagnostics/recovery source is accepted and must not be rebuilt.
-- Open protected sequence: Refresh and verify the pinned private PG17 reference through the existing #1396 path before requesting any fresh exact-main diagnosis. Reuse the documented differing sections and request separate authorization for any later target observation, transition or runtime activation.
+- Open protected sequence: The reference refresh is complete in #1577. Use the [Creator continuation](NEXT_BEST_ACTIONS.json) for the recorded read-only Hosted finding and the current protected transition and acceptance requirements.
 - Fail closed: no transition replay while DRIFT is unresolved, no owner action substitution by Builder, no raw/private catalog output, no Production/provider/customer/Billing/Restore/Mobile mutation.
 
 ## FM-LOOP-CREATOR-DELETION-INVENTORY-20260922

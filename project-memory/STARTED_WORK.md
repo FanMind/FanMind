@@ -71,13 +71,13 @@
 - Reconciliation: Historical reference refresh and drift workflow instructions are superseded by the current [Creator task](TASK_LEDGER.md#fm-creator-001). The protected rollout and runtime still have their own acceptance.
 - Work lock: LOCK-FM-CREATOR-TARGET-TRANSITION-RUNTIME-20260927 (PAUSED)
 - Exact source correction: PR #1214 final head `9ad10f2600d9b0b829f052287f81a202ef933383`, normal merge/current main `bc85493f8fc25ff90c965208bd20c7dc64641158`.
-- Remaining result: reviewed remediation of evidenced differing sections, followed by separately authorized transition and runtime acceptance.
+- Remaining result after the bounded comparison updates: separately authorized transition and runtime acceptance.
 - Expected files/contracts for the next Builder-owned remediation: only files/contracts proven by the diagnosis; no speculative target repair. The merged PR #1214 diagnostics/recovery source is accepted and must not be rebuilt.
 - Acceptance criteria: any fresh protected diagnosis must bind exact main and a valid reference, remain read-only and emit bounded diagnostics. Remediation requires exact-head checks and independent review. Any later transition/runtime requires fresh authorization and target prerequisites.
 - Negative/regression boundary: no replay of consumed transition command; no SQL APPLY/runtime activation from diagnosis; no Production binding; no private/raw catalog output; no active worker reservation while waiting for owner action.
 - Protected execution evidence: run `36321009852` authenticated the prior exact command and deployed main `8bf23be6af739086354c58548ea43c3910c17ee1` to Staging, then classified DRIFT with `APPLY=not_requested`; runtime was skipped and no Production mutation occurred. Receipt: `project-memory/receipts/creator-target-transition-runtime-36321009852-1.json`.
 - Completion stage: source recovery #1214 and section diagnostics #1397 merged. Read-only run 41300503008 consumed the authorization and reported DRIFT.
-- Exact next step: Refresh and verify the pinned private PG17 reference through the existing #1396 path before requesting any fresh exact-main diagnosis. Reuse the documented differing sections and request separate authorization for any later target observation, transition or runtime activation.
+- Exact next step: The reference refresh is complete in #1577. Use the [Creator continuation](NEXT_BEST_ACTIONS.json) for the recorded read-only Hosted finding and the current protected transition and acceptance requirements.
 
 ## FM-CREATOR-001 — PR #1210 post-merge closeout P2 correction — 2026-09-27
 - Task: FM-CREATOR-001
