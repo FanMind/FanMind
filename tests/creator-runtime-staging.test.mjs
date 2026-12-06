@@ -154,6 +154,16 @@ test("Creator protected workflow binds deploy, owner workspace, service unit and
   const recovery = await readFile(".github/workflows/creator-target-admission-recovery.yml", "utf8");
   const ci = await readFile(".github/workflows/ci-fanmind.yml", "utf8");
 
+  const callerPermissions = workflow.match(
+    /^  deploy:\n(?:^    .+\n)*?^    permissions:\n((?:^      .+\n)+)^    uses: \.\/\.github\/workflows\/deploy-staging\.yml$/mu,
+  )?.[1];
+  const sourceSealPermissions = deploy.match(
+    /^  ordinary-web-source:\n[\s\S]*?^    permissions:\n((?:^      .+\n)+)/mu,
+  )?.[1];
+  assert.ok(callerPermissions);
+  assert.ok(sourceSealPermissions);
+  assert.equal(callerPermissions, sourceSealPermissions);
+
   assert.match(workflow, /uses: \.\/\.github\/workflows\/deploy-staging\.yml/u);
   assert.doesNotMatch(workflow, /deploy-staging\.yml\/dispatches/u);
   assert.match(deploy, /workflow_call:/u);

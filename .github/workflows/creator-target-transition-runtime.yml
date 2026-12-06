@@ -106,8 +106,12 @@ jobs:
   deploy:
     name: Deploy exact reviewed main to isolated Staging
     needs: authorize
+    # GitHub validates reusable jobs' permissions even when their job condition skips them.
     permissions:
+      actions: read
+      checks: read
       contents: read
+      pull-requests: read
     uses: ./.github/workflows/deploy-staging.yml
     with:
       confirmation: deploy-staging-only
