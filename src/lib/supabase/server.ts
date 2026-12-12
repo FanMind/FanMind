@@ -586,11 +586,6 @@ type CreateContactInput = {
   summary?: string | null;
 };
 
-type CreateContactBatchInput = {
-  workspaceId: string;
-  contacts: Array<Omit<CreateContactInput, "workspaceId">>;
-};
-
 type UpdateContactInput = CreateContactInput & {
   contactId: string;
 };
@@ -661,11 +656,6 @@ type ContactsResult = {
 
 type ContactCreateResult = {
   contact: ContactRow | null;
-  error: Error | null;
-};
-
-type ContactBatchCreateResult = {
-  createdCount: number;
   error: Error | null;
 };
 
@@ -3318,78 +3308,6 @@ export async function createWorkspaceContact(
   }
 
   return { contact: contactResult.data, error: null };
-}
-
-export async function createWorkspaceContactsBatch(
-  input: CreateContactBatchInput,
-): Promise<ContactBatchCreateResult> {
-  const accessToken = await getAccessToken();
-
-  if (!accessToken) {
-    return {
-      createdCount: 0,
-      error: new Error(
-        "Keine aktive Supabase-Session gefunden. Bitte melde dich erneut an.",
-      ),
-    };
-  }
-
-  if (!input.workspaceId) {
-    return {
-      createdCount: 0,
-      error: new Error("Kontaktimport ohne workspace_id ist nicht erlaubt."),
-    };
-  }
-
-  if (input.contacts.length === 0) {
-    return { createdCount: 0, error: null };
-  }
-
-  if (input.contacts.length > 1_000) {
-    return {
-      createdCount: 0,
-      error: new Error("Kontaktimport überschreitet maximal 1.000 Kontakte."),
-    };
-  }
-
-  const rows = input.contacts.map((contact) => ({
-    workspace_id: input.workspaceId,
-    display_name: contact.displayName.trim(),
-    handle: normalizeOptionalText(contact.handle),
-    source_platform: normalizeOptionalText(contact.sourcePlatform) ?? "manual",
-    language: normalizeOptionalText(contact.language) ?? "de",
-    status: normalizeOptionalText(contact.status) ?? "new",
-    tags: contact.tags ?? [],
-    summary: normalizeOptionalText(contact.summary),
-  }));
-
-  if (rows.some((row) => !row.display_name)) {
-    return {
-      createdCount: 0,
-      error: new Error("Jeder Kontakt benötigt einen Namen."),
-    };
-  }
-
-  // PostgREST turns one array POST into one PostgreSQL statement/transaction.
-  // A rejected row therefore rejects the entire batch instead of leaving a
-  // successfully written prefix behind.
-  const result = await postgrestRequest(
-    "contacts",
-    "POST",
-    rows,
-    accessToken,
-  );
-
-  if (result.error) {
-    return {
-      createdCount: 0,
-      error: new Error(
-        `Kontakte konnten nicht atomar gespeichert werden: ${result.error.message}`,
-      ),
-    };
-  }
-
-  return { createdCount: rows.length, error: null };
 }
 
 export async function createWorkspaceContactServer(

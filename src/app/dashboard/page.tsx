@@ -38,11 +38,11 @@ type WorkspaceDetailsProps = {
   workspace: WorkspaceDashboardRow;
   userDisplayName?: string;
   contacts: ContactRow[];
-  contactsError?: string;
+  contactsError: boolean;
   followups: FollowupRow[];
-  followupsError?: string;
+  followupsError: boolean;
   unseenMessages: ConversationMessageRow[];
-  unseenMessagesError?: string;
+  unseenMessagesError: boolean;
   openFollowupCount: number;
   followupCompletionRate: FollowupCompletionRate | null;
   showAdminArea: boolean;
@@ -250,6 +250,8 @@ function countDueOrOverdueOpenFollowups(followups: FollowupRow[]): number {
 function getWorkInboxItems(
   contacts: ContactRow[],
   followups: FollowupRow[],
+  contactsUnavailable: boolean,
+  locale: FanMindLanguage,
 ): WorkInboxItem[] {
   const contactsById = new Map(
     contacts.map((contact) => [contact.id, contact]),
@@ -263,20 +265,20 @@ function getWorkInboxItems(
 
     const contact = contactsById.get(followup.contact_id);
 
-    if (!contact) {
+    if (!contact && !contactsUnavailable) {
       continue;
     }
 
-    const key = getFanGroupKey(contact);
+    const key = contact ? getFanGroupKey(contact) : `contact:${followup.contact_id}`;
     const existingItem = itemsByFan.get(key);
     const candidate: WorkInboxItem = {
       key,
-      contactId: contact.id,
-      name: contact.display_name || contact.handle || "Unbenannter Kontakt",
-      handle: contact.handle ?? "Kein Handle hinterlegt",
-      source: formatSource(contact.source_platform),
+      contactId: followup.contact_id,
+      name: contact?.display_name || contact?.handle || (locale === "en" ? "Contact" : "Kontakt"),
+      handle: contact?.handle ?? "",
+      source: contact ? formatSource(contact.source_platform) : "",
       reason: followup.reason,
-      due: formatDueDate(followup.due_date),
+      due: formatDueDate(followup.due_date, locale),
       status: followup.status ?? "open",
       dueTime: getFollowupDueTime(followup.due_date),
     };
@@ -344,13 +346,14 @@ function getFollowupDueTime(value: string | null): number {
     : Number.POSITIVE_INFINITY;
 }
 
-function formatDueDate(value: string | null): string {
+function formatDueDate(value: string | null, locale: FanMindLanguage): string {
   if (!value) {
-    return "Ohne Fälligkeitsdatum";
+    return locale === "en" ? "No due date" : "Ohne Fälligkeitsdatum";
   }
 
-  return new Intl.DateTimeFormat("de-DE", {
+  return new Intl.DateTimeFormat(locale, {
     dateStyle: "medium",
+    timeZone: "UTC",
   }).format(new Date(`${value}T00:00:00Z`));
 }
 
@@ -441,7 +444,7 @@ function WorkspaceDetails({
         },
       ]
     : savedViews;
-  const workInboxItems = getWorkInboxItems(contacts, followups);
+  const workInboxItems = getWorkInboxItems(contacts, followups, contactsError, locale);
   const newMessageItems = getNewMessageItems(contacts, unseenMessages);
   const workspaceKpis = getWorkspaceKpiStatsFromContacts(
     contacts,
@@ -492,26 +495,23 @@ function WorkspaceDetails({
             </Link>
           </div>
           <p className={styles.moduleText}>
-            Hier erscheinen nur Arbeitsfälle: neue eingegangene Nachrichten oder
-            offene/fällige Follow-ups. Normale Kontakte ohne Aufgabe bleiben in
-            der vollständigen Fanliste. Pro Fan wird nur ein Eintrag angezeigt.
+            {locale === "en"
+              ? "New incoming messages and open follow-ups appear here. You can find all contacts in the fan list."
+              : "Hier erscheinen neue Nachrichten und offene Follow-ups. Alle Kontakte findest du in der Fanliste."}
           </p>
           {contactsError ? (
             <p className={styles.error}>
-              <strong>Kontakte konnten nicht geladen werden.</strong>
-              <span>{contactsError}</span>
+              <strong>{locale === "en" ? "Contacts could not be loaded." : "Kontakte konnten nicht geladen werden."}</strong>
             </p>
           ) : null}
           {followupsError ? (
             <p className={styles.error}>
-              <strong>Follow-ups konnten nicht geladen werden.</strong>
-              <span>{followupsError}</span>
+              <strong>{locale === "en" ? "Follow-ups could not be loaded." : "Follow-ups konnten nicht geladen werden."}</strong>
             </p>
           ) : null}
           {unseenMessagesError ? (
             <p className={styles.error}>
-              <strong>Neue Nachrichten konnten nicht geladen werden.</strong>
-              <span>{unseenMessagesError}</span>
+              <strong>{locale === "en" ? "New messages could not be loaded." : "Neue Nachrichten konnten nicht geladen werden."}</strong>
             </p>
           ) : null}
           {newMessageItems.length ? (
@@ -552,13 +552,14 @@ function WorkspaceDetails({
                       <p className={styles.newMessageExcerpt}>{item.excerpt}</p>
                     </div>
                     <Link className={styles.newMessageAction} href={detailHref}>
-                      Öffnen
+                      {locale === "en" ? "Open" : "Öffnen"}
                     </Link>
                   </article>
                 );
               })}
             </div>
-          ) : workInboxItems.length ? (
+          ) : null}
+          {workInboxItems.length && (!newMessageItems.length || contactsError || unseenMessagesError || followupsError) ? (
             <div className={styles.workInboxList}>
               {workInboxItems.map((item) => (
                 <article className={styles.workInboxItem} key={item.key}>
@@ -573,9 +574,7 @@ function WorkspaceDetails({
                       </Link>
                     </h3>
                     <p>{item.reason}</p>
-                    <small>
-                      {item.handle} · {item.source}
-                    </small>
+                    {(item.handle || item.source) && <small>{[item.handle, item.source].filter(Boolean).join(" · ")}</small>}
                   </div>
                   <div className={styles.workInboxMeta}>
                     <strong>{item.due}</strong>
@@ -584,21 +583,20 @@ function WorkspaceDetails({
                 </article>
               ))}
             </div>
-          ) : (
+          ) : null}
+          {!contactsError && !followupsError && !unseenMessagesError && !newMessageItems.length && !workInboxItems.length ? (
             <div className={styles.emptyState}>
-              <strong>Keine offenen Nachrichten oder Aufgaben.</strong>
+              <strong>{locale === "en" ? "No open messages or tasks." : "Keine offenen Nachrichten oder Aufgaben."}</strong>
               <p>
-                Sobald eine neue Nachricht vorliegt oder ein Follow-up offen
-                ist, erscheint der Kontakt hier. Die vollständige Kontaktliste
-                bleibt unter /fans.
+                {locale === "en" ? "New messages and open follow-ups will appear here." : "Neue Nachrichten und offene Follow-ups erscheinen hier."}
               </p>
               <div className={styles.emptyActions}>
                 <Link className={styles.secondaryButton} href="/fans#fans-list">
-                  Vollständige Fanliste öffnen
+                  {locale === "en" ? "Open full fan list" : "Vollständige Fanliste öffnen"}
                 </Link>
               </div>
             </div>
-          )}
+          ) : null}
         </section>
       </section>
 
@@ -665,11 +663,11 @@ export default async function DashboardPage({
             workspace.name,
           )}
           contacts={contactsResult?.contacts ?? []}
-          contactsError={contactsResult?.error?.message}
+          contactsError={Boolean(contactsResult?.error)}
           followups={followupsResult?.followups ?? []}
-          followupsError={followupsResult?.error?.message}
+          followupsError={Boolean(followupsResult?.error)}
           unseenMessages={unseenMessagesResult?.messages ?? []}
-          unseenMessagesError={unseenMessagesResult?.error?.message}
+          unseenMessagesError={Boolean(unseenMessagesResult?.error)}
           openFollowupCount={
             followupCompletionCountsResult &&
             !followupCompletionCountsResult.error

@@ -47,3 +47,52 @@ test("withdrawing consent cancels pending work and requires a fresh opt-in",asyn
  await expect(panel.getByText("Late synthetic answer",{exact:true})).toHaveCount(0);await expect(panel.getByRole("status")).toHaveCount(0);
  const bounds=await panel.boundingBox(),input=await question.boundingBox();expect(input!.y+input!.height).toBeLessThanOrEqual(bounds!.y+bounds!.height);
 });
+
+test("composer and scrollable history stay reachable when the viewport shrinks", async ({ page, isMobile }) => {
+  await page.route("**/api/public-support", route =>
+    route.fulfill({ json: { reply: "Synthetische Antwort. ".repeat(150) } })
+  );
+  await page.goto("/");
+  const launcher = page.getByRole("button", { name: "Hilfe & Support" });
+  await launcher.click();
+  const panel = page.getByRole("dialog", { name: "FanMind Support" });
+  const question = panel.getByRole("textbox", { name: "Deine Frage" });
+  const send = panel.getByRole("button", { name: "Frage senden" });
+  await panel.getByRole("checkbox").click();
+  await question.fill("Erste Testfrage");
+  await send.click();
+  const history = panel.getByRole("log");
+  await expect(history).toContainText("Synthetische Antwort");
+  await question.focus();
+  if (isMobile) await page.setViewportSize({ width: 360, height: 280 });
+  await expect(question).toBeInViewport({ ratio: 1 });
+  await expect(send).toBeInViewport({ ratio: 1 });
+  await question.fill("Zweite Testfrage");
+  await send.click();
+  await expect(history).toContainText("Zweite Testfrage");
+  expect(await history.evaluate(el => el.clientHeight)).toBeGreaterThan(24);
+  await expect.poll(() => history.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+  await history.evaluate(el => el.scrollTo(0, 0));
+  await expect.poll(() => history.evaluate(el => el.scrollTop)).toBe(0);
+  if (isMobile) {
+    // Model a keyboard that shrinks only the visual viewport and pans the page.
+    await page.setViewportSize({ width: 360, height: 720 });
+    await page.evaluate(() => {
+      const viewport = window.visualViewport!;
+      Object.defineProperties(viewport, {
+        height: { configurable: true, value: 280 },
+        offsetTop: { configurable: true, value: 60 },
+      });
+      viewport.dispatchEvent(new Event("resize"));
+      viewport.dispatchEvent(new Event("scroll"));
+    });
+    const bounds = await panel.boundingBox();
+    expect(bounds!.y).toBeGreaterThanOrEqual(60);
+    expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(340);
+    await expect(question).toBeInViewport({ ratio: 1 });
+    await expect(send).toBeInViewport({ ratio: 1 });
+  }
+  await panel.getByRole("button", { name: "Chat minimieren" }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(launcher).toBeFocused();
+});

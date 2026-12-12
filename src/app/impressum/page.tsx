@@ -145,7 +145,7 @@ export default function ImpressumPage() {
               FanMind befindet sich in einer Produkt- und Pilotphase. Der
               aktuelle Funktionsumfang umfasst insbesondere Login, Dashboard,
               Kontaktverwaltung, Kontaktprofile, KI-gestützte
-              Antwortvorschläge, Kontaktwissen, Follow-ups, CSV-Import und
+              Antwortvorschläge, Kontaktwissen, Follow-ups und
               Roadmap-Ansichten.
             </p>
             <h3>Keine automatische Kommunikation</h3>

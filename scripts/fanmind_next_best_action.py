@@ -2300,14 +2300,15 @@ export const translations = { Alpha: "Translated Alpha" };
 
     canonical_source = PRODUCT_ROADMAP_PATH.read_text(encoding="utf-8")
     canonical = product_roadmap_open_items(canonical_source)
-    assert len(canonical) == 22
+    assert len(canonical) == 21
     assert {item["label"] for item in canonical} >= {
         "Facebook",
         "Vollständiger Restore-Test",
         "Google-Play-Test & Geräteabnahme",
         "Creator Intelligence & Sales Assistance",
-        "CSV-Import für Segmente nutzen",
+        "Filter & Tags",
     }
+    assert "CSV-Import für Segmente nutzen" not in {item["label"] for item in canonical}
     assert "Einbettbarer Website-KI-Assistent" not in {item["label"] for item in canonical}
     assert "Geprüfte Kampagnen-Entwürfe" not in {item["label"] for item in canonical}
     commented_canonical = canonical_source.replace(
@@ -2320,7 +2321,7 @@ export const translations = { Alpha: "Translated Alpha" };
         1,
     )
     commented = product_roadmap_open_items(commented_canonical)
-    assert len(commented) == 22
+    assert len(commented) == 21
     assert commented[0]["label"] == "Facebook"
     assert commented[0]["status"] == "Anbindung {extern} und Abnahme in Arbeit"
 

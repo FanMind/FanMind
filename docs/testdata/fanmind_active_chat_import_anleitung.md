@@ -7,23 +7,13 @@
 
 ## Wichtig
 
-Die aktuelle CSV-Importfunktion von FanMind importiert nur Kontakte. Sie importiert keine Conversation Messages.
-
-Unterstützte CSV-Spalten sind aktuell:
-
-- `name` / `display_name`
-- `handle`
-- `platform` / `source_platform`
-- `language`
-- `status`
-- `tags`
-- `summary`
+Die CSV-Datei dokumentiert die synthetischen Kontaktwerte für lokale Entwicklung.
 
 Damit ein Fan im Detailbereich echte Timeline-Nachrichten und KI-Antwortvorschläge bekommt, müssen zusätzlich Datensätze in `conversations` und `conversation_messages` vorhanden sein.
 
 ## Testablauf
 
-1. `fanmind_active_chat_contacts.csv` unter `/fans/import` importieren.
+1. Die benötigten synthetischen Kontakte im lokalen Testworkspace manuell anlegen.
 2. Danach den SQL-Seed im Supabase SQL Editor ausführen, um echte Nachrichten zu den Testkontakten anzulegen.
 3. FanMind neu laden.
 4. Einen der neuen Kontakte öffnen, z. B. Mara König oder Niko Steiner.

@@ -3,9 +3,10 @@
   "baseline_commit": "CURRENT_HEAD_PENDING_COMMIT",
   "captured": "2026-11-06",
   "last_source_of_truth_review": "2026-11-06 PR #1438 reviewed legal-operator change: Source of Truth identifies Brigitte Erika Guggenberger as the legal contracting sole proprietor and Bernd Guggenberger as operational contact only, consistent with owner-confirmed GISA 40314440. No implied delegated signing authority; UID, trade-register applicability, external legal/tax signoff, Stripe account-holder verification and commercial activation remain pending. Source-only; no Production/Staging/provider/DB mutation and no acceptance inferred.",
+  "staging_customer_flows_review_1602": "2026-12-12 PR #1602: reviewed the manual-contact and demo changes, removed CSV import and its Phase 15 task, retained the import URL as a negative check, and aligned planned Phase 13 copy in DE and EN. The manager contract now checks 21 remaining items. No runtime, legal, billing or deployment acceptance is renewed.",
   "watched_files": {
-    "docs/SOURCE_OF_TRUTH.md": "5f7d824e002bf78a3c45b08a5925de53d3993134",
-    "src/config/roadmap.ts": "7179da112c26e357fb2d8f17e20aabf1b530c675",
+    "docs/SOURCE_OF_TRUTH.md": "8b718a738285e7359d4b92c469c28a7c93724d47",
+    "src/config/roadmap.ts": "e7aa91b2cfde5294baacaeebdcf3ef20800dea5b",
     "src/config/aiTiers.mjs": "00d61fa256e90538c8f67d20a74722d73c85ec06",
     ".github/workflows/restore-drill-host-readiness.yml": "ad2dff865f517599346176eee5c5aa1717200154",
     ".github/workflows/restore-drill-resource-readiness.yml": "a2f2b07730e86546e9d95a4091dbb204efe53f1c",

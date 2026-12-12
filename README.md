@@ -441,13 +441,13 @@ Geräteabnahme unter FM-MOB-001. Ein erneuter Build derselben alten Revision
 ist dafür kein Ersatz; allein für den bisherigen Registrierungsnachweis
 muss der vorhandene FCM-Preview nicht neu gebaut werden.
 
-FanMind ist ein KI-gestütztes CRM und Copy-&-Open-Kommunikationssystem für Fan-/Kontaktbeziehungen. Der aktive Web-Kern umfasst Login, temporären Demo-Workspace, Dashboard, Kontakte, Kontaktdetail, CSV-Import, serverseitige KI-Antwortvorschläge, Kontaktwissen, Follow-ups und Roadmap. Zusätzlich besteht unter `apps/mobile` ein eigenständiger nativer Android-/iOS-App-Kern.
+FanMind ist ein KI-gestütztes CRM und Copy-&-Open-Kommunikationssystem für Fan-/Kontaktbeziehungen. Der aktive Web-Kern umfasst Login, temporären Demo-Workspace, Dashboard, Kontakte, Kontaktdetail, serverseitige KI-Antwortvorschläge, Kontaktwissen, Follow-ups und Roadmap. Zusätzlich besteht unter `apps/mobile` ein eigenständiger nativer Android-/iOS-App-Kern.
 
 ## Schnellentscheidung / Reader-Stand
 
 Dieser Reader folgt der aktuellen Source of Truth in `docs/SOURCE_OF_TRUTH.md`.
 
-- Aktive Kernfunktionen: Login, Registrierung, geschütztes Dashboard, Kontakte, Kontaktdetail, CSV-Import, KI-Antwortvorschläge, Kontaktwissen, Follow-ups, Roadmap und temporärer Demo-Workspace.
+- Aktive Kernfunktionen: Login, Registrierung, geschütztes Dashboard, Kontakte, Kontaktdetail, KI-Antwortvorschläge, Kontaktwissen, Follow-ups, Roadmap und temporärer Demo-Workspace.
 - Meta Content Intelligence: mandantengetrennte Facebook-/Instagram-Verbindung, eigener Post-/Insight-Cache, inkrementell gespeicherte autorisierte Chats/Kommentare sowie Fan-/Nutzer-Schreibstilanalyse sind als fail-closed Grundlage vorbereitet. Beim ersten Facebook- oder Instagram-DM-Abgleich werden höchstens 150 aktuelle Nachrichten je Thread geladen, danach nur neue Ereignisse ergänzt. Verbindungsweite Conversation-Seiten sind auf 25 Einträge je Ausführung begrenzt; eine server-only Fortsetzung verhindert das Fortschreiben des globalen Sync-Zeitpunkts vor der letzten Provider-Seite. Inbound-Webhooks führen keine Meta-Historienabfrage mehr im Request aus. Die langlebige, workspace-/connection-/thread-gebundene Nachholqueue bündelt Duplikate und lässt ausschließlich einen service-role-Worker mit Lease, fünf begrenzten Versuchen und festen Fehlercodes arbeiten. Fortsetzungs- und Queue-Objekte wurden am 26. August 2026 im isolierten Staging als vorhanden/read-only korrekt beobachtet; der Ledger-Zeitstempel der ledger-geführten Fortsetzung wurde dabei nicht separat bewiesen, während die kontrollierte Queue absichtlich ledgerfrei ist. Worker und Flag bleiben inaktiv, synthetische Acceptance und reale Provider-Abnahme offen. KI Standard/Plus/Ultra verwenden serverseitig 50/100/150 aktuelle Nachrichten. Persönliche fremde Profile/Posts werden nicht gespiegelt oder gescrapt. Bis Staging-Acceptance, Meta App Review und Rechtsfreigabe bleibt alles Beta/inaktiv; Details in `docs/integrations/META_CONTENT_INTELLIGENCE.md`.
 - Meta-Nachholqueue: `npm run db:meta-catchup-queue:check` prüft den einzeln freizugebenden SQL-Schritt bytegenau offline. Der read-only Objekt-/Postflight-Verify vom 26. August 2026 ist abgeschlossen. Als kontrollierter Schritt besitzt die Queue absichtlich keinen Supabase-Migrationsledger-Eintrag; eine spätere Datenbankaktion muss Queue-Objekte und vollständigen Postflight über den gemeinsamen Rollout-State frisch als `verify`, `apply` oder `block` klassifizieren. Bloße Tabellenpräsenz autorisiert keinen Apply. Die rollback-only Acceptance verwendet nur den markierten synthetischen Workspace und prüft Browser-Sperren, Scope, Coalescing, Generationen, exklusive Leases, Restart-Übernahme sowie fünf Retries bis `dead_letter`, ohne Meta-, Analyse- oder Versandaufruf. Diese Acceptance, Worker-E2E und Aktivierung bleiben offen; kein Web-Deploy wendet die Migration an oder startet den Worker. Ablauf und Rollback: `docs/operations/META_CATCHUP_QUEUE.md`.
 - Meta-Conversation-Fortsetzung: `npm run db:meta-conversation-continuation:check` prüft die bytegenau gebundene server-only Migration offline. Der read-only Objekt-/Postflight-Verify vom 26. August 2026 bestätigte Spalten, Paar-/Cursor-Constraint und Browser-Sperren mit Rollback; der Migration-Ledger-Zeitstempel wurde nicht separat bewiesen. Vor jeder späteren Datenbankaktion muss der gemeinsame Rollout-State den exakten Zeitstempel und die Objekte für denselben Commit und dasselbe Ziel frisch als `verify`, `skip`, `apply` oder `block` klassifizieren. Realer Meta-Test und Aktivierung bleiben offen; Ablauf: `docs/operations/META_CONVERSATION_CONTINUATION_STAGING.md`.
@@ -749,7 +749,7 @@ Der Verkaufsdemo-Pfad ist fest und soll nicht durch Nebenfunktionen überlagert 
 2. Login oder kostenlose Demo starten.
 3. Dashboard zeigen.
 4. Kontakte öffnen.
-5. CSV-Import kurz zeigen oder direkt einen Demo-Kontakt öffnen.
+5. Einen Demo-Kontakt öffnen.
 6. Kontaktdetail öffnen.
 7. letzte eingehende Nachricht als Kontext verwenden.
 8. KI-Antwortvorschläge erzeugen.
@@ -770,7 +770,7 @@ Production-Abnahme.
 Der manuelle Workflow `FanMind Staging Core and CSV Acceptance` ist für den
 darauffolgenden realen Nachweis vorbereitet. Er bindet sich an den exakt auf
 dem isolierten Staging deployten `main`-Commit, führt den Owner-/Member-
-Kernfluss mit echter KI Standard und einer kontrollierten CSV aus und beweist
+Kernfluss mit echter KI Standard aus, prüft die entfernte Import-URL und beweist
 anschließend das vollständige Cleanup. Er ist noch nicht ausgeführt und gilt
 deshalb nicht als abgeschlossene Staging-Abnahme.
 
@@ -920,7 +920,6 @@ Verbindliche Details: `apps/mobile/README.md`, `docs/mobile/ARCHITECTURE.md`,
 | `/support` | öffentliche Hilfe- und App-Store-Supportseite | aktiv |
 | `/dashboard` | geschützter Arbeitsbereich | aktiv |
 | `/fans` | Kontaktliste | aktiv |
-| `/fans/import` | CSV-Import | aktiv |
 | `/fans/[id]` | Kontaktdetail, Verlauf, KI, Kontaktwissen und Follow-ups | aktiv |
 | `/followups` | Follow-up-Übersicht | aktiv |
 | `/settings/profile` | Profil und Workspace-Basisdaten | aktiv |

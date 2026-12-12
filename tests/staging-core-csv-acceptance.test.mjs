@@ -193,8 +193,7 @@ test("manual workflow binds deployed commit, real browser flow and always cleanu
   assert.doesNotMatch(spec, /route\.fulfill/u);
   assert.match(spec, /Vorschlag fürs Kontaktwissen/u);
   assert.match(spec, /Follow-up-Vorschlag/u);
-  assert.match(spec, /1 Duplikate übersprungen/u);
-  assert.match(spec, /1 Zeilen mit Fehlern/u);
+  assert.equal(spec.split('expect((await page.goto("/fans/import"))?.status()).toBe(404)').length - 1, 2);
   assert.match(spec, /SECONDARY_WORKSPACE_ID/u);
   assert.match(spec, /Keine automatische Sendefunktion/u);
   assert.match(spec, /TURNSTILE_SCRIPT_PATH/u);

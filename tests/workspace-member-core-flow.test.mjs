@@ -17,7 +17,6 @@ test("regular CRM pages resolve an owner or workspace member without widening ac
     detail,
     inbox,
     followups,
-    csv,
     settings,
   ] = await Promise.all([
       source("src/lib/supabase/server.ts"),
@@ -29,7 +28,6 @@ test("regular CRM pages resolve an owner or workspace member without widening ac
       source("src/app/fans/[id]/page.tsx"),
       source("src/app/inbox/page.tsx"),
       source("src/app/followups/page.tsx"),
-      source("src/app/fans/import/page.tsx"),
       source("src/app/settings/actions.ts"),
     ]);
 
@@ -45,11 +43,11 @@ test("regular CRM pages resolve an owner or workspace member without widening ac
     server,
     /getUserWorkspaceMembershipDashboard[\s\S]*workspace_members[\s\S]*2,[\s\S]*false,[\s\S]*membershipResult\.data\.length !== 1/u,
   );
-  for (const page of [dashboard, fans, followups, csv]) {
+  for (const page of [dashboard, fans, followups]) {
     assert.match(page, /getUserAuthorizedWorkspaceDashboard\(data\.user\)/u);
   }
   assert.match(detail, /requireAuthorizedWorkspaceMember\(\)/u);
-  for (const page of [dashboard, fans, detail, inbox, followups, csv]) {
+  for (const page of [dashboard, fans, detail, inbox, followups]) {
     assert.match(page, /getPreActivationRedirect\(/u);
   }
   assert.match(

@@ -19,7 +19,7 @@ const benefits = [
   ],
   [
     "▤",
-    "CSV-Import & Notizen",
+    "Notizen",
     "Bestehende Kontakte können in den aktuellen Workflow übernommen und ergänzt werden.",
   ],
   [
@@ -42,7 +42,7 @@ const benefitsEn = [
   ],
   [
     "▤",
-    "CSV import & notes",
+    "notes",
     "Existing contacts can be imported into the current workflow and supplemented.",
   ],
   [
@@ -152,8 +152,8 @@ export default function ProductShowcaseSection({
           </h2>
           <p>
             {language === "en"
-              ? "FanMind brings contacts, contact knowledge, AI suggestions, follow-ups and CSV import together in a controlled workspace. Campaigns and analytics are currently marked as previews."
-              : "FanMind verbindet Kontakte, Kontaktwissen, KI-Vorschläge, Follow-ups und CSV-Import in einer kontrollierten Arbeitsfläche. Kampagnen und Analytics sind aktuell als Vorschau markiert."}
+              ? "FanMind brings contacts, contact knowledge, AI suggestions, follow-ups together in a controlled workspace. Campaigns and analytics are currently marked as previews."
+              : "FanMind verbindet Kontakte, Kontaktwissen, KI-Vorschläge, Follow-ups in einer kontrollierten Arbeitsfläche. Kampagnen und Analytics sind aktuell als Vorschau markiert."}
           </p>
         </header>
 

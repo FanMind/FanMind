@@ -368,7 +368,6 @@ test("member navigation and CRM surfaces omit every owner-only mutation", async 
     fans,
     detail,
     context,
-    csvImport,
     inbox,
     followups,
     header,
@@ -378,7 +377,6 @@ test("member navigation and CRM surfaces omit every owner-only mutation", async 
     readFile("src/app/fans/page.tsx", "utf8"),
     readFile("src/app/fans/[id]/page.tsx", "utf8"),
     readFile("src/app/fans/[id]/FanContextPanel.tsx", "utf8"),
-    readFile("src/app/fans/import/page.tsx", "utf8"),
     readFile("src/app/inbox/page.tsx", "utf8"),
     readFile("src/app/followups/page.tsx", "utf8"),
     readFile("src/components/WorkspaceHeader.tsx", "utf8"),
@@ -404,7 +402,7 @@ test("member navigation and CRM surfaces omit every owner-only mutation", async 
   }
   assert.match(
     fans,
-    /memberReadOnly[\s\S]*primaryActionLabel[\s\S]*memberReadOnly \? null : \([\s\S]*CSV importieren[\s\S]*readOnly=\{memberReadOnly\}[\s\S]*memberReadOnly[\s\S]*new-fan-modal/u,
+    /memberReadOnly[\s\S]*primaryActionLabel[\s\S]*readOnly=\{memberReadOnly\}[\s\S]*memberReadOnly[\s\S]*new-fan-modal/u,
   );
   assert.match(
     detail,
@@ -425,10 +423,6 @@ test("member navigation and CRM surfaces omit every owner-only mutation", async 
   assert.match(
     context,
     /readOnly[\s\S]*FanAnalysisReport[\s\S]*readOnly=\{readOnly\}[\s\S]*readOnly \? null[\s\S]*saveManualMemory[\s\S]*readOnly \? null[\s\S]*FollowupStatusForm/u,
-  );
-  assert.match(
-    csvImport,
-    /memberReadOnly[\s\S]*CSV-Import ist dem Workspace-Owner vorbehalten[\s\S]*CsvImportClient/u,
   );
   assert.match(
     inbox,

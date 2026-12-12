@@ -238,11 +238,6 @@ export function getOnboardingSteps(planId: PlanId): OnboardingStep[] {
         featureKey: "sandra_demo",
       },
       ...commonSteps,
-      {
-        title: "CSV-Import ansehen",
-        description: "Import als Vorschau kennenlernen; produktiv erst ab Starter.",
-        featureKey: "csv_import",
-      },
     ];
   }
 
@@ -252,11 +247,6 @@ export function getOnboardingSteps(planId: PlanId): OnboardingStep[] {
         title: "Ein Profil einrichten",
         description: "Dein erstes Fan-Profil und bis zu 1.000 Kontakte vorbereiten.",
         featureKey: "single_profile",
-      },
-      {
-        title: "CSV-Import starten",
-        description: "Kontakte strukturiert importieren und Felder fürs Kontaktwissen prüfen.",
-        featureKey: "csv_import",
       },
       ...commonSteps,
     ];

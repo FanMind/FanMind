@@ -29,7 +29,6 @@ const coreFeatureKeys: FeatureKey[] = [
   "ai_replies",
   "memory",
   "followups",
-  "csv_import",
   "roadmap",
   "single_profile",
   "multiple_profiles",
@@ -55,7 +54,7 @@ function planFocus(planId: PlanId) {
     return {
       title: "Demo-Workspace einrichten",
       profile: "Beispieldaten mit Sandra M.",
-      copy: "Teste den echten Produktkern sicher mit Beispieldaten. CSV-Import bleibt Vorschau, externe Integrationen und automatisches Senden sind nicht aktiv.",
+      copy: "Teste den echten Produktkern sicher mit Beispieldaten. Externe Integrationen und automatisches Senden sind nicht aktiv.",
       next: "Kostenlos testen",
       hint: "Pilot ist ein Testmodus, kein produktiver Workspace.",
     };
@@ -65,8 +64,8 @@ function planFocus(planId: PlanId) {
     return {
       title: "Workspace einrichten",
       profile: "1 Profil",
-      copy: "Richte ein produktives Profil ein, importiere Kontakte per CSV und nutze Memory, Follow-ups sowie limitierte KI-Antwortvorschläge.",
-      next: "CSV-Import vorbereiten",
+      copy: "Richte ein produktives Profil ein, lege Kontakte an und nutze Memory, Follow-ups sowie limitierte KI-Antwortvorschläge.",
+      next: "Ersten Fan anlegen",
       hint: "Upgrade auf Growth sichtbar für mehrere Profile, Basis-Segmente und erweiterte Auswertung.",
     };
   }

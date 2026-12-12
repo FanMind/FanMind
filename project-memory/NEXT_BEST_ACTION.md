@@ -80,7 +80,6 @@ owner/platform action required
   - Phase 15 · Segment-Ansichten (planned; Vorbereitet)
   - Phase 15 · Listenlogik (planned; In Arbeit)
   - Phase 15 · Filter & Tags (planned; In Arbeit)
-  - Phase 15 · CSV-Import für Segmente nutzen (planned; Nächster Schritt)
 - Reconciliation reads canonical roadmap truth and existing catalog gates; it does not create actions, reservations or transport authority.
 
 ## Selection safety rules

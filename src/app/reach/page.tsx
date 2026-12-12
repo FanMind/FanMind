@@ -24,7 +24,7 @@ type ReachChannelRow = {
   engagements: number;
   comments: number;
   newContacts: number;
-  status: "MVP" | "CSV" | "Später API";
+  status: "MVP" | "Später API";
   note: string;
 };
 
@@ -52,7 +52,7 @@ const percentFormatter = new Intl.NumberFormat("de-DE", {
 const REACH_CHANNELS: ReachChannelRow[] = [
   {
     channel: "Instagram",
-    source: "Manuell / CSV",
+    source: "Manuell",
     reach: 12800,
     impressions: 18600,
     engagements: 1320,
@@ -63,7 +63,7 @@ const REACH_CHANNELS: ReachChannelRow[] = [
   },
   {
     channel: "TikTok",
-    source: "Manuell / CSV",
+    source: "Manuell",
     reach: 21400,
     impressions: 31800,
     engagements: 2240,
@@ -74,7 +74,7 @@ const REACH_CHANNELS: ReachChannelRow[] = [
   },
   {
     channel: "Facebook",
-    source: "Manuell / CSV",
+    source: "Manuell",
     reach: 6200,
     impressions: 9100,
     engagements: 410,
@@ -199,10 +199,8 @@ function ReachWorkspace({
       savedViews={savedViews}
       header={{
         title: "Reichweiten-Auswertung",
-        subtitle: "MVP-Modul: manuelle/CSV-Kennzahlen jetzt, echte Plattform-APIs später.",
+        subtitle: "MVP-Modul: manuelle Kennzahlen jetzt, echte Plattform-APIs später.",
         searchPlaceholder: "Suche nach Kanal, Kampagne, Zeitraum ...",
-        primaryActionLabel: "CSV-Import vorbereiten",
-        primaryActionHref: "/fans/import",
       }}
       contactCount={getWorkspaceKpiStatsFromContacts(contacts).totalFans}
       openFollowupCount={openFollowupCount}
@@ -213,7 +211,7 @@ function ReachWorkspace({
           <div className={dashboardStyles.kpiTextBlock}>
             <span className={dashboardStyles.kpiLabel}>Gesamtreichweite</span>
             <strong className={dashboardStyles.kpiValue}>{formatNumber(totals.reach)}</strong>
-            <span className={dashboardStyles.kpiMeta}>Demo-/CSV-Summe über alle Kanäle</span>
+            <span className={dashboardStyles.kpiMeta}>Demo-Summe über alle Kanäle</span>
           </div>
         </article>
         <article className={`${dashboardStyles.kpiCard} ${dashboardStyles["tone-blue"]}`}>
@@ -260,7 +258,7 @@ function ReachWorkspace({
               <p className={dashboardStyles.eyebrow}>Auswertung</p>
               <h2 id="reach-chart-title">7-Tage-Reichweite</h2>
             </div>
-            <span>MVP / CSV</span>
+            <span>MVP</span>
           </div>
           <div className={dashboardStyles.chartPlaceholder}>
             <div className={dashboardStyles.chartBars} aria-label="Demo-Balkendiagramm Reichweite pro Tag">
@@ -290,13 +288,10 @@ function ReachWorkspace({
               <p className={dashboardStyles.eyebrow}>Kanäle</p>
               <h2 id="reach-table-title">Reichweite nach Quelle</h2>
             </div>
-            <Link className={dashboardStyles.moduleHeaderLink} href="/fans/import">
-              CSV vorbereiten
-            </Link>
           </div>
           <p className={dashboardStyles.moduleText}>
             Diese Ansicht ist bewusst kein Scraping und keine Live-Social-Integration.
-            Im MVP werden Kennzahlen als manuelle Demo-/CSV-Werte geführt; echte APIs
+            Im MVP werden Kennzahlen als manuelle Demo-Werte geführt; echte APIs
             kommen erst nach technischer und rechtlicher Prüfung.
           </p>
           {contactsError ? (
@@ -352,7 +347,7 @@ function ReachWorkspace({
           <div className={dashboardStyles.featurePillGrid}>
             <article className={dashboardStyles.featurePill}>
               <div>
-                <h3>1. CSV-Metriken</h3>
+                <h3>1. Manuelle Kennzahlen</h3>
                 <p>Datum, Kanal, Kampagne, Reichweite, Impressions, Engagements, Kommentare.</p>
               </div>
               <span>Jetzt</span>

@@ -16,7 +16,7 @@ Kommunikation verteilt sich auf E-Mail, Chats, Social-Media-Kanäle, Formulare u
 - strukturiertes Kontaktwissen pro Kontakt;
 - serverseitige KI-Antwortvorschläge auf Basis des vorhandenen Kontexts;
 - manuelle Follow-ups und Erinnerungen;
-- CSV-Import und manuelle Kontaktpflege;
+- Manuelle Kontaktpflege;
 - transparente KI-Nutzung und geschätzte Kosten;
 - geschützter Konto-, Paket- und Rechnungsbereich;
 - kostenlose temporäre Demo mit Beispieldaten.

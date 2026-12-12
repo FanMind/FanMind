@@ -252,9 +252,6 @@ export function buildStagingCoreCsvVerifySql(environment) {
   const importedHandle = sqlLiteral(
     STAGING_CORE_CSV_ACCEPTANCE_IMPORTED_HANDLE,
   );
-  const importedSummary = sqlLiteral(
-    STAGING_CORE_CSV_ACCEPTANCE_IMPORTED_SUMMARY,
-  );
 
   return String.raw`
 \set ON_ERROR_STOP on
@@ -281,7 +278,7 @@ begin
   if (select count(*) from public.ai_usage_events where contact_id = ${contact} and workspace_id = ${workspace} and feature = 'reply_suggestions' and status = 'ok' and source_route = '/api/ai/reply-suggestions') <> 1 then
     raise exception 'acceptance_ai_usage_count';
   end if;
-  if (select count(*) from public.contacts where workspace_id = ${workspace} and lower(handle) = lower(${importedHandle}) and display_name = ${sqlLiteral(STAGING_CORE_CSV_ACCEPTANCE_IMPORTED_NAME)} and source_platform = 'manual' and summary = ${importedSummary} and tags @> array['synthetic','staging','core-acceptance']::text[]) <> 1 then
+  if exists (select 1 from public.contacts where workspace_id = ${workspace} and lower(handle) = lower(${importedHandle})) then
     raise exception 'acceptance_csv_contact_count';
   end if;
   if exists (
