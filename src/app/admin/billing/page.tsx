@@ -122,7 +122,6 @@ const matrixFeatures: Array<{ key: FeatureKey; label: string }> = [
   { key: "dashboard", label: "Dashboard" },
   { key: "contacts", label: "Kontakte / Fans" },
   { key: "contact_detail", label: "Manuelle Kontakte" },
-  { key: "csv_import", label: "CSV-Import" },
   { key: "memory", label: "Kontaktwissen" },
   { key: "ai_replies", label: "KI-Antwortvorschläge" },
   { key: "followups", label: "Follow-ups" },

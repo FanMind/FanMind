@@ -68,8 +68,6 @@ const checkedFiles = [
   "src/app/api/integrations/instagram/callback/route.ts",
   "src/app/api/webhooks/meta/self-test/route.ts",
   "apps/mobile/src/lib/data.ts",
-  "tests/csv-import-parser.test.mjs",
-  "tests/csv-import-atomicity.test.mjs",
   "tests/test-suite-coverage.test.mjs",
   "src/app/api/webhooks/whatsapp/route.ts",
   "src/lib/webhookSecurityPolicy.mjs",
@@ -102,7 +100,6 @@ const checkedFiles = [
   "src/lib/stagingEphemeralMemberCredentialPolicy.mjs",
   "src/lib/stagingEmailProviderAcceptancePolicy.mjs",
   "src/lib/stagingSyntheticFixturePolicy.mjs",
-  "src/app/fans/import/csv.ts",
   "src/app/workspace/access-paused/page.tsx",
   "apps/mobile/package.json",
   "src/config/aiTiers.mjs",
@@ -388,7 +385,7 @@ requireText(
 requireText(
   "e2e-staging-write/core-csv.spec.ts",
   'page.goto("/fans/import")',
-  "Die reale Staging-Kernabnahme muss den CSV-Import über die echte Route prüfen.",
+  "Die reale Staging-Kernabnahme muss die entfernte Import-URL prüfen.",
 );
 requireText(
   "docs/testing/BROWSER_E2E.md",

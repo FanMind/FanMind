@@ -79,11 +79,6 @@
     min-width: 0;
   }
 
-  [data-landing-header="root"] > header > div:last-child > [aria-label="Sprachauswahl"],
-  [data-landing-header="root"] > header > div:last-child > [aria-label="Language selection"] {
-    display: none !important;
-  }
-
   [data-landing-header="root"] > header > div:last-child > a {
     display: inline-flex !important;
     flex: 0 1 auto;
@@ -116,9 +111,13 @@
 
   [data-landing-header="root"] > header > div:last-child {
     display: grid !important;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: auto repeat(2, minmax(0, 1fr));
     width: 100%;
     justify-self: stretch;
+  }
+
+  [data-landing-header="root"] > header > div:last-child > div {
+    grid-column: auto;
   }
 
   [data-landing-header="root"] > header > div:last-child > a {

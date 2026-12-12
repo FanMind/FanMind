@@ -41,7 +41,7 @@ import type { FanMindLanguage } from "@/lib/fanmindCopy";
 import { getWorkspaceKpiStatsFromContacts } from "@/lib/workspaceKpiStats";
 import { getFanGroupKey } from "@/lib/fanIdentity";
 import dashboardStyles from "../../dashboard/dashboard.module.css";
-import { formatPlatformLabel } from "../import/csv";
+import { formatPlatformLabel } from "@/lib/contactPlatform";
 import { getChannelSourceLabel } from "@/lib/channelSources";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
 import styles from "./fan-detail.module.css";
@@ -1778,6 +1778,7 @@ export default async function FanDetailPage({
   searchParams,
 }: FanDetailPageProps) {
   const { id } = await params;
+  if (id === "import") notFound();
   const pageSearchParams = await searchParams;
   const activeChannel = normalizeConversationChannel(
     normalizeParam(pageSearchParams?.channel),

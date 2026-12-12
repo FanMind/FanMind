@@ -19,7 +19,6 @@ const PRIMARY_WORKSPACE_ID =
 const SECONDARY_WORKSPACE_ID =
   process.env.FANMIND_E2E_STAGING_SECONDARY_WORKSPACE_ID?.trim() || "";
 const CONTACT_NAME = "Sandra Staging Core Acceptance";
-const IMPORTED_NAME = "CSV Staging Core Acceptance";
 const INBOUND_MESSAGE =
   "Hallo, bitte erinnere mich am Montag an die neuen Termine und merke dir, dass Montag für mich am besten passt.";
 const MEMBER_EMAIL = "fanmind-ai-member-staging@example.invalid";
@@ -120,7 +119,6 @@ async function installNetworkBoundary(context: BrowserContext, page: Page) {
           (url.pathname === "/api/auth/session" ||
             url.pathname === "/api/ai/reply-suggestions" ||
             url.pathname === `/fans/${CONTACT_ID}` ||
-            url.pathname === "/fans/import" ||
             url.pathname === "/followups"));
       if (!allowed) {
         unexpectedWrites.push(`${method} ${url.pathname}`);
@@ -359,23 +357,7 @@ test("owner completes writes while member proves read-only Staging core and CSV 
     "Follow-up gespeichert.",
   );
 
-  await page.goto("/fans/import");
-  const csv = [
-    "display_name,handle,source_platform,language,status,tags,summary",
-    `${IMPORTED_NAME},${IMPORTED_HANDLE},manual,de,new,"synthetic;staging;core-acceptance",Kontrollierte synthetische Staging-CSV-Acceptance.`,
-    "Vorhandene Fixture,fanmind-staging-primary,manual,de,new,synthetic,Duplikatprüfung",
-    ",ungueltig,manual,de,new,synthetic,Ungueltige Zeile",
-  ].join("\n");
-  await page.getByLabel("CSV-Text").fill(csv);
-  await page.getByRole("button", { name: "Vorschau erstellen" }).click();
-  await expect(page.getByText(/Zeile 4: Name fehlt/u)).toBeVisible();
-  await page.getByRole("button", { name: "Kontakte importieren" }).click();
-  const importStatus = page.getByRole("status");
-  await expect(importStatus).toContainText("1 Kontakte importiert");
-  await expect(importStatus).toContainText("1 Duplikate übersprungen");
-  await expect(importStatus).toContainText("1 Zeilen mit Fehlern");
-  await page.goto("/fans");
-  await expect(page.getByText(IMPORTED_NAME).first()).toBeVisible();
+  expect((await page.goto("/fans/import"))?.status()).toBe(404);
 
   expect(
     await contactRows(page, ownerSession, [
@@ -383,14 +365,13 @@ test("owner completes writes while member proves read-only Staging core and CSV 
       SECONDARY_FIXTURE_CONTACT_ID,
     ]),
   ).toEqual([{ id: CONTACT_ID, workspace_id: PRIMARY_WORKSPACE_ID }]);
-  expect(await importedRows(page, ownerSession)).toHaveLength(1);
+  expect(await importedRows(page, ownerSession)).toHaveLength(0);
   await logout(page, ownerSession);
 
   const memberSession = await login(page, member);
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
   await page.goto("/fans");
   await expect(page.getByText(CONTACT_NAME).first()).toBeVisible();
-  await expect(page.getByText(IMPORTED_NAME).first()).toBeVisible();
   await expect(
     page.getByText(/Teamzugang im Nur-Lese-Modus: Fans/u),
   ).toBeVisible();
@@ -433,13 +414,7 @@ test("owner completes writes while member proves read-only Staging core and CSV 
     followupRow.getByRole("button", { name: "Als erledigt markieren" }),
   ).toHaveCount(0);
 
-  await page.goto("/fans/import");
-  await expect(
-    page.getByRole("heading", {
-      name: "CSV-Import ist dem Workspace-Owner vorbehalten.",
-    }),
-  ).toBeVisible();
-  await expect(page.getByLabel("CSV-Text")).toHaveCount(0);
+  expect((await page.goto("/fans/import"))?.status()).toBe(404);
 
   expect(
     await memberIdempotentContactMutationRows(page, memberSession),
@@ -450,7 +425,7 @@ test("owner completes writes while member proves read-only Staging core and CSV 
       SECONDARY_FIXTURE_CONTACT_ID,
     ]),
   ).toEqual([{ id: CONTACT_ID, workspace_id: PRIMARY_WORKSPACE_ID }]);
-  expect(await importedRows(page, memberSession)).toHaveLength(1);
+  expect(await importedRows(page, memberSession)).toHaveLength(0);
   await logout(page, memberSession);
 
   const secondarySession = await login(page, secondary);

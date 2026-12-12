@@ -211,7 +211,7 @@ test("channel phases stay unique and selected handoff development retains extern
   );
   assert.doesNotMatch(roadmap, /ChatAdmin|Known-Interest-Guard/u);
   assert.doesNotMatch(roadmap, /TagFilter-Snapshot[\s\S]{0,120}state: "done"/u);
-  assert.match(phase15, /Segmente & Listen[\s\S]*Segment-Ansichten[\s\S]*Listenlogik[\s\S]*Filter & Tags[\s\S]*CSV-Import für Segmente nutzen/u);
+  assert.match(phase15, /Segmente & Listen[\s\S]*Segment-Ansichten[\s\S]*Listenlogik[\s\S]*Filter & Tags/u);
   assert.doesNotMatch(phase15, /Filter & Tags[\s\S]{0,120}state: "done"/u);
   const websiteSupportTruth =
     sourceOfTruth.split("Issue #1350")[1]?.split("- Meta-Content-Staging:")[0] ?? "";

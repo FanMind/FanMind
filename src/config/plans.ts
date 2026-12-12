@@ -32,7 +32,6 @@ export type FeatureKey =
   | "ai_replies"
   | "memory"
   | "followups"
-  | "csv_import"
   | "roadmap"
   | "single_profile"
   | "multiple_profiles"
@@ -77,7 +76,6 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   ai_replies: "KI-Antwortvorschläge",
   memory: "Kontaktwissen",
   followups: "Follow-ups",
-  csv_import: "CSV-Import",
   roadmap: "Roadmap",
   single_profile: "Ein Profil",
   multiple_profiles: "Mehrere Profile",
@@ -102,7 +100,6 @@ const DEFAULT_VISIBILITY: Record<FeatureKey, FeatureVisibility> = {
   ai_replies: "visible",
   memory: "visible",
   followups: "visible",
-  csv_import: "visible",
   roadmap: "visible",
   single_profile: "visible",
   multiple_profiles: "visible",
@@ -180,7 +177,6 @@ export const PLANS: Record<PlanId, PlanConfig> = {
       ai_replies: "demo",
       memory: "demo",
       followups: "demo",
-      csv_import: "preview",
       roadmap: "active",
       single_profile: "upgrade",
       multiple_profiles: "upgrade",
@@ -217,7 +213,6 @@ export const PLANS: Record<PlanId, PlanConfig> = {
       ai_replies: "limited",
       memory: "active",
       followups: "active",
-      csv_import: "active",
       roadmap: "active",
       single_profile: "active",
       multiple_profiles: "upgrade",
@@ -254,7 +249,6 @@ export const PLANS: Record<PlanId, PlanConfig> = {
       ai_replies: "preview",
       memory: "preview",
       followups: "preview",
-      csv_import: "preview",
       roadmap: "preview",
       single_profile: "preview",
       multiple_profiles: "preview",
@@ -290,7 +284,6 @@ export const PLANS: Record<PlanId, PlanConfig> = {
       ai_replies: "preview",
       memory: "preview",
       followups: "preview",
-      csv_import: "preview",
       roadmap: "preview",
       single_profile: "preview",
       multiple_profiles: "preview",

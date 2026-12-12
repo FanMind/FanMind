@@ -10,7 +10,6 @@ import {
   saveReplyDraftAsNote,
   updateConversationPriority,
   updateConversationStatus,
-  createWorkspaceContactsBatch,
   createWorkspaceContactServer,
   archiveWorkspaceContact,
   archiveWorkspaceContactServer,
@@ -32,11 +31,9 @@ import {
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
 import {
   formatPlatformLabel,
-  getDuplicateKey,
   normalizePlatform,
-  parseCsvContacts,
   type PlatformValue,
-} from "./import/csv";
+} from "@/lib/contactPlatform";
 import {
   getContactGroupIdentity,
   normalizeFanIdentity,
@@ -46,14 +43,6 @@ import { isAllowedManualFacebookThreadUrl } from "@/lib/sourceContext";
 type SuggestedSaveResult = {
   ok: boolean;
   message: string;
-};
-
-export type CsvImportActionState = {
-  ok: boolean;
-  message: string;
-  importedCount: number;
-  skippedDuplicates: number;
-  skippedInvalid: number;
 };
 
 export async function updateTopFanMark(formData: FormData) {
@@ -93,108 +82,6 @@ export async function updateTopFanMark(formData: FormData) {
 
   const separator = returnTo.includes("?") ? "&" : "?";
   redirect(`${returnTo}${separator}notice=${isTopFan ? "top_fan_marked" : "top_fan_removed"}`);
-}
-
-export async function importCsvContacts(
-  _previousState: CsvImportActionState,
-  formData: FormData,
-): Promise<CsvImportActionState> {
-  const workspace = await getCurrentWorkspaceOrThrow();
-  const csvText = formValue(formData, "csv_text");
-  const parsed = parseCsvContacts(csvText);
-
-  if (!parsed.contacts.length) {
-    return {
-      ok: false,
-      message:
-        parsed.errors.join(" ") || "Keine importierbaren Kontakte erkannt.",
-      importedCount: 0,
-      skippedDuplicates: 0,
-      skippedInvalid: parsed.errors.length,
-    };
-  }
-
-  const existingContacts = await getWorkspaceContacts(workspace.id);
-
-  if (existingContacts.error) {
-    return {
-      ok: false,
-      message: "Bestehende Kontakte konnten nicht geladen werden.",
-      importedCount: 0,
-      skippedDuplicates: 0,
-      skippedInvalid: parsed.errors.length,
-    };
-  }
-
-  const knownDuplicateKeys = new Set(
-    existingContacts.contacts
-      .map((contact) =>
-        getDuplicateKey(contact.handle, contact.source_platform),
-      )
-      .filter((key): key is string => Boolean(key)),
-  );
-  let skippedDuplicates = 0;
-  const contactsToCreate: typeof parsed.contacts = [];
-
-  for (const contact of parsed.contacts) {
-    const duplicateKey = getDuplicateKey(
-      contact.handle,
-      contact.sourcePlatform,
-    );
-
-    if (duplicateKey && knownDuplicateKeys.has(duplicateKey)) {
-      skippedDuplicates += 1;
-      continue;
-    }
-
-    contactsToCreate.push({
-      displayName: contact.displayName,
-      handle: contact.handle,
-      sourcePlatform: contact.sourcePlatform,
-      language: contact.language,
-      status: contact.status,
-      tags: contact.tags,
-      summary: contact.summary,
-    });
-
-    if (duplicateKey) {
-      knownDuplicateKeys.add(duplicateKey);
-    }
-  }
-
-  const result = await createWorkspaceContactsBatch({
-    workspaceId: workspace.id,
-    contacts: contactsToCreate,
-  });
-
-  if (result.error) {
-    return {
-      ok: false,
-      message:
-        "Kein Kontakt wurde importiert. Der gesamte Import wurde atomar abgebrochen.",
-      importedCount: 0,
-      skippedDuplicates,
-      skippedInvalid: parsed.errors.length,
-    };
-  }
-
-  const importedCount = result.createdCount;
-
-  revalidatePath("/fans");
-  revalidatePath("/fans/import");
-  revalidatePath("/dashboard");
-
-  return {
-    ok: true,
-    message: `${importedCount} Kontakte importiert, ${skippedDuplicates} Duplikate übersprungen${
-      parsed.errors.length
-        ? `, ${parsed.errors.length} ungültige Zeilen übersprungen`
-        : ""
-    }.`,
-    importedCount,
-    skippedDuplicates,
-    skippedInvalid: parsed.errors.length,
-  };
 }
 
 export async function saveFacebookReplyTarget(formData: FormData) {

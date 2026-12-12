@@ -510,7 +510,7 @@ Aktiv beziehungsweise produktnah:
 - kostenloser temporärer Demo-Workspace, getrennt vom entgeltlichen Angebot;
 - geschütztes Dashboard;
 - Kontakte, Kontaktdetail und Suche;
-- CSV-Import und manuelle Kontaktpflege;
+- Manuelle Kontaktpflege;
 - gespeicherter Nachrichten- und Gesprächskontext;
 - Kontaktwissen mit Bearbeiten und Löschen;
 - Follow-ups;
@@ -537,8 +537,7 @@ Aktiv beziehungsweise produktnah:
   Staging-, Provider- oder Production-Abnahme;
 - commitgenauer manueller Staging-Kern-/CSV-Abnahmepfad: Der vorbereitete
   Workflow bindet den tatsächlich deployten `main`-Commit, den markierten
-  synthetischen Owner-/Member-Workspace, reale KI Standard, CSV-Duplikat- und
-  Fehlerzeilen, Zwei-Workspace-RLS sowie ein `always()`-Cleanup. Das
+  synthetischen Owner-/Member-Workspace, reale KI Standard, die entfernte Import-URL, Zwei-Workspace-RLS sowie ein `always()`-Cleanup. Das
   Member-Passwort wird nicht persistent konfiguriert: Es entsteht maskiert im
   geschützten Hosted Runner, darf erst nach exakter Auth-Marker- und einzelner
   Workspace-Membership-Prüfung gesetzt werden und wird im Cleanup durch ein
@@ -1494,7 +1493,7 @@ Vor Aktivierung erforderlich:
 2. Login oder kostenlose Demo starten.
 3. Dashboard zeigen.
 4. Kontakte öffnen.
-5. CSV-Import kurz zeigen oder Sandra M. öffnen.
+5. Sandra M. öffnen.
 6. Kontaktdetail und Nachrichtenkontext zeigen.
 7. letzte eingehende Nachricht als KI-Kontext verwenden.
 8. KI-Antwortvorschläge erzeugen.
@@ -1511,7 +1510,6 @@ Das vollständige Sales-Skript steht in `docs/sales/FANMIND_DEMO_SCRIPT.md`.
 Aktiv im Standardprodukt:
 
 - manuelle Kontaktpflege;
-- CSV-Import;
 - gespeicherter Nachrichtenkontext;
 - Webformular- und Inquiry-Grundlagen.
 

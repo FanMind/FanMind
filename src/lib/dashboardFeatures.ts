@@ -12,7 +12,6 @@ export type DashboardFeatureKey =
   | "ai_suggestions"
   | "memory"
   | "followups"
-  | "csv_import"
   | "one_profile"
   | "multiple_profiles"
   | "segments"
@@ -160,14 +159,6 @@ export const DASHBOARD_FEATURES: DashboardFeatureDefinition[] = [
     description: "Manuelle nächste Schritte und Erinnerungen vorbereiten; kein automatischer Versand.",
     route: "/dashboard#followups",
     ...access(demo(), active(), preview("growth"), preview("agency")),
-  },
-  {
-    key: "csv_import",
-    label: "CSV-Import",
-    description: "Der Demo-Zugang zeigt den Import als Vorschau; Starter kann CSV-Daten produktiv vorbereiten.",
-    route: "/dashboard#csv-import",
-    ctaLabel: "Import prüfen",
-    ...access(preview("starter"), active(), active(), demo()),
   },
   {
     key: "one_profile",

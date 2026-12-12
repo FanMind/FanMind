@@ -18,13 +18,18 @@ export function AdminAssetUploadForm() {
     setUploading(true);
 
     const form = event.currentTarget;
-    const response = await fetch("/api/admin/assets/upload", { method: "POST", body: new FormData(form) });
-    const payload = (await response.json().catch(() => ({}))) as { error?: string };
-
-    setUploading(false);
-    if (!response.ok) {
-      setError(payload.error ?? "Upload fehlgeschlagen.");
+    try {
+      const response = await fetch("/api/admin/assets/upload", { method: "POST", body: new FormData(form) });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => null);
+        setError(typeof payload?.error === "string" && payload.error.trim() ? payload.error : "Upload fehlgeschlagen.");
+        return;
+      }
+    } catch {
+      setError("Der Upload konnte nicht bestätigt werden. Bitte prüfe deine Verbindung.");
       return;
+    } finally {
+      setUploading(false);
     }
 
     form.reset();
@@ -44,10 +49,10 @@ export function AdminAssetUploadForm() {
         Bilddatei
         <input className={styles.input} name="file" type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" required />
       </label>
-      <button className={styles.buttonPrimary} type="submit" disabled={uploading}>{uploading ? "Upload läuft ..." : "Asset hochladen"}</button>
+      <button className={styles.buttonPrimary} type="submit" disabled={uploading}>{uploading ? "Upload läuft ..." : error ? "Erneut hochladen" : "Asset hochladen"}</button>
       <p className={styles.muted}>Erlaubt: png, jpg, jpeg, webp · maximale Dateigröße: 5 MB · Upload läuft ausschließlich über eine serverseitige Admin-API.</p>
       {message ? <p className={styles.goodText}>{message}</p> : null}
-      {error ? <p className={styles.badText}>{error}</p> : null}
+      {error ? <p role="alert" className={styles.badText}>{error}</p> : null}
     </form>
   );
 }

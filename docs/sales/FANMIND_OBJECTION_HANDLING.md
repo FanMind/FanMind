@@ -14,7 +14,7 @@ Nein. FanMind bereitet Antwortvorschläge und nächste Schritte vor. Das Team pr
 
 ## „Sind WhatsApp, Instagram und Facebook bereits vollständig verbunden?“
 
-Nein. Externe Integrationen sind nur vorbereitet, Beta oder Roadmap und werden erst nach technischer und rechtlicher Prüfung allgemein freigegeben. Der aktuelle Kern funktioniert mit manueller Kontaktpflege, CSV-Import und gespeichertem Nachrichtenkontext.
+Nein. Externe Integrationen sind nur vorbereitet, Beta oder Roadmap und werden erst nach technischer und rechtlicher Prüfung allgemein freigegeben. Der aktuelle Kern funktioniert mit manueller Kontaktpflege und gespeichertem Nachrichtenkontext.
 
 ## „Was kostet FanMind für Neukunden?“
 

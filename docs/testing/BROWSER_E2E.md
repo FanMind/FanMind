@@ -253,10 +253,9 @@ synthetischen Staging-Workspace. Danach prüft er zusammenhängend:
 - eine reale KI-Standard-Antwort über die Staging-Providerkonfiguration;
 - menschliches Kopieren ohne automatische Sendefunktion;
 - genau einen Kontaktwissen- und einen offenen Follow-up-Eintrag;
-- CSV-Import mit genau einer gültigen, einer doppelten und einer ungültigen
-  Zeile;
+- HTTP 404 für die frühere Import-URL bei Owner und Member sowie null neu importierte Kontakte;
 - Member-Lesezugriff auf CRM-Flächen, sichtbare Owner-Inhalte und fehlende
-  Create-, CSV-, KI-, Kontaktwissen-, Follow-up- und direkte JWT-
+  Create-, KI-, Kontaktwissen-, Follow-up- und direkte JWT-
   Mutationsrechte;
 - bidirektionale RLS-Isolation zum sekundären Workspace;
 - exakte Datenbankeffekte vor und vollständige Entfernung aller kurzlebigen

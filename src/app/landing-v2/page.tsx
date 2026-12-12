@@ -8,6 +8,7 @@ import { ComingSoonMark } from "@/components/ComingSoonMark";
 import { PlatformLogo } from "@/components/PlatformLogo";
 import { FanMindFunctionIcon, resolveFanMindFunctionIcon } from "@/components/FanMindFunctionIcon";
 import ProductShowcaseSection from "@/components/landing/ProductShowcaseSection";
+import LandingLanguageSwitch from "./LandingLanguageSwitch";
 import RoadmapShowcase from "./RoadmapShowcase";
 import FaqAccordion from "./FaqAccordion";
 import FeatureStatusLabel, { type FeatureStatusLabelVariant } from "@/components/FeatureStatusLabel";
@@ -59,8 +60,8 @@ const features = [
   },
   {
     icon: "♙",
-    title: "CSV-Import & Kontaktwissen",
-    text: "Bestehende Kontakte importieren, Details speichern und Follow-ups aus dem Kontext vorbereiten.",
+    title: "Kontaktwissen",
+    text: "Kontakte anlegen, Details speichern und Follow-ups aus dem Kontext vorbereiten.",
     tone: "green",
   },
   {
@@ -177,7 +178,7 @@ const sixStepCards = [
   {
     step: "1",
     title: "Kontakt erfassen",
-    copy: "Neue Kontakte aus Formularen, E-Mail, Chat oder Import sauber erfassen und zentral ablegen.",
+    copy: "Neue Kontakte aus Formularen, E-Mail oder Chat sauber erfassen und zentral ablegen.",
     cardTitle: "Neuer Kontakt",
     icon: "♙",
     tone: "blue",
@@ -324,7 +325,7 @@ const baseIntegrationChannels = [
   { platform: "email", title: "E-Mail", text: "Anfragen manuell bündeln; Synchronisation bleibt vorbereitet.", status: "Coming Soon", tone: "blue" },
   { platform: "website-chat", title: "Website-Chat", text: "Chat-Anfragen als vorbereiteter Eingangskanal.", status: "Beta / in Vorbereitung", tone: "cyan" },
   { platform: "webform", title: "Webformular", text: "Formularanfragen manuell übernehmen und zuordnen.", status: "Bereit", tone: "cyan" },
-  { platform: "manual", title: "Manuell / CSV", text: "Kontakte importieren oder manuell pflegen.", status: "Bereit", tone: "green" },
+  { platform: "manual", title: "Manuell", text: "Kontakte manuell pflegen.", status: "Bereit", tone: "green" },
   { platform: "twitch", title: "Twitch", text: "Streaming-Community als späterer Kanal.", status: "Roadmap", tone: "purple" },
   { platform: "pinterest", title: "Pinterest", text: "Content-Interaktionen für spätere Auswertung.", status: "Roadmap", tone: "pink" },
   { platform: "patreon", title: "Patreon / Memberships", text: "Mitgliedschaften als geplanter CRM-Kontext.", status: "Roadmap", tone: "orange" },
@@ -428,7 +429,7 @@ const integrationBenefits = [
   {
     icon: "✓",
     title: "Aktiv / verfügbar",
-    text: "Manuelle Kontaktpflege, CSV-Import, KI-Antwortvorschläge, Kontaktwissen, Follow-ups und Demo.",
+    text: "Manuelle Kontaktpflege, KI-Antwortvorschläge, Kontaktwissen, Follow-ups und Demo.",
     tone: "blue",
   },
   {
@@ -598,7 +599,7 @@ const faqs = [
     number: "2",
     question: "Kann FanMind E-Mail, WhatsApp und Chat verbinden?",
     answer:
-      "E-Mail, Kontakte, CSV-Import und zentrale Gesprächsnotizen stehen aktuell im Fokus. Weitere Kanäle wie WhatsApp, Social DMs und Community-Chats sind als Roadmap transparent markiert.",
+      "E-Mail, Kontakte und zentrale Gesprächsnotizen stehen aktuell im Fokus. Weitere Kanäle wie WhatsApp, Social DMs und Community-Chats sind als Roadmap transparent markiert.",
   },
   {
     number: "3",
@@ -620,18 +621,12 @@ const faqs = [
   },
   {
     number: "6",
-    question: "Kann ich bestehende Kontakte importieren?",
-    answer:
-      "Ja, Kontakt-Import per CSV ist Teil des Produktfokus. Feld-Zuordnung, Validierung und größere Import-Workflows werden schrittweise ausgebaut.",
-  },
-  {
-    number: "7",
     question: "Gibt es Zugang oder eine Demo?",
     answer:
       "Ja. Du kannst eine Demo oder Zugang anfragen, damit wir FanMind mit deinem konkreten Use Case und deinen Fan-Prozessen einordnen.",
   },
   {
-    number: "8",
+    number: "7",
     question: "Kann ich mein privates Facebook-Profil mit FanMind verbinden?",
     answer: "Die Anbindung ist für Facebook-Seiten vorgesehen, nicht für persönliche Profile oder deren private Messenger-Postfächer. Auch der Professional Mode ändert diese Grenze der verwendeten offiziellen Meta-Schnittstelle nicht. Fans können von ihrem privaten Profil an eine verbundene Seite schreiben. Allgemeiner Kundenzugriff ist noch nicht freigegeben. Andere Verbindungsfehler müssen einzeln geprüft werden.",
   },
@@ -840,11 +835,7 @@ function LandingHeader({
           ))}
         </nav>
         <div className={styles.headerActions}>
-          <div className={styles.languageSwitch} aria-label={language === "en" ? "Language selection" : "Sprachauswahl"}>
-            <a className={language === "de" ? styles.languageActive : undefined} href={switchBase} aria-current={language === "de" ? "true" : undefined}>DE</a>
-            <span>|</span>
-            <a className={language === "en" ? styles.languageActive : undefined} href={`${switchBase}?lang=en`} aria-current={language === "en" ? "true" : undefined}>EN</a>
-          </div>
+          <LandingLanguageSwitch language={language} switchBase={switchBase} />
           <a className={styles.loginButton} href={loginHref}>
             Login
           </a>
@@ -1746,7 +1737,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
           <h2 id="pricing-title">
             {t("Wähle das passende")} <span>{t("FanMind-Paket")}</span> {t("für deinen Einstieg.")}
           </h2>
-          <p>{t("FanMind ist ein KI-gestützter Antwort- und Kontaktwissen-Assistent für Teams. Dieses Produkt konzentriert sich auf Kontakte, KI-Antwortvorschläge, Kontaktwissen, Follow-ups und CSV-Import.")}</p>
+          <p>{t("FanMind ist ein KI-gestützter Antwort- und Kontaktwissen-Assistent für Teams. Dieses Produkt konzentriert sich auf Kontakte, KI-Antwortvorschläge, Kontaktwissen und Follow-ups.")}</p>
         </div>
 
         <div className={styles.pricingMarquee} aria-label="FanMind Pakete">

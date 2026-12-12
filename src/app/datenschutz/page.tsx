@@ -62,7 +62,7 @@ const sections: PrivacySection[] = [
         <p>
           Diese Datenschutzerklärung beschreibt, wie FanMind personenbezogene Daten im Zusammenhang
           mit der Website, Registrierung, Demo- und Login-Funktionen, geschützten Workspaces,
-          Kontaktverwaltung, CSV-Import, KI-Vorschlägen, Kontaktwissen, Notizen, Follow-ups, Roadmap,
+          Kontaktverwaltung, KI-Vorschlägen, Kontaktwissen, Notizen, Follow-ups, Roadmap,
           Support sowie gegebenenfalls Zahlungs- und Abrechnungsprozessen verarbeitet.
         </p>
         <p>
@@ -268,27 +268,6 @@ const sections: PrivacySection[] = [
     ),
   },
   {
-    id: "csv",
-    icon: "⇧",
-    title: "CSV-Import",
-    content: (
-      <>
-        <p>
-          Der CSV-Import verarbeitet Daten, die Nutzer einfügen oder hochladen. Unterstützte Felder
-          sind <code>name</code> / <code>display_name</code>, <code>handle</code>,
-          <code>platform</code> / <code>source_platform</code>, <code>language</code>,
-          <code>status</code>, <code>tags</code> und <code>summary</code>. Tags können per
-          Semikolon getrennt sein. Duplikate können anhand von Handle und Plattform erkannt und
-          übersprungen werden.
-        </p>
-        <p>
-          Nutzer sollen keine sensiblen Daten, keine Daten Minderjähriger und keine unnötigen
-          personenbezogenen Daten importieren, sofern keine klare Rechtsgrundlage besteht.
-        </p>
-      </>
-    ),
-  },
-  {
     id: "nachrichten",
     icon: "✉",
     title: "Nachrichten, Kontexte und manuelle Eingaben",
@@ -398,7 +377,7 @@ const sections: PrivacySection[] = [
       <>
         <p>
           FanMind kann Kanäle und Integrationen anzeigen, vorbereiten oder — soweit produktiv
-          freigegeben und vom Nutzer verbunden — verarbeiten. Manuelle Eingaben und CSV-Import sind
+          freigegeben und vom Nutzer verbunden — verarbeiten. Manuelle Eingaben sind
           live nutzbar. Instagram, TikTok, WhatsApp, Facebook, X/Twitter, Discord, Telegram und
           weitere Kanäle werden nicht pauschal als produktiv aktive Synchronisierung dargestellt.
         </p>

@@ -27,7 +27,7 @@ const sections: TermsSection[] = [
           FanMind ist ein KI-gestützter Antwort- und Memory-Assistent für Fan-, Kunden- und
           Community-Beziehungen. FanMind stellt Werkzeuge zur Kontaktverwaltung,
           Kontextspeicherung, KI-gestützten Antwortvorbereitung, Memory-Verwaltung,
-          Follow-up-Organisation und zum CSV-Import bereit.
+          Follow-up-Organisation bereit.
         </p>
         <p>
           FanMind ist kein Bot und keine autonome Versandlösung. FanMind versendet keine
@@ -104,7 +104,7 @@ const sections: TermsSection[] = [
         <ul>
           <li>Login / Registrierung und Dashboard</li>
           <li>Kontaktverwaltung, Kontaktprofile und manuelle Kontaktanlage</li>
-          <li>CSV-Import sowie Nachrichten- und Kontextfelder</li>
+          <li>Nachrichten- und Kontextfelder</li>
           <li>KI-gestützte Antwortvorschläge</li>
           <li>Memory / Notizen und Follow-ups</li>
           <li>Roadmap sowie manuelle oder vorbereitete Kanäle</li>
@@ -159,7 +159,7 @@ const sections: TermsSection[] = [
       <>
         <p>
           Kunden sind dafür verantwortlich, dass sie personenbezogene Daten, Fan-Daten,
-          Kontaktinformationen, Nachrichteninhalte, Notizen, Memories, Follow-ups und CSV-Daten
+          Kontaktinformationen, Nachrichteninhalte, Notizen, Memories und Follow-ups
           rechtmäßig in FanMind eingeben, importieren oder verarbeiten.
         </p>
         <p>
@@ -170,21 +170,6 @@ const sections: TermsSection[] = [
         <p>
           Kunden dürfen keine sensiblen Daten oder Daten Minderjähriger verarbeiten, sofern dafür
           keine klare Rechtsgrundlage besteht und dies nicht erforderlich ist.
-        </p>
-      </>
-    ),
-  },
-  {
-    title: "CSV-Import und Datenqualität",
-    content: (
-      <>
-        <p>
-          FanMind stellt einen CSV-Import als pragmatischen Importweg bereit. Kunden sind für
-          Inhalt, Qualität, Rechtmäßigkeit und Aktualität importierter Daten verantwortlich.
-        </p>
-        <p>
-          FanMind kann Duplikate nur begrenzt erkennen. Fehlerhafte, unvollständige oder
-          ungeeignete CSV-Daten können zu unvollständigen oder fehlerhaften Ergebnissen führen.
         </p>
       </>
     ),

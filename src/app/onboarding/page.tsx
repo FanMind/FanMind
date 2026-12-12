@@ -101,6 +101,7 @@ function getOnboardingSteps({
         "Das bestätigte Paket steuert den begleiteten Setup-Rahmen. Es gibt keine Online-Zahlung aktuell.",
       status: packageDone ? "done" : "next",
       statusLabel: packageDone ? "Erledigt" : "Nächster Schritt",
+      actions: packageDone ? [] : [{ label: "Pakete ansehen", href: "#onboarding-pakete" }],
     },
     {
       title: "Ersten Fan anlegen",
@@ -112,14 +113,6 @@ function getOnboardingSteps({
         { label: "Zur Fanliste", href: "/fans#fans-list" },
         { label: "Neuen Fan anlegen", href: "/fans#new-fan-modal" },
       ],
-    },
-    {
-      title: "CSV-Import vorbereiten",
-      description:
-        "Bereite eine echte CSV-Datei vor oder öffne den Importbereich. Ohne Datei werden keine Kontakte erzeugt.",
-      status: "recommended",
-      statusLabel: "Empfohlen",
-      actions: [{ label: "CSV-Import vorbereiten", href: "/fans/import" }],
     },
     {
       title: "Chatverlauf manuell einfügen",
@@ -179,6 +172,11 @@ function OnboardingWorkspace({
   const steps = getOnboardingSteps({ workspace, contacts });
   const completedCount = steps.filter((step) => step.status === "done").length;
 
+  const nextStep = steps.find((step) => step.status === "next");
+  const nextAction = nextStep?.actions?.find((action) => action.href === "/fans#new-fan-modal")
+    ?? nextStep?.actions?.[0];
+  const allDone = steps.length > 0 && completedCount === steps.length;
+
   return (
     <WorkspaceShell
       workspaceName={workspace.name}
@@ -207,11 +205,13 @@ function OnboardingWorkspace({
       >
         <div>
           <p className={styles.eyebrow}>Begleitetes Setup</p>
-          <h2 id="onboarding-title">Dein nächster sinnvoller Schritt</h2>
+          <h2 id="onboarding-title">
+            {allDone ? "Onboarding abgeschlossen" : "Dein Onboarding"}
+          </h2>
           <p>
-            Diese zentrale Setup-Seite zeigt, was bereits eingerichtet ist, was
-            noch fehlt und welche Aktion als nächstes im begleiteten Pilot- oder
-            Starter-Start sinnvoll ist.
+            {allDone
+              ? "Alle Schritte sind erledigt."
+              : "Die Checkliste zeigt den Fortschritt deines Workspaces."}
           </p>
         </div>
         <div
@@ -247,20 +247,25 @@ function OnboardingWorkspace({
             {steps.map((step, index) => (
               <li
                 key={step.title}
-                className={styles[`onboarding-${step.status}`]}
+                aria-current={step === nextStep ? "step" : undefined}
+                className={styles[`onboarding-${step.status === "next" && step !== nextStep ? "recommended" : step.status}`]}
               >
                 <div className={styles.onboardingStepIndex}>{index + 1}</div>
                 <div>
                   <div className={styles.onboardingStepHeader}>
                     <h3>{step.title}</h3>
-                    <span>{step.statusLabel}</span>
+                    <span>{step.status === "next" && step !== nextStep ? "Offen" : step.statusLabel}</span>
                   </div>
                   <p>{step.description}</p>
-                  {step.actions?.length ? (
+                  {!allDone && step.statusLabel !== "Nach erstem Fan" && step.actions?.length ? (
                     <div className={styles.emptyActions}>
-                      {step.actions.map((action) => (
+                      {step === nextStep && nextAction?.href === "/fans#new-fan-modal" ? (
+                        <a className={styles.primaryButton} href={nextAction.href}>
+                          {nextAction.label}
+                        </a>
+                      ) : step.actions.map((action) => (
                         <Link
-                          className={styles.secondaryButton}
+                          className={action === nextAction ? styles.primaryButton : styles.secondaryButton}
                           href={action.href}
                           key={action.label}
                         >
@@ -309,15 +314,12 @@ function OnboardingWorkspace({
               <Link className={styles.secondaryButton} href="/billing/start">Paket & Zahlung ansehen</Link>
             </div>
           ) : null}
-          <div className={styles.emptyState}>
+          <div className={styles.emptyState} id="onboarding-pakete">
             <CapacityPackageSelection />
           </div>
           <div className={styles.emptyActions}>
             <Link className={styles.primaryButton} href="/fans#fans-list">
               Zur Fanliste
-            </Link>
-            <Link className={styles.secondaryButton} href="/fans/import">
-              CSV importieren
             </Link>
             <Link className={styles.secondaryButton} href="/dashboard">
               Zum Dashboard

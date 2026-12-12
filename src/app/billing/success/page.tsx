@@ -1,3 +1,5 @@
+import { resolveWorkspaceLocale } from "@/lib/workspaceLocale";
+import { wt } from "@/lib/workspaceCopy";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getBillingStatusLabel } from "@/lib/billing";
@@ -10,11 +12,17 @@ export const dynamic = "force-dynamic";
 
 type BillingSuccessSearchParams = {
   session_id?: string;
+  lang?: string | string[];
 };
 
-function getLoginHref(sessionId?: string) {
-  const returnTo = sessionId ? `/billing/success?session_id=${encodeURIComponent(sessionId)}` : "/billing/success";
-  return `/login?returnTo=${encodeURIComponent(returnTo)}`;
+function getLoginHref(locale: "de" | "en", sessionId?: string) {
+  const params = new URLSearchParams();
+  if (sessionId) params.set("session_id", sessionId);
+  if (locale === "en") params.set("lang", locale);
+  const returnTo = params.size ? `/billing/success?${params}` : "/billing/success";
+  const login = new URLSearchParams({ returnTo });
+  if (locale === "en") login.set("lang", locale);
+  return `/login?${login}`;
 }
 
 export default async function BillingSuccessPage({ searchParams }: { searchParams?: Promise<BillingSuccessSearchParams> }) {
@@ -22,18 +30,20 @@ export default async function BillingSuccessPage({ searchParams }: { searchParam
   const sessionId = params?.session_id;
   const { data } = await getSupabaseServerUser();
 
+  const locale = await resolveWorkspaceLocale({ user: data.user, lang: params?.lang });
+  const t = (value: string) => wt(locale, value);
+
   if (!data.user) {
-    if (!sessionId) redirect(getLoginHref());
+    if (!sessionId) redirect(getLoginHref(locale));
 
     return (
       <main className={styles.page}>
-        <section className={styles.fallbackCard} aria-label="Zahlung eingereicht">
-          <p className={styles.eyebrow}>Sichere Zahlungsseite</p>
-          <h1>Zahlung wurde eingereicht</h1>
-          <p>Dein Zugang wird automatisch aktualisiert.</p>
-          <p>Bei SEPA-Lastschrift kann die Bestätigung einige Geschäftstage dauern.</p>
+        <section className={styles.fallbackCard} aria-labelledby="return-title">
+          <p className={styles.eyebrow}>{t("Sichere Zahlungsseite")}</p>
+          <h1 id="return-title">{t("Zurück vom Bezahlfenster")}</h1>
+          <p>{t("Melde dich an, um den Status deiner Freischaltung zu prüfen.")}</p>
           <div className={styles.emptyActions}>
-            <Link className={styles.primaryButton} href={getLoginHref(sessionId)}>Einloggen und Workspace öffnen</Link>
+            <Link className={styles.primaryButton} href={getLoginHref(locale, sessionId)}>{t("Zum Login")}</Link>
           </div>
         </section>
       </main>
@@ -43,21 +53,23 @@ export default async function BillingSuccessPage({ searchParams }: { searchParam
   const workspaceResult = await getUserWorkspaceDashboard(data.user);
   if (workspaceResult.error?.message === "TEMPORARY_DEMO_DELETED") redirect("/login?demo_deleted=1");
   const workspace = workspaceResult.workspace;
-  const isActive = workspace?.billing_status === "active";
   const continuationHref = getBillingContinuationHref(workspace, data.user.email);
   if (isAdminCrmAccessWorkspace(workspace)) redirect(continuationHref);
 
+  const isActive = workspace?.billing_status === "active" && continuationHref === "/dashboard";
+  const awaitingPayment = workspace?.billing_status === "pending_payment_setup" || workspace?.billing_status === "pending_sepa_mandate";
+
   return (
     <main className={styles.page}>
-      <section className={styles.fallbackCard} aria-label={isActive ? "Freischaltung erfolgreich" : "Zahlung eingereicht"}>
-        <p className={styles.eyebrow}>Sichere Zahlungsseite</p>
-        <h1>{isActive ? "Freischaltung erfolgreich" : "Zahlung wurde eingereicht"}</h1>
-        <p>{isActive ? "Dein FanMind-Workspace ist freigeschaltet." : "Dein Zugang wird automatisch aktualisiert."}</p>
-        {!isActive ? <p>Bei SEPA-Lastschrift kann die Bestätigung einige Geschäftstage dauern.</p> : null}
-        {workspace ? <div className={styles.emptyState}><strong>Aktueller Status: {getBillingStatusLabel(workspace.billing_status)}</strong></div> : null}
+      <section className={styles.fallbackCard} aria-labelledby="return-title">
+        <p className={styles.eyebrow}>{t("Sichere Zahlungsseite")}</p>
+        <h1 id="return-title">{t(isActive ? "Freischaltung erfolgreich" : awaitingPayment ? "Freischaltung steht aus" : "Status der Freischaltung")}</h1>
+        <p>{t(isActive ? "Dein FanMind-Workspace ist freigeschaltet." : "Für deinen Workspace liegt keine Freischaltungsbestätigung vor.")}</p>
+        {workspace?.billing_status === "pending_sepa_mandate" ? <p>{t("Bei SEPA-Lastschrift kann die Bestätigung einige Geschäftstage dauern.")}</p> : null}
+        {workspace ? <div className={styles.emptyState}><strong>{t("Aktueller Status")}: {t(getBillingStatusLabel(workspace.billing_status))}</strong></div> : null}
         <div className={styles.emptyActions}>
-          <Link className={styles.primaryButton} href={continuationHref}>{isActive ? "Zum Dashboard" : "Status aktualisieren"}</Link>
-          {!isActive ? <Link className={styles.secondaryButton} href="/billing/pending">Zu Zahlung eingereicht</Link> : null}
+          <Link className={styles.primaryButton} href={continuationHref}>{t(isActive ? "Zum Dashboard" : "Weiter")}</Link>
+          {awaitingPayment ? <Link className={styles.secondaryButton} href="/billing/pending">{t("Zum Zahlungsstatus")}</Link> : null}
         </div>
       </section>
     </main>
