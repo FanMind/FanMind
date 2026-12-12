@@ -287,7 +287,7 @@ export const roadmapPhases: RoadmapPhase[] = [
     availability: "later",
     items: [
       { label: "KI-Pakete 99 / 199 / 312", state: "later", status: "Geplant, noch nicht aktiv" },
-      { label: "Fast / Balanced / Premium", state: "later", status: "Geplant, noch nicht aktiv" },
+      { label: "Qualitätsstufen – Fast / Balanced / Premium", state: "later", status: "Geplant, noch nicht aktiv" },
       { label: "Prompt-Bibliothek", state: "later", status: "Roadmap" },
       { label: "Fan-spezifische Prompts", state: "later", status: "Roadmap" },
       { label: "Automationen nur als geprüfte Erinnerungen", state: "later", status: "Kein Auto-Senden" },

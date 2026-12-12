@@ -102,6 +102,7 @@ export const fanmindCopy = {
 const englishCopy: Record<string, string> = {
   "Geplante KI-Pakete und Qualitätsstufen": "Planned AI packages and quality levels",
   "KI-Pakete 99 / 199 / 312": "AI packages 99 / 199 / 312",
+  "Qualitätsstufen – Fast / Balanced / Premium": "Quality levels – Fast / Balanced / Premium",
   "Geplant, noch nicht aktiv": "Planned, not yet active",
   "Facebook-Seiten": "Facebook Pages",
   "Für Facebook-Seiten vorgesehen. Persönliche Profile und private Messenger-Postfächer werden nicht unterstützt; allgemeine Freigabe noch offen.": "Intended for Facebook Pages. Personal profiles and private Messenger inboxes are not supported; general availability remains pending.",
