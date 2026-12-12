@@ -1,11 +1,12 @@
-const { test } = require("node:test");
-const assert = require("node:assert/strict");
-const fs = require("node:fs/promises");
-const os = require("node:os");
-const path = require("node:path");
-const ts = require("typescript");
-const { chromium, expect } = require("@playwright/test");
-const webpack = require("next/dist/compiled/webpack/webpack");
+import { createRequire } from "node:module";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import ts from "typescript";
+import { chromium, expect } from "@playwright/test";
+import webpack from "next/dist/compiled/webpack/webpack.js";
 
 test("ReferralCopyButton in Chromium", async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "referral-copy-"));
@@ -24,7 +25,7 @@ test("ReferralCopyButton in Chromium", async t => {
   `);
   await new Promise((resolve, reject) => webpack.webpack({
     mode: "production", entry: path.join(dir, "fixture.js"), optimization: { minimize: false },
-    resolve: { modules: [path.dirname(path.dirname(require.resolve("react/package.json")))],
+    resolve: { modules: [path.dirname(path.dirname(createRequire(import.meta.url).resolve("react/package.json")))],
       alias: { "../dashboard/dashboard.module.css": false } },
     output: { path: dir, filename: "bundle.js" }
   }, (error, stats) => error || stats.hasErrors() ? reject(error || Error(stats.toString())) : resolve()));

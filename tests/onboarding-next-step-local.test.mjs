@@ -1,17 +1,18 @@
-const { test } = require('node:test');
-const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
-const { join } = require('node:path');
-const { runInNewContext } = require('node:vm');
-const ts = require('typescript');
-const { renderToStaticMarkup } = require('react-dom/server');
+import * as jsxRuntime from 'react/jsx-runtime';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
+import ts from 'typescript';
+import { renderToStaticMarkup } from 'react-dom/server';
 
-const filename = join(__dirname, '../src/app/onboarding/page.tsx');
+const filename = join(import.meta.dirname, '../src/app/onboarding/page.tsx');
 const source = readFileSync(filename, 'utf8');
 async function render({ plan = 'starter', contacts = [], completedFixture = false } = {}) {
   const workspace = { id: 'fixture', name: 'Fixture', plan_id: plan };
   const modules = {
-    'react/jsx-runtime': require('react/jsx-runtime'),
+    'react/jsx-runtime': jsxRuntime,
     'next/link': { default: 'a' },
     'next/navigation': {},
     '@/components/WorkspaceShell': { WorkspaceShell: ({ children }) => children },
