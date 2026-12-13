@@ -120,7 +120,7 @@ Owner merge approval after real acceptance. No Production deployment.
 Observed baseline: Main and Staging `4488fc0ff548e2ec2fc230a0403d1826849fd233`;
 Production `/api/version` reports `a798d7938bb4e7e168f615f0c32d1a603dd47d4a`.
 The real Staging login currently returns `no_page` even with only FanMind
-selected in the Meta dialog. FanMind is `1208778912321696`; WellFit-now
+selected in the Meta dialog. FanMind is `1208778912321696`; the retired external Page
 `440506919151695` must never be connected by this operator run. These are
 operator acceptance targets, never hardcoded authorization in product code.
 

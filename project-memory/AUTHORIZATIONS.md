@@ -152,7 +152,7 @@ If an action is covered here and technically possible through connected tools, p
 
 ## Current caution
 
-FanMind has stricter governance gates than the WellFit repositories. A green Project Memory Guard alone is not enough to merge when other FanMind gates are red.
+FanMind applies its own governance gates. A green Project Memory Guard alone is not enough to merge when other FanMind gates are red.
 
 ## FM-AUTH-RST-STORAGE-LOCAL-ONLY-20260907
 
