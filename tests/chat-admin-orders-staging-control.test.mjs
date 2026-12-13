@@ -7,9 +7,11 @@ import {
   execute,
   parseRowCount,
   POSTFLIGHT_SQL,
+  REPAIR_SQL,
   SQL_PATH,
   SQL_SHA256,
   validateApplyStartState,
+  validateRepairStartState,
   validateSqlSource,
 } from "../scripts/operations/chat-admin-orders-staging-runner.mjs";
 
@@ -91,6 +93,25 @@ test("orders APPLY permits only a clean schema and preserves fail-closed states"
     "utf8",
   );
   assert.match(runner, /after\s*!==\s*"VERIFIED"/u);
+});
+
+test("orders repair only adds the missing snapshot column from empty PARTIAL", () => {
+  assert.match(REPAIR_SQL, /add column if not exists offer_name/u);
+  assert.doesNotThrow(() => validateRepairStartState("PARTIAL", "0"));
+  assert.throws(
+    () => validateRepairStartState("ABSENT", "0"),
+    /CHAT_ADMIN_ORDERS_STAGING_ERROR=repair_requires_partial_schema/u,
+  );
+  assert.throws(
+    () => validateRepairStartState("PARTIAL", "3"),
+    /CHAT_ADMIN_ORDERS_STAGING_ERROR=repair_requires_empty_orders/u,
+  );
+  const workflow = readFileSync(
+    ".github/workflows/chat-admin-orders-staging-migration.yml",
+    "utf8",
+  );
+  assert.match(workflow, /REPAIR:repair-chat-admin-orders/u);
+  assert.match(workflow, /db:chat-admin-orders:repair/u);
 });
 
 test("orders runner rejects a changed SQL contract", () => {

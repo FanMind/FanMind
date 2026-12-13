@@ -187,6 +187,7 @@
     "db:chat-admin-orders:check": "node scripts/operations/chat-admin-orders-migration-check.mjs",
     "db:chat-admin-orders:verify": "node scripts/operations/chat-admin-orders-staging-runner.mjs --verify",
     "db:chat-admin-orders:apply": "node scripts/operations/chat-admin-orders-staging-runner.mjs --apply",
+    "db:chat-admin-orders:repair": "node scripts/operations/chat-admin-orders-staging-runner.mjs --repair",
     "test:ai-capacity": "node --test --test-concurrency=1 tests/ai-capacity-policy.test.mjs tests/ai-capacity-reserve-settle.test.mjs tests/ai-capacity-lifecycle-pg17.test.mjs tests/ai-capacity-staging-preflight.test.mjs tests/ai-capacity-staging-integration.test.mjs"
   },
   "dependencies": {
