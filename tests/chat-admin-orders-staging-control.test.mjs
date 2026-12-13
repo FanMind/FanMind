@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+import {
+  execute,
+  parseRowCount,
+  POSTFLIGHT_SQL,
+  SQL_PATH,
+  SQL_SHA256,
+  validateApplyStartState,
+  validateSqlSource,
+} from "../scripts/operations/chat-admin-orders-staging-runner.mjs";
+
+test("orders runner pins the only controlled SQL and exact schema contract", () => {
+  assert.equal(SQL_PATH, "supabase/controlled/20261213000000_chat_admin_orders.sql");
+  const source = readFileSync(SQL_PATH, "utf8");
+  assert.equal(createHash("sha256").update(source).digest("hex"), SQL_SHA256);
+  assert.match(POSTFLIGHT_SQL, /set transaction read only/u);
+  assert.match(POSTFLIGHT_SQL, /CHAT_ADMIN_ORDERS_SCHEMA_STATE=ABSENT/u);
+  assert.match(POSTFLIGHT_SQL, /CHAT_ADMIN_ORDERS_SCHEMA_STATE=PARTIAL/u);
+  assert.match(POSTFLIGHT_SQL, /CHAT_ADMIN_ORDERS_SCHEMA_STATE=VERIFIED/u);
+  assert.match(POSTFLIGHT_SQL, /chat_admin_settlement_split/u);
+  assert.match(POSTFLIGHT_SQL, /delete_acl_count/u);
+  assert.match(POSTFLIGHT_SQL, /cascade_count/u);
+  assert.match(POSTFLIGHT_SQL, /relrowsecurity/u);
+  assert.doesNotMatch(POSTFLIGHT_SQL, /\bcommit\s*;/iu);
+});
+
+test("orders runner fails closed before database access outside the staging boundary", () => {
+  assert.throws(
+    () => execute("verify", {}),
+    /CHAT_ADMIN_ORDERS_STAGING_ERROR=environment_invalid/u,
+  );
+  assert.throws(
+    () => execute("apply", {}),
+    /CHAT_ADMIN_ORDERS_STAGING_ERROR=environment_invalid/u,
+  );
+});
+
+test("orders workflow is manual, exact-main, staging-only and production-write-free", () => {
+  const workflow = readFileSync(
+    ".github/workflows/chat-admin-orders-staging-migration.yml",
+    "utf8",
+  );
+  assert.match(workflow, /workflow_dispatch:/u);
+  assert.match(workflow, /environment: staging/u);
+  assert.match(workflow, /\[\[ "\$GITHUB_REF" == refs\/heads\/main \]\]/u);
+  assert.match(workflow, /\[\[ "\$REQUESTED_COMMIT" == "\$GITHUB_SHA" \]\]/u);
+  assert.match(workflow, /VERIFY:verify-chat-admin-orders/u);
+  assert.match(workflow, /APPLY:apply-chat-admin-orders/u);
+  assert.match(workflow, /FANMIND_PRODUCTION_DB_HOST/u);
+  assert.match(workflow, /PGSSLMODE: verify-full/u);
+  assert.match(workflow, /db:chat-admin-orders:verify/u);
+  assert.match(workflow, /db:chat-admin-orders:apply/u);
+  assert.doesNotMatch(workflow, /environment: production/u);
+  assert.doesNotMatch(workflow, /supabase db push/u);
+});
+
+test("orders row count parser accepts the controlled psql shape only", () => {
+  assert.equal(parseRowCount("7\n"), "7");
+  assert.equal(parseRowCount("  0  \n"), "0");
+  assert.throws(
+    () => parseRowCount(" count\n-------\n     7\n(1 row)\n"),
+    /CHAT_ADMIN_ORDERS_STAGING_ERROR=row_count_invalid/u,
+  );
+  assert.throws(
+    () => parseRowCount("7\n8\n"),
+    /CHAT_ADMIN_ORDERS_STAGING_ERROR=row_count_invalid/u,
+  );
+  const runner = readFileSync(
+    "scripts/operations/chat-admin-orders-staging-runner.mjs",
+    "utf8",
+  );
+  assert.match(runner, /\["--tuples-only", "--no-align"\]/u);
+});
+
+test("orders APPLY permits only a clean schema and preserves fail-closed states", () => {
+  assert.doesNotThrow(() => validateApplyStartState("ABSENT"));
+  assert.throws(
+    () => validateApplyStartState("VERIFIED"),
+    /CHAT_ADMIN_ORDERS_STAGING_ERROR=apply_requires_absent_schema/u,
+  );
+  assert.throws(
+    () => validateApplyStartState("PARTIAL"),
+    /CHAT_ADMIN_ORDERS_STAGING_ERROR=schema_partial/u,
+  );
+  const runner = readFileSync(
+    "scripts/operations/chat-admin-orders-staging-runner.mjs",
+    "utf8",
+  );
+  assert.match(runner, /after\s*!==\s*"VERIFIED"/u);
+});
+
+test("orders runner rejects a changed SQL contract", () => {
+  const source = readFileSync(SQL_PATH, "utf8");
+  assert.doesNotThrow(() => validateSqlSource(source, "apply"));
+  assert.throws(
+    () => validateSqlSource(`${source}\n`, "apply"),
+    /CHAT_ADMIN_ORDERS_STAGING_ERROR=checksum_mismatch/u,
+  );
+});

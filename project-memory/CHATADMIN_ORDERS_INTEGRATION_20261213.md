@@ -19,7 +19,17 @@ Status: IMPLEMENTED_NOT_VERIFIED (bis CI grün)
 - Tests lokal: 74/74 grün (vor den CI-Fixes, Orders/Settlement/Media-Delivery u. a.).
 - Kein Deploy, keine Zahlung, keine SQL-Anwendung.
 
-## Offen
+## Update 13.12.2026 – PR 1603 gemergt
 
-- CI auf PR 1603 muss grün laufen; erst dann Status auf VERIFIED heben.
-- Kontrollierte SQL-Freigabe/Anwendung steht separat aus (Owner-Entscheidung).
+- PR 1603 ist mit Merge-Commit `74188805` auf `main` gemergt, alle
+  CI-Checks waren grün (`CLEAN`/`MERGEABLE`). Status VERIFIED für
+  die Verdrahtung, nicht für die SQL-Anwendung.
+- Neu daneben vorbereitet (eigener PR): kontrollierte Staging-Kontrolle
+  für die Order-SQL nach dem bestehenden ChatAdmin-Muster:
+  `scripts/operations/chat-admin-orders-migration-check.mjs`,
+  `scripts/operations/chat-admin-orders-staging-runner.mjs`,
+  `.github/workflows/chat-admin-orders-staging-migration.yml`
+  (nur manueller Dispatch, exakt `main`-Commit, `VERIFY` lesend,
+  `APPLY` nur mit exakter Bestätigung und Staging-Umgebung).
+- Kein Verify-/Apply-Lauf wurde bisher gestartet. Der erste Lauf
+  muss `VERIFY` mit `verify-chat-admin-orders` sein.

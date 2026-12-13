@@ -1,0 +1,186 @@
+#!/usr/bin/env node
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { evaluateChatAdminStagingControlEnvironment } from "../../src/lib/chatAdminStagingControlPolicy.mjs";
+
+export const SQL_PATH = "supabase/controlled/20261213000000_chat_admin_orders.sql";
+export const SQL_SHA256 = "7bd00e0b73534a8371f3673999ee49a0b0180dac407fb65b5fa1114cd967f364";
+
+export const POSTFLIGHT_SQL = String.raw`\set ON_ERROR_STOP on
+begin;
+set transaction read only;
+do $verify$
+declare
+  marker_count integer;
+  orders_valid integer;
+  settlements_valid integer;
+  deliveries_valid integer;
+  split_valid integer;
+  policy_valid integer;
+  delete_acl_count integer;
+  cascade_count integer;
+begin
+  if to_regclass('public.chat_characters') is null or to_regclass('public.workspaces') is null then
+    raise exception 'CHAT_ADMIN_ORDERS_SCHEMA_STATE=PARTIAL';
+  end if;
+
+  select count(*) into marker_count
+  from pg_class c
+  join pg_namespace n on n.oid=c.relnamespace
+  where n.nspname='public'
+    and c.relname in ('chat_admin_orders','chat_admin_settlements','chat_admin_deliveries');
+
+  if marker_count=0 then
+    raise notice 'CHAT_ADMIN_ORDERS_SCHEMA_STATE=ABSENT';
+    return;
+  end if;
+  if marker_count<>3 then
+    raise exception 'CHAT_ADMIN_ORDERS_SCHEMA_STATE=PARTIAL';
+  end if;
+
+  select count(*) into orders_valid
+  from information_schema.columns
+  where table_schema='public' and table_name='chat_admin_orders'
+    and column_name in ('id','workspace_id','character_id','fan_reference','offer_id','status','price_minor','currency','offer_name','paid_at','created_at','updated_at');
+
+  select count(*) into settlements_valid
+  from information_schema.columns
+  where table_schema='public' and table_name='chat_admin_settlements'
+    and column_name in ('id','workspace_id','currency','gross_minor','model_minor','agency_minor','order_count','created_at');
+
+  select count(*) into deliveries_valid
+  from information_schema.columns
+  where table_schema='public' and table_name='chat_admin_deliveries'
+    and column_name in ('id','workspace_id','character_id','order_id','grantee_reference','expires_at','revoked_at','created_at');
+
+  select count(*) into split_valid
+  from pg_constraint
+  where conname='chat_admin_settlement_split'
+    and convalidated
+    and lower(pg_get_constraintdef(oid,true)) like '%model_minor = ((gross_minor * 30) / 100)%';
+
+  select count(*) into policy_valid
+  from pg_class c
+  join pg_namespace n on n.oid=c.relnamespace
+  where n.nspname='public'
+    and c.relname in ('chat_admin_orders','chat_admin_settlements','chat_admin_deliveries')
+    and c.relrowsecurity;
+
+  select count(*) into delete_acl_count
+  from pg_class c
+  join pg_namespace n on n.oid=c.relnamespace
+  cross join lateral aclexplode(c.relacl) acl
+  where n.nspname='public'
+    and c.relname in ('chat_admin_orders','chat_admin_settlements','chat_admin_deliveries')
+    and acl.privilege_type='DELETE';
+
+  select count(*) into cascade_count
+  from pg_constraint
+  where conrelid in ('public.chat_admin_orders'::regclass,'public.chat_admin_settlements'::regclass,'public.chat_admin_deliveries'::regclass)
+    and confdeltype='c';
+
+  if orders_valid<>12 or settlements_valid<>8 or deliveries_valid<>8
+    or split_valid<>1 or policy_valid<>3 or delete_acl_count<>0 or cascade_count<>0
+  then
+    raise exception 'CHAT_ADMIN_ORDERS_SCHEMA_STATE=PARTIAL';
+  end if;
+
+  raise notice 'CHAT_ADMIN_ORDERS_SCHEMA_STATE=VERIFIED';
+end $verify$;
+rollback;`;
+
+function fail(code) {
+  throw new Error(`CHAT_ADMIN_ORDERS_STAGING_ERROR=${code}`);
+}
+
+function run(sql, env, extraArguments = []) {
+  return spawnSync(
+    "psql",
+    [
+      "--no-password",
+      "--no-psqlrc",
+      "--quiet",
+      "--set=ON_ERROR_STOP=1",
+      ...extraArguments,
+    ],
+    { env, input: sql, encoding: "utf8" },
+  );
+}
+
+function state(result) {
+  const output = `${result.stderr ?? ""}${result.stdout ?? ""}`;
+  if (result.status !== 0) fail(output.includes("PARTIAL") ? "schema_partial" : "verify_failed");
+  if (output.includes("VERIFIED")) return "VERIFIED";
+  if (output.includes("ABSENT")) return "ABSENT";
+  fail("schema_state_unknown");
+}
+
+export function parseRowCount(output) {
+  const count = String(output ?? "").trim();
+  if (!/^\d+$/u.test(count)) fail("row_count_invalid");
+  return count;
+}
+
+export function validateSqlSource(source, mode) {
+  if (createHash("sha256").update(source).digest("hex") !== SQL_SHA256) fail("checksum_mismatch");
+  if (mode === "apply" && !/^begin;[\s\S]*commit;\s*$/u.test(source.trim().replace(/^--.*$/gmu, "").trim())) fail("transaction_contract");
+}
+
+export function validateApplyStartState(before) {
+  if (before !== "ABSENT") fail(before === "VERIFIED" ? "apply_requires_absent_schema" : "schema_partial");
+}
+
+function rowCount(env) {
+  const result = run(
+    "\\set ON_ERROR_STOP on\nbegin;\nset transaction read only;\nselect count(*) from public.chat_admin_orders;\nrollback;",
+    env,
+    ["--tuples-only", "--no-align"],
+  );
+  if (result.status !== 0) fail("row_count_failed");
+  return parseRowCount(result.stdout);
+}
+
+export function execute(mode, env = process.env) {
+  const policyMode = mode === "apply" ? "migration" : "schema";
+  if (!evaluateChatAdminStagingControlEnvironment(env, { mode: policyMode }).ok) fail("environment_invalid");
+  const source = readFileSync(SQL_PATH, "utf8");
+  validateSqlSource(source, mode);
+
+  const directory = mkdtempSync(join(tmpdir(), "fanmind-chat-admin-orders-"));
+  try {
+    const passfile = join(directory, "pgpass");
+    writeFileSync(passfile, readFileSync(env.PGPASSFILE), { mode: 0o600 });
+    chmodSync(passfile, 0o600);
+    const safeEnv = { ...env, PGPASSFILE: passfile };
+    const before = state(run(POSTFLIGHT_SQL, safeEnv));
+    if (mode === "verify") {
+      console.log(`CHAT_ADMIN_ORDERS_SCHEMA_STATE=${before}`);
+      console.log(`CHAT_ADMIN_ORDERS_ROW_COUNT=${before === "ABSENT" ? "0" : rowCount(safeEnv)}`);
+      return;
+    }
+    validateApplyStartState(before);
+    if (run(source, safeEnv).status !== 0) fail("apply_failed");
+    const after = state(run(POSTFLIGHT_SQL, safeEnv));
+    if (after !== "VERIFIED") fail("postflight_failed");
+    console.log("CHAT_ADMIN_ORDERS_SCHEMA_STATE=VERIFIED");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+}
+
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+  try {
+    const arg = process.argv[2];
+    if (!["--verify", "--apply"].includes(arg)) fail("argument_invalid");
+    execute(arg.slice(2));
+  } catch (error) {
+    console.error(error.message?.startsWith("CHAT_ADMIN_ORDERS_STAGING_ERROR=")
+      ? error.message
+      : "CHAT_ADMIN_ORDERS_STAGING_ERROR=unexpected_failure");
+    process.exitCode = 1;
+  }
+}
