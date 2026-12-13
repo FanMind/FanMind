@@ -60,5 +60,12 @@ Status: IMPLEMENTED_NOT_VERIFIED (bis CI grün)
   zählte den Tabellen-Eigentümer mit. Folge-PR schließt den
   Eigentümer aus (wie im Offers-Postflight), echte DELETE-Grants
   an Rollen bleiben erkannt. Danach REPAIR erneut, dann VERIFY.
+- Staging ist jetzt VERIFIED: VERIFY-Lauf 49166273598 meldet
+  `CHAT_ADMIN_ORDERS_SCHEMA_STATE=VERIFIED`, 0 Zeilen. Damit ist
+  die Order-SQL auf Staging installiert (nicht Production).
+- Daneben neu: Statistik-Policy (Aufgabe 17, Umsatz je Model/Kanal,
+  nur bezahlt, 70/30 Bernd-Regel) und Einwilligungs-/Alters-Gates
+  (Aufgaben 2/13, fail-closed, nur Flag-Auswertung, keine Prüfung
+  selbst) als reine Policies mit Tests.
 - Die Geri-/Bernd-Abnahme ist im Bernd-Projekt als
   `CHATADMIN-ABNAHME-VORBEREITUNG.md` (8 Schritte) vorbereitet.
