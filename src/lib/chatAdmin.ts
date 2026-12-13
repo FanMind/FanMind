@@ -3,6 +3,11 @@ import { cookies } from "next/headers";
 import { getSupabaseHeaders, getSupabaseRestUrl, SUPABASE_ACCESS_TOKEN_COOKIE } from "@/lib/supabase/config";
 import { requireActiveAuthorizedWorkspace, WorkspaceAuthorizationError } from "@/lib/workspaceAuthorization";
 import type { CreatorPlaybook } from "@/lib/creatorIntelligencePolicy.mjs";
+import { assertChatAdminFanCanGenerateSuggestions, evaluateChatAdminFanBlock } from "@/lib/chatAdminBlockPolicy.mjs";
+import { createChatAdminOrder, markOrderPaid, assertOrderBinding } from "@/lib/chatAdminOrdersPolicy.mjs";
+import { settleChatAdminOrders } from "@/lib/chatAdminSettlementPolicy.mjs";
+import { evaluateMediaDelivery } from "@/lib/chatAdminDeliveryPolicy.mjs";
+import { buildChatAdminDueReminders } from "@/lib/chatAdminReminderPolicy.mjs";
 
 export type ChatCharacter = { id:string; workspace_id:string; display_name:string; profile_image_path:string|null; public_age:number; bio:string; location:string|null; languages:string[]; personality:string; writing_style:string; emoji_style:string; sentence_style:string; typical_phrases:string[]; forbidden_phrases:string[]; flirt_style:string; sales_rules:string; sales_playbook?:CreatorPlaybook; example_messages:string[]; status:"active"|"inactive"; revision:number; created_at:string; updated_at:string };
 export type ChatCharacterFan = { current_facts_version?:0|1; current_facts?:CurrentInterest[]; id:string; workspace_id:string; character_id:string; display_name:string; handle:string|null; platform:string; language:string|null; status:"active"|"inactive"; customer_tier:"red"|"blue"|"yellow"|"green"; summary:string; notes:string; revision:number; created_at:string; updated_at:string };
@@ -102,7 +107,55 @@ export async function getLatestChatAdminConfirmedReply(workspaceId:string,charac
  return rows[0]??null;
 }
 
+// Block gate (Aufgabe 14): server-side fan state, never client trust.
+export function assertChatAdminFanGeneratable(fan:{status:string}) {
+  if (fan.status !== "active") throw new WorkspaceAuthorizationError("Fan ist deaktiviert oder blockiert.", "resource_forbidden");
+  assertChatAdminFanCanGenerateSuggestions({ status: "active" });
+  return evaluateChatAdminFanBlock({ status: "active" });
+}
+
 // Default off: installing this source never installs SQL or activates a reader.
+export type ChatAdminOrder = { id:string; workspace_id:string; character_id:string; fan_id:string; offer_id:string; status:"offen"|"bezahlt"; price_minor:number; currency:string; offer_name:string; created_at:string|null; paid_at:string|null };
+type ChatAdminOrderRow = Omit<ChatAdminOrder,"fan_id"> & { fan_reference:string };
+const orderFromRow = (row:ChatAdminOrderRow):ChatAdminOrder => ({ id:row.id, workspace_id:row.workspace_id, character_id:row.character_id, fan_id:row.fan_reference, offer_id:row.offer_id, status:row.status, price_minor:row.price_minor, currency:row.currency, offer_name:row.offer_name, created_at:row.created_at, paid_at:row.paid_at });
+export async function hasChatAdminOrdersSchema(workspaceId:string):Promise<boolean> {
+  try { await rest(`chat_admin_orders?workspace_id=eq.${encodeURIComponent(workspaceId)}&select=id&limit=0`); return true; }
+  catch { return false; }
+}
+export async function listChatAdminOrders(workspaceId:string,characterId:string,fanId:string):Promise<ChatAdminOrder[]> {
+  const rows = await rest<ChatAdminOrderRow[]>(`chat_admin_orders?workspace_id=eq.${encodeURIComponent(workspaceId)}&character_id=eq.${encodeURIComponent(characterId)}&fan_reference=eq.${encodeURIComponent(fanId)}&select=*&order=created_at.desc&limit=100`);
+  return rows.map(orderFromRow);
+}
+export async function createChatAdminOrderFromOffer(workspaceId:string,characterId:string,fanId:string,offerId:string) {
+  const character = await getChatCharacter(workspaceId,characterId);
+  const fan = await getChatFan(workspaceId,characterId,fanId);
+  assertChatAdminFanGeneratable(fan);
+  const offer = (character.sales_playbook?.offers ?? []).find((item) => item.id === offerId && item.active !== false);
+  if (!offer || !Number.isSafeInteger(offer.recommendedPriceMinor)) throw new WorkspaceAuthorizationError("Angebot nicht verfügbar.", "resource_forbidden");
+  const order = createChatAdminOrder({ id: crypto.randomUUID(), workspace_id: workspaceId, character_id: characterId, fan_id: fan.id, offer: { id: offer.id, name: offer.name, recommendedPriceMinor: offer.recommendedPriceMinor, currency: offer.currency ?? "EUR" }, created_at: new Date().toISOString() });
+  assertOrderBinding(order, { workspace_id: workspaceId, character_id: characterId, fan_id: fan.id });
+  const rows = await rest<ChatAdminOrderRow[]>("chat_admin_orders", { method:"POST", headers:{"Content-Type":"application/json",Prefer:"return=representation"}, body: JSON.stringify({ id: order.id, workspace_id: order.workspace_id, character_id: order.character_id, fan_reference: order.fan_id, offer_id: order.offer_id, status: order.status, price_minor: order.price_minor, currency: order.currency, offer_name: order.offer_name, created_at: order.created_at }) });
+  if (rows.length !== 1) throw new Error("chat_admin_order_create_failed");
+  return orderFromRow(rows[0]);
+}
+export async function markChatAdminOrderPaid(workspaceId:string,characterId:string,fanId:string,orderId:string):Promise<ChatAdminOrder> {
+  const orders = await listChatAdminOrders(workspaceId,characterId,fanId);
+  const current = orders.find((item) => item.id === orderId);
+  if (!current) throw new WorkspaceAuthorizationError("Bestellung nicht freigegeben.", "resource_forbidden");
+  assertOrderBinding(current, { workspace_id: workspaceId, character_id: characterId, fan_id: fanId });
+  const paid = markOrderPaid(current, new Date().toISOString());
+  const rows = await rest<ChatAdminOrderRow[]>(`chat_admin_orders?workspace_id=eq.${encodeURIComponent(workspaceId)}&character_id=eq.${encodeURIComponent(characterId)}&fan_reference=eq.${encodeURIComponent(fanId)}&id=eq.${encodeURIComponent(orderId)}&status=eq.offen`, { method:"PATCH", headers:{"Content-Type":"application/json",Prefer:"return=representation"}, body: JSON.stringify({ status: paid.status, paid_at: paid.paid_at, updated_at: new Date().toISOString() }) });
+  if (rows.length !== 1) throw new Error("chat_admin_order_pay_failed");
+  return orderFromRow(rows[0]);
+}
+export function evaluateChatAdminOrderDelivery(order:ChatAdminOrder, access:{workspace_id:string;character_id:string;fan_id:string}, expiresAt:string|null, revoked:boolean) {
+  return evaluateMediaDelivery({ order, access, expires_at: expiresAt, revoked });
+}
+export function summarizeChatAdminOrders(orders:ChatAdminOrder[]) {
+  const settlement = settleChatAdminOrders(orders);
+  const reminders = buildChatAdminDueReminders(orders.map((order) => ({ id: order.id, kind: "payment" as const, status: order.status, dueAt: order.created_at ? new Date(new Date(order.created_at).getTime() + 86_400_000).toISOString() : null, createdAt: order.created_at })), new Date());
+  return { settlement, reminders };
+}
 export function isChatAdminCurrentFactsEnabled(){return process.env.FANMIND_CHAT_ADMIN_CURRENT_FACTS_ENABLED==="true";}
 export async function applyChatAdminCurrentInterests(workspaceId:string,characterId:string,fanId:string,conversationId:string,characterRevision:number,fanRevision:number,generationId:string){
  if(!isChatAdminCurrentFactsEnabled())throw new Error("current_facts_disabled");
