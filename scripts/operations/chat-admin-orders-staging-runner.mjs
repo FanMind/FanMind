@@ -119,6 +119,12 @@ function state(result) {
   fail("schema_state_unknown");
 }
 
+export function stateOrPartial(result) {
+  const output = `${result.stderr ?? ""}${result.stdout ?? ""}`;
+  if (output.includes("PARTIAL")) return "PARTIAL";
+  return state(result);
+}
+
 export function parseRowCount(output) {
   const count = String(output ?? "").trim();
   if (!/^\d+$/u.test(count)) fail("row_count_invalid");
@@ -162,7 +168,7 @@ export function execute(mode, env = process.env) {
     writeFileSync(passfile, readFileSync(env.PGPASSFILE), { mode: 0o600 });
     chmodSync(passfile, 0o600);
     const safeEnv = { ...env, PGPASSFILE: passfile };
-    const before = state(run(POSTFLIGHT_SQL, safeEnv));
+    const before = mode === "repair" ? stateOrPartial(run(POSTFLIGHT_SQL, safeEnv)) : state(run(POSTFLIGHT_SQL, safeEnv));
     if (mode === "verify") {
       console.log(`CHAT_ADMIN_ORDERS_SCHEMA_STATE=${before}`);
       console.log(`CHAT_ADMIN_ORDERS_ROW_COUNT=${before === "ABSENT" ? "0" : rowCount(safeEnv)}`);
