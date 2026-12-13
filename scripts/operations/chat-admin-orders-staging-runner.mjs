@@ -83,11 +83,13 @@ begin
   where conrelid in ('public.chat_admin_orders'::regclass,'public.chat_admin_settlements'::regclass,'public.chat_admin_deliveries'::regclass)
     and confdeltype='c';
 
-  if orders_valid<>12 or settlements_valid<>8 or deliveries_valid<>8
-    or split_valid<>1 or policy_valid<>3 or delete_acl_count<>0 or cascade_count<>0
-  then
-    raise exception 'CHAT_ADMIN_ORDERS_SCHEMA_STATE=PARTIAL';
-  end if;
+  if orders_valid<>12 then raise exception 'CHAT_ADMIN_ORDERS_SCHEMA_STATE=PARTIAL:orders_columns'; end if;
+  if settlements_valid<>8 then raise exception 'CHAT_ADMIN_ORDERS_SCHEMA_STATE=PARTIAL:settlements_columns'; end if;
+  if deliveries_valid<>8 then raise exception 'CHAT_ADMIN_ORDERS_SCHEMA_STATE=PARTIAL:deliveries_columns'; end if;
+  if split_valid<>1 then raise exception 'CHAT_ADMIN_ORDERS_SCHEMA_STATE=PARTIAL:settlement_split'; end if;
+  if policy_valid<>3 then raise exception 'CHAT_ADMIN_ORDERS_SCHEMA_STATE=PARTIAL:rls'; end if;
+  if delete_acl_count<>0 then raise exception 'CHAT_ADMIN_ORDERS_SCHEMA_STATE=PARTIAL:delete_acl'; end if;
+  if cascade_count<>0 then raise exception 'CHAT_ADMIN_ORDERS_SCHEMA_STATE=PARTIAL:cascade'; end if;
 
   raise notice 'CHAT_ADMIN_ORDERS_SCHEMA_STATE=VERIFIED';
 end $verify$;
@@ -113,7 +115,10 @@ function run(sql, env, extraArguments = []) {
 
 function state(result) {
   const output = `${result.stderr ?? ""}${result.stdout ?? ""}`;
-  if (result.status !== 0) fail(output.includes("PARTIAL") ? "schema_partial" : "verify_failed");
+  if (result.status !== 0) {
+    const partialCheck = output.match(/PARTIAL:([a-z_]+)/u)?.[1];
+    fail(partialCheck ? `schema_partial_${partialCheck}` : output.includes("PARTIAL") ? "schema_partial" : "verify_failed");
+  }
   if (output.includes("VERIFIED")) return "VERIFIED";
   if (output.includes("ABSENT")) return "ABSENT";
   fail("schema_state_unknown");

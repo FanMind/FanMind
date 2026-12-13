@@ -45,5 +45,10 @@ Status: IMPLEMENTED_NOT_VERIFIED (bis CI grün)
   Folge-PR `agent/chatadmin-orders-repair-state` bildet PARTIAL
   im Repair-Mode nur als Zustand ab (`stateOrPartial`), alle
   anderen Modi bleiben streng. Danach REPAIR erneut, dann VERIFY.
+- Zweiter REPAIR-Lauf (Run 49163904001) erreichte die Reparatur,
+  der Postflight meldete danach weiter PARTIAL ohne Stelle.
+  Folge-PR `agent/chatadmin-orders-postflight-diagnosis` benennt
+  die fehlschlagende Prüfung im Fehlercode (`schema_partial_*`),
+  damit der nächste Lauf die genaue Ursache zeigt.
 - Die Geri-/Bernd-Abnahme ist im Bernd-Projekt als
   `CHATADMIN-ABNAHME-VORBEREITUNG.md` (8 Schritte) vorbereitet.
