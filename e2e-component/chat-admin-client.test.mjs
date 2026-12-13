@@ -34,6 +34,7 @@ const catalogueClient=ts.transpileModule(readFileSync("src/lib/chatAdminMediaCat
 const salesClient=ts.transpileModule(readFileSync("src/lib/chatAdminSalesPlaybook.mjs","utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,allowJs:true}}).outputText;
 const mixerClient=ts.transpileModule(readFileSync("src/app/chatadmin/CharacterMixer.tsx","utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
 const mixerPolicyClient=ts.transpileModule(readFileSync("src/lib/chatAdminMixer.mjs","utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,allowJs:true}}).outputText;
+const templatesPolicyClient=ts.transpileModule(readFileSync("src/lib/chatAdminTemplatesPolicy.mjs","utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,allowJs:true}}).outputText;
 const bundle = `(() => {
   const modules = {${moduleSources.join(",")},
     "./chatadmin.module.css": function(module) { module.exports = {__esModule: true, default: new Proxy({}, {get: (_, key) => String(key)})}; },
@@ -51,6 +52,7 @@ const bundle = `(() => {
     "./CharacterMixer": function(module,exports,require) {${mixerClient}},
     "@/lib/chatAdminMixer.mjs": function(module,exports,require) {${mixerPolicyClient}},
     "./chatAdminMixer.mjs": function(module,exports,require) {${mixerPolicyClient}},
+    "@/lib/chatAdminTemplatesPolicy.mjs": function(module,exports,require) {${templatesPolicyClient}},
     client: function(module, exports, require) {${client}}
   };
   const cache = {};
