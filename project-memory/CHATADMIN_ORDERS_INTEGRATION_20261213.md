@@ -39,5 +39,11 @@ Status: IMPLEMENTED_NOT_VERIFIED (bis CI grün)
   korrigiert die Postflight-Spalten bei Settlements/Deliveries
   und fügt einen fail-closed REPAIR-Mode hinzu (nur ab PARTIAL,
   nur bei 0 Orders). Danach REPAIR und VERIFY auf Staging.
+- Erster REPAIR-Lauf (Run 49160835337) stoppte noch vor der
+  Reparatur mit `schema_partial`: Die Vorab-Prüfung warf den
+  PARTIAL-Zustand als Fehler weg, statt ihn zu übergeben.
+  Folge-PR `agent/chatadmin-orders-repair-state` bildet PARTIAL
+  im Repair-Mode nur als Zustand ab (`stateOrPartial`), alle
+  anderen Modi bleiben streng. Danach REPAIR erneut, dann VERIFY.
 - Die Geri-/Bernd-Abnahme ist im Bernd-Projekt als
   `CHATADMIN-ABNAHME-VORBEREITUNG.md` (8 Schritte) vorbereitet.

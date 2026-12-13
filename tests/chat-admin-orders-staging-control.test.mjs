@@ -10,6 +10,7 @@ import {
   REPAIR_SQL,
   SQL_PATH,
   SQL_SHA256,
+  stateOrPartial,
   validateApplyStartState,
   validateRepairStartState,
   validateSqlSource,
@@ -112,6 +113,16 @@ test("orders repair only adds the missing snapshot column from empty PARTIAL", (
   );
   assert.match(workflow, /REPAIR:repair-chat-admin-orders/u);
   assert.match(workflow, /db:chat-admin-orders:repair/u);
+});
+
+test("orders repair pre-state maps PARTIAL output instead of throwing it away", () => {
+  assert.equal(stateOrPartial({ status: 1, stdout: "", stderr: "CHAT_ADMIN_ORDERS_SCHEMA_STATE=PARTIAL" }), "PARTIAL");
+  assert.equal(stateOrPartial({ status: 0, stdout: "CHAT_ADMIN_ORDERS_SCHEMA_STATE=VERIFIED", stderr: "" }), "VERIFIED");
+  const runner = readFileSync(
+    "scripts/operations/chat-admin-orders-staging-runner.mjs",
+    "utf8",
+  );
+  assert.match(runner, /mode === "repair" \? stateOrPartial/u);
 });
 
 test("orders runner rejects a changed SQL contract", () => {
