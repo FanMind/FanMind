@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { evaluateChatAdminStagingControlEnvironment } from "../../src/lib/chatAdminStagingControlPolicy.mjs";
 
 export const SQL_PATH = "supabase/controlled/20261213000000_chat_admin_orders.sql";
-export const SQL_SHA256 = "7bd00e0b73534a8371f3673999ee49a0b0180dac407fb65b5fa1114cd967f364";
+export const SQL_SHA256 = "d2d8cf7466992b93b89773e1b3b94b6e3e83a7b4de703b0aeeea5b6a59090f16";
 
 export const POSTFLIGHT_SQL = String.raw`\set ON_ERROR_STOP on
 begin;
@@ -50,12 +50,12 @@ begin
   select count(*) into settlements_valid
   from information_schema.columns
   where table_schema='public' and table_name='chat_admin_settlements'
-    and column_name in ('id','workspace_id','currency','gross_minor','model_minor','agency_minor','order_count','created_at');
+    and column_name in ('id','workspace_id','currency','gross_minor','model_minor','agency_minor','settled_count','created_at');
 
   select count(*) into deliveries_valid
   from information_schema.columns
   where table_schema='public' and table_name='chat_admin_deliveries'
-    and column_name in ('id','workspace_id','character_id','order_id','grantee_reference','expires_at','revoked_at','created_at');
+    and column_name in ('id','workspace_id','character_id','order_id','media_reference','expires_at','revoked','created_at');
 
   select count(*) into split_valid
   from pg_constraint
@@ -134,6 +134,12 @@ export function validateApplyStartState(before) {
   if (before !== "ABSENT") fail(before === "VERIFIED" ? "apply_requires_absent_schema" : "schema_partial");
 }
 
+export const REPAIR_SQL = "alter table public.chat_admin_orders add column if not exists offer_name text not null default '';";
+export function validateRepairStartState(before, rows) {
+  if (before !== "PARTIAL") fail("repair_requires_partial_schema");
+  if (rows !== "0") fail("repair_requires_empty_orders");
+}
+
 function rowCount(env) {
   const result = run(
     "\\set ON_ERROR_STOP on\nbegin;\nset transaction read only;\nselect count(*) from public.chat_admin_orders;\nrollback;",
@@ -145,7 +151,7 @@ function rowCount(env) {
 }
 
 export function execute(mode, env = process.env) {
-  const policyMode = mode === "apply" ? "migration" : "schema";
+  const policyMode = mode === "verify" ? "schema" : "migration";
   if (!evaluateChatAdminStagingControlEnvironment(env, { mode: policyMode }).ok) fail("environment_invalid");
   const source = readFileSync(SQL_PATH, "utf8");
   validateSqlSource(source, mode);
@@ -162,6 +168,14 @@ export function execute(mode, env = process.env) {
       console.log(`CHAT_ADMIN_ORDERS_ROW_COUNT=${before === "ABSENT" ? "0" : rowCount(safeEnv)}`);
       return;
     }
+    if (mode === "repair") {
+      validateRepairStartState(before, rowCount(safeEnv));
+      if (run(REPAIR_SQL, safeEnv).status !== 0) fail("repair_failed");
+      const repaired = state(run(POSTFLIGHT_SQL, safeEnv));
+      if (repaired !== "VERIFIED") fail("postflight_failed");
+      console.log("CHAT_ADMIN_ORDERS_SCHEMA_STATE=VERIFIED");
+      return;
+    }
     validateApplyStartState(before);
     if (run(source, safeEnv).status !== 0) fail("apply_failed");
     const after = state(run(POSTFLIGHT_SQL, safeEnv));
@@ -175,7 +189,7 @@ export function execute(mode, env = process.env) {
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
   try {
     const arg = process.argv[2];
-    if (!["--verify", "--apply"].includes(arg)) fail("argument_invalid");
+    if (!["--verify", "--apply", "--repair"].includes(arg)) fail("argument_invalid");
     execute(arg.slice(2));
   } catch (error) {
     console.error(error.message?.startsWith("CHAT_ADMIN_ORDERS_STAGING_ERROR=")

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 
 export const SQL_PATH = "supabase/controlled/20261213000000_chat_admin_orders.sql";
-export const SQL_SHA256 = "7bd00e0b73534a8371f3673999ee49a0b0180dac407fb65b5fa1114cd967f364";
+export const SQL_SHA256 = "d2d8cf7466992b93b89773e1b3b94b6e3e83a7b4de703b0aeeea5b6a59090f16";
 
 const source = await readFile(new URL(`../../${SQL_PATH}`, import.meta.url), "utf8");
 const digest = createHash("sha256").update(source).digest("hex");

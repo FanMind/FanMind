@@ -14,6 +14,7 @@ create table if not exists public.chat_admin_orders (
   character_id uuid not null,
   fan_reference text not null check (char_length(btrim(fan_reference)) between 1 and 120),
   offer_id text not null check (char_length(btrim(offer_id)) between 1 and 80),
+  offer_name text not null default '' check (char_length(offer_name) <= 200),
   status text not null default 'offen' check (status in ('offen','bezahlt')),
   price_minor bigint not null check (price_minor > 0),
   currency text not null check (currency in ('EUR','CHF','USD','GBP')),
