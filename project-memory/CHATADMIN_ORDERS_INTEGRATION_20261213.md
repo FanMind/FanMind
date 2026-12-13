@@ -31,5 +31,13 @@ Status: IMPLEMENTED_NOT_VERIFIED (bis CI grün)
   `.github/workflows/chat-admin-orders-staging-migration.yml`
   (nur manueller Dispatch, exakt `main`-Commit, `VERIFY` lesend,
   `APPLY` nur mit exakter Bestätigung und Staging-Umgebung).
-- Kein Verify-/Apply-Lauf wurde bisher gestartet. Der erste Lauf
-  muss `VERIFY` mit `verify-chat-admin-orders` sein.
+- Staging-VERIFY (Run 49155259281) meldete `ABSENT`/0 Zeilen.
+  Erster APPLY (Run 49157009772) legte die Tabellen an, der
+  Postflight meldete danach PARTIAL: Die Verdrahtung schreibt
+  `offer_name`, die Tabelle hatte die Spalte nicht.
+- PR `agent/chatadmin-orders-repair` ergänzt die Snapshot-Spalte,
+  korrigiert die Postflight-Spalten bei Settlements/Deliveries
+  und fügt einen fail-closed REPAIR-Mode hinzu (nur ab PARTIAL,
+  nur bei 0 Orders). Danach REPAIR und VERIFY auf Staging.
+- Die Geri-/Bernd-Abnahme ist im Bernd-Projekt als
+  `CHATADMIN-ABNAHME-VORBEREITUNG.md` (8 Schritte) vorbereitet.
