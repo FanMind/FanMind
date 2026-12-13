@@ -61,7 +61,7 @@ begin
   from pg_constraint
   where conname='chat_admin_settlement_split'
     and convalidated
-    and lower(pg_get_constraintdef(oid,true)) like '%model_minor = ((gross_minor * 30) / 100)%';
+    and regexp_replace(lower(pg_get_constraintdef(oid,true)), '[[:space:]()]', '', 'g') like '%model_minor=gross_minor*30/100%';
 
   select count(*) into policy_valid
   from pg_class c
