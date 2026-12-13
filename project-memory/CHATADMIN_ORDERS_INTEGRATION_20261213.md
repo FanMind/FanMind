@@ -67,5 +67,10 @@ Status: IMPLEMENTED_NOT_VERIFIED (bis CI grün)
   nur bezahlt, 70/30 Bernd-Regel) und Einwilligungs-/Alters-Gates
   (Aufgaben 2/13, fail-closed, nur Flag-Auswertung, keine Prüfung
   selbst) als reine Policies mit Tests.
+- Verdrahtung erweitert: Die Orders-Route liefert jetzt auch
+  Umsatz-Statistik je Kanal (Fan-Plattform serverseitig), und das
+  Bestell-Panel zeigt sie an. Vorlagen (Begrüßung/Angebot/
+  Nachfassen) lassen sich im Panel füllen und nur kopieren,
+  es gibt keinen Versand-Knopf dafür.
 - Die Geri-/Bernd-Abnahme ist im Bernd-Projekt als
   `CHATADMIN-ABNAHME-VORBEREITUNG.md` (8 Schritte) vorbereitet.
