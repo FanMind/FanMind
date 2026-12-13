@@ -19,6 +19,9 @@ test("chatAdmin.ts wires the order policies with full session binding", () => {
     "createChatAdminOrderFromOffer",
     "markChatAdminOrderPaid",
     "summarizeChatAdminOrders",
+    "evaluateChatAdminChannelContent",
+    "evaluateChatAdminModelGate",
+    "evaluateChatAdminCustomerExplicitGate",
     "assertOrderBinding(current, { workspace_id: workspaceId, character_id: characterId, fan_id: fanId })",
     "fan_reference: order.fan_id",
   ]) assert.ok(lib.includes(needle), `missing in chatAdmin.ts: ${needle}`);
@@ -44,6 +47,7 @@ test("client renders the orders panel for the selected fan", () => {
   assert.ok(client.includes("Agentur 70 %"));
   assert.ok(client.includes("Es wurde keine Zahlung ausgeführt."));
   assert.ok(client.includes("Statistik je Kanal"));
+  assert.ok(client.includes("Offene Zahlung"));
   assert.ok(client.includes("renderChatAdminTemplate"));
   assert.ok(client.includes("Vorlage kopieren"));
   assert.ok(client.includes("Kein Versand ausgelöst."));

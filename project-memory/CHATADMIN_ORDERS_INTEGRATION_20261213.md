@@ -72,5 +72,12 @@ Status: IMPLEMENTED_NOT_VERIFIED (bis CI grün)
   Bestell-Panel zeigt sie an. Vorlagen (Begrüßung/Angebot/
   Nachfassen) lassen sich im Panel füllen und nur kopieren,
   es gibt keinen Versand-Knopf dafür.
+- Gates verdrahtet: Bei der Bestell-Anlage greifen Kanal-Regeln
+  für explizite Angebote (nur erlaubte Kanäle), die Kunden-
+  Altersprüfung und die Model-Einwilligung, sobald die Felder
+  am Datensatz stehen. Alt-Datensätze ohne Felder werden nicht
+  rückwirkend blockiert; die Felder selbst sind der offene
+  Daten-Schritt (kein stilles Erfinden). Das Panel zeigt jetzt
+  auch die fälligen Erinnerungen als Liste.
 - Die Geri-/Bernd-Abnahme ist im Bernd-Projekt als
   `CHATADMIN-ABNAHME-VORBEREITUNG.md` (8 Schritte) vorbereitet.
