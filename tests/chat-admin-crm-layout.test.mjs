@@ -7,6 +7,7 @@ import * as mediaPolicy from "../src/lib/chatAdminMediaPolicy.mjs";
 import * as mediaCatalogue from "../src/lib/chatAdminMediaCatalogue.mjs";
 import * as knowledgePolicy from "../src/lib/chatAdminKnowledge.mjs";
 import * as templatesPolicy from "../src/lib/chatAdminTemplatesPolicy.mjs";
+import * as replyIntentPolicy from "../src/lib/chatAdminReplyIntentPolicy.mjs";
 import ts from "typescript";
 
 const require = createRequire(import.meta.url);
@@ -35,6 +36,7 @@ function loadClient() {
     if(name === "./CharacterMediaCatalogueControls"){const controls={exports:{}};const code=ts.transpileModule(readFileSync("src/app/chatadmin/CharacterMediaCatalogueControls.tsx","utf8"),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;new Function("module","exports","require",code)(controls,controls.exports,localRequire);return controls.exports;}
     if (name === "@/lib/chatAdminKnowledge.mjs") return knowledgePolicy;
     if (name === "@/lib/chatAdminTemplatesPolicy.mjs") return templatesPolicy;
+    if (name === "@/lib/chatAdminReplyIntentPolicy.mjs") return replyIntentPolicy;
     if (name === "./chatadmin.module.css") return new Proxy({}, { get: (_, key) => String(key) });
     return require(name);
   };
