@@ -125,6 +125,17 @@ test("orders repair pre-state maps PARTIAL output instead of throwing it away", 
   assert.match(runner, /mode === "repair" \? stateOrPartial/u);
 });
 
+test("orders postflight names the failing check for diagnosis", () => {
+  for (const check of ["orders_columns", "settlements_columns", "deliveries_columns", "settlement_split", "rls", "delete_acl", "cascade"]) {
+    assert.ok(POSTFLIGHT_SQL.includes(`PARTIAL:${check}`), `missing postflight check ${check}`);
+  }
+  const runner = readFileSync(
+    "scripts/operations/chat-admin-orders-staging-runner.mjs",
+    "utf8",
+  );
+  assert.match(runner, /schema_partial_\$\{partialCheck\}/u);
+});
+
 test("orders runner rejects a changed SQL contract", () => {
   const source = readFileSync(SQL_PATH, "utf8");
   assert.doesNotThrow(() => validateSqlSource(source, "apply"));
