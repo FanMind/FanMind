@@ -39,10 +39,14 @@ test("orders route is owner-bound, dormant without schema and has no delete or p
 
 test("client renders the orders panel for the selected fan", () => {
   assert.ok(client.includes("function ChatAdminOrdersPanel"));
-  assert.ok(client.includes("<ChatAdminOrdersPanel character={character} fanId={selectedFan.id}/>"));
+  assert.ok(client.includes("<ChatAdminOrdersPanel character={character} fanId={selectedFan.id} fanName={selectedFan.display_name}/>"));
   assert.ok(client.includes("/api/chatadmin/orders"));
   assert.ok(client.includes("Agentur 70 %"));
   assert.ok(client.includes("Es wurde keine Zahlung ausgeführt."));
+  assert.ok(client.includes("Statistik je Kanal"));
+  assert.ok(client.includes("renderChatAdminTemplate"));
+  assert.ok(client.includes("Vorlage kopieren"));
+  assert.ok(client.includes("Kein Versand ausgelöst."));
 });
 
 test("controlled SQL delete rule stays fail-closed", () => {

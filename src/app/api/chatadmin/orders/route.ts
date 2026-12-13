@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireChatAdminCapability, requireChatAdminFanRuntime } from "@/lib/chatAdmin";
+import { getChatFan, requireChatAdminCapability, requireChatAdminFanRuntime } from "@/lib/chatAdmin";
 import { createChatAdminOrderFromOffer, hasChatAdminOrdersSchema, listChatAdminOrders, markChatAdminOrderPaid, summarizeChatAdminOrders } from "@/lib/chatAdminOrders";
 import { isTrustedFanMindMutationRequest, readBoundedJsonRequest } from "@/lib/httpMutationPolicy.mjs";
 import { WorkspaceAuthorizationError } from "@/lib/workspaceAuthorization";
@@ -31,8 +31,13 @@ export async function GET(request: NextRequest) {
     const context = await ordersContext(request);
     if ("error" in context) return context.error;
     const orders = await listChatAdminOrders(context.workspace.id, context.characterId, context.fanId);
-    const { settlement, reminders } = summarizeChatAdminOrders(orders);
-    return NextResponse.json({ orders, settlement, reminders });
+    let channel = "unknown";
+    try {
+      const fan = await getChatFan(context.workspace.id, context.characterId, context.fanId);
+      if (typeof fan.platform === "string" && fan.platform) channel = fan.platform;
+    } catch { /* stats channel stays unknown; orders still fail closed elsewhere */ }
+    const { settlement, reminders, stats } = summarizeChatAdminOrders(orders, channel);
+    return NextResponse.json({ orders, settlement, reminders, stats });
   } catch (error) { return denied(error); }
 }
 

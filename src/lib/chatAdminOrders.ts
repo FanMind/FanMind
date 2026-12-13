@@ -7,6 +7,7 @@ import { createChatAdminOrder, markOrderPaid, assertOrderBinding } from "@/lib/c
 import { settleChatAdminOrders } from "@/lib/chatAdminSettlementPolicy.mjs";
 import { evaluateMediaDelivery } from "@/lib/chatAdminDeliveryPolicy.mjs";
 import { buildChatAdminDueReminders } from "@/lib/chatAdminReminderPolicy.mjs";
+import { buildChatAdminRevenueStats } from "@/lib/chatAdminStatsPolicy.mjs";
 
 // ChatAdmin orders (Kette 8-11): dormant until the controlled SQL
 // (supabase/controlled/20261213000000_chat_admin_orders.sql) is applied
@@ -68,10 +69,11 @@ export async function markChatAdminOrderPaid(workspaceId: string, characterId: s
   return orderFromRow(rows[0]);
 }
 
-export function summarizeChatAdminOrders(orders: ChatAdminOrder[]) {
+export function summarizeChatAdminOrders(orders: ChatAdminOrder[], channel?: string) {
   const settlement = settleChatAdminOrders(orders);
   const reminders = buildChatAdminDueReminders(orders.map((order) => ({ id: order.id, kind: "payment" as const, status: order.status, dueAt: order.created_at ? new Date(new Date(order.created_at).getTime() + 86_400_000).toISOString() : null, createdAt: order.created_at })), new Date());
-  return { settlement, reminders };
+  const stats = buildChatAdminRevenueStats(orders.map((order) => ({ ...order, channel: channel ?? "unknown" })));
+  return { settlement, reminders, stats };
 }
 
 export function evaluateChatAdminOrderDelivery(order: ChatAdminOrder, access: { workspace_id: string; character_id: string; fan_id: string }, expiresAt: string | null, revoked: boolean) {
