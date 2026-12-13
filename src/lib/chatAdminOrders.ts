@@ -8,6 +8,8 @@ import { settleChatAdminOrders } from "@/lib/chatAdminSettlementPolicy.mjs";
 import { evaluateMediaDelivery } from "@/lib/chatAdminDeliveryPolicy.mjs";
 import { buildChatAdminDueReminders } from "@/lib/chatAdminReminderPolicy.mjs";
 import { buildChatAdminRevenueStats } from "@/lib/chatAdminStatsPolicy.mjs";
+import { evaluateChatAdminChannelContent, normalizeChatAdminContentCategory } from "@/lib/chatAdminChannelRulesPolicy.mjs";
+import { evaluateChatAdminCustomerExplicitGate, evaluateChatAdminModelGate } from "@/lib/chatAdminConsentGatePolicy.mjs";
 
 // ChatAdmin orders (Kette 8-11): dormant until the controlled SQL
 // (supabase/controlled/20261213000000_chat_admin_orders.sql) is applied
@@ -51,6 +53,24 @@ export async function createChatAdminOrderFromOffer(workspaceId: string, charact
   assertChatAdminFanGeneratable(fan);
   const offer = (character.sales_playbook?.offers ?? []).find((item) => item.id === offerId && item.active !== false);
   if (!offer || !Number.isSafeInteger(offer.recommendedPriceMinor)) throw new WorkspaceAuthorizationError("Angebot nicht verfügbar.", "resource_forbidden");
+  // Gates (Aufgaben 2/12/13): explicit offers are channel- and age-gated.
+  // Legacy rows without recorded verification fields are not silently
+  // upgraded; once a field is recorded, an unverified state blocks.
+  let explicitOffer = false;
+  try { explicitOffer = normalizeChatAdminContentCategory(offer.category ?? "") === "explicit_adult"; } catch { explicitOffer = false; }
+  if (explicitOffer) {
+    const channelDecision = evaluateChatAdminChannelContent({ channel: fan.platform, category: "explicit_adult" });
+    if (!channelDecision.allowed) throw new WorkspaceAuthorizationError("Dieses Angebot ist auf diesem Kanal nicht erlaubt.", "resource_forbidden");
+    const fanRecord = fan as unknown as Record<string, unknown>;
+    if (typeof fanRecord.age_verification_status === "string" && !evaluateChatAdminCustomerExplicitGate(fan as { age_verification_status?: string }).allowed) {
+      throw new WorkspaceAuthorizationError("Altersprüfung für diesen Fan fehlt.", "resource_forbidden");
+    }
+  }
+  const characterRecord = character as unknown as Record<string, unknown>;
+  if (typeof characterRecord.consent_status === "string" || typeof characterRecord.age_verification_status === "string") {
+    const modelGate = evaluateChatAdminModelGate(character as { consent_status?: string; age_verification_status?: string });
+    if (!modelGate.allowed) throw new WorkspaceAuthorizationError("Einwilligung oder Altersnachweis für dieses Model fehlt.", "resource_forbidden");
+  }
   const order = createChatAdminOrder({ id: crypto.randomUUID(), workspace_id: workspaceId, character_id: characterId, fan_id: fan.id, offer: { id: offer.id, name: offer.name, recommendedPriceMinor: offer.recommendedPriceMinor, currency: offer.currency ?? "EUR" }, created_at: new Date().toISOString() });
   assertOrderBinding(order, { workspace_id: workspaceId, character_id: characterId, fan_id: fan.id });
   const rows = await ordersRest<ChatAdminOrderRow[]>("chat_admin_orders", { method: "POST", headers: { "Content-Type": "application/json", Prefer: "return=representation" }, body: JSON.stringify({ id: order.id, workspace_id: order.workspace_id, character_id: order.character_id, fan_reference: order.fan_id, offer_id: order.offer_id, status: order.status, price_minor: order.price_minor, currency: order.currency, offer_name: order.offer_name, created_at: order.created_at }) });
