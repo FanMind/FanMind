@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const lib = await readFile("src/lib/chatAdmin.ts", "utf8");
+const lib = await readFile("src/lib/chatAdminOrders.ts", "utf8");
 const route = await readFile("src/app/api/chatadmin/orders/route.ts", "utf8");
 const client = await readFile("src/app/chatadmin/ChatAdminClient.tsx", "utf8");
 const sql = await readFile("supabase/controlled/20261213000000_chat_admin_orders.sql", "utf8");
