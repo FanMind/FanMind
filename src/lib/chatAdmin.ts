@@ -4,6 +4,7 @@ import { getSupabaseHeaders, getSupabaseRestUrl, SUPABASE_ACCESS_TOKEN_COOKIE } 
 import { requireActiveAuthorizedWorkspace, WorkspaceAuthorizationError } from "@/lib/workspaceAuthorization";
 import type { CreatorPlaybook } from "@/lib/creatorIntelligencePolicy.mjs";
 
+
 export type ChatCharacter = { id:string; workspace_id:string; display_name:string; profile_image_path:string|null; public_age:number; bio:string; location:string|null; languages:string[]; personality:string; writing_style:string; emoji_style:string; sentence_style:string; typical_phrases:string[]; forbidden_phrases:string[]; flirt_style:string; sales_rules:string; sales_playbook?:CreatorPlaybook; example_messages:string[]; status:"active"|"inactive"; revision:number; created_at:string; updated_at:string };
 export type ChatCharacterFan = { current_facts_version?:0|1; current_facts?:CurrentInterest[]; id:string; workspace_id:string; character_id:string; display_name:string; handle:string|null; platform:string; language:string|null; status:"active"|"inactive"; customer_tier:"red"|"blue"|"yellow"|"green"; summary:string; notes:string; revision:number; created_at:string; updated_at:string };
 export type ChatCharacterConversation = { id:string; workspace_id:string; character_id:string; fan_id:string; fan_reference:string; created_at:string; updated_at:string };
@@ -102,7 +103,11 @@ export async function getLatestChatAdminConfirmedReply(workspaceId:string,charac
  return rows[0]??null;
 }
 
-// Default off: installing this source never installs SQL or activates a reader.
+// Orders live in chatAdminOrders.ts so this authority module keeps its
+// original dependency surface for existing harnesses.
+
+
+
 export function isChatAdminCurrentFactsEnabled(){return process.env.FANMIND_CHAT_ADMIN_CURRENT_FACTS_ENABLED==="true";}
 export async function applyChatAdminCurrentInterests(workspaceId:string,characterId:string,fanId:string,conversationId:string,characterRevision:number,fanRevision:number,generationId:string){
  if(!isChatAdminCurrentFactsEnabled())throw new Error("current_facts_disabled");
