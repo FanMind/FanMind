@@ -486,13 +486,13 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
   assert.deepEqual(refresh?.checkoutShas, [HOSTED_CHECKOUT_V7_0_1_SHA]);
   assert.equal(await exists(".github/workflows/fanmind-dispatch-pilot.yml"), false);
   assert.equal(await exists(".github/workflows/fanmind-dispatch-probe.yml"), false);
-  assert.equal(hostedWorkflows.length, 83);
+  assert.equal(hostedWorkflows.length, 84);
   assert.equal(
     hostedWorkflows.reduce(
       (count, workflow) => count + workflow.checkoutShas.length,
       0,
     ),
-    98,
+    99,
   );
   assert.equal(
     hostedWorkflows.every((workflow) =>
