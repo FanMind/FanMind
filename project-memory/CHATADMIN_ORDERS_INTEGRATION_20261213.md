@@ -55,5 +55,10 @@ Status: IMPLEMENTED_NOT_VERIFIED (bis CI grün)
   den Datenbank-Constraint-Text zu starr. Folge-PR macht den
   Vergleich format-robust (ohne Leerzeichen/Klammern), danach
   REPAIR erneut und abschließend VERIFY.
+- Vierter REPAIR-Lauf (Run 49165571421) kam eine Stufe weiter
+  und benannte `schema_partial_delete_acl`: Die DELETE-ACL-Zählung
+  zählte den Tabellen-Eigentümer mit. Folge-PR schließt den
+  Eigentümer aus (wie im Offers-Postflight), echte DELETE-Grants
+  an Rollen bleiben erkannt. Danach REPAIR erneut, dann VERIFY.
 - Die Geri-/Bernd-Abnahme ist im Bernd-Projekt als
   `CHATADMIN-ABNAHME-VORBEREITUNG.md` (8 Schritte) vorbereitet.

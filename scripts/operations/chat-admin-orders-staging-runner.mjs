@@ -76,7 +76,8 @@ begin
   cross join lateral aclexplode(c.relacl) acl
   where n.nspname='public'
     and c.relname in ('chat_admin_orders','chat_admin_settlements','chat_admin_deliveries')
-    and acl.privilege_type='DELETE';
+    and acl.privilege_type='DELETE'
+    and acl.grantee<>c.relowner;
 
   select count(*) into cascade_count
   from pg_constraint
