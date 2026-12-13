@@ -50,5 +50,10 @@ Status: IMPLEMENTED_NOT_VERIFIED (bis CI grün)
   Folge-PR `agent/chatadmin-orders-postflight-diagnosis` benennt
   die fehlschlagende Prüfung im Fehlercode (`schema_partial_*`),
   damit der nächste Lauf die genaue Ursache zeigt.
+- Dritter REPAIR-Lauf (Run 49164796837) benannte die Stelle:
+  `schema_partial_settlement_split`. Die Split-Prüfung verglich
+  den Datenbank-Constraint-Text zu starr. Folge-PR macht den
+  Vergleich format-robust (ohne Leerzeichen/Klammern), danach
+  REPAIR erneut und abschließend VERIFY.
 - Die Geri-/Bernd-Abnahme ist im Bernd-Projekt als
   `CHATADMIN-ABNAHME-VORBEREITUNG.md` (8 Schritte) vorbereitet.
