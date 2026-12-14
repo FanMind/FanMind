@@ -21,3 +21,11 @@
 - Erster Live-Lauf 49322576701: 33/33 FAIL, alle schnell
   (Provider-Ebene, keine Qualitätsaussage). Preflight loggt
   jetzt je Fall Fehlercode plus HTTP-Status zur Diagnose.
+- Diagnose-Lauf 49325604494: alle Fälle
+  `ai_provider_failed/http_402`. Der Key ist also gültig
+  (kein 401), Venice verlangt Guthaben/API-Abrechnung.
+  Bernd-Aktion: Venice-Konto aufladen, danach Preflight
+  erneut starten, dann Host-Key eintragen (siehe oben).
+  Keine Käufe durch den Agenten.
+- App-Stand final: Staging `dc655137` (Deploy 49325826339,
+  Host-Tests 2749/2767 ohne Fehler, Smoke grün).
