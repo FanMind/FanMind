@@ -305,10 +305,10 @@ test("fan-invented price is withheld from the model while three bound-price repl
   assert.equal(h.calls.provider, 1); assert.deepEqual(Array.from(h.calls.persistedHistoryIds), ["history-1", "unused-1"]);
 });
 
-test("a provider-invented price still returns the safe policy error before persistence", async () => {
+test("a provider-invented price still returns the safe policy error after one bounded rewrite, before persistence", async () => {
   const h = harness("invalid-price-output"); const response = await h.route(h.request(1, "https://fanmind.invalid", "Ist dein privates Foto für 999 EUR erhältlich?")); const body = await response.json();
   assert.equal(response.status, 400); assert.equal(body.error, "reply_price_not_permitted");
-  assert.equal(h.calls.provider, 1); assert.equal(h.calls.persistedHistoryIds, null);
+  assert.equal(h.calls.provider, 2); assert.equal(h.calls.persistedHistoryIds, null);
 });
 
 test("actual route passes ambiguous named offers as non-selling context and allows clarification",async()=>{
@@ -325,7 +325,7 @@ test("actual route rejects a price for ambiguous named offers with the existing 
  const h=harness("ambiguous-offer-price");const response=await h.route(h.request(1,"https://fanmind.invalid","Was kostet Foto oder Privates Foto?"));
  const body=await response.json();assert.equal(response.status,400);assert.equal(body.error,"reply_price_not_permitted");
  assert.equal(body.replies,undefined);assert.equal(h.calls.persistedHistoryIds,null);
- assert.equal(h.calls.memoryWrites.length,0);assert.equal(h.calls.provider,1);assert.equal(h.calls.usage,1);
+ assert.equal(h.calls.memoryWrites.length,0);assert.equal(h.calls.provider,2);assert.equal(h.calls.usage,2);
 });
 
 test("wrong origin and initially stale revision never call the provider", async () => {
@@ -396,7 +396,7 @@ test("authority loss detected during knowledge saving suppresses reply disclosur
 
 test("rejected model output still records actual provider usage including reasoning",async()=>{
  const h=harness("invalid-price-output");const response=await h.route(h.request(1,"https://fanmind.invalid","Was kostet ein privates Foto für 999 EUR?"));
- assert.equal(response.status,400);assert.equal(h.calls.usageEvents.length,1);
+ assert.equal(response.status,400);assert.equal(h.calls.usageEvents.length,2);
  assert.equal(h.calls.usageEvents[0].status,"error");assert.equal(h.calls.usageEvents[0].providerUsage.output_tokens,100);
 });
 
@@ -500,7 +500,7 @@ test("actual reply route rejects prices after explicit refusal without persisten
  const h=harness("refusal-price");const response=await h.route(h.request(1,"https://fanmind.invalid","Privates Foto bitte nicht."));
  assert.equal(response.status,400);const body=await response.json();assert.equal(body.error,"reply_price_not_permitted");
  assert.equal(body.replies,undefined);assert.equal(h.calls.persistedHistoryIds,null);assert.equal(h.calls.memoryWrites.length,0);
- assert.equal(h.calls.provider,1);assert.equal(h.calls.usageEvents.length,1);
+ assert.equal(h.calls.provider,2);assert.equal(h.calls.usageEvents.length,2);
 });
 
 for(const [change,incoming] of [["context-price","Nicht schlecht, was kostet das private Foto?"],["context-price-en","Not bad. How much is the private photo?"]])test(`actual route permits only the bound price for contextual appreciation: ${incoming}`,async()=>{
@@ -519,7 +519,7 @@ for(const incoming of ["Nicht schlecht, was kostet das private Foto? Ich lehne a
  const body=await response.json();assert.equal(response.status,400);assert.equal(body.error,"reply_price_not_permitted");
  const context=JSON.parse(h.calls.providerBody.input[1].content);
  assert.equal(context.sales_playbook.requested_offer,null);assert.equal(context.sales_strategy.sellNow,false);
- assert.equal(h.calls.persistedHistoryIds,null);assert.equal(h.calls.memoryWrites.length,0);assert.equal(h.calls.usageEvents.length,1);
+ assert.equal(h.calls.persistedHistoryIds,null);assert.equal(h.calls.memoryWrites.length,0);assert.equal(h.calls.usageEvents.length,2);
 });
 
 test("actual route rejects prices for an article named only by the appreciation",async()=>{
@@ -527,7 +527,7 @@ test("actual route rejects prices for an article named only by the appreciation"
  const body=await response.json();assert.equal(response.status,400);assert.equal(body.error,"reply_price_not_permitted");
  const context=JSON.parse(h.calls.providerBody.input[1].content);
  assert.equal(context.sales_playbook.requested_offer,null);assert.deepEqual(context.sales_playbook.offers,[]);
- assert.equal(h.calls.persistedHistoryIds,null);assert.equal(h.calls.memoryWrites.length,0);assert.equal(h.calls.usageEvents.length,1);
+ assert.equal(h.calls.persistedHistoryIds,null);assert.equal(h.calls.memoryWrites.length,0);assert.equal(h.calls.usageEvents.length,2);
 });
 
 function topicPressureNotes(quote,boundary=false,preferenceSequence=10){
@@ -563,7 +563,7 @@ test("actual route keeps a stored sales refusal after topic pressure and rejects
  const context=JSON.parse(h.calls.providerBody.input[1].content);
  assert.equal(context.sales_strategy.sellNow,false);assert.equal(context.sales_playbook.requested_offer,null);
  assert.ok(context.fan.learned_preferences.some(item=>item.quote==="Bitte keine Angebote."));
- assert.equal(h.calls.persistedHistoryIds,null);assert.equal(h.calls.memoryWrites.length,0);assert.equal(h.calls.provider,1);assert.equal(h.calls.usageEvents.length,1);
+ assert.equal(h.calls.persistedHistoryIds,null);assert.equal(h.calls.memoryWrites.length,0);assert.equal(h.calls.provider,2);assert.equal(h.calls.usageEvents.length,2);
 });
 
 for(const field of ["workspace_id","character_id"])test(`actual route excludes foreign confirmed preference before provider (${field})`,async()=>{

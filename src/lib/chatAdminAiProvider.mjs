@@ -20,6 +20,7 @@ export const CHAT_ADMIN_AI_OUTPUT_CONTRACT = [
   "Verbindliches Ausgabeformat: Antworte ausschließlich mit einem JSON-Objekt der Form {\"replies\":[\"kurz\",\"warm\",\"verkaufsstark\"]}.",
   "Exakt drei Einträge in dieser Reihenfolge: 1) kurz und direkt, 2) warm und persönlich, 3) verkaufsstark zum erlaubten Angebot.",
   "Keine anderen Schlüssel, keine Überschriften, kein Text vor oder nach dem JSON-Objekt.",
+  "Nenne keinen Preis und keine Zahl mit Währung, wenn die Daten kein konkretes Angebot mit genau diesem Preis enthalten.",
 ].join(" ");
 
 export function resolveChatAdminAiProviders(env = process.env) {
