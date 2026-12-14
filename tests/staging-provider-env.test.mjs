@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { upsertProviderEnv, deliverProviderKeys } from "../scripts/operations/staging-provider-env.mjs";
+import { upsertProviderEnv, deliverProviderKeys, deliverStagingSettings } from "../scripts/operations/staging-provider-env.mjs";
 
 const SECRET = "sk-test-secret-value-never-log";
 
@@ -34,6 +34,23 @@ test("delivery writes all configured keys, skips missing ones and never logs a v
   assert.match(written, new RegExp(`VENICE_API_KEY="${SECRET}"`, "u"));
   assert.ok(lines.length > 0 && lines.every(line => !line.includes(SECRET)), "log lines must never contain a key value");
   assert.ok(existsSync(file));
+});
+
+test("staging setting delivery writes a valid integer, skips missing and rejects malformed values", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "staging-setting-"));
+  const file = join(dir, ".env.production");
+  writeFileSync(file, 'OPENAI_API_KEY="keep-me"\n');
+  const lines = [];
+  const configured = await deliverStagingSettings({ file, env: { FANMIND_CHAT_ADMIN_REPLY_RATE_LIMIT_MAX: "300" }, log: line => lines.push(line) });
+  assert.equal(configured.FANMIND_CHAT_ADMIN_REPLY_RATE_LIMIT_MAX, "configured");
+  assert.match(readFileSync(file, "utf8"), /FANMIND_CHAT_ADMIN_REPLY_RATE_LIMIT_MAX="300"/u);
+  assert.match(readFileSync(file, "utf8"), /OPENAI_API_KEY="keep-me"/u);
+  const malformed = await deliverStagingSettings({ file, env: { FANMIND_CHAT_ADMIN_REPLY_RATE_LIMIT_MAX: "20; rm -rf" }, log: () => {} });
+  assert.equal(malformed.FANMIND_CHAT_ADMIN_REPLY_RATE_LIMIT_MAX, "invalid");
+  assert.doesNotMatch(readFileSync(file, "utf8"), /rm -rf/u);
+  const missing = await deliverStagingSettings({ file, env: {}, log: () => {} });
+  assert.equal(missing.FANMIND_CHAT_ADMIN_REPLY_RATE_LIMIT_MAX, "skipped");
+  assert.ok(lines.every(line => !line.includes("300") || line.startsWith("STAGING_SETTING_")), "log lines carry the status only");
 });
 
 test("delivery creates the env file when it does not exist yet", async () => {
