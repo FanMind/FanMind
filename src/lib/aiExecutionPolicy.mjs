@@ -5,6 +5,19 @@ import {
 
 export const AI_ANALYSIS_RATE_LIMIT_MAX = 10;
 export const AI_ANALYSIS_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+export const AI_REPLY_RATE_LIMIT_MAX = 20;
+export const AI_REPLY_RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+
+// ChatAdmin reply generation shares the ai_reply_user_ip bucket per user.
+// The default stays at 20 generations per window. Only an explicit server
+// env override (staging load tests with named testers) may raise it; the
+// value is clamped and any malformed value falls back to the default, so
+// production keeps the protective limit unless an operator sets the env.
+export function resolveChatAdminReplyRateLimitMax(env = process.env) {
+  const raw = Number(env?.FANMIND_CHAT_ADMIN_REPLY_RATE_LIMIT_MAX);
+  if (!Number.isInteger(raw) || raw < 1) return AI_REPLY_RATE_LIMIT_MAX;
+  return Math.min(1_000, raw);
+}
 export const AI_ANALYSIS_INPUT_CHAR_LIMIT = 100_000;
 export const AI_ANALYSIS_OUTPUT_TOKEN_LIMIT = 2_048;
 export const AI_ANALYSIS_MESSAGE_ROW_LIMIT =

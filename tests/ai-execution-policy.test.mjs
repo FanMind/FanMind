@@ -278,5 +278,17 @@ test("productive AI entry points enforce lifecycle guards, limits and output bud
   );
 });
 
+test("chat admin reply rate limit defaults to 20 and honors a clamped staging override", async () => {
+  const { AI_REPLY_RATE_LIMIT_MAX, resolveChatAdminReplyRateLimitMax } = await import("../src/lib/aiExecutionPolicy.mjs");
+  assert.equal(AI_REPLY_RATE_LIMIT_MAX, 20);
+  assert.equal(resolveChatAdminReplyRateLimitMax({}), 20);
+  assert.equal(resolveChatAdminReplyRateLimitMax({ FANMIND_CHAT_ADMIN_REPLY_RATE_LIMIT_MAX: "300" }), 300);
+  assert.equal(resolveChatAdminReplyRateLimitMax({ FANMIND_CHAT_ADMIN_REPLY_RATE_LIMIT_MAX: "99999" }), 1_000);
+  assert.equal(resolveChatAdminReplyRateLimitMax({ FANMIND_CHAT_ADMIN_REPLY_RATE_LIMIT_MAX: "0" }), 20);
+  assert.equal(resolveChatAdminReplyRateLimitMax({ FANMIND_CHAT_ADMIN_REPLY_RATE_LIMIT_MAX: "-5" }), 20);
+  assert.equal(resolveChatAdminReplyRateLimitMax({ FANMIND_CHAT_ADMIN_REPLY_RATE_LIMIT_MAX: "abc" }), 20);
+  assert.equal(resolveChatAdminReplyRateLimitMax({ FANMIND_CHAT_ADMIN_REPLY_RATE_LIMIT_MAX: "30.5" }), 20);
+});
+
 // Execute selected-thread query/route regressions through the required AI suite.
 import "./reply-conversation-scope.cases.mjs";

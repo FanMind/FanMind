@@ -150,7 +150,7 @@ function harness(change, abortController, options = {}) {
     "@/lib/httpMutationPolicy.mjs": { ...mutationPolicy, isTrustedFanMindMutationRequest: request => mutationPolicy.isTrustedFanMindMutationRequest(request, {}) },
     "@/lib/sharedRateLimit": { consumeSharedRateLimit: async () => ({ allowed: ++calls.rateLimitCalls===1 || change!=="quality-limit" }) },
     "@/lib/workspaceAuthorization": { WorkspaceAuthorizationError },
-    "@/lib/aiExecutionPolicy.mjs": { AI_REPLY_INPUT_CHAR_LIMIT: 80_000 },
+    "@/lib/aiExecutionPolicy.mjs": { AI_REPLY_INPUT_CHAR_LIMIT: 80_000, AI_REPLY_RATE_LIMIT_WINDOW_MS: 600_000, resolveChatAdminReplyRateLimitMax: () => 20 },
   };
   const exports = {};
   runInNewContext(code, {

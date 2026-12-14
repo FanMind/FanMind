@@ -13,7 +13,7 @@ import { recordAiUsageEvent } from "@/lib/aiUsage";
 import { isTrustedFanMindMutationRequest, readBoundedJsonRequest } from "@/lib/httpMutationPolicy.mjs";
 import { consumeSharedRateLimit } from "@/lib/sharedRateLimit";
 import { WorkspaceAuthorizationError } from "@/lib/workspaceAuthorization";
-import { AI_REPLY_INPUT_CHAR_LIMIT } from "@/lib/aiExecutionPolicy.mjs";
+import { AI_REPLY_INPUT_CHAR_LIMIT, AI_REPLY_RATE_LIMIT_WINDOW_MS, resolveChatAdminReplyRateLimitMax } from "@/lib/aiExecutionPolicy.mjs";
 import { deriveChatAdminReplyPause, extractChatAdminFacts, learnChatAdminKnowledge } from "@/lib/chatAdminKnowledge.mjs";
 import { buildChatAdminModelRequest, CHAT_ADMIN_MODEL_TIMEOUT_MS } from "@/lib/chatAdminModelPolicy.mjs";
 import { generateChatAdminAiReplies, resolveChatAdminAiProviders, ChatAdminAiProviderError } from "@/lib/chatAdminAiProvider.mjs";
@@ -74,7 +74,8 @@ export async function POST(request:NextRequest){
    await recordMediaOfferSnapshot(character,fan!.id,conversation!.id,body.generation_id as string,JSON.parse(context).media_pricing??null);
    return NextResponse.json({memory_status:memoryStatus,replies:storedReplies,character_id:character.id,character_revision:character.revision,fan_id:fan!.id,conversation_id:conversation!.id,safety_note:"Antwort kopieren und manuell bei OnlyFans einfügen. Keine Verbindung und kein automatisches Senden."});
   }
-  const limit=await consumeSharedRateLimit({scope:"ai_reply_user_ip",subject:`chatadmin:${user.id}`,maxRequests:20,windowMs:600_000});if(!limit.allowed)return NextResponse.json({error:"rate_limited"},{status:429});
+  const rateLimitMax=resolveChatAdminReplyRateLimitMax(process.env);
+  const limit=await consumeSharedRateLimit({scope:"ai_reply_user_ip",subject:`chatadmin:${user.id}`,maxRequests:rateLimitMax,windowMs:AI_REPLY_RATE_LIMIT_WINDOW_MS});if(!limit.allowed)return NextResponse.json({error:"rate_limited"},{status:429});
   if(!resolveChatAdminAiProviders(process.env).length)return NextResponse.json({error:"ai_unavailable"},{status:503});
   const baseRequest=buildChatAdminModelRequest(context);
   const signal=AbortSignal.any([request.signal,AbortSignal.timeout(CHAT_ADMIN_MODEL_TIMEOUT_MS)]);
@@ -95,7 +96,7 @@ export async function POST(request:NextRequest){
      const confirmed=fanMode?await getLatestChatAdminConfirmedReply(workspaceId,c.id,f!.id,conv!.id):null;
      if(deriveChatAdminReplyPause(f?.notes,confirmed).paused||confirmed?.id!==lastConfirmed?.id||
        (await groundReplyContext(fanMode?buildChatAdminFanContext(c,f!,conv!,messages,body.incoming_message,AI_REPLY_INPUT_CHAR_LIMIT,started):buildChatAdminCharacterContext(c,body.incoming_message,typeof body.fan_label==="string"?body.fan_label:""),c,f,body.incoming_message,started,messages))!==context)throw new ChatAdminPolicyError("reply_context_changed");
-     const retryLimit=await consumeSharedRateLimit({scope:"ai_reply_user_ip",subject:`chatadmin:${user.id}`,maxRequests:20,windowMs:600_000});
+     const retryLimit=await consumeSharedRateLimit({scope:"ai_reply_user_ip",subject:`chatadmin:${user.id}`,maxRequests:rateLimitMax,windowMs:AI_REPLY_RATE_LIMIT_WINDOW_MS});
      if(!retryLimit.allowed)throw new ChatAdminPolicyError("rate_limited");
     }
     signal.throwIfAborted();
