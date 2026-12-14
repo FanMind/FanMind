@@ -13,6 +13,59 @@ import {
 import * as creatorRuntime from "../scripts/operations/creator-runtime-staging.mjs";
 import {CREATOR_REFERENCE_ARTIFACT, loadCreatorReference} from "../scripts/operations/load-creator-reference.mjs";
 
+const CRC_TABLE = Array.from({length: 256}, (_, index) => {
+  let value = index;
+  for (let bit = 0; bit < 8; bit++) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+  return value >>> 0;
+});
+
+function crc32(buffer) {
+  let crc = 0xffffffff;
+  for (const byte of buffer) crc = CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+// Build a stored (uncompressed) ZIP in pure Node so this test never depends
+// on a host `zip` binary, which the isolated staging runner does not provide.
+function createStoredZip(entries) {
+  const localParts = [];
+  const centralParts = [];
+  let offset = 0;
+  for (const {name, data} of entries) {
+    const nameBuffer = Buffer.from(name, "utf8");
+    const crc = crc32(data);
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(20, 4);
+    local.writeUInt16LE(0, 10);
+    local.writeUInt16LE(0x21, 12);
+    local.writeUInt32LE(crc, 14);
+    local.writeUInt32LE(data.length, 18);
+    local.writeUInt32LE(data.length, 22);
+    local.writeUInt16LE(nameBuffer.length, 26);
+    localParts.push(local, nameBuffer, data);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(20, 4);
+    central.writeUInt16LE(20, 6);
+    central.writeUInt16LE(0x21, 14);
+    central.writeUInt32LE(crc, 16);
+    central.writeUInt32LE(data.length, 20);
+    central.writeUInt32LE(data.length, 24);
+    central.writeUInt16LE(nameBuffer.length, 28);
+    central.writeUInt32LE(offset, 42);
+    centralParts.push(central, nameBuffer);
+    offset += local.length + nameBuffer.length + data.length;
+  }
+  const end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(entries.length, 8);
+  end.writeUInt16LE(entries.length, 10);
+  end.writeUInt32LE(centralParts.reduce((sum, part) => sum + part.length, 0), 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...localParts, ...centralParts, end]);
+}
+
 const env = {
   GITHUB_REF: "refs/heads/main",
   GITHUB_SHA: "a".repeat(40),
@@ -30,7 +83,7 @@ test("Creator reference loads pinned bytes into a private directory without forw
   const names = ["legacy.json", "current.json", "manifest.json"];
   for (const name of names) await writeFile(join(runnerTemp, name), JSON.stringify({name}));
   const zip = join(runnerTemp, "fixture.zip");
-  execFileSync("zip", ["-q", zip, ...names], {cwd: runnerTemp});
+  await writeFile(zip, createStoredZip(names.map(name => ({name, data: Buffer.from(JSON.stringify({name}))}))));
   const archive = await readFile(zip);
   const pin = {...CREATOR_REFERENCE_ARTIFACT, sha256: createHash("sha256").update(archive).digest("hex")};
   const api = `https://api.github.com/repos/FanMind/FanMind/actions/artifacts/${pin.id}`;
@@ -72,7 +125,7 @@ test("Creator reference loads pinned bytes into a private directory without forw
     await assert.rejects(stat(destination), {code: "ENOENT"});
   }
   const incompleteZip = join(runnerTemp, "incomplete.zip");
-  execFileSync("zip", ["-q", incompleteZip, "legacy.json"], {cwd: runnerTemp});
+  await writeFile(incompleteZip, createStoredZip([{name: "legacy.json", data: Buffer.from(JSON.stringify({name: "legacy.json"}))}]));
   const incomplete = await readFile(incompleteZip);
   const incompletePin = {...pin, sha256: createHash("sha256").update(incomplete).digest("hex")};
   await assert.rejects(loadCreatorReference(destination, {
