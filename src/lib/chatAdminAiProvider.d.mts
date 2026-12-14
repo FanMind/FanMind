@@ -1,4 +1,4 @@
-export class ChatAdminAiProviderError extends Error { code: string; }
+export class ChatAdminAiProviderError extends Error { code: string; status?: number; }
 export function resolveChatAdminAiProviders(env?: Record<string, string | undefined>): Array<{
   id: string; model: string; url: string; apiKey: string;
 }>;
