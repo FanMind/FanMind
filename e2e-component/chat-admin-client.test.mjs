@@ -115,7 +115,7 @@ async function openFan(page,name){await page.getByRole("button",{name:`${name} �
 async function selectCharacter(page,name){await card(page,name).getByRole("button").first().click();}
 async function openMediaSettings(page,name="Synthetic Anna"){await page.getByRole("button",{name:`${name} Einstellungen`,exact:true}).click();await page.getByRole("button",{name:"Medien & Preise",exact:true}).click();}
 async function manageCharacter(page,name){const menu=card(page,name).locator("details");if(!await menu.evaluate(node=>node.open))await menu.locator("summary").click();}
-async function generate(page,message="Synthetic fan message"){await page.getByLabel("Neue eingehende Fan-Nachricht").fill(message);await page.getByRole("button",{name:"3 KI-Antworten erzeugen",exact:true}).click();await expect.poll(()=>page.evaluate(()=>window.testRequests.length)).toBeGreaterThan(0);}
+async function generate(page,message="Synthetic fan message"){await page.getByLabel("Neue eingehende Fan-Nachricht").fill(message);await page.getByRole("button",{name:"3 Antwortvorlagen erzeugen",exact:true}).click();await expect.poll(()=>page.evaluate(()=>window.testRequests.length)).toBeGreaterThan(0);}
 async function complete(page,index=0,overrides={},status=200){const request=await page.evaluate(index=>window.testRequests[index],index);const base={replies:drafts,character_id:request.body.character_id,character_revision:request.body.character_revision,fan_id:request.body.fan_id,conversation_id:request.body.conversation_id,safety_note:"Manuell prüfen."};await page.evaluate(async({index,body,status})=>{window.testRequests[index].resolve(new Response(JSON.stringify(body),{status,headers:{"Content-Type":"application/json"}}));await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));},{index,body:{...base,...overrides},status});}
 
 test("CRM workspace prioritizes Character, Fan list and selected conversation",async t=>{const page=await mount(t);await expect(page.getByRole("navigation",{name:"Models"})).toBeVisible();await expect(page.getByRole("region",{name:"Fans von Synthetic Anna"})).toBeVisible();await expect(page.getByText("Revision 1",{exact:false})).toHaveCount(0);await openFan(page,"Fan A1");await expect(page.getByRole("region",{name:"Gespräch mit Fan A1"})).toBeVisible();});
@@ -203,11 +203,11 @@ test("Fan-row menu deactivates the selected Fan and offers reactivation",async t
 
 test("Fan-row menu deletes the Fan only after confirmation",async t=>{const page=await mount(t);page.on("dialog",dialog=>dialog.accept());await openFan(page,"Fan A1");await page.getByRole("button",{name:"Fan A1 verwalten",exact:true}).click();await page.getByRole("button",{name:"Löschen",exact:true}).click();await expect.poll(()=>page.evaluate(()=>window.testRequests.length)).toBe(1);const request=await page.evaluate(()=>window.testRequests[0]);assert.equal(request.method,"DELETE");assert.deepEqual(request.body,{character_id:characterA.id,id:fanA1.id,revision:1});await page.evaluate(async()=>{window.testRequests[0].resolve(new Response(null,{status:204}));await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));});await expect(page.getByRole("button",{name:"Fan A1 öffnen",exact:true})).toHaveCount(0);});
 
-test("stored AI suggestions stay collapsed behind the latest inbound fan message",async t=>{const page=await mount(t);await openFan(page,"Fan A1");const toggle=page.getByRole("button",{name:"3 KI-Vorschläge anzeigen",exact:true});await expect(toggle).toBeVisible();await expect(page.getByText("Latest fan message",{exact:true})).toBeVisible();await expect(page.getByText("Stored suggestion one",{exact:true})).toHaveCount(0);await toggle.click();await expect(page.getByText("Stored suggestion one",{exact:true})).toBeVisible();await expect(page.getByRole("button",{name:"3 KI-Vorschläge einklappen",exact:true})).toBeVisible();});
+test("stored AI suggestions stay collapsed behind the latest inbound fan message",async t=>{const page=await mount(t);await openFan(page,"Fan A1");const toggle=page.getByRole("button",{name:"3 Antwortvorlagen anzeigen",exact:true});await expect(toggle).toBeVisible();await expect(page.getByText("Latest fan message",{exact:true})).toBeVisible();await expect(page.getByText("Stored suggestion one",{exact:true})).toHaveCount(0);await toggle.click();await expect(page.getByText("Stored suggestion one",{exact:true})).toBeVisible();await expect(page.getByRole("button",{name:"3 Antwortvorlagen einklappen",exact:true})).toBeVisible();});
 
 test("stored and fresh suggestions show kurz, warm and verkaufsstark",async t=>{
  const page=await mount(t);await openFan(page,"Fan A1");
- await page.getByRole("button",{name:"3 KI-Vorschläge anzeigen",exact:true}).click();
+ await page.getByRole("button",{name:"3 Antwortvorlagen anzeigen",exact:true}).click();
  await expect(page.getByText(/kurz · Kurz und sachlich/u)).toBeVisible();
  await expect(page.getByText(/warm · Warm und persönlich/u)).toBeVisible();
  await expect(page.getByText(/verkaufsstark · Klareres Angebot/u)).toBeVisible();
@@ -225,7 +225,7 @@ test("editing a Character invalidates delayed generation",async t=>{const page=a
 for(const action of ["Deaktivieren","Löschen"])test(`${action} invalidates delayed generation`,async t=>{const page=await mount(t);page.on("dialog",d=>d.accept());await openFan(page,"Fan A1");await generate(page);await manageCharacter(page,"Synthetic Anna");await card(page,"Synthetic Anna").getByRole("button",{name:action}).click();await expect.poll(()=>page.evaluate(()=>window.testRequests.length)).toBe(2);await complete(page);await expect(copies(page)).toHaveCount(0);const response=action==="Löschen"?{}:{character:{...characterA,status:"inactive",revision:2}};await page.evaluate(async({response,action})=>{window.testRequests[1].resolve(new Response(action==="Löschen"?null:JSON.stringify(response),{status:action==="Löschen"?204:200,headers:{"Content-Type":"application/json"}}));},{response,action});});
 for(const [label,wrong] of [["character_id",{character_id:characterB.id}],["character_revision",{character_revision:2}],["fan_id",{fan_id:fanA2.id}],["conversation_id",{conversation_id:conversationFor[fanA2.id].id}]])test(`wrong ${label} response is rejected`,async t=>{const page=await mount(t);await openFan(page,"Fan A1");await generate(page);await complete(page,0,wrong);await expect(copies(page)).toHaveCount(0);});
 test("changing inbound text invalidates old drafts and permits a fresh generation",async t=>{const page=await mount(t);await openFan(page,"Fan A1");await generate(page);await page.getByLabel("Neue eingehende Fan-Nachricht").fill("Changed");await complete(page);await expect(copies(page)).toHaveCount(0);await generate(page,"Changed");await complete(page,1,{replies:["Fresh 1","Fresh 2","Fresh 3"]});await expect(page.getByText("Fresh 1",{exact:true})).toBeVisible();});
-test("network failure is visible and retry reuses its idempotency key without stale drafts",async t=>{const page=await mount(t);await openFan(page,"Fan A1");await generate(page);await page.evaluate(()=>window.testRequests[0].reject(new Error("network")));await expect(page.getByRole("status")).toContainText("fehlgeschlagen");await expect(copies(page)).toHaveCount(0);await page.getByRole("button",{name:"3 KI-Antworten erzeugen",exact:true}).click();await expect.poll(()=>page.evaluate(()=>window.testRequests.length)).toBe(2);const ids=await page.evaluate(()=>window.testRequests.map(request=>request.body.generation_id));assert.equal(ids[0],ids[1]);await complete(page,1);await expect(copies(page)).toHaveCount(3);});
+test("network failure is visible and retry reuses its idempotency key without stale drafts",async t=>{const page=await mount(t);await openFan(page,"Fan A1");await generate(page);await page.evaluate(()=>window.testRequests[0].reject(new Error("network")));await expect(page.getByRole("status")).toContainText("fehlgeschlagen");await expect(copies(page)).toHaveCount(0);await page.getByRole("button",{name:"3 Antwortvorlagen erzeugen",exact:true}).click();await expect.poll(()=>page.evaluate(()=>window.testRequests.length)).toBe(2);const ids=await page.evaluate(()=>window.testRequests.map(request=>request.body.generation_id));assert.equal(ids[0],ids[1]);await complete(page,1);await expect(copies(page)).toHaveCount(3);});
 test("Fan creation uses the selected Character and opens its persisted Conversation",async t=>{const page=await mount(t);await page.getByRole("button",{name:"Fan hinzufügen"}).click();await page.getByLabel("Name",{exact:true}).fill("Fan Neu");await page.getByRole("button",{name:"Speichern",exact:true}).click();await expect.poll(()=>page.evaluate(()=>window.testRequests.length)).toBe(1);const body=await page.evaluate(()=>window.testRequests[0].body);assert.equal(body.character_id,characterA.id);assert.match(body.creation_id,/^[0-9a-f-]{36}$/u);const created={...fanA1,id:"30000000-0000-4000-8000-000000000009",workspace_id:characterA.workspace_id,display_name:"Fan Neu"};await page.evaluate(async created=>{window.fixture.fansByCharacter[created.character_id].push(created);window.fixture.conversationFor[created.id]={id:"40000000-0000-4000-8000-000000000009",workspace_id:created.workspace_id,character_id:created.character_id,fan_id:created.id};window.fixture.historyFor[created.id]=[];window.testRequests[0].resolve(Response.json({fan:created},{status:201}));},created);await expect(page.getByRole("region",{name:"Gespräch mit Fan Neu",exact:true})).toBeVisible();});
 test("switching from edit to add resets uncontrolled Fan fields",async t=>{const page=await mount(t);await openFan(page,"Fan A1");await page.getByRole("button",{name:"Fan A1 verwalten",exact:true}).click();await page.getByRole("button",{name:"Bearbeiten",exact:true}).click();await expect(page.getByLabel("Name",{exact:true})).toHaveValue("Fan A1");await page.getByRole("button",{name:"Fan hinzufügen"}).click();await expect(page.getByLabel("Name",{exact:true})).toHaveValue("");await expect(page.getByLabel("Plattform / Quelle")).toHaveValue("OnlyFans");});
 test("copy-and-use confirmation is serialized against double clicks",async t=>{const page=await mount(t);await openFan(page,"Fan A1");await generate(page);await complete(page);await page.evaluate(()=>{const buttons=[...document.querySelectorAll("button")].filter(button=>button.textContent==="Kopieren und verwenden");buttons[0].click();buttons[1].click();});await expect.poll(()=>page.evaluate(()=>window.testRequests.length)).toBe(2);assert.equal(await page.evaluate(()=>window.testRequests.filter(r=>r.url==="/api/chatadmin/conversations").length),1);const confirmation=await page.evaluate(()=>window.testRequests.find(r=>r.url==="/api/chatadmin/conversations").body);assert.match(confirmation.confirmation_id,/^[0-9a-f-]{36}$/u);});
@@ -242,9 +242,9 @@ test("fresh persisted suggestions appear once under their incoming message",asyn
  for(const reply of drafts)await expect(page.getByText(reply,{exact:true})).toHaveCount(1);
  const group=page.locator(".suggestionGroup").filter({hasText:"Synthetic fan message"});
  await expect(copies(group)).toHaveCount(3);
- await group.getByRole("button",{name:"3 KI-Vorschläge einklappen",exact:true}).click();
+ await group.getByRole("button",{name:"3 Antwortvorlagen einklappen",exact:true}).click();
  for(const reply of drafts)await expect(page.getByText(reply,{exact:true})).toHaveCount(0);
- await group.getByRole("button",{name:"3 KI-Vorschläge anzeigen",exact:true}).click();
+ await group.getByRole("button",{name:"3 Antwortvorlagen anzeigen",exact:true}).click();
  for(const reply of drafts)await expect(page.getByText(reply,{exact:true})).toHaveCount(1);
 });
 
@@ -267,8 +267,8 @@ test("editing a generated suggestion copies and persists only the user's final w
 });
 
 test("stored suggestions can be rewritten; failed confirmation retains the edit and retry identity",async t=>{
- const page=await mount(t);await openFan(page,"Fan A1");await page.getByRole("button",{name:"3 KI-Vorschläge anzeigen",exact:true}).click();
- await page.getByRole("button",{name:"KI-Vorschlag bearbeiten",exact:true}).first().click();
+ const page=await mount(t);await openFan(page,"Fan A1");await page.getByRole("button",{name:"3 Antwortvorlagen anzeigen",exact:true}).click();
+ await page.getByRole("button",{name:"Antwortvorlage bearbeiten",exact:true}).first().click();
  const editor=page.getByLabel("Deine Antwort",{exact:true});await expect(editor).toHaveValue("Stored suggestion one");await editor.fill("Meine eigene Antwort.");
  const use=page.getByRole("button",{name:"Bearbeitete Antwort kopieren und verwenden",exact:true});await use.click();
  await expect.poll(()=>page.evaluate(()=>window.testRequests.length)).toBe(1);
@@ -279,11 +279,11 @@ test("stored suggestions can be rewritten; failed confirmation retains the edit 
 });
 
 test("discarding an edit or switching Fans never persists or transfers an unconfirmed draft",async t=>{
- const page=await mount(t);await openFan(page,"Fan A1");await page.getByRole("button",{name:"3 KI-Vorschläge anzeigen",exact:true}).click();
- await page.getByRole("button",{name:"KI-Vorschlag bearbeiten",exact:true}).first().click();await page.getByLabel("Deine Antwort",{exact:true}).fill("Nicht verwenden.");
+ const page=await mount(t);await openFan(page,"Fan A1");await page.getByRole("button",{name:"3 Antwortvorlagen anzeigen",exact:true}).click();
+ await page.getByRole("button",{name:"Antwortvorlage bearbeiten",exact:true}).first().click();await page.getByLabel("Deine Antwort",{exact:true}).fill("Nicht verwenden.");
  await page.getByRole("button",{name:"Bearbeitung verwerfen",exact:true}).click();await expect(page.getByLabel("Deine Antwort",{exact:true})).toHaveCount(0);
  await expect(page.getByText("Stored suggestion one",{exact:true})).toBeVisible();
- await page.getByRole("button",{name:"KI-Vorschlag bearbeiten",exact:true}).first().click();await page.getByLabel("Deine Antwort",{exact:true}).fill("Nur für Fan A1.");
+ await page.getByRole("button",{name:"Antwortvorlage bearbeiten",exact:true}).first().click();await page.getByLabel("Deine Antwort",{exact:true}).fill("Nur für Fan A1.");
  await openFan(page,"Fan A2");await expect(page.getByLabel("Deine Antwort",{exact:true})).toHaveCount(0);assert.equal(await page.evaluate(()=>window.testRequests.length),0);
 });
 
@@ -370,15 +370,15 @@ test("confirmed conversation closure pauses generation until explicit per-Fan re
  const page=await mount(t);const closureId="77777777-7777-4777-8777-777777777777";
  await page.evaluate(({id,fanId})=>{window.fixture.historyFor[fanId]=[{id,direction:"confirmed_reply",content:"Ich antworte nicht weiter.",created_at:"2026-10-14T12:00:00Z"}];},{id:closureId,fanId:fanA1.id});
  await openFan(page,"Fan A1");await page.getByLabel("Neue eingehende Fan-Nachricht").fill("Noch eine Nachricht");
- await expect(page.getByRole("button",{name:"3 KI-Antworten erzeugen",exact:true})).toBeDisabled();
+ await expect(page.getByRole("button",{name:"3 Antwortvorlagen erzeugen",exact:true})).toBeDisabled();
  await expect(page.getByRole("button",{name:"Gespräch bewusst fortsetzen",exact:true})).toBeVisible();
  assert.equal(await page.evaluate(()=>window.testRequests.length),0);
  await page.getByRole("button",{name:"Gespräch bewusst fortsetzen",exact:true}).click();await expect.poll(()=>page.evaluate(()=>window.testRequests.length)).toBe(1);
  const request=await page.evaluate(()=>window.testRequests[0]);assert.equal(request.method,"PATCH");assert.equal(request.body.id,fanA1.id);assert.ok(request.body.notes.includes(closureId));
  await page.evaluate(async fan=>{Object.assign(window.fixture.fansByCharacter[fan.character_id].find(value=>value.id===fan.id),fan);window.testRequests[0].resolve(Response.json({fan}));await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));},{...request.body,revision:2});
  await expect(page.getByRole("button",{name:"Gespräch bewusst fortsetzen",exact:true})).toHaveCount(0);
- await page.getByLabel("Neue eingehende Fan-Nachricht").fill("Ich möchte Fotos");await expect(page.getByRole("button",{name:"3 KI-Antworten erzeugen",exact:true})).toBeEnabled();
- await openFan(page,"Fan A2");await page.getByLabel("Neue eingehende Fan-Nachricht").fill("Hallo");await expect(page.getByRole("button",{name:"3 KI-Antworten erzeugen",exact:true})).toBeEnabled();
+ await page.getByLabel("Neue eingehende Fan-Nachricht").fill("Ich möchte Fotos");await expect(page.getByRole("button",{name:"3 Antwortvorlagen erzeugen",exact:true})).toBeEnabled();
+ await openFan(page,"Fan A2");await page.getByLabel("Neue eingehende Fan-Nachricht").fill("Hallo");await expect(page.getByRole("button",{name:"3 Antwortvorlagen erzeugen",exact:true})).toBeEnabled();
 });
 
 
@@ -590,7 +590,7 @@ test("independent Character mixer strengths survive save and reopening without n
  for(const name of ["Locker","Elegant","Selbstbewusst","Sachlich"])await expect(page.getByRole("slider",{name:`${name} Intensität`,exact:true})).toHaveValue("100");
 });
 test("live mixer preview compares two bounded requests without saving Character or Fan data",async t=>{
- const page=await mount(t);await page.getByRole("button",{name:"Synthetic Anna Einstellungen",exact:true}).click();await page.getByRole("button",{name:"KI-Vorschau",exact:true}).click();await page.getByRole("button",{name:"Antwort testen",exact:true}).click();
+ const page=await mount(t);await page.getByRole("button",{name:"Synthetic Anna Einstellungen",exact:true}).click();await page.getByRole("button",{name:"Antwort-Vorschau",exact:true}).click();await page.getByRole("button",{name:"Antwort testen",exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>window.testRequests.length)).toBe(1);let body=await page.evaluate(()=>window.testRequests[0].body);assert.equal(body.preview,true);assert.equal(Object.hasOwn(body,"fan_id"),false);assert.equal(Object.hasOwn(body,"preview_mixer"),false);
  await complete(page,0,{preview:true});await expect.poll(()=>page.evaluate(()=>window.testRequests.length)).toBe(2);body=await page.evaluate(()=>window.testRequests[1].body);assert.equal(body.preview_mixer.version,1);await complete(page,1,{preview:true});
  await expect(page.getByText("Synthetic reply one",{exact:true})).toHaveCount(2);assert.equal(await page.evaluate(()=>window.testRequests.every(r=>r.url==="/api/chatadmin/reply-suggestions")),true);
