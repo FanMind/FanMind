@@ -46,6 +46,7 @@ test("client renders the orders panel for the selected fan", () => {
   assert.ok(client.includes("/api/chatadmin/orders"));
   assert.ok(client.includes("Agentur 70 %"));
   assert.ok(client.includes("Es wurde keine Zahlung ausgeführt."));
+  assert.ok(client.includes("chatAdminReplyIntentCaption(suggestionIndex)"));
   assert.ok(client.includes("Statistik je Kanal"));
   assert.ok(client.includes("Offene Zahlung"));
   assert.ok(client.includes("renderChatAdminTemplate"));
