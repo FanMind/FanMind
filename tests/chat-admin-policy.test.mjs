@@ -138,8 +138,9 @@ test("reply strategy requires semantic intent, relationship context and three bo
   for (const expected of [
     /Bedeutung, kommunikative Absicht und Ton/u,
     /Fanprofil, gelernten Angaben und gespeichertem Gesprächsverlauf/u,
-    /empfohlen\/natürlich, weicher\/spielerischer, stärker\/direkter/u,
-    /Sexuelle Sprache erzwingt weder Eskalation noch eine pauschale Zurechtweisung/u,
+    /kurz \(knapp und direkt\), warm \(persönlich, nah und sinnlich\), verkaufsstark/u,
+    /Persona des Models: warm, rar und erotisch anmachend/u,
+    /Sexuelle Sprache des erwachsenen Fans darfst du einwilligend und erotisch anmachend spiegeln/u,
     /Angebote und Preise ausschließlich aus sales_playbook\.requested_offer/u,
   ]) assert.match(CHAT_ADMIN_REPLY_INSTRUCTIONS, expected);
 });
