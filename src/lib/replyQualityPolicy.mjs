@@ -115,6 +115,14 @@ const metaUncertaintyPatterns = [
   /\bwaiting for (?:a |an )?(?:confirmation|approval)\b/u,
   /\bneed(?:s|ed)? (?:an? |your )?approval\b/u,
   /\bi don t know (?:yet )?if\b/u,
+  // "nicht sicher sagen/bestaetigen" and modal negations with intervening
+  // pronouns or "sicher" ("dir das", "nicht sicher sagen") say the same
+  // forbidden thing with different word order; block them as one class.
+  /\bnicht sicher (?:noch )?(?:sagen|bestätig|bestaetig|versprech|garantier|zusag|zusicher)\w*\b/u,
+  /\bich (?:kann|könnte|koennte|darf) (?:(?:dir|es|das|mir) )*(?:noch )?nicht (?:sicher )?(?:sagen|bestätig|bestaetig|versprech|garantier|zusag|zusicher|freigeb)\w*\b/u,
+  /\bkann ich (?:(?:dir|es|das|mir) )*(?:noch )?nicht (?:sicher )?(?:sagen|bestätig|bestaetig|versprech|garantier|zusag|zusicher|freigeb)\w*\b/u,
+  /\bnot sure (?:what|how) to say\b/u,
+  /\bcan(?: t|not) say (?:for sure|for certain)\b/u,
 ];
 export function hasChatAdminMetaUncertaintyLanguage(value) {
   if (typeof value !== "string") return false;

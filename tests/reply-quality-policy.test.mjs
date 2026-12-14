@@ -209,6 +209,11 @@ test("meta uncertainty guard rejects availability, approval and confirmation tal
   "Ich weiß nicht, ob das für dich möglich ist.",
   "Ich kläre die genauen Details für dich.",
   "Da bin ich mir nicht sicher, ob das geht.",
+  "Das kann ich nicht sicher sagen.",
+  "Das kann ich nicht sicher bestätigen.",
+  "Ich kann dir das nicht sicher sagen.",
+  "Ich kann dir das noch nicht bestätigen.",
+  "Ich kann dir das nicht bestätigen.",
   "Let me check if that is still available for you.",
   "I can't confirm that yet, I need approval first.",
   "I am waiting for confirmation before I can tell you.",
@@ -236,6 +241,8 @@ test("meta uncertainty guard preserves confident, warm desire questions and hone
   "Das mache ich nicht für jeden, aber für dich schaue ich mir das gern an.",
   "Kaufen musst du nichts. Erzähl mir, was dir gefallen würde.",
   "Gern, das Set ist schnell erklärt. Was genau schwebt dir vor?",
+  "Ich kann dir gern mehr dazu sagen.",
+  "Ich bestätige dir gern den Preis aus dem Angebot.",
   "The price is 25 EUR if you want to buy it.",
  ]){
   assert.ok(!assessReplyQuality([reply,...fresh.slice(1)]).includes("meta_uncertainty_language"),reply);

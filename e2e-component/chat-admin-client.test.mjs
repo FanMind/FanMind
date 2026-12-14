@@ -204,6 +204,17 @@ test("Fan-row menu deletes the Fan only after confirmation",async t=>{const page
 
 test("stored AI suggestions stay collapsed behind the latest inbound fan message",async t=>{const page=await mount(t);await openFan(page,"Fan A1");const toggle=page.getByRole("button",{name:"3 KI-Vorschläge anzeigen",exact:true});await expect(toggle).toBeVisible();await expect(page.getByText("Latest fan message",{exact:true})).toBeVisible();await expect(page.getByText("Stored suggestion one",{exact:true})).toHaveCount(0);await toggle.click();await expect(page.getByText("Stored suggestion one",{exact:true})).toBeVisible();await expect(page.getByRole("button",{name:"3 KI-Vorschläge einklappen",exact:true})).toBeVisible();});
 
+test("stored and fresh suggestions show kurz, warm and verkaufsstark",async t=>{
+ const page=await mount(t);await openFan(page,"Fan A1");
+ await page.getByRole("button",{name:"3 KI-Vorschläge anzeigen",exact:true}).click();
+ await expect(page.getByText(/kurz · Kurz und sachlich/u)).toBeVisible();
+ await expect(page.getByText(/warm · Warm und persönlich/u)).toBeVisible();
+ await expect(page.getByText(/verkaufsstark · Klareres Angebot/u)).toBeVisible();
+ await generate(page);await complete(page);
+ await expect(page.getByText(/Vorschlag 1 · kurz/u)).toBeVisible();
+ await expect(page.getByText(/Vorschlag 2 · warm/u)).toBeVisible();
+ await expect(page.getByText(/Vorschlag 3 · verkaufsstark/u)).toBeVisible();
+});
 test("Character A -> Fan A1 -> Conversation -> exactly three replies",async t=>{const page=await mount(t);await openFan(page,"Fan A1");await expect(page.getByText("A1 history",{exact:true})).toBeVisible();await generate(page);const request=await page.evaluate(()=>window.testRequests[0].body);assert.match(request.generation_id,/^[0-9a-f-]{36}$/u);delete request.generation_id;assert.deepEqual(request,{character_id:characterA.id,character_revision:1,fan_id:fanA1.id,fan_revision:1,conversation_id:conversationFor[fanA1.id].id,incoming_message:"Synthetic fan message"});await complete(page);await expect(copies(page)).toHaveCount(3);});
 test("Fan A1 -> A2 clears drafts and history",async t=>{const page=await mount(t);await openFan(page,"Fan A1");await generate(page);await complete(page);await openFan(page,"Fan A2");await expect(copies(page)).toHaveCount(0);await expect(page.getByText("A1 history",{exact:true})).toHaveCount(0);});
 test("Character A -> B replaces the complete fan context",async t=>{const page=await mount(t);await openFan(page,"Fan A1");await selectCharacter(page,"Synthetic Bea");await expect(page.getByRole("button",{name:"Fan B1 öffnen",exact:true})).toBeVisible();await expect(page.getByRole("button",{name:"Fan A1 öffnen",exact:true})).toHaveCount(0);await expect(page.getByText("A1 mag Katzen",{exact:true})).toHaveCount(0);});

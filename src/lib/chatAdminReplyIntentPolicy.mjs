@@ -39,8 +39,16 @@ export function assertChatAdminReplyIntents(variants, salesState = "open") {
   return mapped;
 }
 
-// Display caption for the variant at a fixed position; unknown positions
+// Display label for the variant at a fixed position; unknown positions
 // fall back to an empty string so the UI stays honest.
+export function chatAdminReplyIntentLabel(index) {
+  return CHAT_ADMIN_REPLY_INTENTS[index]?.intent ?? "";
+}
+
+// Display caption for the variant at a fixed position. The intent word
+// itself (kurz / warm / verkaufsstark) is part of the caption so the
+// meaning stays findable and readable without guessing from prose.
 export function chatAdminReplyIntentCaption(index) {
-  return CHAT_ADMIN_REPLY_INTENTS[index]?.meaning ?? "";
+  const entry = CHAT_ADMIN_REPLY_INTENTS[index];
+  return entry ? `${entry.intent} · ${entry.meaning}` : "";
 }
