@@ -1,0 +1,38 @@
+name: FanMind ChatAdmin Venice Preflight
+
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_commit:
+        description: 'Exact reviewed main commit'
+        required: true
+        type: string
+      confirmation:
+        description: 'Type verify-venice-chatadmin to run the live synthetic quality preflight'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  venice-preflight:
+    name: Live Venice quality preflight (synthetic only)
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      inputs.reviewed_commit == github.sha &&
+      inputs.confirmation == 'verify-venice-chatadmin'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    environment: staging
+    env:
+      VENICE_API_KEY: ${{ secrets.VENICE_API_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+      - name: Run 33 synthetic persona cases against Venice
+        run: node scripts/operations/chat-admin-venice-preflight.mjs
