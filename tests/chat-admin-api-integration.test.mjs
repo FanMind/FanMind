@@ -111,7 +111,7 @@ function harness(change, abortController, options = {}) {
     "node:crypto": { randomUUID },
     "@/lib/chatAdminMixer.mjs": mixerPolicy,
     "@/lib/chatAdminUsageWitness.mjs": usageWitness,
-    "@/lib/chatAdminMedia": {groundChatAdminContext:async context=>context,recordMediaOfferSnapshot:async()=>{},mediaPricingV2Enabled:()=>false},
+    "@/lib/chatAdminMedia": {groundChatAdminContext:async context=>{if(options.groundMediaError==="media")throw new mediaPolicy.ChatAdminMediaError("media_pricing_v2_not_enabled");if(options.groundMediaError==="store")throw new Error("synthetic_store_failure");return context;},recordMediaOfferSnapshot:async()=>{},mediaPricingV2Enabled:()=>false},
     "@/lib/chatAdminMediaPolicy.mjs": mediaPolicy,
     "@/lib/chatAdminMediaCatalogue.mjs": cataloguePolicy,
     "@/lib/replyQualityPolicy.mjs": replyQualityPolicy,
@@ -270,6 +270,23 @@ test("actual ChatAdmin route returns exactly three suggestions bound to the curr
   assert.deepEqual(Array.from(h.calls.persistedHistoryIds), ["history-1", "unused-1"], "atomic persistence still binds the full stored history");
   assert.equal(suppliedContext.sales_playbook.requested_offer.category,"private_photo");
   assert.equal(suppliedContext.sales_playbook.requested_offer.recommendedPriceMinor,2500);
+});
+test("media grounding failure degrades to three text replies instead of reply_generation_failed", async () => {
+  const h = harness(undefined, undefined, {groundMediaError: "media"});
+  const response = await h.route(h.request());
+  const body = await response.json();
+  assert.equal(response.status, 200);
+  assert.equal(body.replies.length, 3);
+  assert.equal(h.calls.provider, 1);
+  const suppliedContext = JSON.parse(h.calls.providerBody.input[1].content);
+  assert.equal(suppliedContext.media_inventory, undefined, "degraded mode carries no unverified media inventory");
+});
+test("non-media grounding failure stays a visible reply_generation_failed", async () => {
+  const h = harness(undefined, undefined, {groundMediaError: "store"});
+  const response = await h.route(h.request());
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), {error: "reply_generation_failed"});
+  assert.equal(h.calls.provider, 0);
 });
 for (const change of ["revoke", "revision", "inactive", "persona", "deleted", "workspace"]) {
   test(`actual ChatAdmin route discards provider output after ${change} changes during generation`, async () => {
