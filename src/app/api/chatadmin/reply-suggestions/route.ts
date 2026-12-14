@@ -54,7 +54,7 @@ export async function POST(request:NextRequest){
    assertMediaReplyClaims(storedReplies,JSON.parse(context).media_inventory);
    if(JSON.parse(context).media_catalogue)assertCatalogueReplyClaims(storedReplies,JSON.parse(context).media_pricing??null,JSON.parse(context).media_inventory);
    const replayIssues=assessReplyQualityWithCurrentMessage(storedReplies,[],knownInterests,body.incoming_message);
-   if(replayIssues.includes("known_interest_question")||replayIssues.includes("contextual_stub_triple"))throw new ReplyQualityError();
+   if(replayIssues.includes("known_interest_question")||replayIssues.includes("contextual_stub_triple")||replayIssues.includes("meta_uncertainty_language"))throw new ReplyQualityError();
    const memoryStatus=await saveGenerationKnowledge(workspaceId,userId,character.id,character.revision,fan!.id,conversation!.id,String(body.generation_id),String(body.incoming_message).trim());
    const replayCharacter=await getChatCharacter(workspaceId,character.id);
    if(replayCharacter.revision!==character.revision||replayCharacter.status!=="active"||await groundChatAdminContext(rawContext,replayCharacter,fan,body.incoming_message,started,history)!==context)return NextResponse.json({error:"stale_generation_revision"},{status:409});

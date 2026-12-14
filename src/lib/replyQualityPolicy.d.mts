@@ -1,6 +1,7 @@
 export const FANMIND_REPLY_QUALITY_INSTRUCTIONS: string;
 export class ReplyQualityError extends Error { code: "reply_quality_rejected"; }
 export function assessReplyQuality(replies: unknown, recentReplies?: string[], knownInterests?: Array<{topic:string; polarity:"positive"|"negative"}>): string[];
+export function hasChatAdminMetaUncertaintyLanguage(value: unknown): boolean;
 export function fitRecentDialogueContext(profileContext: string, lines: string[], maximum: number): string;
 export function runReplyQualityGate<T>(options: {
   generate: (feedback: string | null) => Promise<T>;
