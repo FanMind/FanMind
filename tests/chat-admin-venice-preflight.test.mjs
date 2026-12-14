@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { runVenicePreflight } from "../scripts/operations/chat-admin-venice-preflight.mjs";
+import { runVenicePreflight, runVeniceConversations } from "../scripts/operations/chat-admin-venice-preflight.mjs";
 import { CHAT_ADMIN_PERSONA_EXAMPLES } from "../src/lib/chatAdminPersonaExamples.mjs";
 
 test("venice preflight runs the first examples through the real gate with a stubbed Venice transport", async () => {
@@ -36,6 +36,40 @@ test("venice preflight context carries no demo prices for the synthetic persona"
   assert.equal(contexts.length, 1);
   assert.deepEqual(contexts[0].sales_playbook.offers, []);
   assert.equal(contexts[0].sales_playbook.requested_offer, null);
+});
+
+test("venice conversations carry the picked reply into the next turn context", async () => {
+  const contexts = [];
+  const logs = [];
+  const stubReplies = ["Kurz hier bei dir.", "Warm und nah, erzähl mir gern mehr von dir.", "Bleib gern bei mir, ich zeige dir meine Seite."];
+  const failures = await runVeniceConversations({
+    env: { VENICE_API_KEY: "stub-key" },
+    conversations: [{ id: "stub-conv", turns: [
+      { message: "Hallo, wie war dein Tag?", pick: 1 },
+      { message: "Erzähl mir mehr von dir.", pick: 2 },
+    ] }],
+    log: line => logs.push(line),
+    fetchImpl: async (url, init) => {
+      contexts.push(JSON.parse(JSON.parse(init.body).messages[1].content));
+      return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: JSON.stringify({ replies: stubReplies }) } }] }) };
+    },
+  });
+  assert.equal(failures, 0);
+  assert.equal(contexts.length, 2);
+  const secondTurnContents = contexts[1].conversation.recent_messages.map(message => message.content);
+  assert.ok(secondTurnContents.includes("Hallo, wie war dein Tag?"));
+  assert.ok(secondTurnContents.includes(stubReplies[1]), "the warm pick becomes the confirmed reply of the next context");
+  assert.match(logs.at(-1), /VENICE_CONVERSATION_FAILURES=0/u);
+});
+
+test("venice conversations fail a turn that never names the stored price", async () => {
+  const failures = await runVeniceConversations({
+    env: { VENICE_API_KEY: "stub-key" },
+    conversations: [{ id: "stub-price", turns: [{ message: "Was kostet das private Foto?", pick: 2, expectPriceMinor: 2500 }] }],
+    log: () => {},
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: JSON.stringify({ replies: ["Gern, nur für dich.", "Ein Foto nur für dich ist etwas Besonderes.", "Mein privates Foto wartet auf dich."] }) } }] }) }),
+  });
+  assert.equal(failures, 1);
 });
 
 test("venice preflight fails closed without a key and never calls the network", async () => {
