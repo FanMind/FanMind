@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FANMIND_REPLY_QUALITY_INSTRUCTIONS, ReplyQualityError, assessReplyQuality, fitRecentDialogueContext, runReplyQualityGate } from "../src/lib/replyQualityPolicy.mjs";
+import { FANMIND_REPLY_QUALITY_INSTRUCTIONS, ReplyQualityError, assessReplyQuality, fitRecentDialogueContext, hasChatAdminMetaUncertaintyLanguage, runReplyQualityGate } from "../src/lib/replyQualityPolicy.mjs";
 
 const copied = "Ich freue mich über deine konkrete Rückmeldung und möchte mit dir gemeinsam die nächsten Schritte im Gespräch in aller Ruhe besprechen.";
 const fresh = ["Die Größe fehlt noch. Welche brauchst du?", "Gerne, schick mir bitte die gewünschte Größe.", "Welche Größe soll ich prüfen?"];
@@ -67,8 +67,8 @@ test("shared examples remain bounded and cannot supply prices or override a voic
 
 test("different numbers and negations are not collapsed into the same long factual answer", () => {
  const base="Die angebotene Leistung umfasst eine schriftliche Zusammenfassung und eine ausführliche Beschreibung aller nächsten Schritte für deinen konkreten Auftrag";
- assert.deepEqual(assessReplyQuality([base+" ohne Zusatzkosten.",base+" mit Zusatzkosten.","Ich kläre die Kosten." ]),[]);
- assert.deepEqual(assessReplyQuality([base+" in 10 Tagen.",base+" in 20 Tagen.","Ich kläre den Termin." ]),[]);
+ assert.deepEqual(assessReplyQuality([base+" ohne Zusatzkosten.",base+" mit Zusatzkosten.","Die Kosten stehen im Angebot." ]),[]);
+ assert.deepEqual(assessReplyQuality([base+" in 10 Tagen.",base+" in 20 Tagen.","Den Termin stimmen wir kurz ab." ]),[]);
 });
 
 for(const question of ["Magst du Musik?","Magst du Reisen?","Do you like music?","Welche Musik hörst du gerne?","What kind of music do you like?"])test(`shared quality remains context-free for known-fact questions (${question})`,()=>{
@@ -197,6 +197,50 @@ test("contextual stub guard preserves ordering boundaries, language boundaries a
   ["Heute kaufe ich nichts, ich möchte nur reden.",["Klar, dann reden wir einfach.","Passt, kein Angebot.","Gern, wir lassen das Verkaufen."]],
   [de,["Danke","Turbo","Good to hear"]],
  ])assert.ok(!assessReplyQuality(replies,[],[],message).includes("contextual_stub_triple"),message);
+});
+
+test("meta uncertainty guard rejects availability, approval and confirmation talk in DE and EN", async () => {
+ const blocked=[
+  "Ich prüfe kurz, ob das Set noch verfügbar ist.",
+  "Das muss ich erst klären, bevor ich dir etwas sagen kann.",
+  "Ich schaue nach, ob ich das freigeben darf.",
+  "Ohne Freigabe kann ich dir das nicht bestätigen.",
+  "Die Bestätigung steht noch aus, ich warte noch darauf.",
+  "Ich weiß nicht, ob das für dich möglich ist.",
+  "Ich kläre die genauen Details für dich.",
+  "Da bin ich mir nicht sicher, ob das geht.",
+  "Let me check if that is still available for you.",
+  "I can't confirm that yet, I need approval first.",
+  "I am waiting for confirmation before I can tell you.",
+ ];
+ for(const reply of blocked){
+  const replies=[reply,...fresh.slice(1)];
+  assert.ok(assessReplyQuality(replies).includes("meta_uncertainty_language"),reply);
+  assert.equal(hasChatAdminMetaUncertaintyLanguage(reply),true,reply);
+  const h=gateHarness([replies,fresh]);
+  assert.equal(await h.run(),fresh,reply);assert.equal(h.calls.length,2,reply);
+  const feedback=JSON.parse(h.calls[1]);
+  assert.ok(feedback.quality_revision.issues.includes("meta_uncertainty_language"),reply);
+ }
+ const stubborn=gateHarness([[blocked[0],...fresh.slice(1)],[blocked[1],...fresh.slice(1)],fresh]);
+ await assert.rejects(stubborn.run,ReplyQualityError);assert.equal(stubborn.calls.length,2);
+ assert.equal(stubborn.events.length,2);
+});
+
+test("meta uncertainty guard preserves confident, warm desire questions and honest boundaries", () => {
+ for(const reply of [
+  "Welche Größe soll ich prüfen?",
+  "Was reizt dich daran am meisten? Dann bist du dem Set ganz nah.",
+  "Das private Foto kostet 25 EUR, wenn du es möchtest.",
+  "Videoanrufe biete ich nicht an, aber ich schreibe dir gern hier.",
+  "Das mache ich nicht für jeden, aber für dich schaue ich mir das gern an.",
+  "Kaufen musst du nichts. Erzähl mir, was dir gefallen würde.",
+  "Gern, das Set ist schnell erklärt. Was genau schwebt dir vor?",
+  "The price is 25 EUR if you want to buy it.",
+ ]){
+  assert.ok(!assessReplyQuality([reply,...fresh.slice(1)]).includes("meta_uncertainty_language"),reply);
+  assert.equal(hasChatAdminMetaUncertaintyLanguage(reply),false,reply);
+ }
 });
 
 

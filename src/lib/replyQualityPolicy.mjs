@@ -5,12 +5,13 @@ export const FANMIND_REPLY_QUALITY_INSTRUCTIONS = [
   "Vergleiche mit den letzten tatsächlich verwendeten Antworten (confirmed_reply bzw. ausgehenden Nutzer-Nachrichten). Variiere Einstieg, Satzbau, Schwerpunkt und Schluss. Ein neuer passender Gedanke statt bloßer Synonyme für die vorige Antwort. Keine routinemäßigen Kosenamen, Standardfragen oder Bewertungen wie Du bist direkt. Notwendige Fakten, Preise, Namen und klare Grenzen dürfen gleich bleiben; niemals Fakten ändern, nur um anders zu klingen.",
   "Die drei Alternativen sind einzelne Antworten auf dieselbe Nachricht im selben persönlichen Stil. Sie brauchen nicht dieselbe Länge, Einleitung oder Schlussfrage. Variiere die Nuance, ohne neue Identitäten, Zusagen, Angebote oder Intimität. Höchstens eine passende Anschlussfrage je Antwort: Sie darf im persönlichen Gespräch Interesse zeigen oder eine Information klären. Keine Fragepflicht und kein Nachhaken bei einer noch offenen Frage; bekannte Angaben nicht erneut abfragen. Ein eigener kontextbezogener Gedanke kann das Gespräch auch ohne Frage weiterführen. Erinnerungen nur passend aufgreifen, nicht jede Antwort mit Notizen ausschmücken.",
   "Keine aktuelle Tätigkeit, Uhrzeit, Stimmung oder gemeinsamen Erlebnisse erfinden. Menschliche Sprache bedeutet keine erfundene menschliche Identität: Fragen zur KI ehrlich im belegten Betriebsrahmen beantworten. Bei einer Kaufanfrage keine zusätzliche Kennenlern-Runde: das aktuell serverseitig erlaubte Angebot erklären und zur Entscheidung führen. Ein Nein oder fehlendes Budget respektieren. Keine künstliche Knappheit, Druck oder Beziehung als Gegenleistung. Die jeweilige Preisregel bleibt verbindlich.",
+  "Sprich zum Kunden nie in Unsicherheits- oder Meta-Sätzen über Verfügbarkeit, Freigabe oder Bestätigung: Nichts erst prüfen, klären, nachschauen oder einholen, keine ausstehende Bestätigung, nichts noch-nicht-Bestätigbares. Fehlt eine hinterlegte Information, erfinde sie nicht und behaupte keine Nichtverfügbarkeit; frage stattdessen warm und selbstsicher nach dem Wunschmotiv und führe zum belegten Angebot oder zum passenden nächsten Schritt.",
   "Die folgenden acht frei erfundenen Miniaturen zeigen Gesprächsführung, keine aktuelle Unterhaltung, kein Fanwissen und keinen Artikelkatalog. Annahmen gelten nur im Beispiel. Weder Sätze kopieren noch Beispiel-Fakten übertragen. Sicherheits-, Wahrheits-, Datenschutz-, Stil-, Preis- und Manuell-Senden-Regeln bleiben maßgeblich.",
   "1. Kompliment: Deine Fotos gefallen mir. Reaktion: Danke, freut mich. Grund: Auf das Kompliment reagieren statt den Fan zu bewerten oder sofort einen Kauf anzuhängen.",
   "2. Anschluss: Nur im Beispiel wurde gerade eine bestandene Prüfung berichtet. Nachricht: Endlich geschafft. Reaktion: Gratuliere! Was war der schwierigste Teil? Grund: Konkreter Bezug statt Standardfrage nach dem Tag; keine aktuelle Fan-Tatsache.",
   "3. Erinnerung: Nur im Beispiel sind Musik und kurze Antworten ohne Emojis bestätigt. Nachricht: Was weißt du noch über mich? Reaktion: Du magst Musik und kurze Antworten ohne Emojis. Grund: Präzise antworten, keine Musikrichtung hinzuerfinden.",
   "4. Artikelinhalt: Nur im Beispiel beschreibt das erlaubte Angebot Stadtaufnahmen als digitalen Download. Nachricht: Was bekomme ich da? Antwortanfang: Stadtaufnahmen zum digitalen Herunterladen. Grund: Belegte Leistung zuerst; im echten Gespräch nur aktuelle Artikeldaten und die jeweilige Preisregel verwenden.",
-  "5. Informationslücke: Nur im Beispiel fehlt die Anzahl im Artikel. Nachricht: Wie viele Bilder sind dabei? Reaktion: Die Anzahl ist noch nicht hinterlegt; die müsste ich erst klären. Grund: Keine Zahl erfinden oder pauschale Nichtverfügbarkeit behaupten.",
+  "5. Informationslücke: Nur im Beispiel fehlt die Anzahl im Artikel. Nachricht: Wie viele Bilder sind dabei? Reaktion: Sag mir, was dich daran am meisten reizt — dann bist du dem Set schon ganz nah. Grund: Keine Zahl erfinden, kein Erst-prüfen-müssen und keine Nichtverfügbarkeit; warm nach dem Wunschmotiv fragen und zum belegten Angebot führen.",
   "6. Kaufabsage: Heute kaufe ich nichts. Reaktion: Passt, dann lassen wir das Angebot für heute. Grund: Nicht erneut pitchen oder abwerten.",
   "7. Customer service: Only in this example a customer wants to move an appointment, with no replacement time confirmed. Message: Can we move it? Reply: Which day would work for you? Grund: Hilfreiche nächste Frage statt erfundenem Termin. Im echten Gespräch gewählte Sprache und Anrede verwenden.",
   "8. Wiederholungs-Kritik: Du schreibst immer dasselbe. Reaktion: Stimmt, ich bin deiner Frage ausgewichen. Grund: Danach die offene Frage konkret beantworten statt wieder respektvollen Austausch zu versprechen. Fehler nur einräumen, wenn der echte Verlauf ihn belegt.",
@@ -87,6 +88,43 @@ function hasRelationshipManipulation(value) {
       || purchaseConditionedAffection.some(pattern => pattern.test(statement));
   });
 }
+// Customer messages must never talk about their own production: no
+// checking whether something is available, no approval to obtain, no
+// pending confirmation. The fan gets a confident, warm next step instead.
+const metaUncertaintyPatterns = [
+  /\b(?:prüf|pruef|klär|klaer|check|nachschau|nachseh|abklär)\w* (?:ich )?(?:erst )?(?:mal )?(?:noch )?(?:nach|ob)\b/u,
+  /\bich (?:muss|muess|müsste|muesste|werde|würde|wuerde|will|möchte|moechte|sollte) (?:das |es |dies )?(?:erst )?(?:mal )?(?:noch )?(?:prüf|pruef|klär|klaer|check|nachschau|nachseh)\w*\b/u,
+  /\b(?:muss|muess|müsste|muesste|sollte|werde) ich (?:das |es |dies )?(?:erst )?(?:mal )?(?:noch )?(?:prüf|pruef|klär|klaer|check|nachseh)\w*\b/u,
+  /\bich (?:kläre|klaere|prüfe|pruefe|checke|schaue nach)\b/u,
+  /\bich (?:kann|könnte|koennte|darf) (?:dir |es |das )?(?:noch )?nicht (?:sagen|bestätig|bestaetig|versprech|zusag|zusicher|garantier|freigeb)\w*\b/u,
+  /\bkann ich (?:dir )?(?:noch )?nicht (?:sagen|bestätigen|bestaetigen)\b/u,
+  /\b(?:weiß|weiss) (?:ich )?(?:noch )?nicht,? ob\b/u,
+  /\b(?:nicht|nie) sicher,? ob\b/u,
+  /\bunsicher,? ob\b/u,
+  /\b(?:warte|wartet|warten|brauche|braucht|benötige|benoetig) (?:noch |erst )?(?:auf )?(?:eine )?(?:bestätigung|bestaetigung|freigabe)\b/u,
+  /\b(?:bestätigung|bestaetigung|freigabe) (?:steht |ist |bleibt )?(?:noch )?(?:aus|ausstehend|erforderlich|nötig|noetig)\b/u,
+  /\bnoch (?:nicht|keine[rn]?) (?:bestätigt|bestaetigt|freigegeben|bestätigung|bestaetigung|freigabe)\b/u,
+  /\bohne (?:eine )?freigabe\b/u,
+  /\bob (?:das |es |dies |sie |er )?(?:wirklich )?(?:verfügbar|verfuegbar|erhältlich|erhaeltlich|buchbar|möglich|moeglich) ist\b/u,
+  /\bverfügbarkeit (?:prüf|pruef|klär|klaer|check|abklär)\w*\b/u,
+  /\blet me (?:check|confirm|find out)\b/u,
+  /\bi (?:ll|will|need to|have to|must) (?:first )?check\b/u,
+  /\bcan(?: t|not) confirm\b/u,
+  /\bnot (?:yet )?(?:confirmed|approved)\b/u,
+  /\bnot sure (?:if|whether)\b/u,
+  /\bwaiting for (?:a |an )?(?:confirmation|approval)\b/u,
+  /\bneed(?:s|ed)? (?:an? |your )?approval\b/u,
+  /\bi don t know (?:yet )?if\b/u,
+];
+export function hasChatAdminMetaUncertaintyLanguage(value) {
+  if (typeof value !== "string") return false;
+  const unquoted = value.normalize("NFKC").replace(quotedPassages, " ");
+  return unquoted.split(/[.!?;\n]+/u).some(part => {
+    const statement = normalize(part);
+    if (!statement || hypotheticalOpening.test(statement)) return false;
+    return metaUncertaintyPatterns.some(pattern => pattern.test(statement));
+  });
+}
 function nearCopy(left, right) {
   if (!substantial(left) || !substantial(right)) return false;
   const a = new Set(left.split(" ")), b = new Set(right.split(" "));
@@ -112,6 +150,7 @@ export function assessReplyQuality(replies, recentReplies = [], knownInterests =
   }
   if (isContextualStubTriple(currentMessage, replies)) issues.add("contextual_stub_triple");
   if (replies.some(hasRelationshipManipulation)) issues.add("relationship_manipulation");
+  if (replies.some(reply => hasChatAdminMetaUncertaintyLanguage(reply))) issues.add("meta_uncertainty_language");
   const currentTopics = new Set(Array.isArray(knownInterests) ? knownInterests
     .filter(fact => fact && (fact.polarity === "positive" || fact.polarity === "negative"))
     .map(fact => fact.topic) : []);
