@@ -52,6 +52,21 @@
   Revisionsversuch bekommt der Entwurf wie bisher; bleibt die
   Nennung, wird abgelehnt. Tests: drei neue Offenlegungs-
   Fälle, alle 33 Persona-Beispiele weiter ohne Fehlalarm.
-- Nächster Schritt: Identitäts-PR mergen, Venice-Preflight
-  (33 Fälle) wiederholen, PASS-Zahl auswerten, dann nur
-  Staging deployen und Version beweisen.
+- Ergebnis final: Live-Preflight 49402742424 auf main
+  3a490335 besteht 33/33 (VENICE_PREFLIGHT_FAILURES=0).
+  Fall 4 antwortet jetzt in allen drei Varianten in der
+  Persona ("Ich bin ganz bei dir"), keine Produktnennung.
+- Deploy: Die Automatik stellte den Bereich als
+  PROTECTED_CHANGE zurück; manueller Staging-Deploy
+  49403777985 über den Operator-erhaltenden Pfad
+  (reviewed_commit 3a490335, expected_current_release
+  2e3cc39a, preserve-approved-operator-session) erfolgreich.
+  /api/version beweist zweimal releaseCommit 3a490335 auf
+  staging.fanmind.ch; VENICE_API_KEY weiter maskiert per
+  Deploy ausgeliefert; ChatAdmin-Route ohne Login
+  fail-closed (403).
+- Offen: Aurela-Klickpfad braucht Bernds Operator-Sitzung
+  (nur sein Browser). Manual-Flow-Probe 49404251297 hängt an
+  admin_denial; Lauf 49307271888 von vor diesen Änderungen
+  zeigt denselben Stand (Identitätsdrift im Harness, keine
+  Codefrage). Kein Production-Zugriff erfolgte je.
