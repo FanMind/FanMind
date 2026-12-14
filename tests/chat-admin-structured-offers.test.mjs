@@ -168,13 +168,13 @@ test("the controlled migration adds one Character-bound playbook without replaci
  assert.doesNotMatch(sql,/drop column sales_rules/u);
 });
 
-test("existing Recommended/Softer/Stronger, combined use action and Character scrolling contracts remain intact",async()=>{
+test("existing Kurz/Warm/Verkaufsstark, combined use action and Character scrolling contracts remain intact",async()=>{
  const [instructions,client,styles]=await Promise.all([
   import("../src/lib/chatAdminPolicy.mjs"),
   readFile(new URL("../src/app/chatadmin/ChatAdminClient.tsx",import.meta.url),"utf8"),
   readFile(new URL("../src/app/chatadmin/chatadmin.module.css",import.meta.url),"utf8"),
  ]);
- assert.match(instructions.CHAT_ADMIN_REPLY_INSTRUCTIONS,/empfohlen\/natürlich, weicher\/spielerischer, stärker\/direkter/u);
+ assert.match(instructions.CHAT_ADMIN_REPLY_INSTRUCTIONS,/kurz \(knapp und direkt\), warm \(persönlich, nah und sinnlich\), verkaufsstark/u);
  assert.match(instructions.CHAT_ADMIN_REPLY_INSTRUCTIONS,/Wiederhole ihn in keiner Variante[\s\S]*in allen drei Varianten ausschließlich/u);
  assert.match(client,/Kopieren und verwenden/u);assert.doesNotMatch(client,/Als manuell gesendet bestätigen/u);
  assert.match(styles,/\.characterEditor\{min-height:0;max-height:calc\(100% - 32px\);overflow-y:auto/u);
