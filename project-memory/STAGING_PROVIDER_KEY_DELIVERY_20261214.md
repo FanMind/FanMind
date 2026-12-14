@@ -26,3 +26,10 @@
   (Refresh-Token liegt nur in seinem Browser). Dazu kommt:
   Venice meldete zuletzt HTTP 402 (kein Guthaben). Beides
   steht als genau ein Bernd-Schritt im Abschlussbericht.
+- Ergebnis 14.12.2026: PR #1628 gemergt (main `9d92d902`),
+  Deploy 49355915498 erfolgreich. Log-Beweis ohne Wert:
+  `STAGING_PROVIDER_KEY_VENICE_API_KEY=configured`,
+  OpenRouter/Mistral `skipped`. Version `9d92d902` live,
+  Smoke grün, Dienst per Deploy neu gestartet. Venice-
+  Preflight 49356488873 danach weiter 33/33 mit
+  `http_402`: Aktivierung wartet nur auf Venice-Guthaben.
