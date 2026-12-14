@@ -258,7 +258,7 @@ test("actual ChatAdmin route returns exactly three suggestions bound to the curr
   assert.equal(body.character_id, characterId); assert.equal(body.character_revision, 1);
   assert.equal(h.calls.providerBody.model, "venice-uncensored-1-2");
   assert.equal(h.calls.providerBody.input[0].role, "system");
-  assert.equal(h.calls.providerBody.input[0].content, chatPolicy.CHAT_ADMIN_REPLY_INSTRUCTIONS);
+  assert.equal(h.calls.providerBody.input[0].content, `${chatPolicy.CHAT_ADMIN_REPLY_INSTRUCTIONS}\n\n${aiProvider.CHAT_ADMIN_AI_OUTPUT_CONTRACT}`);
   assert.deepEqual(h.calls.providerBody.response_format, {type:"json_object"});
   assert.equal(h.calls.providerBody.store, undefined, "chat completions chain sends no OpenAI responses fields");
   const suppliedContext = JSON.parse(h.calls.providerBody.input[1].content);
