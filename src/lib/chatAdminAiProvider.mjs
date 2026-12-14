@@ -12,6 +12,16 @@ export class ChatAdminAiProviderError extends Error {
   constructor(code, status) { super(code); this.name = "ChatAdminAiProviderError"; this.code = code; if (status) this.status = status; }
 }
 
+// The strict JSON schema of the Responses-API path never reaches these
+// chat-completions providers, so the output contract is stated explicitly.
+// Without it, uncensored models invent their own shapes (keyed variants,
+// reply texts as keys, single variants) that semantics must then reject.
+export const CHAT_ADMIN_AI_OUTPUT_CONTRACT = [
+  "Verbindliches Ausgabeformat: Antworte ausschließlich mit einem JSON-Objekt der Form {\"replies\":[\"kurz\",\"warm\",\"verkaufsstark\"]}.",
+  "Exakt drei Einträge in dieser Reihenfolge: 1) kurz und direkt, 2) warm und persönlich, 3) verkaufsstark zum erlaubten Angebot.",
+  "Keine anderen Schlüssel, keine Überschriften, kein Text vor oder nach dem JSON-Objekt.",
+].join(" ");
+
 export function resolveChatAdminAiProviders(env = process.env) {
   return PROVIDER_DEFINITIONS
     .filter(definition => typeof env?.[definition.keyEnv] === "string" && env[definition.keyEnv] !== "")
@@ -25,14 +35,73 @@ function invalidOutput(raw) {
   return error;
 }
 
+// Find the first balanced, parseable JSON object/array in the raw text.
+// Models may surround the JSON with prose; slicing first-brace to last-brace
+// would then fail even though a clean JSON value is present.
+function parseFirstJsonValue(raw) {
+  for (let index = 0; index < raw.length; index++) {
+    const open = raw[index];
+    if (open !== "{" && open !== "[") continue;
+    const close = open === "{" ? "}" : "]";
+    let depth = 0, inString = false, escaped = false;
+    for (let cursor = index; cursor < raw.length; cursor++) {
+      const char = raw[cursor];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (char === "\\") escaped = true;
+        else if (char === '"') inString = false;
+        continue;
+      }
+      if (char === '"') inString = true;
+      else if (char === open) depth++;
+      else if (char === close) {
+        depth--;
+        if (depth === 0) {
+          try { return JSON.parse(raw.slice(index, cursor + 1)); } catch { break; }
+        }
+      }
+    }
+  }
+  return undefined;
+}
+
+const nonEmptyStrings = values => values.filter(value => typeof value === "string" && value.trim() !== "");
+
+function repliesFromParsed(parsed) {
+  if (Array.isArray(parsed)) {
+    const direct = nonEmptyStrings(parsed);
+    if (direct.length >= 3) return direct.slice(0, 3);
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  if (Array.isArray(parsed.replies)) {
+    const direct = nonEmptyStrings(parsed.replies);
+    if (direct.length >= 3) return direct.slice(0, 3);
+  }
+  // Some models invert the shape: the reply texts are the keys and short
+  // labels ("Kurz", "Warm", ...) are the values. The keys are the replies.
+  const inverted = Object.entries(parsed)
+    .filter(([key, value]) => typeof value === "string" && value.trim().length <= 24 && key.trim().length >= 15)
+    .map(([key]) => key.trim());
+  if (inverted.length >= 3) return inverted.slice(0, 3);
+  // Keyed variants (direct/warm/sales, A:[...] and similar): take string
+  // leaves in key order. Semantics and the quality gate still validate
+  // every reply afterwards, so tolerance here cannot smuggle text.
+  const collected = [];
+  const collect = value => {
+    if (typeof value === "string") { if (value.trim() !== "") collected.push(value); }
+    else if (Array.isArray(value)) value.forEach(collect);
+    else if (value && typeof value === "object") Object.values(value).forEach(collect);
+  };
+  collect(parsed);
+  return collected.length >= 3 ? collected.slice(0, 3) : null;
+}
+
 function normalizeRepliesText(raw) {
   if (typeof raw !== "string" || raw.trim() === "") throw invalidOutput(raw);
-  const start = raw.indexOf("{"), end = raw.lastIndexOf("}");
-  if (start >= 0 && end > start) {
-    try {
-      const parsed = JSON.parse(raw.slice(start, end + 1));
-      if (Array.isArray(parsed?.replies)) return JSON.stringify({ replies: parsed.replies });
-    } catch { /* fall through to the line-list tolerance below */ }
+  const parsed = parseFirstJsonValue(raw);
+  if (parsed !== undefined) {
+    const replies = repliesFromParsed(parsed);
+    if (replies) return JSON.stringify({ replies });
   }
   // Some uncensored models ignore JSON mode and answer with a plain list.
   // Accept exactly a bounded list shape; semantics and quality gates still
@@ -56,7 +125,7 @@ export async function generateChatAdminAiReplies({ env = process.env, instructio
         body: JSON.stringify({
           model: provider.model,
           messages: [
-            { role: "system", content: instructions },
+            { role: "system", content: `${instructions}\n\n${CHAT_ADMIN_AI_OUTPUT_CONTRACT}` },
             { role: "user", content: userContent },
             ...(feedback ? [{ role: "user", content: feedback }] : []),
           ],

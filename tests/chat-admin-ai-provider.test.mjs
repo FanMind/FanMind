@@ -34,7 +34,8 @@ test("Venice is called first with chat completions shape and returns replies, us
   const body = JSON.parse(seen[0].init.body);
   assert.equal(body.model, "venice-uncensored-1-2");
   assert.deepEqual(body.messages.map(m => m.role), ["system", "user"]);
-  assert.equal(body.messages[0].content, "Persona instructions");
+  assert.ok(body.messages[0].content.startsWith("Persona instructions"));
+  assert.match(body.messages[0].content, /"replies"/);
   assert.equal(result.provider, "venice");
   assert.deepEqual(JSON.parse(result.text), { replies: ["a", "b", "c"] });
   assert.deepEqual(result.usage, { input_tokens: 111, output_tokens: 22 });
@@ -50,6 +51,46 @@ test("HTTP failure, invalid output and transport failure all fall back in order"
   });
   assert.equal(result.provider, "mistral");
   assert.deepEqual(order.map(u => new URL(u).hostname), ["api.venice.ai", "openrouter.ai", "api.mistral.ai"]);
+});
+
+test("the request states the replies output contract to chat-completions providers", async () => {
+  let body = null;
+  await call(async (url, init) => { body = JSON.parse(init.body); return { ok: true, status: 200, json: async () => okPayload(["a", "b", "c"]) }; }, { VENICE_API_KEY: "k" });
+  assert.match(body.messages[0].content, /"replies"/);
+  assert.match(body.messages[0].content, /kurz/);
+  assert.match(body.messages[0].content, /verkaufsstark/);
+});
+
+test("keyed Venice variants (direct/warm/sales) are normalized in key order", async () => {
+  const content = JSON.stringify({ direct: "Kurz hier", warm: "Warm hier", sales: "Verkaufsstark hier" });
+  const result = await call(async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content } }] }) }), { VENICE_API_KEY: "k" });
+  assert.deepEqual(JSON.parse(result.text), { replies: ["Kurz hier", "Warm hier", "Verkaufsstark hier"] });
+});
+
+test("grouped variants (A as array) are normalized in key order", async () => {
+  const content = JSON.stringify({ A: ["Erste Antwort", "Zweite Antwort", "Dritte Antwort"] });
+  const result = await call(async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content } }] }) }), { VENICE_API_KEY: "k" });
+  assert.deepEqual(JSON.parse(result.text), { replies: ["Erste Antwort", "Zweite Antwort", "Dritte Antwort"] });
+});
+
+test("JSON surrounded by prose is still parsed", async () => {
+  const content = "Hier sind meine Vorschläge für dich:\n{\"replies\":[\"Kurz hier\",\"Warm hier\",\"Verkaufsstark hier\"]}\nIch hoffe, das gefällt dir.";
+  const result = await call(async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content } }] }) }), { VENICE_API_KEY: "k" });
+  assert.deepEqual(JSON.parse(result.text), { replies: ["Kurz hier", "Warm hier", "Verkaufsstark hier"] });
+});
+
+test("inverted variants (reply texts as keys, labels as values) use the keys as replies", async () => {
+  const content = JSON.stringify({
+    "Ich bin ganz bei dir, was führt dich zu mir?": "Kurz",
+    "Deine Nachricht freut mich sehr, erzähl mir mehr von dir.": "Warm",
+    "Lass dir von mir etwas ganz Besonderes zeigen, wenn du magst.": "Verkaufsstark",
+  });
+  const result = await call(async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content } }] }) }), { VENICE_API_KEY: "k" });
+  assert.deepEqual(JSON.parse(result.text), { replies: [
+    "Ich bin ganz bei dir, was führt dich zu mir?",
+    "Deine Nachricht freut mich sehr, erzähl mir mehr von dir.",
+    "Lass dir von mir etwas ganz Besonderes zeigen, wenn du magst.",
+  ] });
 });
 
 test("a plain numbered list answer is tolerated and normalized to three replies", async () => {
