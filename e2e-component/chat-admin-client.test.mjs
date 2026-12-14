@@ -493,7 +493,7 @@ test("changed Character price revision blocks stale clipboard use before confirm
 
 
 test("legacy composer also blocks stale media prices before clipboard use",async t=>{
- const page=await mount(t,true,true,false);await page.getByLabel("Von OnlyFans kopierte Fan-Nachricht").fill("Bild im Wald");await page.getByRole("button",{name:"Antwortvorschläge erzeugen",exact:true}).click();await expect.poll(()=>page.evaluate(()=>window.testRequests.length)).toBe(1);await complete(page);
+ const page=await mount(t,true,true,false);await page.getByLabel("Von OnlyFans kopierte Fan-Nachricht").fill("Bild im Wald");await page.getByRole("button",{name:"3 Antwortvorlagen erzeugen",exact:true}).click();await expect.poll(()=>page.evaluate(()=>window.testRequests.length)).toBe(1);await complete(page);
  await page.evaluate(()=>{window.copyCalls=[];Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>window.copyCalls.push(text)},configurable:true});});
  await page.getByRole("button",{name:"Antwort kopieren",exact:true}).first().click();await expect.poll(()=>page.evaluate(()=>window.testRequests.length)).toBe(2);
  await page.evaluate(character=>window.testRequests[1].resolve(Response.json({characters:[{...character,revision:2}]})),characterA);
