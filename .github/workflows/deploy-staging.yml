@@ -162,6 +162,13 @@ jobs:
           persist-credentials: false
           fetch-depth: ${{ github.event_name == 'workflow_run' && '0' || '1' }}
 
+      - name: Deliver ChatAdmin provider keys to staging host env
+        env:
+          VENICE_API_KEY: ${{ secrets.VENICE_API_KEY }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          MISTRAL_API_KEY: ${{ secrets.MISTRAL_API_KEY }}
+        run: node scripts/operations/staging-provider-env.mjs
+
       - name: Read redacted Facebook discovery counters on Staging
         if: github.ref == 'refs/heads/fix/facebook-page-discovery-staging'
         env:
