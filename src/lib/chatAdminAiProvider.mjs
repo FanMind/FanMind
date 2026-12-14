@@ -9,7 +9,7 @@ const PROVIDER_DEFINITIONS = Object.freeze([
 ]);
 
 export class ChatAdminAiProviderError extends Error {
-  constructor(code) { super(code); this.name = "ChatAdminAiProviderError"; this.code = code; }
+  constructor(code, status) { super(code); this.name = "ChatAdminAiProviderError"; this.code = code; if (status) this.status = status; }
 }
 
 export function resolveChatAdminAiProviders(env = process.env) {
@@ -53,7 +53,7 @@ export async function generateChatAdminAiReplies({ env = process.env, instructio
       });
       const payload = await response.json().catch(() => null);
       if (!response.ok) {
-        throw new ChatAdminAiProviderError(response.status === 401 || response.status === 403 ? "ai_provider_auth_failed" : response.status === 429 ? "ai_provider_rate_limited" : "ai_provider_failed");
+        throw new ChatAdminAiProviderError(response.status === 401 || response.status === 403 ? "ai_provider_auth_failed" : response.status === 429 ? "ai_provider_rate_limited" : "ai_provider_failed", response.status);
       }
       const text = normalizeRepliesText(payload?.choices?.[0]?.message?.content ?? "");
       const usage = payload?.usage && Number.isFinite(payload.usage.prompt_tokens)

@@ -18,3 +18,6 @@
 - Stand App: Provider-Kette aus PR #1624 ist auf Staging
   (Version `194063d9`, Smoke grün). Ohne Host-Key meldet die
   Antwort-Erzeugung sichtbar `ai_unavailable`.
+- Erster Live-Lauf 49322576701: 33/33 FAIL, alle schnell
+  (Provider-Ebene, keine Qualitätsaussage). Preflight loggt
+  jetzt je Fall Fehlercode plus HTTP-Status zur Diagnose.
