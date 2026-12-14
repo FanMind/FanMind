@@ -52,6 +52,12 @@ test("HTTP failure, invalid output and transport failure all fall back in order"
   assert.deepEqual(order.map(u => new URL(u).hostname), ["api.venice.ai", "openrouter.ai", "api.mistral.ai"]);
 });
 
+test("keyed Venice variants (direct/warm/sales) are normalized in key order", async () => {
+  const content = JSON.stringify({ direct: "Kurz hier", warm: "Warm hier", sales: "Verkaufsstark hier" });
+  const result = await call(async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content } }] }) }), { VENICE_API_KEY: "k" });
+  assert.deepEqual(JSON.parse(result.text), { replies: ["Kurz hier", "Warm hier", "Verkaufsstark hier"] });
+});
+
 test("a plain numbered list answer is tolerated and normalized to three replies", async () => {
   const result = await call(async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "1. Erste Antwort\n2. Zweite Antwort\n3. Dritte Antwort" } }] }) }), { VENICE_API_KEY: "k" });
   assert.deepEqual(JSON.parse(result.text), { replies: ["Erste Antwort", "Zweite Antwort", "Dritte Antwort"] });

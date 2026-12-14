@@ -32,6 +32,17 @@ function normalizeRepliesText(raw) {
     try {
       const parsed = JSON.parse(raw.slice(start, end + 1));
       if (Array.isArray(parsed?.replies)) return JSON.stringify({ replies: parsed.replies });
+      // Venice often answers with keyed variants instead of the replies
+      // array (direct/warm/sales and similar). Take string leaves in key
+      // order; semantics and the quality gate still validate each reply.
+      const collected = [];
+      const collect = value => {
+        if (typeof value === "string") { if (value.trim() !== "") collected.push(value); }
+        else if (Array.isArray(value)) value.forEach(collect);
+        else if (value && typeof value === "object") Object.values(value).forEach(collect);
+      };
+      collect(parsed);
+      if (collected.length >= 3) return JSON.stringify({ replies: collected.slice(0, 3) });
     } catch { /* fall through to the line-list tolerance below */ }
   }
   // Some uncensored models ignore JSON mode and answer with a plain list.
