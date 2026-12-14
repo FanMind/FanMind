@@ -136,7 +136,9 @@ test("the combined action keeps confirmed suggestions marked as used", () => {
   assert.deepEqual([...used], ["suggestion-2"]);
   assert.match(source, /Kopieren und verwenden/u);
   assert.doesNotMatch(source, /Als manuell gesendet bestätigen/u);
-  assert.match(source, /Verwendeter KI-Vorschlag/u);
+  assert.match(source, /Verwendete Antwortvorlage/u);
+  assert.match(source, /3 Antwortvorlagen erzeugen/u);
+  assert.doesNotMatch(source, /KI-Vorschlag|KI-Antworten|Die KI |KI-Vorschau/u);
 });
 
 
