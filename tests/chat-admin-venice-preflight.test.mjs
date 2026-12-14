@@ -21,6 +21,23 @@ test("venice preflight runs the first examples through the real gate with a stub
   assert.match(logs.at(-1), /VENICE_PREFLIGHT_FAILURES=0/u);
 });
 
+test("venice preflight context carries no demo prices for the synthetic persona", async () => {
+  const contexts = [];
+  const failures = await runVenicePreflight({
+    env: { VENICE_API_KEY: "stub-key" },
+    examples: CHAT_ADMIN_PERSONA_EXAMPLES.slice(0, 1),
+    log: () => {},
+    fetchImpl: async (url, init) => {
+      contexts.push(JSON.parse(JSON.parse(init.body).messages[1].content));
+      return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: JSON.stringify({ replies: CHAT_ADMIN_PERSONA_EXAMPLES[0].replies }) } }] }) };
+    },
+  });
+  assert.equal(failures, 0);
+  assert.equal(contexts.length, 1);
+  assert.deepEqual(contexts[0].sales_playbook.offers, []);
+  assert.equal(contexts[0].sales_playbook.requested_offer, null);
+});
+
 test("venice preflight fails closed without a key and never calls the network", async () => {
   let calls = 0;
   await assert.rejects(runVenicePreflight({ env: {}, fetchImpl: async () => { calls++; throw new Error("must not be called"); } }),

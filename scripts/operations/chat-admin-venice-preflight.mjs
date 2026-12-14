@@ -1,4 +1,5 @@
 import { buildChatAdminCharacterContext, assertChatAdminReplySemantics } from "../../src/lib/chatAdminPolicy.mjs";
+import { defaultChatAdminSalesPlaybook } from "../../src/lib/chatAdminSalesPlaybook.mjs";
 import { buildChatAdminModelRequest } from "../../src/lib/chatAdminModelPolicy.mjs";
 import { runReplyQualityGate } from "../../src/lib/replyQualityPolicy.mjs";
 import { generateChatAdminAiReplies, ChatAdminAiProviderError } from "../../src/lib/chatAdminAiProvider.mjs";
@@ -17,6 +18,10 @@ const SYNTHETIC_CHARACTER = Object.freeze({
   typical_phrases: [], forbidden_phrases: ["Als KI", "kein richtiger Mensch"],
   flirt_style: "erwachsen, einwilligend, anmachend",
   sales_rules: "Keine erfundenen Preise, kein Druck, nur Erwachsene.",
+  // Explicit empty playbook: this synthetic persona sells nothing. Without
+  // it, the context would carry the demo playbook's prices, which the model
+  // then quotes even though no offer is requested (gate: price not permitted).
+  sales_playbook: Object.freeze({ ...defaultChatAdminSalesPlaybook(), offers: Object.freeze([]) }),
   example_messages: [],
 });
 
