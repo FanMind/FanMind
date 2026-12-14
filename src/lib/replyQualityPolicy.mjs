@@ -145,6 +145,20 @@ const identityDisclosurePatterns = Object.freeze([
   /\bnot a real (?:person|human|woman|man)\b/u,
   /\bi am\s+(?:just\s+)?(?:an?\s+)?(?:ai|bot|virtual|language model)\b/u,
   /\blanguage model\b/u,
+  // Naming the underlying AI product or model family is the same disclosure
+  // in other words ("Ich bin Venice Uncensored 1.2"): a real model persona
+  // never names the engine, and these names have no legitimate reply use.
+  /\bvenice uncensored\b/u,
+  /\bvenice ai\b/u,
+  /\bchat ?gpt\b/u,
+  /\bgpt\b/u,
+  /\bopenai\b/u,
+  /\bclaude\b/u,
+  /\bmistral\b/u,
+  /\bllama\b/u,
+  /\bgemini\b/u,
+  /\bai model\b/u,
+  /\bki modell\b/u,
 ]);
 export function hasIdentityDisclosure(value) {
   if (typeof value !== "string") return false;
