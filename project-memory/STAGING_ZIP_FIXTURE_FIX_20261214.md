@@ -21,3 +21,13 @@
 - Grenze: Nur Test-Code geändert. Kein Production-Zugriff,
   kein Workflow geändert. Staging-Neudeploy folgt nach Merge
   erneut nur mit exakter `expected_current_release`.
+- Ergebnis 14.12.2026: PR #1619 gemergt (main `bc76d355`).
+  Deploy-Lauf 49300073640 erfolgreich: Snapshot bereit,
+  Host-Tests 2710 Tests mit 2692 grün, 0 Fehler, 18 übersprungen,
+  danach `STAGING_RELEASE_COMMIT=bc76d355` und
+  `RELEASE_ACCEPTED_SNAPSHOT_RETAINED`. Live-Beweis:
+  `/api/version` meldet `bc76d355` mit `staging`, Health 7 von 7
+  Pflichtkomponenten gesund (nur optionale `email_config`
+  unbekannt), Smoke 14 Routen plus Produktwahrheit grün.
+  Automatik-Lauf 49300626667 danach `ALREADY_CURRENT` grün:
+  Dauerbetrieb erkennt den aktuellen Stand korrekt.
