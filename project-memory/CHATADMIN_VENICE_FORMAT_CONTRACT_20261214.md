@@ -24,6 +24,22 @@
 - Tests: neue Stub-Tests für Vertrag und alle Ausgabeformen;
   Fokus-Suiten 140/140 grün, Nachbarn 153/154 (ein bekanntes
   Windows-CRLF-Artefakt in unberührter Workflow-Datei).
-- Nächster Schritt: PR #1631 mergen, Venice-Preflight (33
-  Fälle) auf neuem main wiederholen, PASS-Zahl auswerten,
-  dann nur Staging deployen und Version beweisen.
+- Ergebnis nach PR #1631 (main ef19cc9f): Live-Preflight
+  49400139927 besteht 31/33. Die zwei restlichen Fälle
+  (rotes Kleid, "Was bekomme ich bei dir?") scheiterten an
+  `reply_price_not_permitted`: Die synthetische Persona hatte
+  kein eigenes Playbook, also trug der Kontext die Preise des
+  Demo-Playbooks, die Venice zitierte, obwohl kein Angebot
+  angefragt war. Das Gate hat korrekt fail-closed abgelehnt.
+- Fixture-Fix: Die synthetische Persona bekommt ein explizit
+  leeres Playbook (verkauft nichts, wie ihre sales_rules
+  sagen); ein Test verriegelt, dass der Kontext keine
+  Demo-Preise trägt. Offener Produktions-Hinweis: Bei echten
+  Characters mit Angeboten stehen nicht angefragte
+  Angebotspreise weiter im Kontext, wenn kein Angebot
+  aufgelöst wird; das Gate lehnt Preis-Zitate dann ab
+  (Generation schlägt fehl statt falscher Preis). Separat zu
+  entscheiden, nicht Teil dieses Fixes.
+- Nächster Schritt: Fixture-PR mergen, Venice-Preflight (33
+  Fälle) wiederholen, PASS-Zahl auswerten, dann nur Staging
+  deployen und Version beweisen.
