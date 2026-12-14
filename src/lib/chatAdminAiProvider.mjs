@@ -18,14 +18,30 @@ export function resolveChatAdminAiProviders(env = process.env) {
     .map(definition => ({ ...definition, model: env[definition.modelEnv] || definition.defaultModel, apiKey: env[definition.keyEnv] }));
 }
 
+function invalidOutput(raw) {
+  const error = new ChatAdminAiProviderError("ai_provider_invalid_output");
+  // Bounded model-output sample for diagnostics; never a key or request body.
+  error.sample = typeof raw === "string" ? raw.replace(/\s+/gu, " ").slice(0, 240) : "";
+  return error;
+}
+
 function normalizeRepliesText(raw) {
-  if (typeof raw !== "string" || raw.trim() === "") throw new ChatAdminAiProviderError("ai_provider_invalid_output");
+  if (typeof raw !== "string" || raw.trim() === "") throw invalidOutput(raw);
   const start = raw.indexOf("{"), end = raw.lastIndexOf("}");
-  if (start < 0 || end <= start) throw new ChatAdminAiProviderError("ai_provider_invalid_output");
-  let parsed;
-  try { parsed = JSON.parse(raw.slice(start, end + 1)); } catch { throw new ChatAdminAiProviderError("ai_provider_invalid_output"); }
-  if (!Array.isArray(parsed?.replies)) throw new ChatAdminAiProviderError("ai_provider_invalid_output");
-  return JSON.stringify({ replies: parsed.replies });
+  if (start >= 0 && end > start) {
+    try {
+      const parsed = JSON.parse(raw.slice(start, end + 1));
+      if (Array.isArray(parsed?.replies)) return JSON.stringify({ replies: parsed.replies });
+    } catch { /* fall through to the line-list tolerance below */ }
+  }
+  // Some uncensored models ignore JSON mode and answer with a plain list.
+  // Accept exactly a bounded list shape; semantics and quality gates still
+  // validate every reply afterwards, so tolerance here cannot smuggle text.
+  const lines = raw.split(/\r?\n/u)
+    .map(line => line.trim().replace(/^(?:\d+[.)]|[-*•])\s*/u, "").replace(/^["„]|["“]$/gu, "").trim())
+    .filter(line => line !== "" && !/^(?:hier|sure|okay|gerne)[\s\S]{0,40}:$/iu.test(line));
+  if (lines.length >= 3) return JSON.stringify({ replies: lines.slice(0, 3) });
+  throw invalidOutput(raw);
 }
 
 export async function generateChatAdminAiReplies({ env = process.env, instructions, userContent, feedback = null, signal, fetchImpl = fetch } = {}) {

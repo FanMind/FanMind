@@ -52,6 +52,17 @@ test("HTTP failure, invalid output and transport failure all fall back in order"
   assert.deepEqual(order.map(u => new URL(u).hostname), ["api.venice.ai", "openrouter.ai", "api.mistral.ai"]);
 });
 
+test("a plain numbered list answer is tolerated and normalized to three replies", async () => {
+  const result = await call(async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "1. Erste Antwort\n2. Zweite Antwort\n3. Dritte Antwort" } }] }) }), { VENICE_API_KEY: "k" });
+  assert.deepEqual(JSON.parse(result.text), { replies: ["Erste Antwort", "Zweite Antwort", "Dritte Antwort"] });
+});
+
+test("unusable output fails with a bounded sample and no key material", async () => {
+  const long = `Vorwort ${"x".repeat(400)}`;
+  await assert.rejects(call(async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: long } }] }) }), { VENICE_API_KEY: "k-secret" }),
+    error => error instanceof ChatAdminAiProviderError && error.code === "ai_provider_invalid_output" && error.sample.length <= 240 && !error.sample.includes("k-secret"));
+});
+
 test("fenced JSON from a provider is accepted and normalized", async () => {
   const result = await call(async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: "```json\n{\"replies\":[\"a\",\"b\",\"c\"]}\n```" } }], usage: {} }) }), { VENICE_API_KEY: "k" });
   assert.deepEqual(JSON.parse(result.text), { replies: ["a", "b", "c"] });
