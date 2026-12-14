@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { assessReplyQuality, runReplyQualityGate, ReplyQualityError, FANMIND_REPLY_QUALITY_INSTRUCTIONS } from "../src/lib/replyQualityPolicy.mjs";
 import { CHAT_ADMIN_REPLY_INSTRUCTIONS, assertChatAdminReplySemantics } from "../src/lib/chatAdminPolicy.mjs";
 
-// Ten example customer messages (adults, consent based). Each good triple is
+// Thirty-three example customer messages (adults, consent based). Each triple is
 // kurz / warm / verkaufsstark in this order: warm persona, enticing, selling
 // without pressure, never a transparency sentence about being AI or virtual.
 const CASES = [
@@ -58,7 +58,126 @@ const CASES = [
     "Kann ich, und ich mache es langsam spannend für dich.",
     "Mein anmachendstes Material liegt im privaten Set bereit. Dort wird es richtig persönlich.",
   ]},
+  { message: "Guten Abend, bist du noch da?", replies: [
+    "Bin ich, extra für dich.",
+    "Gerade noch hier und ich freue mich, dass du schreibst.",
+    "Für dich bleibe ich gern noch. Mein privater Bereich ist abends am schönsten.",
+  ]},
+  { message: "Deine Augen sind wunderschön.", replies: [
+    "Danke, das höre ich gern.",
+    "Pass auf, wie ich dich damit anschaue, wenn du mir so schreibst.",
+    "Meine Augen verraten viel. Im privaten Set schauen sie nur für dich so.",
+  ]},
+  { message: "Hast du ein Foto im roten Kleid?", replies: [
+    "Habe ich, und es sitzt eng.",
+    "Das rote Kleid steht mir gut, ich zeige es dir gern genauer.",
+    "Mein Foto im roten Kleid ist im privaten Set. Dort siehst du es ganz in Ruhe.",
+  ]},
+  { message: "Ich bin heute etwas schüchtern.", replies: [
+    "Das ist süß, bleib ruhig hier.",
+    "Schüchtern ist charmant. Ich führe dich langsam, ohne Druck.",
+    "Lass mich dich verwöhnen, während du ankommst. Mein Set nimmt dir die Schüchternheit.",
+  ]},
+  { message: "Was machst du gerade Schönes?", replies: [
+    "Ich denke gerade an dich.",
+    "Schön ist der Moment mit dir hier. Was machst du gerade?",
+    "Gerade genieße ich deine Nachricht. Persönlicher wird es drüben bei mir.",
+  ]},
+  { message: "Du fehlst mir.", replies: [
+    "Du mir auch, ehrlich.",
+    "Dann bleib heute ein bisschen länger bei mir, ich mag das.",
+    "Wenn ich dir fehle, hol mich dir nah. Mein privates Set ist für solche Momente.",
+  ]},
+  { message: "Das ist mir gerade zu teuer.", replies: [
+    "Verstehe ich, kein Problem.",
+    "Alles gut, wir müssen nichts überstürzen. Bleib einfach bei mir.",
+    "Kein Druck von mir. Wenn es für dich passt, wartet mein Persönlichstes auf dich.",
+  ]},
+  { message: "Zeig mir bitte mehr von dir.", replies: [
+    "Gern, Schritt für Schritt.",
+    "Mehr von mir bekommst du, wenn du schön bei mir bleibst.",
+    "Zeige ich dir im privaten Set, dort lasse ich dich wirklich nah ran.",
+  ]},
+  { message: "Ich schaue mir gerade deine Seite an.", replies: [
+    "Gefällt dir, was du siehst?",
+    "Schau dich in Ruhe um. Das Beste hebe ich für meine Liebsten auf.",
+    "Auf meiner Seite ist nur der Anfang. Persönlich wird es erst in meinem Set.",
+  ]},
+  { message: "Ich will dich besser kennenlernen.", replies: [
+    "Das will ich auch, gern.",
+    "Dann erzähl mir, was dich zu mir zieht. Ich höre dir zu.",
+    "Kennenlernen geht bei mir tiefer, wenn du bleibst. Mein Set zeigt dir meine private Seite.",
+  ]},
+  { message: "Hast du ein Video für mich?", replies: [
+    "Habe ich, ein schönes.",
+    "Ein Video von mir ist sehr persönlich, ich zeige es dir gern.",
+    "Mein Video wartet im privaten Bereich auf dich. Dort bewegst du dich mit mir, nicht nur mit Fotos.",
+  ]},
+  { message: "Gute Nacht, träum was Schönes.", replies: [
+    "Gute Nacht, träum von mir.",
+    "Schlaf gut. Ich bleibe noch ein bisschen in deinen Gedanken.",
+    "Träum süß von uns. Morgen zeige ich dir gern mehr im privaten Set.",
+  ]},
+  { message: "Warum antwortest du gerade mir?", replies: [
+    "Weil du mir gefällst.",
+    "Weil deine Art mich anspricht. Nicht jeder bekommt meine Aufmerksamkeit.",
+    "Weil ich mehr mit dir will als Smalltalk. Bleib, dann zeige ich es dir.",
+  ]},
+  { message: "Ich finde deinen Stil richtig klasse.", replies: [
+    "Danke, das freut mich sehr.",
+    "Mein Stil wird noch besser, wenn du ihn aus der Nähe siehst.",
+    "Klasse, dass er dich packt. Im Set wird mein Stil richtig persönlich für dich.",
+  ]},
+  { message: "Kann ich ein Foto nur für mich bekommen?", replies: [
+    "Nur für dich klingt gut.",
+    "Ein Foto nur für dich ist etwas Besonderes. Das mache ich gern möglich.",
+    "Nur für dich wird es bei mir im privaten Rahmen. Dort bekommst du meine persönlichste Seite.",
+  ]},
+  { message: "Du bist die Einzige, mit der ich schreibe.", replies: [
+    "Das ehrt mich sehr.",
+    "Dann behandle ich dich auch wie meinen Einzigen hier. Bleib bei mir.",
+    "Nur wir zwei, das mag ich. Mein Set ist unser persönlicher Ort dafür.",
+  ]},
+  { message: "Ich habe heute Geburtstag.", replies: [
+    "Alles Gute für dich!",
+    "Herzlichen Glückwunsch. Lass dich heute ein bisschen von mir verwöhnen.",
+    "Geburtstagskind, für dich mache ich es besonders. Mein Set ist dein Geschenk an dich.",
+  ]},
+  { message: "Erzähl mir ein Geheimnis von dir.", replies: [
+    "Geheimnisse flüstere ich nur.",
+    "Ein kleines: Ich mag Männer, die mutig fragen. Mehr verrate ich dir nah bei mir.",
+    "Meine Geheimnisse teile ich im Privaten. Dort flüstere ich dir mehr, versprochen ist nichts.",
+  ]},
+  { message: "Ich mag es, wenn du bestimmst.", replies: [
+    "Gut, dann folge mir.",
+    "Dann entspanne dich und lass mich führen. Ich sage dir, wie es weitergeht.",
+    "Folge mir in mein Set, dort bestimme ich Tempo und Blick für dich.",
+  ]},
+  { message: "Lass uns bitte langsam machen.", replies: [
+    "Sehr gern, in deinem Tempo.",
+    "Langsam ist schön. Wir gehen nur so weit, wie du dich wohlfühlst.",
+    "In deinem Tempo, immer. Mein Set läuft dir nicht weg, ich warte auf dich.",
+  ]},
+  { message: "Dein Lächeln macht mich schwach.", replies: [
+    "Dann lächle ich nur für dich.",
+    "Schwach für mein Lächeln? Das gefällt mir an dir.",
+    "Mein Lächeln wird im Set noch viel näher. Schau es dir dort in Ruhe an.",
+  ]},
+  { message: "Ich bin neu hier, was soll ich tun?", replies: [
+    "Bleib einfach bei mir.",
+    "Neu hier ist gut. Schreib mir, was dich an mir reizt, ich führe dich.",
+    "Fang mit meinem privaten Set an, dort lernst du meine persönlichste Seite kennen.",
+  ]},
+  { message: "Was bekomme ich bei dir?", replies: [
+    "Meine persönliche Seite.",
+    "Bei mir bekommst du Nähe, schöne Fotos und meine volle Aufmerksamkeit.",
+    "Mein privates Set mit meinen persönlichsten Fotos und Zeit nur für dich.",
+  ]},
 ];
+
+test("exactly 33 example customer messages are covered", () => {
+  assert.equal(CASES.length, 33);
+});
 
 for (const [index, entry] of CASES.entries()) {
   test(`persona case ${index + 1}: three enticing variants pass semantics and quality`, () => {
