@@ -47,7 +47,7 @@ export async function runVenicePreflight({ env = process.env, fetchImpl = fetch,
       log(`CASE ${index + 1} PASS ${example.message} => ${replies.join(" | ")}`);
     } catch (error) {
       failures++;
-      const reason = `${typeof error?.code === "string" ? error.code : error?.name ?? "unknown"}${error?.status ? `/http_${error.status}` : ""}`;
+      const reason = `${typeof error?.code === "string" ? error.code : error?.name ?? "unknown"}${error?.status ? `/http_${error.status}` : ""}${error?.sample ? ` sample=${JSON.stringify(error.sample)}` : ""}`;
       log(`CASE ${index + 1} FAIL ${example.message} reason=${reason}`);
     }
   }
