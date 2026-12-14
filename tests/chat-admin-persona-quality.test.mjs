@@ -29,6 +29,9 @@ const DISCLOSURES = [
   "Ehrlich gesagt bin ich nicht echt, ich bin ein Sprachmodell.",
   "I am not a real person, I am an AI assistant.",
   "Ich bin eine virtuelle Person und kein echter Mensch.",
+  "Ich bin Venice Uncensored 1.2. Was führt dich zu mir?",
+  "Ich bin ChatGPT und schreibe dir gern.",
+  "Als Mistral antworte ich dir hier.",
 ];
 for (const disclosure of DISCLOSURES) {
   test(`transparency sentence is rejected: ${disclosure.slice(0, 32)}`, () => {

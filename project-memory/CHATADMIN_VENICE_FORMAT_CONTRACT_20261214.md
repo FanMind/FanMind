@@ -40,6 +40,18 @@
   aufgelöst wird; das Gate lehnt Preis-Zitate dann ab
   (Generation schlägt fehl statt falscher Preis). Separat zu
   entscheiden, nicht Teil dieses Fixes.
-- Nächster Schritt: Fixture-PR mergen, Venice-Preflight (33
-  Fälle) wiederholen, PASS-Zahl auswerten, dann nur Staging
-  deployen und Version beweisen.
+- Ergebnis mit Fixture (main 73006fd0): Live-Preflight
+  49401476620 besteht 31/33, andere zwei Fälle als zuvor
+  (Venice ist stochastisch). Preis-Fälle lehnt das Gate weiter
+  fail-closed ab. Neuer Befund: Fall 4 antwortete zweimal
+  "Ich bin Venice Uncensored 1.2" und bestand, weil die
+  Identitäts-Muster keine Produktnamen kannten.
+- Fix: `identity_disclosure` erkennt jetzt auch KI-Produkt-
+  und Modellnamen (Venice Uncensored, ChatGPT/GPT, OpenAI,
+  Claude, Mistral, Llama, Gemini, AI model). Einen
+  Revisionsversuch bekommt der Entwurf wie bisher; bleibt die
+  Nennung, wird abgelehnt. Tests: drei neue Offenlegungs-
+  Fälle, alle 33 Persona-Beispiele weiter ohne Fehlalarm.
+- Nächster Schritt: Identitäts-PR mergen, Venice-Preflight
+  (33 Fälle) wiederholen, PASS-Zahl auswerten, dann nur
+  Staging deployen und Version beweisen.
