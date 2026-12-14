@@ -165,6 +165,7 @@
 .mediaLibrary{padding:24px;gap:20px;scrollbar-width:thin;scrollbar-color:#44516a transparent}
 .mediaManagement{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);gap:20px;align-items:start}
 .mediaPanel{padding:20px;background:#1a202a;border-color:#313d51;border-radius:10px;gap:14px}
+.mediaSelected{outline:2px solid #7aa5ff;outline-offset:-2px}
 .mediaPanel h3{font-size:14px}
 .mediaPanel p{font-size:12px;color:#92a3c0;line-height:1.7}
 .mediaLibrary label{font-size:12px;color:#a2b2ce;gap:7px}

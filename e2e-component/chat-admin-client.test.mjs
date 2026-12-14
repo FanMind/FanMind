@@ -100,6 +100,7 @@ async function mount(t,structuredOffersEnabled=true,mediaLibraryEnabled=false,fa
  await page.evaluate(({fansByCharacter,conversationFor,historyFor})=>{
   window.testRequests=[];window.fixture={fansByCharacter,conversationFor,historyFor,media:{}};
   window.fetch=(raw,options={})=>{const url=String(raw);const method=options.method||"GET";const parsed=new URL(url,"http://localhost");
+   if(method==="GET"&&parsed.pathname==="/api/chatadmin/media"&&parsed.searchParams.get("id")){const bytes=Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8Xw8AAwMCAO+ip1sAAAAASUVORK5CYII="),char=>char.charCodeAt(0));return Promise.resolve(new Response(bytes,{headers:{"Content-Type":"image/png"}}));}
    if(method==="GET"&&parsed.pathname==="/api/chatadmin/media")return Promise.resolve(Response.json(window.fixture.media[parsed.searchParams.get("character_id")]));
    if(method==="GET"&&parsed.pathname==="/api/chatadmin/fans"){const fans=window.fixture.fansByCharacter[parsed.searchParams.get("character_id")]||[];return Promise.resolve(Response.json({fans}));}
    if(method==="GET"&&parsed.pathname==="/api/chatadmin/conversations"){const fanId=parsed.searchParams.get("fan_id"),fan=Object.values(window.fixture.fansByCharacter).flat().find(v=>v.id===fanId);return Promise.resolve(Response.json({fan,conversation:window.fixture.conversationFor[fanId],messages:window.fixture.historyFor[fanId]||[]}));}
@@ -390,6 +391,20 @@ test("private Character library edits reviewed metadata, scrolls and isolates Ch
  await region.getByLabel("Beschreibung und Motive geprüft; für die KI freigeben").check();await region.getByRole("button",{name:"Bildangaben speichern",exact:true}).click();await expect.poll(()=>page.evaluate(()=>window.testRequests.length)).toBe(1);const sent=await page.evaluate(()=>window.testRequests[0].body);assert.equal(sent.character_id,characterA.id);assert.equal(sent.id,asset.id);assert.equal(sent.reviewed,true);assert.equal(sent.offer_id,"private_photo");
  await page.evaluate(({asset,character})=>window.testRequests[0].resolve(Response.json({...window.fixture.media[character.id],assets:[{...asset,reviewed:true,revision:2}],character:{...character,revision:2}})),{asset,character:characterA});await expect(region.getByRole("status")).toContainText("Gespeichert");
  await selectCharacter(page,"Synthetic Bea");await openMediaSettings(page,"Synthetic Bea");await expect(page.getByRole("region",{name:"Bilder von Synthetic Bea",exact:true})).toContainText("Noch keine Bilder vorhanden");await expect(page.getByLabel("Beschreibung",{exact:true})).toHaveCount(0);
+});
+
+test("library photo can be selected and copied instead of preview only",async t=>{
+ const page=await mount(t,true,true);
+ const asset={id:"50000000-0000-4000-8000-000000000001",workspace_id:characterA.workspace_id,character_id:characterA.id,revision:1,description:"Strand",tags:["Strand"],folder:"Sommer",offer_id:"",reviewed:true,available:true,deleted:false,original_filename:"strand.webp",uploaded_at:"2026-09-27T00:00:00Z"};
+ await page.evaluate(({characterA,asset})=>{const policy={enabled:false,offer_id:"",delivery_hours:null,motifs:[],requires_confirmation:true,revision:0};window.fixture.media[characterA.id]={assets:[asset],policy,character:characterA,analysis_enabled:false};},{characterA,asset});
+ await openMediaSettings(page);
+ const region=page.getByRole("region",{name:"Bilder von Synthetic Anna",exact:true});
+ await region.getByRole("button",{name:"Foto auswählen",exact:true}).click();
+ await expect(region.getByRole("button",{name:"Foto ausgewählt",exact:true})).toHaveAttribute("aria-pressed","true");
+ await region.getByRole("button",{name:"Bild kopieren",exact:true}).click();
+ await expect(region.getByRole("status")).toContainText("Bild kopiert");
+ const types=await page.evaluate(async()=>{const items=await navigator.clipboard.read();return items.flatMap(item=>item.types);});
+ assert.ok(types.includes("image/png"),types.join(","));
 });
 
 test("catalogue folder editor submits individual category prices and private video stays scoped",async t=>{

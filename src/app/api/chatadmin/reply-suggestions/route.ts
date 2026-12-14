@@ -2,7 +2,7 @@ import { normalizeCharacterMixer } from "@/lib/chatAdminMixer.mjs";
 import { groundChatAdminContext, recordMediaOfferSnapshot, mediaPricingV2Enabled } from "@/lib/chatAdminMedia";
 import { randomUUID } from "node:crypto";
 import { CHAT_ADMIN_USAGE_HEADER } from "@/lib/chatAdminUsageWitness.mjs";
-import { assertMediaReplyClaims } from "@/lib/chatAdminMediaPolicy.mjs";
+import { assertMediaReplyClaims, ChatAdminMediaError } from "@/lib/chatAdminMediaPolicy.mjs";
 import { assertCatalogueReplyClaims } from "@/lib/chatAdminMediaCatalogue.mjs";
 import { assessReplyQuality, ReplyQualityError, runReplyQualityGate } from "@/lib/replyQualityPolicy.mjs";
 import { NextRequest, NextResponse } from "next/server";
@@ -23,6 +23,19 @@ const assessReplyQualityWithCurrentMessage: (
  knownInterests:Array<{topic:string;polarity:"positive"|"negative"}>,
  currentMessage:unknown,
 )=>string[]=assessReplyQuality;
+// Media grounding enriches a reply; it must never block the three text
+// suggestions. A media-layer failure degrades to the ungrounded context
+// (the same shape a media-disabled deployment uses): no media inventory,
+// no media prices beyond the server-resolved playbook offer. Any other
+// failure stays visible as an error.
+async function groundReplyContext(...args: Parameters<typeof groundChatAdminContext>): Promise<string> {
+  try {
+    return await groundChatAdminContext(...args);
+  } catch (error) {
+    if (error instanceof ChatAdminMediaError) return args[0];
+    throw error;
+  }
+}
 export async function POST(request:NextRequest){
  if(!isTrustedFanMindMutationRequest(request))return NextResponse.json({error:"untrusted_origin"},{status:403});
  let workspaceId="",userId="",inputChars=0;let usageRecorded=false;let providerAttemptStarted=false;let providerUsage:unknown;const usageAttempts:string[]=[];const model=getChatAdminModelProfile().model,started=Date.now();
@@ -41,7 +54,7 @@ export async function POST(request:NextRequest){
   const fan=fanMode?await getChatFan(workspace.id,character.id,body.fan_id as string):null;if(fan&&typeof fan.status==="string"&&fan.status!=="active")return NextResponse.json({error:"fan_inactive"},{status:409});const conversation=fanMode?await getChatConversation(workspace.id,character.id,fan!.id,body.conversation_id as string):null;const history=fanMode?await listRecentChatMessages(workspace.id,character.id,fan!.id,conversation!.id):[];
   const lastConfirmed=fanMode?await getLatestChatAdminConfirmedReply(workspace.id,character.id,fan!.id,conversation!.id):null;
   const replyPause=deriveChatAdminReplyPause(fan?.notes,lastConfirmed);if(replyPause.paused)return NextResponse.json({error:"conversation_paused",reply_pause:replyPause},{status:409});
-  const rawContext=fanMode?buildChatAdminFanContext(character,fan!,conversation!,history,body.incoming_message,AI_REPLY_INPUT_CHAR_LIMIT,started):buildChatAdminCharacterContext(character,body.incoming_message,typeof body.fan_label==="string"?body.fan_label:"");const context=await groundChatAdminContext(rawContext,character,fan,body.incoming_message,started,history);inputChars=context.length;
+  const rawContext=fanMode?buildChatAdminFanContext(character,fan!,conversation!,history,body.incoming_message,AI_REPLY_INPUT_CHAR_LIMIT,started):buildChatAdminCharacterContext(character,body.incoming_message,typeof body.fan_label==="string"?body.fan_label:"");const context=await groundReplyContext(rawContext,character,fan,body.incoming_message,started,history);inputChars=context.length;
   const requestedOffer=(JSON.parse(context) as {sales_playbook?:{requested_offer?:Record<string,unknown>|null}}).sales_playbook?.requested_offer??null;
   const knownInterests=fanMode&&isChatAdminCurrentFactsEnabled()?(fan!.current_facts??[]):[];
   if(inputChars>AI_REPLY_INPUT_CHAR_LIMIT)return NextResponse.json({error:"input_too_large"},{status:400});
@@ -57,7 +70,7 @@ export async function POST(request:NextRequest){
    if(replayIssues.includes("known_interest_question")||replayIssues.includes("contextual_stub_triple")||replayIssues.includes("meta_uncertainty_language"))throw new ReplyQualityError();
    const memoryStatus=await saveGenerationKnowledge(workspaceId,userId,character.id,character.revision,fan!.id,conversation!.id,String(body.generation_id),String(body.incoming_message).trim());
    const replayCharacter=await getChatCharacter(workspaceId,character.id);
-   if(replayCharacter.revision!==character.revision||replayCharacter.status!=="active"||await groundChatAdminContext(rawContext,replayCharacter,fan,body.incoming_message,started,history)!==context)return NextResponse.json({error:"stale_generation_revision"},{status:409});
+   if(replayCharacter.revision!==character.revision||replayCharacter.status!=="active"||await groundReplyContext(rawContext,replayCharacter,fan,body.incoming_message,started,history)!==context)return NextResponse.json({error:"stale_generation_revision"},{status:409});
    await recordMediaOfferSnapshot(character,fan!.id,conversation!.id,body.generation_id as string,JSON.parse(context).media_pricing??null);
    return NextResponse.json({memory_status:memoryStatus,replies:storedReplies,character_id:character.id,character_revision:character.revision,fan_id:fan!.id,conversation_id:conversation!.id,safety_note:"Antwort kopieren und manuell bei OnlyFans einfügen. Keine Verbindung und kein automatisches Senden."});
   }
@@ -81,7 +94,7 @@ export async function POST(request:NextRequest){
      const messages=fanMode?await listRecentChatMessages(workspaceId,c.id,f!.id,conv!.id):[];
      const confirmed=fanMode?await getLatestChatAdminConfirmedReply(workspaceId,c.id,f!.id,conv!.id):null;
      if(deriveChatAdminReplyPause(f?.notes,confirmed).paused||confirmed?.id!==lastConfirmed?.id||
-       (await groundChatAdminContext(fanMode?buildChatAdminFanContext(c,f!,conv!,messages,body.incoming_message,AI_REPLY_INPUT_CHAR_LIMIT,started):buildChatAdminCharacterContext(c,body.incoming_message,typeof body.fan_label==="string"?body.fan_label:""),c,f,body.incoming_message,started,messages))!==context)throw new ChatAdminPolicyError("reply_context_changed");
+       (await groundReplyContext(fanMode?buildChatAdminFanContext(c,f!,conv!,messages,body.incoming_message,AI_REPLY_INPUT_CHAR_LIMIT,started):buildChatAdminCharacterContext(c,body.incoming_message,typeof body.fan_label==="string"?body.fan_label:""),c,f,body.incoming_message,started,messages))!==context)throw new ChatAdminPolicyError("reply_context_changed");
      const retryLimit=await consumeSharedRateLimit({scope:"ai_reply_user_ip",subject:`chatadmin:${user.id}`,maxRequests:20,windowMs:600_000});
      if(!retryLimit.allowed)throw new ChatAdminPolicyError("rate_limited");
     }
@@ -130,7 +143,7 @@ export async function POST(request:NextRequest){
   if (
     currentCharacter.revision !== character.revision ||
     currentCharacter.status !== "active" ||
-    (await groundChatAdminContext(fanMode ? buildChatAdminFanContext(currentCharacter, currentFan!, currentConversation!, currentHistory, body.incoming_message,AI_REPLY_INPUT_CHAR_LIMIT,started) : buildChatAdminCharacterContext(currentCharacter,body.incoming_message,typeof body.fan_label==="string"?body.fan_label:""),currentCharacter,currentFan,body.incoming_message,started,currentHistory)) !== context
+    (await groundReplyContext(fanMode ? buildChatAdminFanContext(currentCharacter, currentFan!, currentConversation!, currentHistory, body.incoming_message,AI_REPLY_INPUT_CHAR_LIMIT,started) : buildChatAdminCharacterContext(currentCharacter,body.incoming_message,typeof body.fan_label==="string"?body.fan_label:""),currentCharacter,currentFan,body.incoming_message,started,currentHistory)) !== context
   ) {
     return NextResponse.json({error:"stale_character_revision"},{status:409});
   }
@@ -141,7 +154,7 @@ export async function POST(request:NextRequest){
   const persisted=fanMode?await persistChatAdminGeneration(workspaceId,character.id,fan!.id,conversation!.id,character.revision,currentFan!.revision,body.generation_id as string,currentHistory.map(message=>message.id),String(body.incoming_message).trim(),replies,...(mediaPricingV2Enabled()?[JSON.parse(context).media_pricing??null] as [Record<string,unknown>|null]:[])):replies;
   const memoryStatus = fanMode ? await saveGenerationKnowledge(workspaceId,userId,character.id,character.revision,fan!.id,conversation!.id,String(body.generation_id),String(body.incoming_message).trim()) : "unchanged";
   return NextResponse.json({preview,memory_status:memoryStatus,replies:persisted,character_id:character.id,character_revision:character.revision,...(fanMode?{fan_id:fan!.id,conversation_id:conversation!.id}:{}),safety_note:"Antwort kopieren und manuell bei OnlyFans einfügen. Keine Verbindung und kein automatisches Senden."},{headers:{[CHAT_ADMIN_USAGE_HEADER]:usageAttempts.join(",")}});
- }catch(error){const timedOut=typeof error==="object"&&error!==null&&"name" in error&&error.name==="TimeoutError";if(workspaceId&&!usageRecorded&&providerAttemptStarted)await recordAiUsageEvent({workspaceId,userId,feature:"chat_admin_reply",model,inputChars,status:"error",errorCode:timedOut?"chat_admin_provider_timeout":"chat_admin_reply_failed",latencyMs:Date.now()-started,sourceRoute:"/api/chatadmin/reply-suggestions",providerUsage});if(error instanceof WorkspaceAuthorizationError)return NextResponse.json({error:error.code},{status:error.code==="unauthenticated"?401:403});if(error instanceof ReplyQualityError)return NextResponse.json({error:error.code},{status:502});if(error instanceof ChatAdminPolicyError)return NextResponse.json({error:error.code},{status:error.code==="rate_limited"?429:400});if(timedOut)return NextResponse.json({error:"reply_generation_timeout"},{status:504});return NextResponse.json({error:"reply_generation_failed"},{status:503});}
+ }catch(error){const timedOut=typeof error==="object"&&error!==null&&"name" in error&&error.name==="TimeoutError";if(workspaceId&&!usageRecorded&&providerAttemptStarted)await recordAiUsageEvent({workspaceId,userId,feature:"chat_admin_reply",model,inputChars,status:"error",errorCode:timedOut?"chat_admin_provider_timeout":"chat_admin_reply_failed",latencyMs:Date.now()-started,sourceRoute:"/api/chatadmin/reply-suggestions",providerUsage});if(error instanceof WorkspaceAuthorizationError)return NextResponse.json({error:error.code},{status:error.code==="unauthenticated"?401:403});if(error instanceof ReplyQualityError)return NextResponse.json({error:error.code},{status:502});if(error instanceof ChatAdminPolicyError)return NextResponse.json({error:error.code},{status:error.code==="rate_limited"?429:400});if(error instanceof ChatAdminMediaError)return NextResponse.json({error:error.code},{status:503});if(timedOut)return NextResponse.json({error:"reply_generation_timeout"},{status:504});return NextResponse.json({error:"reply_generation_failed"},{status:503});}
 }
 
 async function saveGenerationKnowledge(workspaceId:string,userId:string,characterId:string,characterRevision:number,fanId:string,conversationId:string,generationId:string,incoming:string):Promise<"unchanged"|"saved"|"not_saved"> {
