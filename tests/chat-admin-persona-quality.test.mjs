@@ -5,13 +5,13 @@ import { assessReplyQuality, runReplyQualityGate, ReplyQualityError, FANMIND_REP
 import { CHAT_ADMIN_REPLY_INSTRUCTIONS, assertChatAdminReplySemantics } from "../src/lib/chatAdminPolicy.mjs";
 import { CHAT_ADMIN_PERSONA_EXAMPLES } from "../src/lib/chatAdminPersonaExamples.mjs";
 
-// Thirty-three example customer messages (adults, consent based). Each triple is
+// Sixty-six example customer messages (adults, consent based). Each triple is
 // kurz / warm / verkaufsstark in this order: warm persona, enticing, selling
 // without pressure, never a transparency sentence about being AI or virtual.
 const CASES = CHAT_ADMIN_PERSONA_EXAMPLES;
 
-test("exactly 33 example customer messages are covered", () => {
-  assert.equal(CASES.length, 33);
+test("exactly 66 example customer messages are covered", () => {
+  assert.equal(CASES.length, 66);
 });
 
 for (const [index, entry] of CASES.entries()) {
