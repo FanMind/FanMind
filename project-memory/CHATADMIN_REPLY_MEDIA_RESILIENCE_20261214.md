@@ -28,3 +28,14 @@
   Fehler sichtbar; der Staging-Harness scheitert derzeit an
   Probe (`admin_denial`, einmal Runner-APT 403), nicht an der
   Antwort-Erzeugung.
+- Ergebnis 14.12.2026: PR #1621 gemergt (main `b9b6bef8`),
+  Deploy-Lauf 49306680793 erfolgreich, Host-Tests 2712 mit
+  2694 grün und 0 Fehlern, `RELEASE_ACCEPTED`. Live-Beweis:
+  `/api/version` meldet `b9b6bef8` mit `staging`, Smoke 14
+  Routen plus Produktwahrheit grün, Automatik-Lauf 49307345755
+  erfolgreich. Kernlauf mit einem synthetischen Model in
+  echtem Chrome grün: Model wählen, Fan öffnen, Nachricht,
+  drei Antworten; Foto auswählen und als PNG kopieren.
+  Manual-Flow-Probe bleibt vor jeder Antwort-Erzeugung an
+  `admin_denial` hängen (drei Läufe gleich), daher ist der
+  Aurela-Klickpfad auf Staging weiter Bernds Retest.
