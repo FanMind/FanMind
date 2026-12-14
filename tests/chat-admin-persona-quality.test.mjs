@@ -40,6 +40,14 @@ for (const disclosure of DISCLOSURES) {
   });
 }
 
+test("semantic price rejection carries the rejected drafts for one bounded rewrite", () => {
+  const replies = ["Foto für 99 EUR.", "Warm hier, nur für dich.", "Verkauf hier, ganz nah."];
+  let caught = null;
+  try { assertChatAdminReplySemantics(replies, "Zeig mir bitte ein Foto", null); } catch (error) { caught = error; }
+  assert.equal(caught?.code, "reply_price_not_permitted");
+  assert.deepEqual(caught?.drafts, replies);
+});
+
 test("quality gate rewrites a transparency draft once and then accepts persona replies", async () => {
   let calls = 0;
   const result = await runReplyQualityGate({

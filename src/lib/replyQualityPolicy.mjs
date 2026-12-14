@@ -215,7 +215,12 @@ export function fitRecentDialogueContext(profileContext, lines, maximum) {
   return [prefix, retained.join("\n")].filter(Boolean).join("\n\n");
 }
 
-// One optional rewrite only; no retry on provider/validation/transport failure.
+// One optional rewrite only; no retry on provider/transport failure. A
+// semantic rejection is different: when the validator explicitly attaches
+// the rejected drafts, the model gets exactly one bounded rewrite naming
+// the violated rule (an invented price can be removed, a wrong count
+// fixed). Errors without drafts stay fatal, exactly as before.
+const REVISION_ELIGIBLE_SEMANTIC_CODES = new Set(["reply_price_not_permitted", "reply_ignores_message_intent", "invalid_provider_output"]);
 // Caller supplies one absolute timeout/abort signal shared by both attempts.
 export async function runReplyQualityGate({ generate, readReplies, onAttempt, recentReplies = [], knownInterests = [], currentMessage = "", inputChars, inputLimit }) {
   let feedback = null;
@@ -227,6 +232,12 @@ export async function runReplyQualityGate({ generate, readReplies, onAttempt, re
       issues = assessReplyQuality(replies, recentReplies, knownInterests, currentMessage);
     } catch (error) {
       await onAttempt({ result, error, feedback });
+      const drafts = Array.isArray(error?.drafts) ? error.drafts : null;
+      if (attempt === 0 && drafts && REVISION_ELIGIBLE_SEMANTIC_CODES.has(error?.code)) {
+        feedback = JSON.stringify({ quality_revision: { issues: [error.code], previous_drafts: drafts } });
+        if (inputChars + feedback.length > inputLimit) throw new ReplyQualityError();
+        continue;
+      }
       throw error;
     }
     await onAttempt({ result, error: issues.length ? new ReplyQualityError() : null, feedback });

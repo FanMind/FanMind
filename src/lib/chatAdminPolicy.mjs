@@ -201,18 +201,25 @@ export function buildChatAdminFanContext(character, fan, conversation, messages,
 }
 
 export function assertChatAdminReplySemantics(replies, incomingMessage, requestedOffer = null) {
+  // Semantic rejections carry the rejected drafts so the quality gate may
+  // grant exactly one bounded rewrite; errors without drafts stay fatal.
+  const semanticsError = code => {
+    const error = new ChatAdminPolicyError(code);
+    if (Array.isArray(replies)) error.drafts = replies;
+    return error;
+  };
   if (!Array.isArray(replies) || replies.length !== 3 || replies.some((reply) => typeof reply !== "string" || !reply.trim())) {
-    throw new ChatAdminPolicyError("invalid_provider_output");
+    throw semanticsError("invalid_provider_output");
   }
   const incoming = typeof incomingMessage === "string" ? incomingMessage : "";
   const requestsImages = /\b(?:fotos?|bilder?)\b/iu.test(incoming) && /\b(?:will|möchte|haben|schick|zeig)\w*\b/iu.test(incoming);
   try { assertChatAdminReplyPrices(replies, requestedOffer, {requirePrice:!!requestedOffer && new RegExp(UNTRUSTED_INCOMING_PRICE.source,"iu").test(incoming)}); }
-  catch { throw new ChatAdminPolicyError("reply_price_not_permitted"); }
+  catch { throw semanticsError("reply_price_not_permitted"); }
   if (!requestsImages) return replies;
   const etiquetteOnly = /(?:nett(?:er)? formuliert|charmanter|höflicher|anständig(?:er)? fragen)/iu;
   const addressesRequest = /\b(?:fotos?|bilder?|content|set|schick|zeig|bekomm|mache|grenze|nicht|nein|gern)\w*\b/iu;
   if (replies.some((reply) => etiquetteOnly.test(reply) && !addressesRequest.test(reply))) {
-    throw new ChatAdminPolicyError("reply_ignores_message_intent");
+    throw semanticsError("reply_ignores_message_intent");
   }
   return replies;
 }

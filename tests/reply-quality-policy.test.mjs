@@ -53,6 +53,48 @@ test("provider and domain-validation failures are recorded once and never retrie
   const invalidPrice = gateHarness([fresh, fresh], { readReplies: () => { throw new Error("price_not_permitted"); } });
   await assert.rejects(invalidPrice.run, /price_not_permitted/); assert.equal(invalidPrice.calls.length, 1);
 });
+test("semantic rejection with drafts gets exactly one bounded rewrite and can recover", async () => {
+  const bad = ["Foto für 99 EUR.", "Warm hier.", "Verkauf hier."];
+  const calls = [], events = [];
+  const result = await runReplyQualityGate({
+    inputChars: 100, inputLimit: 80_000,
+    generate: async feedback => { calls.push(feedback); return calls.length === 1 ? bad : fresh; },
+    readReplies: value => {
+      if (value === bad) { const error = new Error("reply_price_not_permitted"); error.code = "reply_price_not_permitted"; error.drafts = bad; throw error; }
+      return value;
+    },
+    onAttempt: async event => { events.push(event); },
+  });
+  assert.equal(result, fresh);
+  assert.equal(calls.length, 2);
+  assert.equal(events.length, 2);
+  assert.equal(events[0].error.code, "reply_price_not_permitted");
+  assert.equal(events[1].error, null);
+  const feedback = JSON.parse(calls[1]);
+  assert.deepEqual(feedback.quality_revision.issues, ["reply_price_not_permitted"]);
+  assert.deepEqual(feedback.quality_revision.previous_drafts, bad);
+});
+test("semantic rejection that persists after the rewrite stays fatal with its code", async () => {
+  const bad = ["Foto für 99 EUR.", "Warm hier.", "Verkauf hier."];
+  let calls = 0;
+  await assert.rejects(runReplyQualityGate({
+    inputChars: 100, inputLimit: 80_000,
+    generate: async () => { calls++; return bad; },
+    readReplies: () => { const error = new Error("reply_price_not_permitted"); error.code = "reply_price_not_permitted"; error.drafts = bad; throw error; },
+    onAttempt: async () => {},
+  }), error => error.code === "reply_price_not_permitted");
+  assert.equal(calls, 2);
+});
+test("drafts with a non-semantic code are never rewritten", async () => {
+  let calls = 0;
+  await assert.rejects(runReplyQualityGate({
+    inputChars: 100, inputLimit: 80_000,
+    generate: async () => { calls++; return fresh; },
+    readReplies: () => { const error = new Error("character_unavailable"); error.code = "character_unavailable"; error.drafts = fresh; throw error; },
+    onAttempt: async () => {},
+  }), error => error.code === "character_unavailable");
+  assert.equal(calls, 1);
+});
 test("repair cannot exceed the original context budget or retry invalid shape", async () => {
   const h = gateHarness([[copied, copied, copied], fresh], { inputChars: 79_999 });
   await assert.rejects(h.run, ReplyQualityError); assert.equal(h.calls.length, 1);

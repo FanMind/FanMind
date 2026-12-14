@@ -59,6 +59,7 @@ test("the request states the replies output contract to chat-completions provide
   assert.match(body.messages[0].content, /"replies"/);
   assert.match(body.messages[0].content, /kurz/);
   assert.match(body.messages[0].content, /verkaufsstark/);
+  assert.match(body.messages[0].content, /keinen Preis/);
 });
 
 test("keyed Venice variants (direct/warm/sales) are normalized in key order", async () => {
