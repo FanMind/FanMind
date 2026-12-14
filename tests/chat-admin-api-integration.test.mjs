@@ -11,6 +11,7 @@ import { runInNewContext } from "node:vm";
 import test from "node:test";
 import ts from "typescript";
 import * as modelPolicy from "../src/lib/chatAdminModelPolicy.mjs";
+import * as aiProvider from "../src/lib/chatAdminAiProvider.mjs";
 import * as knowledgePolicy from "../src/lib/chatAdminKnowledge.mjs";
 import * as chatPolicy from "../src/lib/chatAdminPolicy.mjs";
 import { CHAT_ADMIN_DIALOGUE_GUIDANCE } from "../src/lib/chatAdminDialogueGuidance.mjs";
@@ -143,6 +144,7 @@ function harness(change, abortController, options = {}) {
     },
     "@/lib/chatAdminPolicy.mjs": chatPolicy,
     "@/lib/chatAdminModelPolicy.mjs": modelPolicy,
+    "@/lib/chatAdminAiProvider.mjs": aiProvider,
     "@/lib/chatAdminKnowledge.mjs": knowledgePolicy,
     "@/lib/aiUsage": { getFanMindAiModel: () => "synthetic-model", recordAiUsageEvent: async event => { calls.usage++; if(!options.dropUsage)calls.usageEvents.push(event); } },
     "@/lib/httpMutationPolicy.mjs": { ...mutationPolicy, isTrustedFanMindMutationRequest: request => mutationPolicy.isTrustedFanMindMutationRequest(request, {}) },
@@ -153,12 +155,12 @@ function harness(change, abortController, options = {}) {
   const exports = {};
   runInNewContext(code, {
     exports, Response, Request, URL, AbortSignal, Date,
-    process: { env: { OPENAI_API_KEY: "synthetic-no-provider", FANMIND_CHAT_ADMIN_CHARACTER_FANS_ENABLED: "true" } },
+    process: { env: { VENICE_API_KEY: "synthetic-no-provider", FANMIND_CHAT_ADMIN_CHARACTER_FANS_ENABLED: "true" } },
     require(name) { assert.ok(Object.hasOwn(dependencies, name), name); return dependencies[name]; },
     fetch: async (_url, init) => {
-      assert.equal(String(_url), "https://api.openai.com/v1/responses", "unexpected network call");
+      assert.equal(String(_url), "https://api.venice.ai/api/v1/chat/completions", "unexpected network call");
       calls.provider++;providerFinished=true;
-      calls.providerBody=JSON.parse(init.body); calls.providerBodies.push(calls.providerBody); calls.providerSignals.push(init.signal);
+      const rawProviderBody=JSON.parse(init.body); calls.providerBody={...rawProviderBody,input:rawProviderBody.messages}; calls.providerBodies.push(calls.providerBody); calls.providerSignals.push(init.signal);
       if(change==="timeout")throw Object.assign(new Error("synthetic timeout"),{name:"TimeoutError"});
       if (change === "revoke") revoked = true;
       if (change === "revision") character.revision++;
@@ -178,7 +180,7 @@ function harness(change, abortController, options = {}) {
       if (change === "quality-price" && calls.provider === 2) replies = ["Für 999 EUR.", "Das kostet 999 EUR.", "Der Preis ist 999 EUR."];
       if (change === "quality-revoke") revoked = true;
       if (change === "quality-abort") abortController.abort();
-      return Response.json({ usage:{input_tokens:1000,output_tokens:100,total_tokens:1100}, output_text: JSON.stringify({ replies, memory: change === "learn" || change === "memory-race" ? [{kind:"communication",quote:"Ich mag kurze Antworten ohne Emojis.",source:"incoming"}] : [] }) });
+      return Response.json({ usage:{prompt_tokens:1000,completion_tokens:100,total_tokens:1100}, choices: [{ message: { content: JSON.stringify({ replies, memory: change === "learn" || change === "memory-race" ? [{kind:"communication",quote:"Ich mag kurze Antworten ohne Emojis.",source:"incoming"}] : [] }) } }] });
     },
   });
   const request = (revision = 1, origin = "https://fanmind.invalid", incomingMessage = "Ich will ein privates Foto von dir.", generationId = defaultGenerationId) => new Request("https://fanmind.invalid/api/chatadmin/reply-suggestions", {
@@ -254,13 +256,11 @@ test("actual ChatAdmin route returns exactly three suggestions bound to the curr
   const h = harness(); const response = await h.route(h.request()); const body = await response.json();
   assert.equal(response.status, 200); assert.equal(body.replies.length, 3);
   assert.equal(body.character_id, characterId); assert.equal(body.character_revision, 1);
-  assert.equal(h.calls.providerBody.store, false);
+  assert.equal(h.calls.providerBody.model, "venice-uncensored-1-2");
+  assert.equal(h.calls.providerBody.input[0].role, "system");
   assert.equal(h.calls.providerBody.input[0].content, chatPolicy.CHAT_ADMIN_REPLY_INSTRUCTIONS);
-  assert.equal(h.calls.providerBody.model,modelPolicy.getChatAdminModelProfile().model);
-  assert.equal(h.calls.providerBody.reasoning.effort,"medium");
-  assert.equal(h.calls.providerBody.service_tier,"default");
-  assert.equal(h.calls.providerBody.max_output_tokens,8192);
-  assert.equal(h.calls.providerBody.store,false);
+  assert.deepEqual(h.calls.providerBody.response_format, {type:"json_object"});
+  assert.equal(h.calls.providerBody.store, undefined, "chat completions chain sends no OpenAI responses fields");
   const suppliedContext = JSON.parse(h.calls.providerBody.input[1].content);
   assert.equal(suppliedContext.fan.summary, "mag kurze Antworten");
   assert.equal(suppliedContext.fan.notes, "kein Druck");
