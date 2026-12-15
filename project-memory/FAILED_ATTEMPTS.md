@@ -1,3 +1,13 @@
+## FM-STG-SMOKE reply card locator lost the copied state — 15 December 2026
+
+The [one-time Staging run](https://github.com/FanMind/FanMind/actions/runs/49563270271)
+on `5e694de2c122ed5085e6554792c81a64d670899b` bound the test identities and
+received the real AI suggestions. The browser assertion lost the first card
+when the copy button label changed from “Antwort kopieren” to “Kopiert”.
+The database verified zero test residue and the temporary Member credential
+was revoked. Keep both button labels in the reply-card filter, then assert the
+exact copied state on the same first card. Hosted acceptance remains open.
+
 ## FM-STG-SMOKE core browser acceptance stopped before login — 15 December 2026
 
 The [one-time Staging run](https://github.com/FanMind/FanMind/actions/runs/49532406996)
