@@ -187,7 +187,7 @@ jobs:
         run: npm run staging:core-csv:prepare
 
       - name: Bind non-secret run identities
-        run: npm run staging:core-csv:identity >> "$GITHUB_ENV"
+        run: npm run --silent staging:core-csv:identity >> "$GITHUB_ENV"
 
       - name: Run real Staging owner, member, AI and CSV flow
         env:

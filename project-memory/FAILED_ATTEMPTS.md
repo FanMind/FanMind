@@ -1,3 +1,17 @@
+## FM-STG-SMOKE core browser acceptance stopped before login — 15 December 2026
+
+The [one-time Staging run](https://github.com/FanMind/FanMind/actions/runs/49532406996)
+on `05e5643a5840514f3f2e6164ca1d235e0559df8a` passed release binding,
+the read-only rollout baseline, Member-boundary verification and fixture
+preparation. GitHub rejected the npm script banner in `GITHUB_ENV` during
+identity binding and skipped the browser acceptance. Fixture cleanup and
+revocation of the temporary synthetic Member credential both passed.
+
+[PR #1643](https://github.com/FanMind/FanMind/pull/1643) makes the existing
+identity command silent. A local check produced exactly the two expected
+environment assignments. The next hosted attempt requires the corrected
+commit on Staging and its own authorization.
+
 ## FM1425 CRM first hosted browser pass — 14 November 2026
 Two browser assertions failed after the layout revision: the compact two-column
 Fan profile now fits the old 520px viewport, and exact label text on a select
