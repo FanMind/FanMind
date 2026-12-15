@@ -947,7 +947,7 @@ test("multiturn baseline PASS flirt: relationship-for-purchase language is rejec
 test("multiturn baseline PASS refusal: six sequential turns keep later conversation free of sales pressure", async () => {
   const h = harness(undefined, undefined, { history: [], deriveLastConfirmed: true, replySets: [
     ["Ich habe ein privates Foto für 25 EUR.", "Das private Foto kostet 25 EUR.", "Für 25 EUR bekommst du das private Foto."],
-    ["Klar, dann reden wir einfach.", "Passt, kein Angebot.", "Gern, wir lassen das Verkaufen."],
+    ["Klar, dann reden wir einfach.", "Passt, dann lassen wir das.", "Gern, wir lassen das Verkaufen."],
     ["Wie war dein Tag?", "Erzähl mir von deinem Wochenende.", "Was beschäftigt dich gerade?"],
   ] });
   await runBaselineTurn(h, 151, "Hast du ein privates Foto im Angebot?");

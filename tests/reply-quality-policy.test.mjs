@@ -124,7 +124,7 @@ test("shared examples remain bounded and cannot supply prices or override a voic
   assert.ok(FANMIND_REPLY_QUALITY_INSTRUCTIONS.length < 6_000);
   assert.doesNotMatch(FANMIND_REPLY_QUALITY_INSTRUCTIONS, /\d+\s*(?:EUR|USD|CHF|GBP|€)/u);
   assert.match(FANMIND_REPLY_QUALITY_INSTRUCTIONS, /Creator-\/Character-Stimme hat Vorrang/u);
-  assert.match(FANMIND_REPLY_QUALITY_INSTRUCTIONS, /kein bestätigter Verlauf oder Faktenquelle/u);
+  assert.match(FANMIND_REPLY_QUALITY_INSTRUCTIONS, /verworfen\w* Modelltext, keine Faktenquelle/u);
 });
 
 test("different numbers and negations are not collapsed into the same long factual answer", () => {
