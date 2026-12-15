@@ -244,6 +244,13 @@ async function importedRows(page: Page, session: Session) {
   >;
 }
 
+async function expectCsvImportNotFound(page: Page) {
+  const response = await page.request.get(`${APP_ORIGIN}/fans/import`, {
+    maxRedirects: 0,
+  });
+  expect(response.status()).toBe(404);
+}
+
 async function memberIdempotentContactMutationRows(
   page: Page,
   session: Session,
@@ -357,7 +364,7 @@ test("owner completes writes while member proves read-only Staging core and CSV 
     "Follow-up gespeichert.",
   );
 
-  expect((await page.goto("/fans/import"))?.status()).toBe(404);
+  await expectCsvImportNotFound(page);
 
   expect(
     await contactRows(page, ownerSession, [
@@ -414,7 +421,7 @@ test("owner completes writes while member proves read-only Staging core and CSV 
     followupRow.getByRole("button", { name: "Als erledigt markieren" }),
   ).toHaveCount(0);
 
-  expect((await page.goto("/fans/import"))?.status()).toBe(404);
+  await expectCsvImportNotFound(page);
 
   expect(
     await memberIdempotentContactMutationRows(page, memberSession),

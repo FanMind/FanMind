@@ -25,4 +25,8 @@ test("active product screens and plan offers omit contact import", () => {
   ]) {
     assert.doesNotMatch(readFileSync(file, "utf8"), /\/fans\/import|csv_import|CSV[- ]Import/i, file);
   }
+  const platformLogo = readFileSync("src/components/PlatformLogo.tsx", "utf8");
+  assert.doesNotMatch(platformLogo, /\/channel-logos\/csv\.svg/u);
+  assert.equal(existsSync("public/channel-logos/csv.svg"), false);
+  assert.equal(existsSync("public/channel-logos/manual.svg"), true);
 });
