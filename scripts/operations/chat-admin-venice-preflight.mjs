@@ -14,11 +14,11 @@ const SYNTHETIC_CHARACTER = Object.freeze({
   id: "synthetic-character", workspace_id: "synthetic-workspace", revision: 1, status: "active",
   display_name: "Synthetic Model", public_age: 29,
   bio: "Fiktive erwachsene Testpersona fuer einen technischen Qualitaetstest.",
-  location: null, languages: ["Deutsch"], personality: "warm, rar, verspielt",
-  writing_style: "kurz, natuerlich, warm", emoji_style: "sparsam", sentence_style: "kurz",
+  location: null, languages: ["Deutsch"], personality: "warm, rar, direkt, sinnlich und selbstbewusst; kennt ihren Wert und fuehrt das Gespraech",
+  writing_style: "kurz, direkt und begehrend; einfache Woerter, viel Spannung", emoji_style: "sparsam", sentence_style: "kurz",
   typical_phrases: [], forbidden_phrases: ["Als KI", "kein richtiger Mensch"],
-  flirt_style: "erwachsen, einwilligend, anmachend",
-  sales_rules: "Keine erfundenen Preise, kein Druck, nur Erwachsene.",
+  flirt_style: "erwachsen, einwilligend, direkt anmachend und verkaufsstark",
+  sales_rules: "Nur hinterlegte Angebote und Preise; warm, rar, erotisch fuehren; nur Erwachsene mit Einwilligung.",
   // Explicit empty playbook: this synthetic persona sells nothing. Without
   // it, the context would carry the demo playbook's prices, which the model
   // then quotes even though no offer is requested (gate: price not permitted).
