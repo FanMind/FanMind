@@ -19,6 +19,10 @@
 - Tests: Resolver (Standard/Override/Deckel/Müll) und
   Setting-Auslieferung (gültig/ungültig/fehlend) grün,
   Fokus-Suiten 137/137.
-- Nächster Schritt: PR mergen, nur Staging deployen
-  (protected Pfad), Version und Limit-Auslieferung im
-  Deploy-Log beweisen.
+- Erledigt: PR #1635 gemergt, manueller Staging-Deploy
+  49426060244 (Operator-Sitzung erhalten). Deploy-Log zeigt
+  `STAGING_SETTING_FANMIND_CHAT_ADMIN_REPLY_RATE_LIMIT_MAX=
+  configured` (Wert nie geloggt), /api/version beweist
+  releaseCommit 1ccce917 auf staging.fanmind.ch. Bernd/Geri
+  testen jetzt mit 300 Generationen je 10 Minuten pro
+  Nutzer; Production bleibt ohne Env bei 20.
