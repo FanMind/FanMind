@@ -330,11 +330,11 @@ test("owner completes writes while member proves read-only Staging core and CSV 
   const aiCard = page.locator('article[aria-labelledby="ai-replies-title"]');
   const replyCards = aiCard
     .locator("article")
-    .filter({ has: page.getByRole("button", { name: "Antwort kopieren" }) });
+    .filter({ has: page.getByRole("button", { name: /^(Antwort kopieren|Kopiert)$/u }) });
   await expect(replyCards).toHaveCount(3);
   const firstReply = replyCards.first();
-  await firstReply.getByRole("button", { name: "Antwort kopieren" }).click();
-  await expect(firstReply.getByRole("button", { name: "Kopiert" })).toBeVisible();
+  await firstReply.getByRole("button", { name: "Antwort kopieren", exact: true }).click();
+  await expect(firstReply.getByRole("button", { name: "Kopiert", exact: true })).toBeVisible();
   await expect
     .poll(() => page.evaluate(() => navigator.clipboard.readText()))
     .not.toBe("");
