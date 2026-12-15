@@ -284,7 +284,7 @@ const platformLogoAssets: Partial<Record<NormalizedPlatform, string>> = {
   pinterest: "/channel-logos/pinterest.svg",
   patreon: "/channel-logos/patreon.svg",
   shopify: "/channel-logos/shopify.svg",
-  manual: "/channel-logos/csv.svg",
+  manual: "/channel-logos/manual.svg",
 };
 
 function PlatformSvg({ platform }: { platform: NormalizedPlatform }) {

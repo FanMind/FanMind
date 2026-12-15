@@ -51,7 +51,7 @@ export function resolveFanMindFunctionIcon(
   if (/kontaktwissen|gedaechtnis|memory|historie|kontext/u.test(source)) return "knowledge";
   if (/antwort|\bki\b|\bai\b|copilot|insight/u.test(source)) return "ai";
   if (/follow.?up|nachfass|erinnerung|timing|naechste schritt/u.test(source)) return "followups";
-  if (/csv|import/u.test(source)) return "import";
+  if (/import/u.test(source)) return "import";
   if (/kontakt|fans?|profil.*kontakt/u.test(source)) return "contacts";
   if (/kanael|channel|social|inbox|quelle/u.test(source)) return "channels";
   if (/dashboard|uebersicht|⌂/u.test(source)) return "dashboard";

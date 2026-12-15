@@ -1,3 +1,15 @@
+## FM-STG-SMOKE browser navigation to the retired CSV page aborted — 15 December 2026
+
+The [one-time Staging run](https://github.com/FanMind/FanMind/actions/runs/49571884807)
+on `2658053531fa29724aacb4dcaa4b56a437d5d549` passed the copy assertions,
+then Chromium aborted navigation to `/fans/import` before Playwright could
+assert the response status. An independent public GET returned HTTP 404.
+Use the signed-in browser context's request client to require a direct 404
+with redirects disabled for both Owner and Member. The Staging run proved
+zero test residue and revoked the temporary Member credential.
+FanMind does not offer CSV. Use the existing manual-channel icon and remove
+the retired public CSV asset. The former import URL remains an absence check.
+
 ## FM-STG-SMOKE reply card locator lost the copied state — 15 December 2026
 
 The [one-time Staging run](https://github.com/FanMind/FanMind/actions/runs/49563270271)

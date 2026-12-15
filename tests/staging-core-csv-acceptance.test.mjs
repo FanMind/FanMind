@@ -194,7 +194,9 @@ test("manual workflow binds deployed commit, real browser flow and always cleanu
   assert.doesNotMatch(spec, /route\.fulfill/u);
   assert.match(spec, /Vorschlag fürs Kontaktwissen/u);
   assert.match(spec, /Follow-up-Vorschlag/u);
-  assert.equal(spec.split('expect((await page.goto("/fans/import"))?.status()).toBe(404)').length - 1, 2);
+  assert.match(spec, /page\.request\.get\(`\$\{APP_ORIGIN\}\/fans\/import`, \{\s*maxRedirects: 0,\s*\}\);\s*expect\(response\.status\(\)\)\.toBe\(404\);/u);
+  assert.match(spec, /await login\(page, primary\)[\s\S]*?await expectCsvImportNotFound\(page\);[\s\S]*?await logout\(page, ownerSession\)/u);
+  assert.match(spec, /await login\(page, member\)[\s\S]*?await expectCsvImportNotFound\(page\);[\s\S]*?await logout\(page, memberSession\)/u);
   assert.match(spec, /SECONDARY_WORKSPACE_ID/u);
   assert.match(spec, /Keine automatische Sendefunktion/u);
   assert.match(spec, /TURNSTILE_SCRIPT_PATH/u);
