@@ -384,8 +384,8 @@ requireText(
 );
 requireText(
   "e2e-staging-write/core-csv.spec.ts",
-  'page.goto("/fans/import")',
-  "Die reale Staging-Kernabnahme muss die entfernte Import-URL prüfen.",
+  'page.request.get(`${APP_ORIGIN}/fans/import`',
+  "Die reale Staging-Kernabnahme muss die entfernte Import-URL per direktem GET prüfen.",
 );
 requireText(
   "docs/testing/BROWSER_E2E.md",
