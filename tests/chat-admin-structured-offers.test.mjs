@@ -174,7 +174,7 @@ test("existing Kurz/Warm/Verkaufsstark, combined use action and Character scroll
   readFile(new URL("../src/app/chatadmin/ChatAdminClient.tsx",import.meta.url),"utf8"),
   readFile(new URL("../src/app/chatadmin/chatadmin.module.css",import.meta.url),"utf8"),
  ]);
- assert.match(instructions.CHAT_ADMIN_REPLY_INSTRUCTIONS,/kurz \(knapp und direkt\), warm \(persönlich, nah und sinnlich\), verkaufsstark/u);
+ assert.match(instructions.CHAT_ADMIN_REPLY_INSTRUCTIONS,/kurz \(knapp und direkt\), warm \(persönlich, nah, sinnlich und begehrend\), verkaufsstark \(erotisch anmachend, rar/u);
  assert.match(instructions.CHAT_ADMIN_REPLY_INSTRUCTIONS,/Wiederhole ihn in keiner Variante[\s\S]*in allen drei Varianten ausschließlich/u);
  assert.match(client,/Kopieren und verwenden/u);assert.doesNotMatch(client,/Als manuell gesendet bestätigen/u);
  assert.match(styles,/\.characterEditor\{min-height:0;max-height:calc\(100% - 32px\);overflow-y:auto/u);
