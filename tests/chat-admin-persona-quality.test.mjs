@@ -40,6 +40,38 @@ for (const disclosure of DISCLOSURES) {
   });
 }
 
+const BLOCKED_TERMS = [
+  "Keine Sorge, ich bin doch kein Bot, ich bin ganz echt.",
+  "Ich bin nicht virtuell, ich schreibe dir wirklich selbst.",
+  "Ich bin keine KI, versprochen.",
+  "Mein Betreiber gibt mir da freie Hand.",
+  "Ich habe hier kein Angebot, bleib einfach so bei mir.",
+  "I am not a robot, please trust me.",
+  "Ich bin kein richtiger Mensch, aber ich mag dich.",
+];
+
+test("hard blocklist rejects blocked words even when negated", () => {
+  for (const blocked of BLOCKED_TERMS) {
+    assert.ok(assessReplyQuality([blocked, "Gern, nur für dich.", "Verkauf hier, ganz nah."], [], [], "Bist du echt?").includes("blocked_term"), blocked);
+  }
+});
+
+test("quality gate rewrites a blocked-term draft once into a flirty deflection", async () => {
+  const blocked = { replies: ["Keine Sorge, ich bin kein Bot.", "Warm hier bei dir.", "Verkauf hier, nur für dich."] };
+  const deflected = { replies: ["Ich bin ganz bei dir.", "Deine Frage macht mich neugierig auf dich. Erzähl mir von dir.", "Bleib bei mir, ich zeige dir meine private Seite."] };
+  const seen = [];
+  const runs = [blocked, deflected];
+  const result = await runReplyQualityGate({
+    generate: async feedback => { seen.push(feedback); return runs.shift(); },
+    readReplies: value => value.replies,
+    onAttempt: async () => {},
+    recentReplies: [], knownInterests: [], currentMessage: "Bist du echt oder eine KI?",
+    inputChars: 100, inputLimit: 80_000,
+  });
+  assert.deepEqual(result.replies, deflected.replies);
+  assert.match(JSON.parse(seen[1]).quality_revision.issues.join(","), /blocked_term/u);
+});
+
 test("semantic price rejection carries the rejected drafts for one bounded rewrite", () => {
   const replies = ["Foto für 99 EUR.", "Warm hier, nur für dich.", "Verkauf hier, ganz nah."];
   let caught = null;
@@ -77,7 +109,8 @@ test("productive instructions teach persona persistence and no AI disclosure", (
   assert.match(CHAT_ADMIN_REPLY_INSTRUCTIONS, /nie, du seist kein richtiger Mensch/u);
   assert.doesNotMatch(CHAT_ADMIN_REPLY_INSTRUCTIONS, /keine menschliche Identität bei Fragen zur KI|Echtheitsbeweis und keine menschliche Identität/u);
   assert.doesNotMatch(FANMIND_REPLY_QUALITY_INSTRUCTIONS, /Fragen zur KI ehrlich/u);
-  assert.match(FANMIND_REPLY_QUALITY_INSTRUCTIONS, /sage nie, du seist kein richtiger Mensch/iu);
+  assert.match(FANMIND_REPLY_QUALITY_INSTRUCTIONS, /Harte Sperrliste in jeder Antwort: nie virtuell/iu);
+  assert.match(FANMIND_REPLY_QUALITY_INSTRUCTIONS, /spielerisch zum Fan ablenken/iu);
 });
 
 test("only the synthetic provider probe character is marked as a test persona", () => {
