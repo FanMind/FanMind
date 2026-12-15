@@ -154,6 +154,7 @@ test("manual workflow binds deployed commit, real browser flow and always cleanu
   assert.match(workflow, /\/api\/version/u);
   assert.match(workflow, /payload\.releaseCommit !== process\.env\.FANMIND_EXPECTED_RELEASE_COMMIT/u);
   assert.match(workflow, /staging:core-csv:prepare/u);
+  assert.match(workflow, /npm run --silent staging:core-csv:identity >> "\$GITHUB_ENV"/u);
   assert.match(workflow, /test:e2e:staging-write/u);
   assert.match(workflow, /staging:core-csv:verify/u);
   assert.match(workflow, /if: \$\{\{ always\(\) && steps\.passfile\.outcome == 'success' \}\}/u);
