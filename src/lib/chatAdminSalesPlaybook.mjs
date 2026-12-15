@@ -34,16 +34,27 @@ export function normalizeChatAdminSalesPlaybook(value) {
   return result;
 }
 
+// True when the message explicitly refuses offers. A resolved playbook
+// cannot carry this signal (its offers are already narrowed to the
+// requested article), so follow-up binding asks here before it may
+// resurrect a confirmed offer. This does not persist a sales hold or a
+// declined/purchased event.
+// Only these complete appreciation + price-question forms have clear scope.
+// Never strip a prefix: keep all original names for the ambiguity check below.
+const AFFIRMATIVE_PRICE_QUESTION = /^\s*(?:nicht\s+schlecht[,.!]\s+was\s+kostet\s+das\s+(?:private\s+)?(?:foto|video)|not\s+bad[,.!]\s+how\s+much\s+is\s+the\s+(?:private\s+)?(?:photo|video))\?\s*$/iu;
+// Every other negation still vetoes selection, including mixed/unclear wishes.
+const EXPLICIT_OFFER_REFUSAL = /(?<![\p{L}\p{N}])(?:kein(?:e[nmrs]?)?|keinerlei|nicht|nichts|ohne|no|not|never|don['’]?t|can['’]?t|cannot|won['’]?t)(?![\p{L}\p{N}])/iu;
+
+export function isChatAdminOfferRefusal(message) {
+  const incoming = typeof message === "string" ? message.toLocaleLowerCase() : "";
+  return EXPLICIT_OFFER_REFUSAL.test(incoming) && !AFFIRMATIVE_PRICE_QUESTION.test(incoming);
+}
+
 export function resolveChatAdminRequestedOffer(playbook, incomingMessage) {
   const normalized = normalizeChatAdminSalesPlaybook(playbook);
   const incoming = typeof incomingMessage === "string" ? incomingMessage.toLocaleLowerCase() : "";
-  // Only these complete appreciation + price-question forms have clear scope.
-  // Never strip a prefix: keep all original names for the ambiguity check below.
-  const affirmativePriceQuestion = /^\s*(?:nicht\s+schlecht[,.!]\s+was\s+kostet\s+das\s+(?:private\s+)?(?:foto|video)|not\s+bad[,.!]\s+how\s+much\s+is\s+the\s+(?:private\s+)?(?:photo|video))\?\s*$/iu.test(incoming);
-  // Every other negation still vetoes selection, including mixed/unclear wishes.
-  // This does not persist a sales hold or a declined/purchased event.
-  const explicitRefusal = /(?<![\p{L}\p{N}])(?:kein(?:e[nmrs]?)?|keinerlei|nicht|nichts|ohne|no|not|never|don['’]?t|can['’]?t|cannot|won['’]?t)(?![\p{L}\p{N}])/iu.test(incoming);
-  if (explicitRefusal && !affirmativePriceQuestion) return { playbook: { ...normalized, offers: [] }, requestedOffer: null };
+  if (isChatAdminOfferRefusal(incoming)) return { playbook: { ...normalized, offers: [] }, requestedOffer: null };
+  const affirmativePriceQuestion = AFFIRMATIVE_PRICE_QUESTION.test(incoming);
   const privateRequest = /\b(?:privat(?:e[nsr]?|es)?|persönlich(?:e[nsr]?|es)?|exklusiv(?:e[nsr]?|es)?)\b/iu.test(incoming);
   const photoRequest = /\b(?:fotos?|bilder?|pics?|images?)\b/iu.test(incoming);
   const videoRequest = /\b(?:videos?|clips?)\b/iu.test(incoming);

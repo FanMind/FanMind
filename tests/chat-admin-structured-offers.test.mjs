@@ -239,6 +239,13 @@ test("content follow-up uses the nearest confirmed photo exchange and current ar
  assert.equal(f.context().sales_playbook.requested_offer.recommendedPriceMinor,1500,"old conversation prices cannot override the current article");
  const explicit=f.context("Ich möchte ein Video");assert.equal(explicit.sales_playbook.requested_offer.id,"video");
 });
+test("clear purchase continuations bind the confirmed offer, refusals and hesitations never do",()=>{
+ const f=followUpFixture();
+ for(const incoming of ["Wie bekomme ich es?","Klingt gut. Wie bekomme ich es?","Ich nehme es.","Das gönne ich mir.","Wie geht es weiter?"])
+  assert.equal(f.context(incoming).sales_playbook.requested_offer.id,"photo",incoming);
+ for(const incoming of ["Ich nehme es nicht.","Ich denke kurz nach.","Vielleicht später.","Wie war dein Tag?","Ich liebe deine Fotos, aber kaufen will ich nichts."])
+  assert.equal(f.context(incoming).sales_playbook.requested_offer,null,incoming);
+});
 test("unused drafts, newer topics and ambiguous or unavailable articles cannot bind a follow-up",()=>{
  const f=followUpFixture();
  for(const history of [[],[f.messages[0],{...f.messages[1],direction:"suggested_reply"}],[...f.messages,{...f.row,id:"new-topic",direction:"fan_inbound",content:"Ich liebe Musik"}], [f.messages[0],{...f.messages[1],content:"Ich möchte ein Video anbieten"}]])assert.equal(f.context("Was bekomme ich da?",history).sales_playbook.requested_offer,null);

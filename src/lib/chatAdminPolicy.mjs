@@ -1,6 +1,6 @@
 import { characterMixerContext } from "./chatAdminMixer.mjs";
 import { classifyCurrentInterestQuote, validateCurrentInterestFacts } from "./chatAdminCurrentFactsPolicy.mjs";
-import { assertChatAdminReplyPrices, defaultChatAdminSalesPlaybook, normalizeChatAdminSalesPlaybook, resolveChatAdminRequestedOffer } from "./chatAdminSalesPlaybook.mjs";
+import { assertChatAdminReplyPrices, defaultChatAdminSalesPlaybook, isChatAdminOfferRefusal, normalizeChatAdminSalesPlaybook, resolveChatAdminRequestedOffer } from "./chatAdminSalesPlaybook.mjs";
 import { deriveChatAdminStrategy, readChatAdminKnowledge } from "./chatAdminKnowledge.mjs";
 import { CHAT_ADMIN_DIALOGUE_GUIDANCE } from "./chatAdminDialogueGuidance.mjs";
 
@@ -142,10 +142,21 @@ export function assertChatAdminFanInput(input) {
   };
 }
 
+// Only narrowly defined follow-ups may refer back: content questions about
+// the confirmed offer, and clear purchase continuations (how do I get it,
+// I take it). Never scan past a newer Fan topic or use unused drafts as an
+// offer confirmation, and never bind after a refusal or hesitation.
+const CONFIRMED_OFFER_FOLLOW_UP = /^(?:und\s+)?(?:was(?:\s+genau)?\s+(?:bekomme|krieg[e]?)\s+ich(?:\s+(?:da|dafür|dabei))?|was\s+ist(?:\s+da)?\s+(?:enthalten|dabei)|was\s+(?:enthält|beinhaltet)\s+(?:das|es)|wie\s+viele\s+sind\s+das|wie\s+(?:bekomme|kriege|bekomm|krieg)\s+ich\s+(?:es|das|ihn|sie)(?:\s+denn)?|wie\s+(?:läuft|laeuft|geht)\s+(?:es|das)\s+weiter|ich\s+(?:nehme|kaufe)\s+(?:es|das|ihn|sie)\b[^.!?]{0,30}|(?:das\s+)?(?:gönne|goenne)\s+ich\s+mir\b[^.!?]{0,30}|her\s+damit)\s*[?!.]*$/iu;
+
 function resolveConfirmedOfferFollowUp(playbook, messages, incomingMessage) {
-  // Only narrowly defined content questions may refer back. Never scan past a
-  // newer Fan topic or use unused drafts as an offer confirmation.
-  if (typeof incomingMessage !== "string" || !/^(?:und\s+)?(?:was(?:\s+genau)?\s+(?:bekomme|krieg[e]?)\s+ich(?:\s+(?:da|dafür|dabei))?|was\s+ist(?:\s+da)?\s+(?:enthalten|dabei)|was\s+(?:enthält|beinhaltet)\s+(?:das|es)|wie\s+viele\s+sind\s+das)\s*[?!.]*$/iu.test(incomingMessage.trim())) return null;
+  if (typeof incomingMessage !== "string") return null;
+  // A resolved playbook cannot carry the refusal signal (its offers are
+  // already narrowed), so ask the refusal check directly: a follow-up can
+  // never resurrect an offer after a no.
+  if (isChatAdminOfferRefusal(incomingMessage)) return null;
+  const trimmed = incomingMessage.trim();
+  const lastSentence = trimmed.split(/(?<=[.!?])\s+/u).at(-1) ?? trimmed;
+  if (!CONFIRMED_OFFER_FOLLOW_UP.test(trimmed) && !CONFIRMED_OFFER_FOLLOW_UP.test(lastSentence)) return null;
   const dialogue = messages.filter(message => message.direction === "fan_inbound" || message.direction === "confirmed_reply").slice(-20);
   const lastInbound = dialogue.findLastIndex(message => message.direction === "fan_inbound");
   const inbound = dialogue[lastInbound], confirmed = dialogue.at(-1);

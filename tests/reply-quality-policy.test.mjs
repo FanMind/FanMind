@@ -85,6 +85,26 @@ test("semantic rejection that persists after the rewrite stays fatal with its co
   }), error => error.code === "reply_price_not_permitted");
   assert.equal(calls, 2);
 });
+test("unparseable provider output gets exactly one bounded rewrite without drafts", async () => {
+  const calls = [], events = [];
+  const result = await runReplyQualityGate({
+    inputChars: 100, inputLimit: 80_000,
+    generate: async feedback => {
+      calls.push(feedback);
+      if (calls.length === 1) { const error = new Error("ai_provider_invalid_output"); error.code = "ai_provider_invalid_output"; throw error; }
+      return fresh;
+    },
+    readReplies: value => value,
+    onAttempt: async event => { events.push(event); },
+  });
+  assert.equal(result, fresh);
+  assert.equal(calls.length, 2);
+  assert.equal(events.length, 2);
+  assert.equal(events[0].error.code, "ai_provider_invalid_output");
+  const feedback = JSON.parse(calls[1]);
+  assert.deepEqual(feedback.quality_revision.issues, ["ai_provider_invalid_output"]);
+  assert.deepEqual(feedback.quality_revision.previous_drafts, []);
+});
 test("drafts with a non-semantic code are never rewritten", async () => {
   let calls = 0;
   await assert.rejects(runReplyQualityGate({
