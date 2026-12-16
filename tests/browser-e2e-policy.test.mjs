@@ -90,13 +90,15 @@ test("regular-user browser proof exercises real routes and permits only bounded 
   ]) {
     assert.match(source, new RegExp(`page\\.goto\\("${route}"\\)`, "u"));
   }
-  assert.equal(source.match(/route\.fulfill\(/gu)?.length, 2);
+  assert.equal(source.match(/route\.fulfill\(/gu)?.length, 1);
   for (const path of ["fan-analysis", "reply-suggestions"]) {
     assert.match(
       source,
       new RegExp(`requestUrl\\.pathname === "\\/api\\/ai\\/${path}"`, "u"),
     );
   }
+  assert.match(source, /analysisRequests \+= 1;\s*await route\.abort\("blockedbyclient"\);/u);
+  assert.match(source, /expect\(analysisRequests\)\.toBe\(0\);/u);
   assert.match(source, /ancestor::article\[1\]/u);
   assert.match(
     source,
