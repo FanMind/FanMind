@@ -3,7 +3,6 @@
 import type { CreatorStrategy } from "@/lib/creatorIntelligencePolicy.mjs";
 
 import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
 import { wt } from "@/lib/workspaceCopy";
 import { saveSuggestedFollowup, saveSuggestedMemory } from "../actions";
@@ -67,7 +66,6 @@ export function AiReplySuggestions({
   telegramSendEnabled = false,
   locale = "de",
 }: Props) {
-  const router = useRouter();
   const [activeModeId, setActiveModeId] = useState(modes[0]?.id ?? "friendly");
   const activeMode = useMemo(
     () => modes.find((mode) => mode.id === activeModeId) ?? modes[0],
@@ -232,7 +230,6 @@ export function AiReplySuggestions({
             }
           : result,
       );
-      if (result.ok) router.refresh();
     } catch {
       setMemoryStatus({
         ok: false,
@@ -257,7 +254,6 @@ export function AiReplySuggestions({
         inDays: suggestedFollowup.in_days,
       });
       setFollowupStatus(result);
-      if (result.ok) router.refresh();
     } catch {
       setFollowupStatus({
         ok: false,
