@@ -107,6 +107,7 @@ test("regular Gerhard journey stays workspace-scoped and human controlled", asyn
   const unexpectedRequests: string[] = [];
   const failedResponses: string[] = [];
   const pageErrors: string[] = [];
+  let savingSuggestions = false;
   let analysisRequests = 0;
   let aiRequests = 0;
   page.on("pageerror", (error) => pageErrors.push(error.name));
@@ -124,7 +125,20 @@ test("regular Gerhard journey stays workspace-scoped and human controlled", asyn
     }
   });
   await context.route("**/*", async (route) => {
-    const requestUrl = new URL(route.request().url());
+    const request = route.request();
+    const requestUrl = new URL(request.url());
+    if (
+      savingSuggestions &&
+      requestUrl.origin === APP_ORIGIN &&
+      requestUrl.pathname === `/fans/${CONTACT_ID}` &&
+      request.method() === "GET" &&
+      request.headers().rsc === "1" &&
+      !request.headers()["next-router-prefetch"]
+    ) {
+      unexpectedRequests.push("Extra fan detail refresh while saving a suggestion");
+      await route.abort("failed");
+      return;
+    }
     if (
       requestUrl.origin === APP_ORIGIN &&
       requestUrl.pathname === "/api/ai/fan-analysis"
@@ -224,6 +238,7 @@ test("regular Gerhard journey stays workspace-scoped and human controlled", asyn
   const memorySuggestion = page
     .getByText("Vorschlag fürs Kontaktwissen", { exact: true })
     .locator("xpath=ancestor::article[1]");
+  savingSuggestions = true;
   await memorySuggestion.getByRole("button", { name: "Speichern" }).click();
   await expect(memorySuggestion.getByRole("status")).toHaveText(
     "Im Kontaktwissen gespeichert.",
@@ -236,7 +251,6 @@ test("regular Gerhard journey stays workspace-scoped and human controlled", asyn
   await expect(followupSuggestion.getByRole("status")).toHaveText(
     "Follow-up gespeichert.",
   );
-
   await page.getByRole("tab", { name: "Kontaktwissen" }).click();
   await expect(
     page.getByRole("tabpanel").locator("p").filter({ hasText: MEMORY_CONTENT }),
@@ -245,6 +259,7 @@ test("regular Gerhard journey stays workspace-scoped and human controlled", asyn
   await expect(
     page.getByRole("tabpanel").locator("p").filter({ hasText: FOLLOWUP_REASON }),
   ).toBeVisible();
+  savingSuggestions = false;
 
   await page.goto("/followups");
   await expect(page.getByRole("heading", { name: "Follow-ups" })).toBeVisible();

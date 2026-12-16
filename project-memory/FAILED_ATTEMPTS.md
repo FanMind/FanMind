@@ -1,3 +1,15 @@
+## FM-STG-SMOKE follow-up confirmation disappeared during navigation
+
+The [one-time Staging run](https://github.com/FanMind/FanMind/actions/runs/49796759846)
+on `213dca7c603886944046a748d833ae03eae8c4b4` lost the follow-up suggestion
+card during a navigation to the same fan page. Both suggestion save handlers
+started a second refresh after their server actions had already revalidated
+the fan page. A local Chromium test that interrupts this extra request
+reproduced the disappearance of the suggestion card. Both handlers now rely
+on the server action's revalidation. The browser test checks each confirmation
+and reads both saved results in the corresponding tabs. The Staging run
+proved zero test residue and revoked the temporary Member credential.
+
 ## FM-STG-SMOKE reply generation triggered an extra fan analysis
 
 The [one-time Staging run](https://github.com/FanMind/FanMind/actions/runs/49688496029)
