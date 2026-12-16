@@ -97,15 +97,6 @@ test("Creator-Building keeps the desktop shell fixed with three independent scro
   assert.match(source, /Angebot entfernen/u);
 });
 
-test("extended learning refreshes the canonical fan analysis before CRM reply generation", () => {
-  const suggestions = readFileSync("src/app/fans/[id]/AiReplySuggestions.tsx", "utf8");
-  const analysis = suggestions.indexOf('fetch("/api/ai/fan-analysis"');
-  const reply = suggestions.indexOf('fetch("/api/ai/reply-suggestions"');
-  assert.ok(analysis > 0 && reply > analysis);
-  assert.match(suggestions.slice(analysis, reply), /contactId: contact\.contactId/u);
-  assert.match(suggestions.slice(analysis, reply), /\.catch\(\(\) => undefined\)/u);
-});
-
 test("ChatAdmin groups stored AI suggestions under their inbound fan message", () => {
   const { groupChatMessages } = loadClient();
   assert.equal(typeof groupChatMessages, "function");

@@ -130,11 +130,7 @@ test("regular Gerhard journey stays workspace-scoped and human controlled", asyn
       requestUrl.pathname === "/api/ai/fan-analysis"
     ) {
       analysisRequests += 1;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ ok: true, message: "Analyse aktualisiert." }),
-      });
+      await route.abort("blockedbyclient");
       return;
     }
     if (
@@ -210,7 +206,6 @@ test("regular Gerhard journey stays workspace-scoped and human controlled", asyn
     await expect(page.getByText(label, { exact: true })).toBeVisible();
   }
   await expect(page.getByText(SAFETY_NOTE)).toBeVisible();
-  expect(analysisRequests).toBe(1);
   expect(aiRequests).toBe(1);
 
   const firstSuggestion = page
@@ -318,6 +313,7 @@ test("regular Gerhard journey stays workspace-scoped and human controlled", asyn
     "followups:PATCH:completed",
     "followups:PATCH:open",
   ]);
+  expect(analysisRequests).toBe(0);
   expect(unexpectedRequests).toEqual([]);
   expect(failedResponses).toEqual([]);
   expect(pageErrors).toEqual([]);

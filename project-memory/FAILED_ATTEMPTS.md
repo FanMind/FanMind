@@ -1,3 +1,16 @@
+## FM-STG-SMOKE reply generation triggered an extra fan analysis
+
+The [one-time Staging run](https://github.com/FanMind/FanMind/actions/runs/49688496029)
+on `f89c225506c2379b72a21a4defb64ad15aac17f4` reached the direct 404 checks
+for Owner and Member. The browser audit caught a blocked, unexpected
+`POST /api/ai/fan-analysis` before reply generation. The database verified zero
+test residue and the temporary Member credential was revoked.
+
+The FanMind reply button now calls only the reply endpoint. Its server reads
+existing acceptable analysis reports alongside the stored conversation.
+The local browser regression blocks any extra analysis request and requires
+zero such requests. The Staging acceptance still requires its own run.
+
 ## FM-STG-SMOKE browser navigation to the retired CSV page aborted — 15 December 2026
 
 The [one-time Staging run](https://github.com/FanMind/FanMind/actions/runs/49571884807)
