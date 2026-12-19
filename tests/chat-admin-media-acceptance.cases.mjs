@@ -220,7 +220,7 @@ test('one marked app video is withdrawn, independently checked and safely recove
  const deletion=mediaAcceptanceBinding(deletionEnv);
  const reply=(status,data,type='application/json')=>({status:()=>status,headers:()=>({'content-type':type}),
   json:async()=>structuredClone(data),body:async()=>Buffer.from(JSON.stringify(data))});
- for(const pending of [false,true]){
+ for(const initialStatus of [200,202,400]){
   const dir=mkdtempSync(join(tmpdir(),'fm-media-deletion-test-'));
   try{
    const e={...deletionEnv,RUNNER_TEMP:dir},l=structuredClone(original);
@@ -247,8 +247,17 @@ test('one marked app video is withdrawn, independently checked and safely recove
      if(method==='DELETE'){
       requests.push('DELETE');assert.equal(data.id,ids[5]);assert.equal(data.character_revision,l.character.revision);
       objectPresent=false;l.character.revision++;
-      if(pending&&!l.assets[0].deleted){l.assets[0].deleted=true;l.assets[0].revision++;return reply(400,{error:'media_cleanup_unverified'});}
+      if(initialStatus!==200){
+       l.assets[0].deleted=true;l.assets[0].available=false;l.assets[0].revision++;
+       return initialStatus===202?reply(202,{...l,deletion_pending:true}):reply(400,{error:'media_cleanup_unverified'});
+      }
       l.assets=[];return reply(200,l);
+     }
+     if(method==='PATCH'){
+      requests.push('VERIFY_DELETE');assert.equal(data.action,'verify_delete');assert.equal(data.id,ids[5]);
+      assert.equal(data.character_id,ids[0]);assert.equal(data.character_revision,l.character.revision);
+      assert.equal(data.revision,l.assets[0].revision);assert.equal(l.assets[0].deleted,true);
+      assert.equal(objectPresent,false);l.assets=[];l.character.revision++;return reply(200,l);
      }
      assert.equal(method,'GET');
      if(!url.searchParams.has('id'))return reply(200,l);
@@ -258,11 +267,13 @@ test('one marked app video is withdrawn, independently checked and safely recove
     },
    }}};
    await exerciseDeletion(owner,deletion,e,db,receipt);
-   assert.deepEqual(requests,['UPLOAD','APP_PREVIEW','CDN_READ','DELETE','APP_PREVIEW','CDN_READ']);
+   const baseRequests=['UPLOAD','APP_PREVIEW','CDN_READ','DELETE','APP_PREVIEW','CDN_READ'];
+   assert.deepEqual(requests,initialStatus===202?[...baseRequests,'VERIFY_DELETE']:baseRequests);
    assert.deepEqual(receipt.assetIds,[ids[5]]);
    await cleanupDeletion(owner,deletion,e,db,receipt);
    assert.equal(receipt.cleaned,true);
-   assert.equal(requests.filter(request=>request==='DELETE').length,pending?2:1);
+   assert.deepEqual(requests,initialStatus===200?baseRequests:[...baseRequests,'VERIFY_DELETE']);
+   assert.equal(requests.filter(request=>request==='DELETE').length,1);
   }finally{rmSync(dir,{recursive:true,force:true});}
  }
 });
