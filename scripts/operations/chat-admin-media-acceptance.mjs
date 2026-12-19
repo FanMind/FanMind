@@ -8,7 +8,7 @@ import {normalizeChatAdminSalesPlaybook} from '../../src/lib/chatAdminSalesPlayb
 import {isChatAdminStorageObjectAbsent} from '../../src/lib/chatAdminStorageAbsence.mjs';
 import {privatePassfileSnapshot} from './website-chat-retention-staging-runner.mjs';
 import {storageGuardStateSql} from './chat-admin-media-storage-control.mjs';
-import {MEDIA_ACCEPTANCE_MODEL,MEDIA_ACCEPTANCE_ORIGIN as APP,MEDIA_ACCEPTANCE_REF,MEDIA_ACCEPTANCE_VIDEO_SHA256,MEDIA_DELETION_MODE,mediaDeletionStorageUrl,mediaAcceptanceBinding,assertMediaWriteApproval,assertMediaFixture,ownsMediaResource,originalState,mediaRequestAllowed,block,digest,mediaOwnerMappingSql,assertMediaStoragePresent,singleMediaUpload,mediaExerciseWithCleanup} from './chat-admin-media-acceptance-policy.mjs';
+import {MEDIA_ACCEPTANCE_MODEL,MEDIA_ACCEPTANCE_ORIGIN as APP,MEDIA_ACCEPTANCE_REF,MEDIA_ACCEPTANCE_VIDEO_SHA256,MEDIA_DELETION_MODE,mediaDeletionStorageUrl,mediaAcceptanceBinding,assertMediaWriteApproval,assertMediaFixture,ownsMediaResource,originalState,mediaRequestAllowed,block,digest,mediaOwnerMappingSql,assertMediaStoragePresent,singleMediaUpload,mediaExerciseWithCleanup,confirmPendingMediaDeletion,recoverUnconfirmedMediaDeletion} from './chat-admin-media-acceptance-policy.mjs';
 const sources=['scripts/operations/chat-admin-media-acceptance.mjs','scripts/operations/chat-admin-media-acceptance-policy.mjs','.github/workflows/chat-admin-manual-flow-staging.yml','src/lib/stagingOperatorIdentity.mjs'];
 const deletionSources=['.github/workflows/chat-admin-media-deletion-staging.yml','src/lib/chatAdminStorageAbsence.mjs'];
 const sourceHash=b=>createHash('sha256').update(Buffer.concat([...sources,...(b.mode===MEDIA_DELETION_MODE?deletionSources:[])].map(f=>readFileSync(f)))).digest('hex');
@@ -55,13 +55,13 @@ async function session(browser,e,b,secondary=false){
   async close(){try{if(auth?.access_token){const r=await context.request.post(`https://${MEDIA_ACCEPTANCE_REF}.supabase.co/auth/v1/logout?scope=local`,{headers:{apikey:auth.apikey,Authorization:`Bearer ${auth.access_token}`},maxRedirects:0,timeout:15000});if(!r.ok())block('session_cleanup');}}finally{await context.close();}}};
  }catch(error){try{if(auth?.access_token)await context.request.post(`https://${MEDIA_ACCEPTANCE_REF}.supabase.co/auth/v1/logout?scope=local`,{headers:{apikey:auth.apikey,Authorization:`Bearer ${auth.access_token}`},maxRedirects:0,timeout:15000});}finally{await context.close();}throw error;}
 }
-async function appRequest(actor,b,path,method='GET',body,expectedDeletionAsset){if(!mediaRequestAllowed(`${APP}${path}`,method,b,body,expectedDeletionAsset))block('request_boundary');const r=await actor.context.request.fetch(`${APP}${path}`,{method,data:body,headers:{Origin:APP},maxRedirects:0,timeout:45000});return r;}
+async function appRequest(actor,b,path,method='GET',body,expectedDeletionAsset,timeout=45000){if(!mediaRequestAllowed(`${APP}${path}`,method,b,body,expectedDeletionAsset))block('request_boundary');const r=await actor.context.request.fetch(`${APP}${path}`,{method,data:body,headers:{Origin:APP},maxRedirects:0,timeout});return r;}
 async function library(actor,b){const r=await appRequest(actor,b,`/api/chatadmin/media?character_id=${b.ids.MEDIA_CHARACTER_ID}`);if(r.status()!==200)block('library_unavailable');const value=await r.json();assertMediaFixture(value,b);return value;}
 function preserved(l,b,offerIds=[]){const value=originalState(l,b);value.character.sales_playbook.offers=value.character.sales_playbook.offers.filter(o=>!offerIds.includes(o.id));return digest(value);}
 async function catalogue(actor,b,body){const l=await library(actor,b);const r=await appRequest(actor,b,'/api/chatadmin/media/catalogue','PATCH',{...body,character_id:b.ids.MEDIA_CHARACTER_ID,character_revision:l.character.revision});if(r.status()!==200)block('catalogue_mutation');return library(actor,b);}
 async function denied(actor,b,asset){for(const path of [`/api/chatadmin/media?character_id=${b.ids.MEDIA_CHARACTER_ID}`,...(asset?[`/api/chatadmin/media?character_id=${b.ids.MEDIA_CHARACTER_ID}&id=${asset.id}`]:[])]){const r=await appRequest(actor,b,path);if(![401,403].includes(r.status()))block('foreign_read');}}
 const price=name=>({name,currency:'EUR',start_minor:3500,minimum_minor:3500,maximum_minor:3500,requires_confirmation:true,negotiation_allowed:false,special_discounts_allowed:false});
-async function cleanup(actor,b,e,db,receipt){
+async function cleanup(actor,b,e,db,receipt,{recovery=false}={}){
  const {expect}=await import('@playwright/test');
  await version(actor.context.request,b);db.preflight();let l=await library(actor,b);
  for(const a of l.assets.filter(a=>ownsMediaResource(a,b,'asset'))){if(!receipt.assetIds.includes(a.id))receipt.assetIds.push(a.id);const offer=`media_${a.id.replaceAll('-','')}`;if(!receipt.offerIds.includes(offer))receipt.offerIds.push(offer);}
@@ -71,7 +71,7 @@ async function cleanup(actor,b,e,db,receipt){
  const ours=l.character.sales_playbook.offers.filter(o=>receipt.offerIds.includes(o.id));
  if(ours.some(o=>!o.name.startsWith(b.marker)))block('price_cleanup_binding');
  if(ours.length){assertMediaFixture(l,b);const body={...l.character,sales_playbook:{...l.character.sales_playbook,offers:l.character.sales_playbook.offers.filter(o=>!receipt.offerIds.includes(o.id))}};const r=await actor.context.request.patch(`${APP}/api/chatadmin/characters`,{headers:{Origin:APP},data:body,maxRedirects:0,timeout:30000});if(r.status()!==200)block('price_cleanup');l=await library(actor,b);}
- for(const a of l.assets.filter(a=>ownsMediaResource(a,b,'asset'))){l=await library(actor,b);const current=l.assets.find(x=>x.id===a.id);if(!current)continue;const started=performance.now();const r=await appRequest(actor,b,'/api/chatadmin/media','DELETE',{character_id:b.ids.MEDIA_CHARACTER_ID,character_revision:l.character.revision,id:a.id,revision:current.revision});if(r.status()!==200){console.error(`CHATADMIN_MEDIA_CLEANUP_FAILURE=${JSON.stringify(await mediaUploadFailureDiagnostic(r,performance.now()-started))}`);block('media_cleanup');}const gone=await appRequest(actor,b,`/api/chatadmin/media?character_id=${b.ids.MEDIA_CHARACTER_ID}&id=${a.id}`);if(![400,403].includes(gone.status()))block('deleted_preview');}
+ for(const a of l.assets.filter(a=>ownsMediaResource(a,b,'asset'))){l=await library(actor,b);const current=l.assets.find(x=>x.id===a.id);if(!current)continue;const started=performance.now();const r=await finishFixtureDeletion(actor,b,l,current,db,{recovery});if(r.status()!==200){console.error(`CHATADMIN_MEDIA_CLEANUP_FAILURE=${JSON.stringify(await mediaUploadFailureDiagnostic(r,performance.now()-started))}`);block('media_cleanup');}const gone=await appRequest(actor,b,`/api/chatadmin/media?character_id=${b.ids.MEDIA_CHARACTER_ID}&id=${a.id}`);if(![400,403].includes(gone.status()))block('deleted_preview');}
  // Children first; a nonempty or foreign folder never reaches a delete request.
  for(const id of [...receipt.folderIds].reverse()){l=await library(actor,b);const folder=l.folders.find(f=>f.id===id);if(!folder)continue;if(!ownsMediaResource(folder,b,'folder')||l.assets.some(a=>a.folder_id===id)||l.folders.some(f=>f.parent_id===id))block('folder_cleanup_scope');await catalogue(actor,b,{action:'delete_folder',id,revision:folder.revision});}
  l=await library(actor,b);if(preserved(l,b)!==receipt.baseline||db.storage()!==receipt.storage)block('cleanup_postflight');
@@ -195,6 +195,25 @@ function deleteFixture(owner,b,l,asset){
  },asset.id);
 }
 
+async function verifyFixtureDeletion(owner,b,l,asset){
+ return appRequest(owner,b,'/api/chatadmin/media','PATCH',{
+  action:'verify_delete',character_id:b.ids.MEDIA_CHARACTER_ID,character_revision:l.character.revision,id:asset.id,revision:asset.revision,
+ },asset.id,12_000);
+}
+async function resolveFixtureDeletion(response,owner,b,asset){
+ return confirmPendingMediaDeletion(response,b,asset.id,(body,timeout)=>appRequest(owner,b,'/api/chatadmin/media','PATCH',body,asset.id,timeout));
+}
+async function finishFixtureDeletion(owner,b,l,asset,db,{recovery=false}={}){
+ if(!ownsMediaResource(asset,b,'asset'))block('deletion_fixture_binding');
+ const initial=asset.deleted?await verifyFixtureDeletion(owner,b,l,asset):await deleteFixture(owner,b,l,asset);
+ const response=await recoverUnconfirmedMediaDeletion(initial,{
+  recovery:recovery&&asset.deleted,
+  proveOriginPresent:()=>{db.present(asset);return true;},
+  retry:()=>deleteFixture(owner,b,l,asset),
+ });
+ return resolveFixtureDeletion(response,owner,b,asset);
+}
+
 export async function exerciseDeletion(owner,b,e,db,receipt){
  const before=await library(owner,b);
  if(receipt.assetIds.length||deletionFixture(before,b,receipt)||preserved(before,b)!==receipt.baseline||db.storage()!==receipt.storage)block('prewrite_drift');
@@ -216,8 +235,8 @@ export async function exerciseDeletion(owner,b,e,db,receipt){
 
  await version(owner.context.request,b);
  const deletion=await deleteFixture(owner,b,current,asset);
- const immediate=deletion.status()===200;
- if(!immediate){
+ const immediate=deletion.status()===200,pending=deletion.status()===202;
+ if(!immediate&&!pending){
   const failure=await mediaUploadFailureDiagnostic(deletion);
   if(failure.status!==400||failure.error!=='media_cleanup_unverified')block('deletion_app_unconfirmed');
  }
@@ -226,8 +245,9 @@ export async function exerciseDeletion(owner,b,e,db,receipt){
   (withdrawal.status!==400||withdrawal.error!=='media_deleted'))block('deletion_app_withdrawal');
  if(!await observeDeletionCdnAbsence(read))block('deletion_cdn_absence');
  if(db.storage()!==receipt.storage)block('deletion_storage_absence');
+ if(pending&&(await resolveFixtureDeletion(deletion,owner,b,asset)).status()!==200)block('deletion_app_unconfirmed');
  owner.check();
- console.log(`CHATADMIN_MEDIA_DELETION_INITIAL=${immediate?'CONFIRMED':'UNVERIFIED_TOMBSTONE'}`);
+ console.log(`CHATADMIN_MEDIA_DELETION_INITIAL=${immediate?'CONFIRMED':pending?'PENDING_CONFIRMED':'UNVERIFIED_TOMBSTONE'}`);
 }
 
 export async function cleanupDeletion(owner,b,e,db,receipt){
@@ -237,7 +257,7 @@ export async function cleanupDeletion(owner,b,e,db,receipt){
  if(preserved(current,b)!==receipt.baseline)block('baseline_drift');
  if(asset){
   if(!receipt.assetIds.length){receipt.assetIds.push(asset.id);saveMediaRecovery(e,receipt);}
-  const response=await deleteFixture(owner,b,current,asset);
+  const response=await finishFixtureDeletion(owner,b,current,asset,db,{recovery:true});
   if(response.status()!==200)block('deletion_cleanup');
  }
  const after=await library(owner,b);
@@ -275,7 +295,7 @@ export async function runMediaAcceptance(action,e=process.env){
   }else if(action==='--cleanup'){
    const receipt=loadMediaRecovery(e,b);
    if(deletionOnly){await cleanupDeletion(owner,b,e,db,receipt);result='DELETION_CLEANUP';}
-   else{await cleanup(owner,b,e,db,receipt);result='CLEANUP';}
+   else{await cleanup(owner,b,e,db,receipt,{recovery:true});result='CLEANUP';}
   }else{
    const receipt=loadMediaRecovery(e,b);
    if(!e.FANMIND_CHAT_ADMIN_MEDIA_RECOVERY_ARTIFACT_ID?.match(/^\d+$/u)||!e.FANMIND_CHAT_ADMIN_MEDIA_RECOVERY_ARTIFACT_DIGEST?.match(/^(?:sha256:)?[a-f0-9]{64}$/u))block('durable_receipt_required');

@@ -200,3 +200,6 @@ test("authority revoked during Storage deletion keeps the metadata tombstone",as
 test("metadata cleanup must acknowledge the exact row instead of silently accepting an RLS no-op",async()=>{const h=harness({emptyMetadataDelete:true});assert.equal((await h.route.DELETE(h.request({},"DELETE"))).status,400);assert.ok(h.asset.deleted);assert.equal(h.calls.writes.at(-1).headers.Prefer,"return=representation");});
 
 import "./chat-admin-media-storage-control.cases.mjs";
+
+import "./chat-admin-media-pending-delete.cases.mjs";
+import "./chat-admin-media-acceptance-pending.cases.mjs";

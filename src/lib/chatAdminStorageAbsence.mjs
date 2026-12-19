@@ -26,7 +26,7 @@ export async function isChatAdminStorageObjectAbsent(response) {
 // Recheck only the observed stale-positive CDN class. This never repeats a
 // DELETE and never changes the strict NoSuchKey predicate above.
 export async function waitForChatAdminStorageObjectAbsent(probe,{
- budgetMs=20_000,now=()=>performance.now(),sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),
+ budgetMs=20_000,now=()=>performance.now(),sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),observe,
 }={}) {
  if(!Number.isFinite(budgetMs)||budgetMs<1||budgetMs>20_000)return false;
  const start=now(),budget=Math.floor(budgetMs),deadline=start+budget;
@@ -37,9 +37,13 @@ export async function waitForChatAdminStorageObjectAbsent(probe,{
   if(delay>0)await sleep(delay);
   const remaining=Math.floor(deadline-now());
   if(remaining<=0)return false;
-  const response=await probe(AbortSignal.timeout(Math.min(10_000,remaining)));
+  let response;
+  try { response=await probe(AbortSignal.timeout(Math.min(10_000,remaining))); }
+  catch(error) { observe?.('probe_error'); throw error; }
   const cachedPresent=response.status===200&&response.headers.get('cf-cache-status')?.toUpperCase()==='HIT';
-  if(await isChatAdminStorageObjectAbsent(response))return now()<=deadline;
+  const absent=await isChatAdminStorageObjectAbsent(response);
+  observe?.(absent ? (now()<=deadline?'absent':'late_absence') : cachedPresent?'cached_present':response.status===200?'uncached_present':'unverified_response');
+  if(absent)return now()<=deadline;
   if(!cachedPresent)return false;
  }
  return false;

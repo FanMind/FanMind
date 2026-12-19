@@ -50,7 +50,8 @@ async function mutate(request:NextRequest,method:"POST"|"PATCH"|"DELETE"){
   if(!parsed.ok||!parsed.value||typeof parsed.value!=="object"||Array.isArray(parsed.value))throw new ChatAdminMediaError("invalid_media_body");
   const body=parsed.value as Record<string,unknown>,characterId=mediaId(body.character_id);
   if(!Number.isSafeInteger(body.character_revision))throw new ChatAdminMediaError("invalid_media_binding");
-  const character=await assertMediaCharacter(workspace.id,characterId,body.character_revision as number,method==="DELETE");
+  const verifyDeletion=method==="PATCH"&&body.action==="verify_delete";
+  const character=await assertMediaCharacter(workspace.id,characterId,body.character_revision as number,method==="DELETE"||verifyDeletion);
   if(body.action==="policy"&&method==="PATCH"){
    const policy=normalizeCustomPolicy(body.policy,character.sales_playbook?.offers??[]);
    const existing=await loadCharacterMedia(workspace.id,characterId);
@@ -71,17 +72,24 @@ async function mutate(request:NextRequest,method:"POST"|"PATCH"|"DELETE"){
   }else{
    const asset=await getMediaAsset(workspace.id,characterId,mediaId(body.id));
    if(body.revision!==asset.revision)throw new ChatAdminMediaError("stale_media_context");
-   if(method==="DELETE"){
-    if(!asset.deleted)await updateMediaAsset(workspace.id,characterId,asset,{deleted:true,available:false,reviewed:false});
-    await mediaObject(workspace.id,characterId,asset.id,"DELETE",undefined,asset.media_type??"image");
+   if(method==="DELETE"||verifyDeletion){
+    if(verifyDeletion&&!asset.deleted)throw new ChatAdminMediaError("stale_media_context");
+    const tombstone=asset.deleted?asset:await updateMediaAsset(workspace.id,characterId,asset,{deleted:true,available:false,reviewed:false});
+    try{
+     await mediaObject(workspace.id,characterId,tombstone.id,verifyDeletion?"VERIFY_DELETE":"DELETE",undefined,tombstone.media_type??"image");
+    }catch(error){
+     if(!(error instanceof ChatAdminMediaError)||error.code!=="media_cleanup_pending")throw error;
+     await assertMediaCharacter(workspace.id,characterId,undefined,true);
+     return NextResponse.json({...await loadCharacterMedia(workspace.id,characterId),character:await assertMediaCharacter(workspace.id,characterId,undefined,true),deletion_pending:true},{status:202,headers:privateHeaders});
+    }
     // NoSuchKey can also mask revoked Storage visibility. Revalidate current
-    // Character authority before removing its tombstone; RLS remains final.
+    // Character authority before removing its exact tombstone revision.
     await assertMediaCharacter(workspace.id,characterId,undefined,true);
-    const removed=await mediaRest<MediaAsset[]>(`chat_character_media?${mediaScope(workspace.id,characterId)}&id=eq.${asset.id}&deleted=eq.true`,{method:"DELETE",headers:{Prefer:"return=representation"}});
+    const removed=await mediaRest<MediaAsset[]>(`chat_character_media?${mediaScope(workspace.id,characterId)}&id=eq.${tombstone.id}&revision=eq.${tombstone.revision}&deleted=eq.true`,{method:"DELETE",headers:{Prefer:"return=representation"}});
     if(removed.length!==1||removed[0].id!==asset.id)throw new ChatAdminMediaError("media_cleanup_unverified");
    }else{if(asset.deleted)throw new ChatAdminMediaError("media_deleted");const edit=normalizeMediaEdit(body);if(edit.offer_id&&!(character.sales_playbook?.offers??[]).some(offer=>offer.id===edit.offer_id&&offer.active))throw new ChatAdminMediaError("invalid_media_offer");await updateMediaAsset(workspace.id,characterId,asset,edit);}
   }
-  return NextResponse.json({...await loadCharacterMedia(workspace.id,characterId),character:await assertMediaCharacter(workspace.id,characterId,undefined,method==="DELETE")},{headers:privateHeaders});
+  return NextResponse.json({...await loadCharacterMedia(workspace.id,characterId),character:await assertMediaCharacter(workspace.id,characterId,undefined,method==="DELETE"||verifyDeletion)},{headers:privateHeaders});
  }catch(error){return failure(error);}
 }
 export const POST=(request:NextRequest)=>mutate(request,"POST");
