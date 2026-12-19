@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { waitForChatAdminStorageObjectAbsent } from "./chatAdminStorageAbsence.mjs";
+import { isChatAdminStorageObjectAbsent, waitForChatAdminStorageObjectAbsent } from "./chatAdminStorageAbsence.mjs";
 import { getSupabaseHeaders, getSupabaseRestUrl, requireSupabasePublicConfig, SUPABASE_ACCESS_TOKEN_COOKIE } from "./supabase/config";
 import { getChatCharacter } from "./chatAdmin";
 import { WorkspaceAuthorizationError } from "./workspaceAuthorization";
@@ -44,10 +44,16 @@ export async function getMediaAsset(workspaceId:string,characterId:string,id:str
   return rows[0];
 }
 export function mediaObjectPath(workspaceId:string,characterId:string,id:string,kind:"image"|"video"="image"){return `${mediaId(workspaceId)}/${mediaId(characterId)}/${mediaId(id)}.${kind==="image"?"webp":mediaExtension(kind)}`;}
-export async function mediaObject(workspaceId:string,characterId:string,id:string,method:"GET"|"POST"|"DELETE"|"PROBE",bytes?:Buffer,kind:"image"|"video"="image"){
+export async function mediaObject(workspaceId:string,characterId:string,id:string,method:"GET"|"POST"|"DELETE"|"PROBE"|"VERIFY_DELETE",bytes?:Buffer,kind:"image"|"video"="image"){
   const token=(await cookies()).get(SUPABASE_ACCESS_TOKEN_COOKIE)?.value;
   if(!token)throw new WorkspaceAuthorizationError("Keine aktive Session.","unauthenticated");
   const path=mediaObjectPath(workspaceId,characterId,id,kind),probe=method==="PROBE";
+  if(method==="VERIFY_DELETE"){
+    const response=await fetch(`${requireSupabasePublicConfig().url}/storage/v1/object/authenticated/${MEDIA_BUCKET}/${path}`,{headers:getSupabaseHeaders(token),cache:"no-store",redirect:"error",signal:AbortSignal.timeout(10_000)});
+    const cachedPresent=response.status===200&&response.headers.get("cf-cache-status")?.toUpperCase()==="HIT";
+    if(await isChatAdminStorageObjectAbsent(response))return Buffer.alloc(0);
+    throw new ChatAdminMediaError(cachedPresent?"media_cleanup_pending":"media_cleanup_unverified");
+  }
   const objectTimeout=kind==="video"?30_000:15_000,started=performance.now();
   const url=`${requireSupabasePublicConfig().url}/storage/v1/object/${method==="GET"||probe?"authenticated/":""}${MEDIA_BUCKET}${method==="DELETE"?"":`/${path}`}`;
   const response=await fetch(url,{method:probe?"GET":method,headers:{...getSupabaseHeaders(token),...(method==="DELETE"?{"Content-Type":"application/json"}:bytes?{"Content-Type":kind==="image"?"image/webp":mediaMime(kind),"x-upsert":"false"}:{}),...(probe?{Range:"bytes=0-0"}:{})},body:method==="DELETE"?JSON.stringify({prefixes:[path]}):bytes?new Uint8Array(bytes):undefined,cache:"no-store",redirect:"error",signal:AbortSignal.timeout(objectTimeout)});
@@ -59,8 +65,18 @@ export async function mediaObject(workspaceId:string,characterId:string,id:strin
     if(!Array.isArray(result)||result.length>1||result.length===1&&result[0]?.name!==path)throw new ChatAdminMediaError("media_cleanup_unverified");
     // Keep the original combined DELETE + absence upper bound (25s/40s).
     const budgetMs=Math.min(20_000,objectTimeout+10_000-(performance.now()-started));
-    const absent=await waitForChatAdminStorageObjectAbsent(signal=>fetch(`${requireSupabasePublicConfig().url}/storage/v1/object/authenticated/${MEDIA_BUCKET}/${path}`,{headers:getSupabaseHeaders(token),cache:"no-store",redirect:"error",signal}),{budgetMs});
-    if(!absent)throw new ChatAdminMediaError("media_cleanup_unverified");
+    const probeClasses:string[]=[];
+    let absent=false;
+    try {
+      absent=await waitForChatAdminStorageObjectAbsent(signal=>fetch(`${requireSupabasePublicConfig().url}/storage/v1/object/authenticated/${MEDIA_BUCKET}/${path}`,{headers:getSupabaseHeaders(token),cache:"no-store",redirect:"error",signal}),{budgetMs,observe:classification=>probeClasses.push(classification)});
+    } catch (error) {
+      console.warn("CHATADMIN_STORAGE_ABSENCE_UNCONFIRMED",{kind,probeClasses});
+      throw error;
+    }
+    if(!absent){
+      console.warn("CHATADMIN_STORAGE_ABSENCE_UNCONFIRMED",{kind,probeClasses});
+      throw new ChatAdminMediaError(probeClasses.length>0&&probeClasses.every(value=>value==="cached_present")?"media_cleanup_pending":"media_cleanup_unverified");
+    }
     return Buffer.alloc(0);
   }
   if(probe){await response.body?.cancel();if(response.headers.get("content-type")?.split(";")[0]!==mediaMime(kind))throw new ChatAdminMediaError("media_object_unavailable");return Buffer.alloc(0);}

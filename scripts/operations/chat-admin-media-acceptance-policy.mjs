@@ -70,6 +70,12 @@ export function mediaRequestAllowed(raw,method,binding,body,expectedDeletionAsse
   return bytes.toString('base64')===body.data&&createHash('sha256').update(bytes).digest('hex')===MEDIA_ACCEPTANCE_VIDEO_SHA256;
  }
  if(binding.mode!=='media-acceptance')return false;
+ if(u.pathname==='/api/chatadmin/media'&&method==='PATCH'){
+  return !u.search&&Object.keys(body).length===5&&body.action==='verify_delete'
+    &&uuid.test(expectedDeletionAsset??'')&&body.id===expectedDeletionAsset
+    &&Number.isSafeInteger(body.revision)&&body.revision>0
+    &&Number.isSafeInteger(body.character_revision)&&body.character_revision>0;
+ }
  return u.pathname==='/api/chatadmin/media/catalogue'&&(method==='POST'||method==='PATCH'&&['save_folder','delete_folder','move_asset','save_asset_price'].includes(body.action))||u.pathname==='/api/chatadmin/media'&&method==='DELETE';
 }
 
@@ -101,4 +107,31 @@ export async function mediaExerciseWithCleanup(exercise,cleanup){
   throw cleanupError;
  }
  if(exerciseFailed)throw exerciseError;
+}
+
+
+// Verify a pending deletion through the same asset binding, never another DELETE.
+export async function confirmPendingMediaDeletion(response,b,assetId,verify,{
+ now=()=>performance.now(), sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms)),
+}={}){
+ const started=now(),deadline=started+70_000;
+ for(const offset of [2_000,6_000,14_000,28_000,44_000,60_000]){
+  if(response.status()!==202)return response;
+  const data=await response.json().catch(()=>null);
+  const fields=data?.assets;
+  const matches=Array.isArray(fields)?fields.filter(asset=>asset?.id===assetId):[];
+  if(data?.deletion_pending!==true||data.character?.id!==b.ids.MEDIA_CHARACTER_ID
+   ||data.character?.workspace_id!==b.ids.STAGING_WORKSPACE_ID
+   ||!Number.isSafeInteger(data.character.revision)||data.character.revision<1
+   ||matches.length!==1||!ownsMediaResource(matches[0],b,'asset')
+   ||matches[0].deleted!==true||!Number.isSafeInteger(matches[0].revision)||matches[0].revision<1)block('media_pending_binding');
+  const delay=started+offset-now();
+  if(delay>0)await sleep(delay);
+  const remaining=Math.floor(deadline-now());
+  if(remaining<=0)block('media_cleanup_pending_deadline');
+  response=await verify({action:'verify_delete',character_id:b.ids.MEDIA_CHARACTER_ID,character_revision:data.character.revision,id:assetId,revision:matches[0].revision},Math.min(12_000,remaining));
+  if(now()>deadline)block('media_cleanup_pending_deadline');
+ }
+ if(response.status()===202)block('media_cleanup_pending_deadline');
+ return response;
 }

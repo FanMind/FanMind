@@ -38,6 +38,7 @@ function storageHarness({ deletion = [{ name: objectPath }], status = 404, probe
     MEDIA_MAX_ITEMS: 100,
     isChatAdminStorageObjectAbsent,
     mediaExtension:()=>kind==='video'?'mp4':'webp',
+    isChatAdminStorageObjectAbsent,
     waitForChatAdminStorageObjectAbsent:(probe,options)=>{budgets.push(options.budgetMs);return waitForChatAdminStorageObjectAbsent(probe,{...options,now:()=>clock,sleep:async ms=>{waits.push(ms);clock+=ms;}});},
     mediaId: value => value,
     fetch: async (url, init) => {
@@ -52,7 +53,7 @@ function storageHarness({ deletion = [{ name: objectPath }], status = 404, probe
     },
   };
   runInNewContext(`${code}\nglobalThis.mediaObjectUnderTest = mediaObject;globalThis.cleanupUnderTest = cleanupFailedMediaUpload;`, context);
-  return { calls, waits,budgets,time:()=>clock,cancelled: () => cancelled, cleanup: () => context.cleanupUnderTest(workspace,character,{id:asset,workspace_id:workspace,character_id:character,revision:1,media_type:'image'}), remove: () => context.mediaObjectUnderTest(workspace, character, asset, "DELETE",undefined,kind) };
+  return { calls, verify:()=>context.mediaObjectUnderTest(workspace,character,asset,"VERIFY_DELETE",undefined,kind), waits,budgets,time:()=>clock,cancelled: () => cancelled, cleanup: () => context.cleanupUnderTest(workspace,character,{id:asset,workspace_id:workspace,character_id:character,revision:1,media_type:'image'}), remove: () => context.mediaObjectUnderTest(workspace, character, asset, "DELETE",undefined,kind) };
 }
 
 test("Storage deletion acknowledgment and retry both require the same authenticated absence probe", async () => {
@@ -154,7 +155,7 @@ test('acknowledged DELETE waits for cached positives to become strict absence us
 
 test('a persistent CDN HIT never proves absence and stops after six reads without metadata deletion',async()=>{
  const h=storageHarness({status:200,cacheStatus:'HIT'});
- await assert.rejects(h.cleanup(),/media_cleanup_unverified/);
+ await assert.rejects(h.cleanup(),/media_cleanup_pending/);
  assert.equal(h.calls.filter(c=>c.url===bucketUrl&&c.init.method==='DELETE').length,1);
  assert.equal(h.calls.filter(c=>c.url===probeUrl).length,6);
  assert.ok(!h.calls.some(c=>c.url.startsWith('https://rest.invalid/')&&c.init.method==='DELETE'));
@@ -177,7 +178,7 @@ test('absence budget includes DELETE latency and retains the original image/vide
  for(const [kind,deleteDuration,limit] of [['image',14_500,25_000],['video',29_000,40_000]]){
   const path=kind==='video'?objectPath.replace('.webp','.mp4'):objectPath;
   const h=storageHarness({kind,deletion:[{name:path}],deleteDuration,status:200,cacheStatus:'HIT'});
-  await assert.rejects(h.remove(),/media_cleanup_unverified/);
+  await assert.rejects(h.remove(),/media_cleanup_pending/);
   assert.equal(h.budgets[0],limit-deleteDuration);
   assert.equal(h.calls.length,5);assert.ok(h.time()<limit);
  }
@@ -193,4 +194,32 @@ test('expired or invalid budgets and late absence cannot produce success',async(
  const absent=()=>Response.json({code:'NoSuchKey',message:'Object not found'},{status:404});
  assert.equal(await waitForChatAdminStorageObjectAbsent(async()=>{calls++;clock=20_001;return absent();},{now:()=>clock}),false);
  assert.equal(calls,1);
+});
+
+
+test('absence diagnostics record only bounded classes without relaxing the proof', async()=>{
+ let clock=0; const classes=[];
+ const input=[new Response('private-body',{status:200,headers:{'cf-cache-status':'HIT'}}),Response.json({error:'provider-detail'},{status:400})];
+ const result=await waitForChatAdminStorageObjectAbsent(async()=>input.shift(),{now:()=>clock,sleep:async n=>{clock+=n},observe:c=>classes.push(c)});
+ assert.equal(result,false);
+ assert.deepEqual(classes,['cached_present','unverified_response']);
+ const errors=[];
+ await assert.rejects(waitForChatAdminStorageObjectAbsent(async()=>{throw new Error('test-only-error')},{observe:c=>errors.push(c)}),/test-only-error/);
+ assert.deepEqual(errors,['probe_error']);
+});
+
+test("a later verification reads the original private address without deleting again", async()=>{
+ const h=storageHarness();
+ await h.verify();
+ assert.equal(h.calls.length,1);
+ assert.equal(h.calls[0].init.method??"GET","GET");
+ assert.equal(h.calls[0].url,probeUrl);
+});
+
+test("a cached original remains pending; verifying it never sends another DELETE", async()=>{
+ const h=storageHarness({probeSequence:[{status:200,cacheStatus:"HIT"}]});
+ await assert.rejects(h.verify(),/media_cleanup_pending/u);
+ assert.equal(h.calls.length,1);
+ assert.equal(h.calls[0].url,probeUrl);
+ assert.equal(h.calls[0].init.method??"GET","GET");
 });
