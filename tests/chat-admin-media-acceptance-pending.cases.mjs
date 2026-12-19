@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {confirmPendingMediaDeletion,mediaRequestAllowed} from '../scripts/operations/chat-admin-media-acceptance-policy.mjs';
+import {confirmPendingMediaDeletion,mediaRequestAllowed,recoverUnconfirmedMediaDeletion} from '../scripts/operations/chat-admin-media-acceptance-policy.mjs';
 const url='https://staging.fanmind.ch/api/chatadmin/media';
 const id='11111111-1111-4111-8111-111111111111',other='22222222-2222-4222-8222-222222222222';
 const b={mode:'media-acceptance',marker:'synthetic-run',ids:{MEDIA_CHARACTER_ID:other,STAGING_WORKSPACE_ID:id}};
@@ -26,4 +26,33 @@ test('the network guard permits only the exact pending action for the bound test
  assert.equal(mediaRequestAllowed(url+'?extra=1','PATCH',b,body,id),false);
  assert.equal(mediaRequestAllowed(url,'PATCH',b,body),false);
  assert.equal(mediaRequestAllowed(url,'PATCH',{...b,mode:'media-probe'},body,id),false);
+});
+
+test('dedicated deletion mode verifies the exact video bound to the fixture',async()=>{
+ const bound={...b,mode:'media-deletion'};
+ const video={...row,media_type:'video',folder_id:null,original_filename:'synthetic-run.mp4'};
+ const body={action:'verify_delete',character_id:other,character_revision:3,id,revision:2};
+ assert.equal(mediaRequestAllowed(url,'PATCH',bound,body,id),true);
+ assert.equal(mediaRequestAllowed(url,'PATCH',bound,body,other),false);
+ assert.equal(mediaRequestAllowed(url,'PATCH',bound,{...body,action:'other'},id),false);
+ assert.equal(await confirmPendingMediaDeletion(pending({...value,assets:[video]}),bound,id,async request=>{
+  assert.deepEqual(request,body);
+  return ok;
+ },clock()),ok);
+ await assert.rejects(confirmPendingMediaDeletion(pending(),bound,id,async()=>ok,clock()),/media_pending_binding/u);
+});
+
+test('only explicit recovery with a proven surviving origin may retry the same DELETE once',async()=>{
+ const response=(status,error)=>({status:()=>status,json:async()=>({error})});
+ let checks=0,retries=0;
+ const options={recovery:true,proveOriginPresent:()=>{checks++;return true;},retry:()=>{retries++;return ok;}};
+ assert.equal(await recoverUnconfirmedMediaDeletion(pending(),options).then(r=>r.status()),202);
+ await recoverUnconfirmedMediaDeletion(response(400,'media_cleanup_unverified'),{...options,recovery:false});
+ await recoverUnconfirmedMediaDeletion(response(403,'resource_forbidden'),options);
+ await recoverUnconfirmedMediaDeletion(response(400,'stale_media_context'),options);
+ assert.deepEqual([checks,retries],[0,0]);
+ const result=await recoverUnconfirmedMediaDeletion(response(400,'media_cleanup_unverified'),{...options,proveOriginPresent:()=>false});
+ assert.equal(result.status(),400);assert.equal(retries,0);
+ assert.equal(await recoverUnconfirmedMediaDeletion(response(400,'media_cleanup_unverified'),options),ok);
+ assert.deepEqual([checks,retries],[1,1]);
 });

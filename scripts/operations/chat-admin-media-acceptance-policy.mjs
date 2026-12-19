@@ -60,6 +60,14 @@ export function mediaRequestAllowed(raw,method,binding,body,expectedDeletionAsse
  if(['GET','HEAD'].includes(method))return true;
  if(method==='POST'&&u.pathname==='/api/auth/session')return true;
  if(!body||body.character_id!==binding.ids.MEDIA_CHARACTER_ID)return false;
+ if(['media-acceptance',MEDIA_DELETION_MODE].includes(binding.mode)){
+ if(u.pathname==='/api/chatadmin/media'&&method==='PATCH'){
+  return !u.search&&Object.keys(body).length===5&&body.action==='verify_delete'
+    &&uuid.test(expectedDeletionAsset??'')&&body.id===expectedDeletionAsset
+    &&Number.isSafeInteger(body.revision)&&body.revision>0
+    &&Number.isSafeInteger(body.character_revision)&&body.character_revision>0;
+ }
+ }
  if(binding.mode===MEDIA_DELETION_MODE){
   if(!Number.isSafeInteger(body.character_revision)||body.character_revision<1)return false;
   if(u.pathname==='/api/chatadmin/media'&&method==='DELETE')return !u.search&&Object.keys(body).length===4&&uuid.test(expectedDeletionAsset??'')&&body.id===expectedDeletionAsset&&Number.isSafeInteger(body.revision)&&body.revision>0;
@@ -70,12 +78,6 @@ export function mediaRequestAllowed(raw,method,binding,body,expectedDeletionAsse
   return bytes.toString('base64')===body.data&&createHash('sha256').update(bytes).digest('hex')===MEDIA_ACCEPTANCE_VIDEO_SHA256;
  }
  if(binding.mode!=='media-acceptance')return false;
- if(u.pathname==='/api/chatadmin/media'&&method==='PATCH'){
-  return !u.search&&Object.keys(body).length===5&&body.action==='verify_delete'
-    &&uuid.test(expectedDeletionAsset??'')&&body.id===expectedDeletionAsset
-    &&Number.isSafeInteger(body.revision)&&body.revision>0
-    &&Number.isSafeInteger(body.character_revision)&&body.character_revision>0;
- }
  return u.pathname==='/api/chatadmin/media/catalogue'&&(method==='POST'||method==='PATCH'&&['save_folder','delete_folder','move_asset','save_asset_price'].includes(body.action))||u.pathname==='/api/chatadmin/media'&&method==='DELETE';
 }
 
@@ -134,4 +136,16 @@ export async function confirmPendingMediaDeletion(response,b,assetId,verify,{
  }
  if(response.status()===202)block('media_cleanup_pending_deadline');
  return response;
+}
+
+
+// Only explicit run-bound recovery may retry an unconfirmed object deletion.
+// The exact positively identified origin row must still exist. A 202 with
+// a cache hit is never routed back through DELETE.
+export async function recoverUnconfirmedMediaDeletion(response,{recovery=false,proveOriginPresent,retry}){
+ if(!recovery||response.status()!==400)return response;
+ const data=await response.json().catch(()=>null);
+ if(data?.error!=='media_cleanup_unverified')return response;
+ if(await proveOriginPresent()!==true)return response;
+ return retry();
 }
