@@ -21,6 +21,7 @@ declare
   deliveries_valid integer;
   split_valid integer;
   policy_valid integer;
+  offer_name_guard_count integer;
   delete_acl_count integer;
   cascade_count integer;
 begin
@@ -85,6 +86,15 @@ begin
     and confdeltype='c';
 
   if orders_valid<>12 then raise exception 'CHAT_ADMIN_ORDERS_SCHEMA_STATE=PARTIAL:orders_columns'; end if;
+  select count(*) into offer_name_guard_count
+    from pg_constraint k
+   where k.conrelid='public.chat_admin_orders'::regclass
+     and k.contype='c' and k.convalidated
+     and regexp_replace(lower(pg_get_constraintdef(k.oid)), '[[:space:]()]', '', 'g')
+        = 'checkchar_lengthoffer_name<=200';
+  if offer_name_guard_count<>1 then
+    raise exception 'CHAT_ADMIN_ORDERS_SCHEMA_STATE=PARTIAL:offer_name_limit';
+  end if;
   if settlements_valid<>8 then raise exception 'CHAT_ADMIN_ORDERS_SCHEMA_STATE=PARTIAL:settlements_columns'; end if;
   if deliveries_valid<>8 then raise exception 'CHAT_ADMIN_ORDERS_SCHEMA_STATE=PARTIAL:deliveries_columns'; end if;
   if split_valid<>1 then raise exception 'CHAT_ADMIN_ORDERS_SCHEMA_STATE=PARTIAL:settlement_split'; end if;
@@ -146,7 +156,7 @@ export function validateApplyStartState(before) {
   if (before !== "ABSENT") fail(before === "VERIFIED" ? "apply_requires_absent_schema" : "schema_partial");
 }
 
-export const REPAIR_SQL = "alter table public.chat_admin_orders add column if not exists offer_name text not null default '';";
+export const REPAIR_SQL = "alter table public.chat_admin_orders add column if not exists offer_name text not null default '' check (char_length(offer_name) <= 200);";
 export function validateRepairStartState(before, rows) {
   if (before !== "PARTIAL") fail("repair_requires_partial_schema");
   if (rows !== "0") fail("repair_requires_empty_orders");
@@ -174,7 +184,9 @@ export function execute(mode, env = process.env) {
     writeFileSync(passfile, readFileSync(env.PGPASSFILE), { mode: 0o600 });
     chmodSync(passfile, 0o600);
     const safeEnv = { ...env, PGPASSFILE: passfile };
-    const before = mode === "repair" ? stateOrPartial(run(POSTFLIGHT_SQL, safeEnv)) : state(run(POSTFLIGHT_SQL, safeEnv));
+    const verification = run(POSTFLIGHT_SQL, safeEnv);
+    if (mode === "repair" && /CHAT_ADMIN_ORDERS_SCHEMA_STATE=PARTIAL:offer_name_limit\b/u.test(String(verification.stderr ?? "") + String(verification.stdout ?? ""))) fail("separate_offer_name_limit_repair_required");
+    const before = mode === "repair" ? stateOrPartial(verification) : state(verification);
     if (mode === "verify") {
       console.log(`CHAT_ADMIN_ORDERS_SCHEMA_STATE=${before}`);
       console.log(`CHAT_ADMIN_ORDERS_ROW_COUNT=${before === "ABSENT" ? "0" : rowCount(safeEnv)}`);

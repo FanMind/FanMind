@@ -126,7 +126,7 @@ test("orders repair pre-state maps PARTIAL output instead of throwing it away", 
 });
 
 test("orders postflight names the failing check for diagnosis", () => {
-  for (const check of ["orders_columns", "settlements_columns", "deliveries_columns", "settlement_split", "rls", "delete_acl", "cascade"]) {
+  for (const check of ["orders_columns", "settlements_columns", "deliveries_columns", "offer_name_limit", "settlement_split", "rls", "delete_acl", "cascade"]) {
     assert.ok(POSTFLIGHT_SQL.includes(`PARTIAL:${check}`), `missing postflight check ${check}`);
   }
   const runner = readFileSync(
@@ -143,4 +143,14 @@ test("orders runner rejects a changed SQL contract", () => {
     () => validateSqlSource(`${source}\n`, "apply"),
     /CHAT_ADMIN_ORDERS_STAGING_ERROR=checksum_mismatch/u,
   );
+});
+
+test("orders proof checks the relation-bound validated snapshot name limit", () => {
+  assert.match(POSTFLIGHT_SQL, /conrelid='public\.chat_admin_orders'::regclass/u);
+  assert.match(POSTFLIGHT_SQL, /contype='c' and k\.convalidated/u);
+  assert.match(POSTFLIGHT_SQL, /checkchar_lengthoffer_name<=200/u);
+  assert.match(REPAIR_SQL, /check \(char_length\(offer_name\) <= 200\)/u);
+  const runner = readFileSync("scripts/operations/chat-admin-orders-staging-runner.mjs", "utf8");
+  assert.match(runner, /mode === "repair" && .*PARTIAL:offer_name_limit/u);
+  assert.match(runner, /separate_offer_name_limit_repair_required/u);
 });
