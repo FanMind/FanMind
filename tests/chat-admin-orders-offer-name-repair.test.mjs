@@ -17,3 +17,14 @@ test('workflow keeps separate exact confirmation and does not change VERIFY flag
   assert.match(workflow,/mode == 'VERIFY'[\s\S]*?FANMIND_ENABLE_NON_PRODUCTION_WRITES: 'false'/u);
   assert.match(workflow,/mode == 'REPAIR_OFFER_NAME'[\s\S]*?FANMIND_CHAT_ADMIN_ORDERS_LENGTH_REPAIR_CONFIRM:[^\n]+[\s\S]*? --repair-offer-name/u);
 });
+
+test('repair rejects partition and inheritance drift and only addresses Orders',()=>{
+ const s=buildOfferNameRepairSql();
+ assert.match(s,/lock table only public\.chat_admin_orders in access exclusive mode/u);
+ assert.equal((s.match(/FROM pg_catalog\.pg_inherits/gu)||[]).length,2);
+ assert.equal((s.match(/NOT c\.relispartition/gu)||[]).length,2);
+ assert.match(s,/FROM ONLY public\.chat_admin_orders WHERE/u);
+ assert.match(s,/alter table only public\.chat_admin_orders add constraint/u);
+ assert.ok(s.indexOf('CHAT_ADMIN_ORDERS_REPAIR_RELATION_DRIFT')<s.indexOf('lock table only'));
+ assert.ok(s.lastIndexOf('CHAT_ADMIN_ORDERS_REPAIR_RELATION_DRIFT')>s.indexOf('lock table only'));
+});
