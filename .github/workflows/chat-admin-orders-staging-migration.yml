@@ -11,7 +11,7 @@ on:
         description: Read-only verification or separately approved apply
         required: true
         type: choice
-        options: [VERIFY, APPLY, REPAIR]
+        options: [VERIFY, APPLY, REPAIR, REPAIR_OFFER_NAME]
       confirmation:
         description: Exact mode confirmation
         required: true
@@ -60,7 +60,7 @@ jobs:
           [[ "$REQUESTED_COMMIT" =~ ^[0-9a-f]{40}$ ]]
           [[ "$REQUESTED_COMMIT" == "$GITHUB_SHA" ]]
           case "$REQUESTED_MODE:$REQUESTED_CONFIRMATION" in
-            VERIFY:verify-chat-admin-orders|APPLY:apply-chat-admin-orders|REPAIR:repair-chat-admin-orders) ;;
+            VERIFY:verify-chat-admin-orders|APPLY:apply-chat-admin-orders|REPAIR:repair-chat-admin-orders|REPAIR_OFFER_NAME:repair-chat-admin-orders-offer-name) ;;
             *) echo 'ChatAdmin orders mode/confirmation mismatch.' >&2; exit 1 ;;
           esac
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -105,6 +105,15 @@ jobs:
           FANMIND_NON_PRODUCTION_WRITE_ACK: I_UNDERSTAND_NON_PRODUCTION_ONLY
           FANMIND_CHAT_ADMIN_MIGRATION_CONFIRM: apply-chat-admin-migration
         run: npm run db:chat-admin-orders:repair
+      - name: Repair only the missing Staging offer name limit
+        if: ${{ inputs.mode == 'REPAIR_OFFER_NAME' }}
+        env:
+          PGPASSFILE: ${{ runner.temp }}/chat-admin-orders.pgpass
+          FANMIND_ENABLE_NON_PRODUCTION_WRITES: 'true'
+          FANMIND_NON_PRODUCTION_WRITE_ACK: I_UNDERSTAND_NON_PRODUCTION_ONLY
+          FANMIND_CHAT_ADMIN_MIGRATION_CONFIRM: apply-chat-admin-migration
+          FANMIND_CHAT_ADMIN_ORDERS_LENGTH_REPAIR_CONFIRM: ${{ inputs.confirmation }}
+        run: node scripts/operations/chat-admin-orders-staging-runner.mjs --repair-offer-name
       - name: Remove private passfile
         if: ${{ always() }}
         run: rm -f "$RUNNER_TEMP/chat-admin-orders.pgpass"

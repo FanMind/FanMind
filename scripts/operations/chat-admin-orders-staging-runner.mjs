@@ -172,9 +172,35 @@ function rowCount(env) {
   return parseRowCount(result.stdout);
 }
 
+export const OFFER_NAME_REPAIR_CONFIRMATION = "repair-chat-admin-orders-offer-name";
+
+export function buildOfferNameRepairSql(postflight = POSTFLIGHT_SQL) {
+  const body = postflight.match(/(?:^|\n)(do \$verify\$[\s\S]+?end \$verify\$;)(?=\s*rollback;\s*$)/u)?.[1];
+  const expectLimit = "if offer_name_guard_count<>1 then";
+  const absentTable = "raise notice 'CHAT_ADMIN_ORDERS_SCHEMA_STATE=ABSENT';\n    return;";
+  if (!body || body.split(expectLimit).length !== 2 || body.split(absentTable).length !== 2) fail("offer_name_guard_contract_invalid");
+  const prerequisite = body.replace(expectLimit, "if offer_name_guard_count<>0 then")
+    .replace(absentTable, "raise exception 'CHAT_ADMIN_ORDERS_REPAIR_REQUIRES_EXISTING_TABLES';");
+  const strictPostflight = body.replace(absentTable, "raise exception 'CHAT_ADMIN_ORDERS_REPAIR_REQUIRES_EXISTING_TABLES';");
+  return [
+    "begin;",
+    "set local search_path=pg_catalog,public;",
+    "set local lock_timeout='2s';",
+    "set local statement_timeout='10s';",
+    "lock table public.chat_admin_orders in access exclusive mode;",
+    prerequisite,
+    "DO $bounded_repair$\nDECLARE\n  target pg_catalog.regclass := pg_catalog.to_regclass('public.chat_admin_orders');\n  offer smallint;\nBEGIN\n  SELECT a.attnum INTO STRICT offer\n    FROM pg_catalog.pg_attribute a\n   WHERE a.attrelid=target AND a.attname='offer_name' AND NOT a.attisdropped\n     AND a.atttypid='pg_catalog.text'::pg_catalog.regtype AND a.attnotnull;\n  IF EXISTS (SELECT 1 FROM pg_catalog.pg_constraint c\n             WHERE c.conrelid=target\n               AND (c.conname='chat_admin_orders_offer_name_check'\n                    OR (c.contype='c' AND offer=ANY(c.conkey)))) THEN\n    RAISE EXCEPTION 'CHAT_ADMIN_ORDERS_REPAIR_UNEXPECTED_CHECK';\n  END IF;\n  IF EXISTS (SELECT 1 FROM public.chat_admin_orders WHERE pg_catalog.char_length(offer_name)>200) THEN\n    RAISE EXCEPTION 'CHAT_ADMIN_ORDERS_REPAIR_OVERSIZED_VALUES';\n  END IF;\nEND $bounded_repair$;",
+    "alter table public.chat_admin_orders add constraint chat_admin_orders_offer_name_check check (char_length(offer_name)<=200);",
+    strictPostflight,
+    "commit;",
+  ].join("\n");
+}
+
 export function execute(mode, env = process.env) {
   const policyMode = mode === "verify" ? "schema" : "migration";
   if (!evaluateChatAdminStagingControlEnvironment(env, { mode: policyMode }).ok) fail("environment_invalid");
+  const repairOfferName = mode === "repair-offer-name";
+  if (repairOfferName && env.FANMIND_CHAT_ADMIN_ORDERS_LENGTH_REPAIR_CONFIRM !== OFFER_NAME_REPAIR_CONFIRMATION) fail("offer_name_repair_confirmation");
   const source = readFileSync(SQL_PATH, "utf8");
   validateSqlSource(source, mode);
 
@@ -184,6 +210,11 @@ export function execute(mode, env = process.env) {
     writeFileSync(passfile, readFileSync(env.PGPASSFILE), { mode: 0o600 });
     chmodSync(passfile, 0o600);
     const safeEnv = { ...env, PGPASSFILE: passfile };
+    if (repairOfferName) {
+      if (state(run(buildOfferNameRepairSql(), safeEnv)) !== "VERIFIED") fail("offer_name_repair_postflight");
+      console.log("CHAT_ADMIN_ORDERS_SCHEMA_STATE=VERIFIED");
+      return;
+    }
     const verification = run(POSTFLIGHT_SQL, safeEnv);
     if (mode === "repair" && /CHAT_ADMIN_ORDERS_SCHEMA_STATE=PARTIAL:offer_name_limit\b/u.test(String(verification.stderr ?? "") + String(verification.stdout ?? ""))) fail("separate_offer_name_limit_repair_required");
     const before = mode === "repair" ? stateOrPartial(verification) : state(verification);
@@ -213,7 +244,7 @@ export function execute(mode, env = process.env) {
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
   try {
     const arg = process.argv[2];
-    if (!["--verify", "--apply", "--repair"].includes(arg)) fail("argument_invalid");
+    if (!["--verify", "--apply", "--repair", "--repair-offer-name"].includes(arg)) fail("argument_invalid");
     execute(arg.slice(2));
   } catch (error) {
     console.error(error.message?.startsWith("CHAT_ADMIN_ORDERS_STAGING_ERROR=")
