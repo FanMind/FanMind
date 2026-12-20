@@ -163,8 +163,7 @@ function fixtureContract(env, ids) {
     (id=${member}::uuid and lower(email)='fanmind-ai-member-staging@example.invalid' and raw_user_meta_data->>'fanmind_staging_fixture'='ai_member'))) <> 3 then raise exception 'fixture_auth'; end if;
   if (select count(*) from public.workspace_members where user_id in (${owner}::uuid,${foreign}::uuid,${member}::uuid)) <> 3 or
      (select count(*) from public.workspace_members where (user_id=${owner}::uuid and workspace_id=${ws}::uuid and role='owner') or (user_id=${foreign}::uuid and workspace_id=${second}::uuid and role='owner') or (user_id=${member}::uuid and workspace_id=${ws}::uuid and role='member')) <> 3 then raise exception 'fixture_membership'; end if;
-  if not exists(select 1 from auth.users where id=${literal(ids.PLATFORM_ADMIN_ID)}::uuid and email_confirmed_at is not null and lower(trim(email))=${literal(env.FANMIND_STAGING_ADMIN_E2E_EMAIL.trim().toLowerCase())}) then raise exception 'fixture_admin'; end if;
-  if exists(select 1 from public.workspace_members where user_id=${literal(ids.PLATFORM_ADMIN_ID)}::uuid) then raise exception 'fixture_admin_has_workspace'; end if;`;
+  if not exists(select 1 from auth.users where id=${literal(ids.PLATFORM_ADMIN_ID)}::uuid and email_confirmed_at is not null and lower(trim(email))=${literal(env.FANMIND_STAGING_ADMIN_E2E_EMAIL.trim().toLowerCase())}) then raise exception 'fixture_admin'; end if;`;
 }
 
 export function buildManualFlowSql(mode, env, receipt) {

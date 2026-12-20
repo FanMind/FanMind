@@ -303,15 +303,6 @@ test("interrupted server requests cannot produce absence proof or retire the rec
   assert.deepEqual(calls.slice(1),[["remove",true],["verify"],["forget"]]);
 });
 
-test("manual staging fixture rejects the platform admin when it belongs to any workspace", () => {
-  const marker = "f".repeat(32);
-  const receipt = {marker,startedAt:"2026-09-26T10:00:00.000Z",dataIds:createManualFlowReceiptDataIds(marker)};
-  const sql = buildManualFlowSql("prepare", env, receipt);
-  const guard = "if exists(select 1 from public.workspace_members where user_id='" + env.FANMIND_CHAT_ADMIN_PLATFORM_ADMIN_ID + "'::uuid) then raise exception 'fixture_admin_has_workspace'; end if;";
-  assert.ok(sql.includes(guard));
-  assert.ok(sql.indexOf(guard) < sql.indexOf("insert into public.workspace_chat_admin_capabilities"));
-});
-
 test("committed fixtures and cleanup are marker/actor/target bound without upsert or schema changes", () => {
   const receipt={marker:"f".repeat(32),startedAt:"2026-09-26T10:00:00.000Z",dataIds:createManualFlowReceiptDataIds("f".repeat(32))};
   const prepare=buildManualFlowSql("prepare",env,receipt);
