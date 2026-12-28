@@ -277,3 +277,11 @@ The draft uses the admission allowlist for source-only evidence, including the e
 - Source: Owner approval of the FanMind package-change rule.
 - Decision: upgrades and downgrades take effect in the next regular Stripe billing period. The current paid package remains effective until that boundary. The agreed 99, 199 and 312 EUR net packages are billed at their full price on renewal, with no proration or setup fee. Included credit expires with its period and the next paid period grants its new included budget once. Purchased credit retains its original terms, and in-flight reservations settle against their original allocations. Payment failure keeps the new package unavailable until payment is confirmed.
 - Scope: repository implementation and authorized Sandbox tests. External contract approval, protected installation, paid Production activation and real charges retain their separate requirements.
+
+## FM-DEC-CHATADMIN-SEPARATION-20261228
+- Date: 2026-12-28
+- Status: APPROVED_SCOPE / IMPLEMENTATION_IN_BRANCH
+- Source: Bernd explicitly requested that ChatAdmin be preserved in its independent private repository and removed from FanMind after preservation.
+- Decision: ChatAdmin application uses the separate `Bernds-tech/ChatAdmin` repository; verified historical source archive at commit `4e143d1fbbbaf353329227200e9564aff187c5fc`. FanMind removal is staged in `chatadmin-separation-20261228`. Old application routes, dashboard link, Client tests, provider preflight and nine obsolete staging workflow entrypoints are removed. Former ChatAdmin live acceptance cannot substitute for FanMind acceptance.
+- Privacy: legacy account erasure, data export and storage confidentiality remain required while historical records exist. Keep the existing database schema, old migration/audit evidence, storage guard, media-host proof and media/RLS regression until independent legacy-data handoff is established. No production data was deleted or copied.
+- Release: Main remains untouched at `aa651a6e0fb625a807fd96accf00416fc160f5c6`. Existing production/staging deployment and approval gates remain; no live deployment authorized by this branch-only record. Separate ChatAdmin runtime/owner/data access acceptance is still outstanding.

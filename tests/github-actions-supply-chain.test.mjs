@@ -21,9 +21,7 @@ const RESTORE_DATABASE_WORKFLOW = "restore-drill-database.yml";
 const RESTORE_HOST_WORKFLOW = "restore-drill-host-readiness.yml";
 const STAGING_PROVISION_WORKFLOW = "provision-staging-host.yml";
 const STAGING_BILLING_CAPTURE_WORKFLOW = "staging-billing-capture.yml";
-const CHAT_ADMIN_FAN_STAGING_WORKFLOW = "chat-admin-fan-staging-migration.yml";
-const CHAT_ADMIN_STRUCTURED_OFFERS_STAGING_WORKFLOW =
-  "chat-admin-structured-offers-staging-migration.yml";
+const RETIRED_CHATADMIN_WORKFLOWS = ["chat-admin-customer-tier-staging-migration.yml", "chat-admin-fan-staging-migration.yml", "chat-admin-manual-flow-staging.yml", "chat-admin-media-deletion-staging.yml", "chat-admin-media-prices-staging.yml", "chat-admin-orders-staging-migration.yml", "chat-admin-staging-rollout.yml", "chat-admin-structured-offers-staging-migration.yml", "chat-admin-venice-preflight.yml"];
 const ORCHESTRATOR_DISPATCH_WORKFLOW = "fanmind-manager-event-dispatch.yml";
 const STAGING_PUSH_RUNTIME_WORKFLOW = "staging-push-runtime.yml";
 const STAGING_SUPPORT_MEDIA_RUNTIME_WORKFLOW = "staging-support-media-runtime.yml";
@@ -221,7 +219,7 @@ test("workflow environment maps avoid the known GitHub registration hazards", as
     .sort();
 
   for (const file of workflowFiles) {
-    const source = await readFile(`.github/workflows/${file}`, "utf8");
+    const source = (await readFile(`.github/workflows/${file}`, "utf8")).replace(/\r\n/gu, "\n");
     assert.deepEqual(workflowEnvironmentRegistrationErrors(source, file), []);
   }
 });
@@ -264,7 +262,7 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
   const workflowRecords = [];
 
   for (const file of workflowFiles) {
-    const source = await readFile(`.github/workflows/${file}`, "utf8");
+    const source = (await readFile(`.github/workflows/${file}`, "utf8")).replace(/\r\n/gu, "\n");
     const checkoutShas = [
       ...source.matchAll(/actions\/checkout@([0-9a-f]{40})/gu),
     ].map((match) => match[1]);
@@ -427,16 +425,7 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
   const hostedWorkflows = workflowRecords.filter(
     (workflow) => !workflow.selfHosted && workflow.checkoutShas.length > 0,
   );
-  assert.deepEqual(
-    hostedWorkflows.find((workflow) => workflow.file === CHAT_ADMIN_FAN_STAGING_WORKFLOW)?.checkoutShas,
-    [HOSTED_CHECKOUT_V7_0_1_SHA],
-  );
-  assert.deepEqual(
-    hostedWorkflows.find(
-      (workflow) => workflow.file === CHAT_ADMIN_STRUCTURED_OFFERS_STAGING_WORKFLOW,
-    )?.checkoutShas,
-    [HOSTED_CHECKOUT_V7_0_1_SHA],
-  );
+  for (const file of RETIRED_CHATADMIN_WORKFLOWS) assert.equal(await exists(`.github/workflows/${file}`), false, file);
   assert.deepEqual(
     hostedWorkflows.find((workflow) => workflow.file === ORCHESTRATOR_DISPATCH_WORKFLOW)?.checkoutShas,
     [HOSTED_CHECKOUT_V7_0_1_SHA],
@@ -446,11 +435,6 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
   assert.match(supportCustomer.source, /environment: staging/u);
   assert.match(supportCustomer.source, /inputs\.reviewed_commit == github\.sha/u);
   assert.doesNotMatch(supportCustomer.source, /SERVICE_ROLE|permissions:\s*write-all/u);
-  const mediaPrices = hostedWorkflows.find(workflow => workflow.file === 'chat-admin-media-prices-staging.yml');
-  assert.deepEqual(mediaPrices?.checkoutShas, [HOSTED_CHECKOUT_V7_0_1_SHA]);
-  assert.match(mediaPrices.source, /environment: staging/u);
-  assert.match(mediaPrices.source, /inputs\.reviewed_commit == github\.sha/u);
-  assert.doesNotMatch(mediaPrices.source, /SERVICE_ROLE|permissions:\s*write-all|pull_request:/u);
   const capacityInstall = workflowRecords.find(workflow => workflow.file === 'ai-capacity-staging-install.yml');
   assert.deepEqual(capacityInstall?.checkoutShas, [HOSTED_CHECKOUT_V7_0_1_SHA]);
   assert.match(capacityInstall.source, /environment: staging/u);
@@ -480,19 +464,17 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
   assert.match(mediaStorage.source, /inputs\.reviewed_commit == github\.sha/u);
   assert.match(mediaStorage.source, /staging-media-storage-/u);
   assert.doesNotMatch(mediaStorage.source, /SERVICE_ROLE|permissions:\s*write-all|pull_request:|nginx|production:/u);
-  const mediaFlow = hostedWorkflows.find(workflow => workflow.file === 'chat-admin-manual-flow-staging.yml');
-  assert.deepEqual(mediaFlow?.checkoutShas, [HOSTED_CHECKOUT_V7_0_1_SHA, HOSTED_CHECKOUT_V7_0_1_SHA]);
   const refresh = hostedWorkflows.find(workflow => workflow.file === "refresh-automerge-branches.yml");
   assert.deepEqual(refresh?.checkoutShas, [HOSTED_CHECKOUT_V7_0_1_SHA]);
   assert.equal(await exists(".github/workflows/fanmind-dispatch-pilot.yml"), false);
   assert.equal(await exists(".github/workflows/fanmind-dispatch-probe.yml"), false);
-  assert.equal(hostedWorkflows.length, 85);
+  assert.equal(hostedWorkflows.length, 77);
   assert.equal(
     hostedWorkflows.reduce(
       (count, workflow) => count + workflow.checkoutShas.length,
       0,
     ),
-    100,
+    91,
   );
   assert.equal(
     hostedWorkflows.every((workflow) =>
@@ -626,7 +608,7 @@ test("required supply-chain check runs for every main PR merge candidate", async
 
 test("required CI and media acceptance avoid duplicate branch-push runs", async () => {
   for (const file of ["ci-fanmind.yml", "chat-admin-media-tests.yml"]) {
-    const source = await readFile(`.github/workflows/${file}`, "utf8");
+    const source = (await readFile(`.github/workflows/${file}`, "utf8")).replace(/\r\n/gu, "\n");
     const triggers = source.split("\non:\n")[1]?.split(/\n\S/u)[0] ?? "";
     assert.match(triggers, /^  pull_request:/mu);
     assert.match(triggers, /main/u);
