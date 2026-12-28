@@ -43,23 +43,8 @@ test("orders runner fails closed before database access outside the staging boun
   );
 });
 
-test("orders workflow is manual, exact-main, staging-only and production-write-free", () => {
-  const workflow = readFileSync(
-    ".github/workflows/chat-admin-orders-staging-migration.yml",
-    "utf8",
-  );
-  assert.match(workflow, /workflow_dispatch:/u);
-  assert.match(workflow, /environment: staging/u);
-  assert.match(workflow, /\[\[ "\$GITHUB_REF" == refs\/heads\/main \]\]/u);
-  assert.match(workflow, /\[\[ "\$REQUESTED_COMMIT" == "\$GITHUB_SHA" \]\]/u);
-  assert.match(workflow, /VERIFY:verify-chat-admin-orders/u);
-  assert.match(workflow, /APPLY:apply-chat-admin-orders/u);
-  assert.match(workflow, /FANMIND_PRODUCTION_DB_HOST/u);
-  assert.match(workflow, /PGSSLMODE: verify-full/u);
-  assert.match(workflow, /db:chat-admin-orders:verify/u);
-  assert.match(workflow, /db:chat-admin-orders:apply/u);
-  assert.doesNotMatch(workflow, /environment: production/u);
-  assert.doesNotMatch(workflow, /supabase db push/u);
+test("retired application migration workflow is absent from FanMind", () => {
+  assert.throws(() => readFileSync(".github/workflows/chat-admin-orders-staging-migration.yml", "utf8"), {code:"ENOENT"});
 });
 
 test("orders row count parser accepts the controlled psql shape only", () => {
@@ -108,12 +93,7 @@ test("orders repair only adds the missing snapshot column from empty PARTIAL", (
     () => validateRepairStartState("PARTIAL", "3"),
     /CHAT_ADMIN_ORDERS_STAGING_ERROR=repair_requires_empty_orders/u,
   );
-  const workflow = readFileSync(
-    ".github/workflows/chat-admin-orders-staging-migration.yml",
-    "utf8",
-  );
-  assert.match(workflow, /REPAIR:repair-chat-admin-orders/u);
-  assert.match(workflow, /db:chat-admin-orders:repair/u);
+  assert.throws(() => readFileSync(".github/workflows/chat-admin-orders-staging-migration.yml", "utf8"), {code:"ENOENT"});
 });
 
 test("orders repair pre-state maps PARTIAL output instead of throwing it away", () => {
@@ -165,11 +145,8 @@ test('one staged ALTER between exact preflight and same-transaction postflight',
 });
 test('drift in checked contract stops before any connection',()=>assert.throws(()=>buildOfferNameRepairSql(POSTFLIGHT_SQL.replace('offer_name_guard_count<>1','offer_name_guard_count<>2')),/offer_name_guard_contract_invalid/u));
 test('default execution rejects external environment before database access',()=>assert.throws(()=>execute('repair-offer-name',{}),/environment_invalid/u));
-test('workflow keeps separate exact confirmation and does not change VERIFY flags',()=>{
-  const workflow = readFileSync('.github/workflows/chat-admin-orders-staging-migration.yml','utf8');
-  assert.match(workflow,/REPAIR_OFFER_NAME:repair-chat-admin-orders-offer-name/u);
-  assert.match(workflow,/mode == 'VERIFY'[\s\S]*?FANMIND_ENABLE_NON_PRODUCTION_WRITES: 'false'/u);
-  assert.match(workflow,/mode == 'REPAIR_OFFER_NAME'[\s\S]*?FANMIND_CHAT_ADMIN_ORDERS_LENGTH_REPAIR_CONFIRM:[^\n]+[\s\S]*? --repair-offer-name/u);
+test("retired offer-name repair has no FanMind workflow entrypoint",()=>{
+  assert.throws(()=>readFileSync(".github/workflows/chat-admin-orders-staging-migration.yml","utf8"),{code:"ENOENT"});
 });
 
 test('repair rejects partition and inheritance drift and only addresses Orders',()=>{

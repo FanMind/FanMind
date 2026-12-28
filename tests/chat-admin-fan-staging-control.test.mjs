@@ -32,12 +32,6 @@ test("fan migration runner pins the only controlled SQL", () => {
   assert.doesNotMatch(POSTFLIGHT_SQL, /\bcommit\s*;/iu);
 });
 
-test("fan workflow is manual, exact-main, staging-only and has no production mutation", () => {
-  const workflow = readFileSync(".github/workflows/chat-admin-fan-staging-migration.yml", "utf8");
-  assert.match(workflow, /workflow_dispatch:/u);
-  assert.match(workflow, /environment: staging/u);
-  assert.match(workflow, /\[\[ "\$REQUESTED_COMMIT" == "\$GITHUB_SHA" \]\]/u);
-  assert.match(workflow, /FANMIND_PRODUCTION_DB_HOST/u);
-  assert.doesNotMatch(workflow, /environment: production/u);
-  assert.doesNotMatch(workflow, /supabase db push/u);
+test("retired application migration workflow is absent from FanMind", () => {
+  assert.throws(() => readFileSync(".github/workflows/chat-admin-fan-staging-migration.yml", "utf8"), {code:"ENOENT"});
 });

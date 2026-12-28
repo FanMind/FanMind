@@ -45,23 +45,8 @@ test("structured offers runner fails closed before database access outside the s
   );
 });
 
-test("structured offers workflow is manual, exact-main, staging-only and production-write-free", () => {
-  const workflow = readFileSync(
-    ".github/workflows/chat-admin-structured-offers-staging-migration.yml",
-    "utf8",
-  );
-  assert.match(workflow, /workflow_dispatch:/u);
-  assert.match(workflow, /environment: staging/u);
-  assert.match(workflow, /\[\[ "\$GITHUB_REF" == refs\/heads\/main \]\]/u);
-  assert.match(workflow, /\[\[ "\$REQUESTED_COMMIT" == "\$GITHUB_SHA" \]\]/u);
-  assert.match(workflow, /VERIFY:verify-chat-admin-structured-offers/u);
-  assert.match(workflow, /APPLY:apply-chat-admin-structured-offers/u);
-  assert.match(workflow, /FANMIND_PRODUCTION_DB_HOST/u);
-  assert.match(workflow, /PGSSLMODE: verify-full/u);
-  assert.match(workflow, /db:chat-admin-offers:verify/u);
-  assert.match(workflow, /db:chat-admin-offers:apply/u);
-  assert.doesNotMatch(workflow, /environment: production/u);
-  assert.doesNotMatch(workflow, /supabase db push/u);
+test("retired application migration workflow is absent from FanMind", () => {
+  assert.throws(() => readFileSync(".github/workflows/chat-admin-structured-offers-staging-migration.yml", "utf8"), {code:"ENOENT"});
 });
 
 
@@ -164,13 +149,7 @@ test("structured offers runner rejects production and mismatched target identity
 
 test("structured offers VERIFY stays read-only and APPLY requires its exact confirmation", () => {
   assert.match(POSTFLIGHT_SQL, /set transaction read only/u);
-  const workflow = readFileSync(
-    ".github/workflows/chat-admin-structured-offers-staging-migration.yml",
-    "utf8",
-  );
-  assert.match(workflow, /if: \$\{\{ inputs\.mode == 'VERIFY' \}\}/u);
-  assert.match(workflow, /FANMIND_ENABLE_NON_PRODUCTION_WRITES: 'false'/u);
-  assert.match(workflow, /APPLY:apply-chat-admin-structured-offers/u);
+  assert.throws(() => readFileSync(".github/workflows/chat-admin-structured-offers-staging-migration.yml", "utf8"), {code:"ENOENT"});
   const runner = readFileSync(
     "scripts/operations/chat-admin-structured-offers-staging-runner.mjs",
     "utf8",
