@@ -433,12 +433,13 @@ if [[ "${FANMIND_REQUIRE_SUPPORT_DISABLED:-false}" == "true" ]]; then
     || fail "Support must remain disabled for this deployment"
 fi
 
-# Owner-authorized ChatAdmin model activation requires a real provider contract
-# probe before the live symlink or process changes. No automatic model downgrade.
-if [[ -f "$RELEASE_DIR/scripts/operations/chat-admin-model-preflight.mjs" ]] && [[ "$PREVIOUS_LINK_TARGET" != "$RELEASE_DIR" ]]; then
-  node --env-file="$RELEASE_DIR/.env.production" "$RELEASE_DIR/scripts/operations/chat-admin-model-preflight.mjs" \
-    || fail "ChatAdmin model provider preflight blocked the release"
-fi
+# ChatAdmin is a separate application. Reject an accidentally re-coupled
+# release before switching the live symlink or process; never probe its provider.
+for retired_path in src/app/chatadmin src/app/api/chatadmin scripts/operations/chat-admin-model-preflight.mjs; do
+  if [[ -e "$RELEASE_DIR/$retired_path" || -L "$RELEASE_DIR/$retired_path" ]]; then
+    fail "ChatAdmin source must not be present in a FanMind release: $retired_path"
+  fi
+done
 
 sudo nginx -t
 

@@ -49,7 +49,7 @@ function collectReachableTests(scripts, scriptName, visited = new Set()) {
 test("every tracked Node policy test is owned by the required FanMind CI", async () => {
   const [packageText, workflow, entries] = await Promise.all([
     readFile(packagePath, "utf8"),
-    readFile(workflowPath, "utf8"),
+    readFile(workflowPath, "utf8").then(source => source.replace(/\r\n/gu, "\n")),
     readdir(testsDirectory, { withFileTypes: true }),
   ]);
   const scripts = JSON.parse(packageText).scripts;
