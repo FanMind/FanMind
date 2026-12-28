@@ -45,7 +45,6 @@ async function render(lang, { contacts = { contacts: [] }, tasks = { followups: 
     "@/lib/workspaceKpiStats": { getWorkspaceKpiStatsFromContacts: () => ({}) },
     "@/lib/fanIdentity": loadModule("src/lib/fanIdentity.ts"),
     "@/lib/sourceContext": { getMessageSourceContext: () => ({ contextKey: "all", contextLabel: "Chat" }) },
-    "@/lib/chatAdmin": { hasChatAdminCapability: () => false },
     "@/lib/admin": { isPlatformAdminEmail: () => false },
     "@/lib/adminCrmAccessPolicy.mjs": {}, "@/lib/publicDailyPlanPolicy.mjs": {},
   });

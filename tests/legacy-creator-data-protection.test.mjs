@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
 import ts from "typescript";
@@ -41,4 +42,20 @@ test("account erasure deletes video MP4 paths with authenticated absence before 
  const calls=[],path=`${w}/${c}/${id}.mp4`,config={supabaseUrl:"https://database.invalid",serviceKey:"synthetic-placeholder"};
  const fetchImpl=async(url,init={})=>{calls.push({url,method:init.method??"GET",body:init.body});if(url.includes("&select="))return Response.json([{id,workspace_id:w,character_id:c,media_type:"video"}]);if(init.method==="DELETE"&&url.endsWith("/chat-character-media"))return Response.json([{name:path}]);if(url.includes("/authenticated/"))return Response.json({statusCode:"404",error:"not_found",message:"Object not found",code:"NoSuchKey"},{status:400});return new Response(null,{status:204});};
  await deleteOwnedChatAdminMedia({fetchImpl,config,workspaceIds:[w]});assert.ok(calls.some(call=>call.url.endsWith(`/${path}`)));assert.ok(calls.some(call=>call.body===JSON.stringify({prefixes:[path]})));assert.ok(calls.at(-1).url.includes("deleted=eq.true"));
+});
+
+test("controlled SQL delete rule stays fail-closed", async () => {
+  const sql = await readFile("supabase/controlled/20261213000000_chat_admin_orders.sql", "utf8");
+  assert.doesNotMatch(sql, /grant[^;]*delete/iu);
+  assert.doesNotMatch(sql, /on delete cascade/iu);
+  assert.match(sql, /on delete restrict/iu);
+  assert.match(sql, /model_minor = \(gross_minor \* 30\) \/ 100/u);
+});
+
+test("the controlled migration adds one Character-bound playbook without replacing sales_rules",async()=>{
+ const sql=await readFile(new URL("../supabase/controlled/20261007190000_chat_admin_structured_offers.sql",import.meta.url),"utf8");
+ assert.match(sql,/alter table public\.chat_characters[\s\S]*add column sales_playbook jsonb not null/u);
+ assert.match(sql,/creator_sales_playbooks\.rules/u);
+ assert.doesNotMatch(sql,/create table public\.(?:creator_sales_playbooks|chat_character_prices)/u);
+ assert.doesNotMatch(sql,/drop column sales_rules/u);
 });
