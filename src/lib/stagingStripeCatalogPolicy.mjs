@@ -142,7 +142,7 @@ export function evaluateStagingStripeCatalogEnvironment(environment = {}) {
   });
 }
 
-export function validateStripeTestPrice(payload, expected) {
+export function validateStripeTestPrice(payload, expected, livemode = false) {
   const product =
     payload?.product &&
     typeof payload.product === "object" &&
@@ -161,7 +161,7 @@ export function validateStripeTestPrice(payload, expected) {
       !Array.isArray(payload) &&
       payload.object === "price" &&
       payload.id === expected.id &&
-      payload.livemode === false &&
+      payload.livemode === livemode &&
       payload.active === true &&
       payload.type === expected.type &&
       payload.currency === "eur" &&
@@ -178,7 +178,7 @@ export function validateStripeTestPrice(payload, expected) {
       Object.entries(expected.productMetadata ?? {}).every(([key, value]) => product?.metadata?.[key] === value) &&
       product?.object === "product" &&
       product.active === true &&
-      product.livemode === false,
+      product.livemode === livemode,
   );
 }
 

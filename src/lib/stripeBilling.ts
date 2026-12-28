@@ -37,8 +37,10 @@ import { evaluateStripeTaxConfiguration } from "@/lib/stripeTaxPolicy.mjs";
 import {
   capacityCheckoutSandboxEnabled,
   readCapacityCheckoutPlan,
+  recordCapacityCheckoutSession,
   type CapacityCheckoutPlan,
 } from "@/lib/stripeCapacityCheckout";
+import { isCapacityCheckoutWorkspace } from "@/lib/capacityBillingTarget.mjs";
 import { createStripeRetryableIntegrationIdentifier } from "@/lib/stripeIntegrationIdentifierPolicy.mjs";
 import { hasCurrentWorkspacePaymentTermsEvidence } from "@/lib/paymentTermsServerEvidence";
 import { STAGING_CAPACITY_PRICE_CONTRACTS, validateStripeTestPrice } from "@/lib/stagingStripeCatalogPolicy.mjs";
@@ -232,7 +234,7 @@ export async function resolveWorkspaceCheckoutPlan(
   userId: string,
 ): Promise<CheckoutPlan | null> {
   if (workspace.owner_user_id !== userId) return null;
-  const synthetic = workspace.test_access_flags?.capacity_checkout_synthetic === true;
+  const synthetic = isCapacityCheckoutWorkspace(workspace.test_access_flags);
   const decision = await readCapacityCheckoutPlan(workspace.id, userId, synthetic);
   if (decision.kind === "capacity") return decision.plan;
   if (decision.kind === "blocked" || synthetic) return null;
@@ -277,11 +279,14 @@ export async function createStripeCheckoutSession(input: {
   try {
     let plan = input.plan;
     let idempotencyKey: string | undefined;
+    let expiresAt: number | undefined;
+    let capacityLivemode = false;
     if (plan.billingContract === "capacity_v2") {
       const decision = await readCapacityCheckoutPlan(input.workspaceId, input.userId, plan.syntheticChain === true);
       if (decision.kind !== "capacity" || decision.plan.planId !== plan.planId ||
         decision.plan.syntheticChain !== plan.syntheticChain ||
         decision.plan.priceIds[0] !== plan.priceIds[0] ||
+        decision.plan.admittedUntil !== plan.admittedUntil ||
         !(await hasCurrentWorkspacePaymentTermsEvidence(input.workspaceId, input.userId))) {
         return { error: "Die Paketzuordnung ist nicht mehr gültig." };
       }
@@ -290,11 +295,19 @@ export async function createStripeCheckoutSession(input: {
       const contract = STAGING_CAPACITY_PRICE_CONTRACTS.find(item => item.slot === plan.planId);
       if (!contract) return { error: "Das Paket ist derzeit nicht buchbar." };
       const price = await stripe.prices.retrieve(priceId, { expand: ["product"] });
-      if (!validateStripeTestPrice(price, { ...contract, id: priceId }) ||
+      if (!validateStripeTestPrice(price, { ...contract, id: priceId }, plan.livemode === true) ||
         isStripeBillingWriteFrozen()) {
         return { error: "Das Paket ist derzeit nicht buchbar." };
       }
+      capacityLivemode = plan.livemode === true;
       idempotencyKey = `fanmind:capacity-v2:initial:${input.workspaceId}`;
+      if (plan.admittedUntil) {
+        // One session per admission. It closes an hour earlier, so a payment
+        // in the last minute is still confirmed inside the admission window.
+        const admittedUntil = Date.parse(plan.admittedUntil);
+        idempotencyKey += `:${admittedUntil}`;
+        expiresAt = Math.floor(admittedUntil / 1000) - 3600;
+      }
     }
 
     const metadata = {
@@ -326,6 +339,7 @@ export async function createStripeCheckoutSession(input: {
       integration_identifier: idempotencyKey
         ? createStripeRetryableIntegrationIdentifier(idempotencyKey)
         : createStripeIntegrationIdentifier(),
+      ...(expiresAt ? { expires_at: expiresAt } : {}),
       ...(plan.mode === "payment"
         ? { payment_intent_data: { metadata } }
         : { subscription_data: { metadata } }),
@@ -339,9 +353,17 @@ export async function createStripeCheckoutSession(input: {
       return { error: "Stripe Checkout konnte nicht gestartet werden." };
     }
     if (input.plan.billingContract === "capacity_v2" &&
-      (session.livemode !== false || session.status !== "open" ||
-        !session.id.startsWith("cs_test_") || new URL(session.url).origin !== "https://checkout.stripe.com")) {
+      (session.livemode !== capacityLivemode || session.status !== "open" ||
+        !session.id.startsWith(capacityLivemode ? "cs_live_" : "cs_test_") || new URL(session.url).origin !== "https://checkout.stripe.com")) {
       return { error: "Stripe Checkout konnte nicht verifiziert werden." };
+    }
+    if (plan.billingContract === "capacity_v2" && plan.admittedUntil) {
+      // The link is handed out only after the session is recorded, so a later
+      // selection can always close it first. A failed attempt is retryable.
+      const recorded = await recordCapacityCheckoutSession(input.userId, input.workspaceId, session.id, plan.admittedUntil);
+      if (recorded !== session.id) {
+        return { error: "Die Paketzuordnung ist nicht mehr gültig." };
+      }
     }
     if (
       input.plan.commercialOption === "internal_daily_test" &&

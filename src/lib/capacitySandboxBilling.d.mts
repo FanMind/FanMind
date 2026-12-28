@@ -8,6 +8,7 @@ export function processCapacitySandboxBilling(input: {
   capture: () => Promise<{ status: string; reason: string | null }>;
   stripe: unknown;
   testSecretKey: string | undefined;
+  livemode?: boolean;
   finishAllowed: () => boolean;
   clock?: () => number;
 }): Promise<{ status: 'unhandled' | 'handled' | 'retry' }>;

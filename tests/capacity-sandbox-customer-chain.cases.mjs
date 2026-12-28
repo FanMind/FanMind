@@ -265,9 +265,9 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     assert.equal(state(),'BLOCK');
     assert.throws(() => sql(schema.apply('CHECKOUT_ONLY')));
     sql(`DROP TRIGGER guard_capacity_sandbox_billing ON public.workspaces;
-      DROP FUNCTION public.guard_capacity_sandbox_billing(),public.prepare_capacity_sandbox_workspace(uuid,text,text,text,text),
+      DROP FUNCTION public.guard_capacity_sandbox_billing(),public.prepare_capacity_sandbox_workspace(uuid,text,text,text,text,text),public.capacity_checkout_session(uuid,uuid,text,timestamptz),
         public.read_capacity_sandbox_billing_context(uuid,text,text,jsonb),public.capacity_sandbox_package_change(uuid,uuid,text,text,uuid,text);
-      DROP TABLE public.workspace_capacity_package_changes,public.workspace_capacity_cancellation_requests;`);
+      DROP TABLE public.workspace_capacity_checkout_sessions,public.capacity_public_checkout,public.workspace_capacity_package_changes,public.workspace_capacity_cancellation_requests;`);
     assert.equal(state(),'CHECKOUT_ONLY');
     sql(schema.apply('CHECKOUT_ONLY'));
     assert.equal(state(),'EXACT');
@@ -276,7 +276,7 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
       update public.ai_capacity_admin_policy set runtime_activation_ready=true, package_sales_activation_ready=true,
         global_capacity_enabled=true, emergency_spend_freeze=false, fast_enabled=true, package_99_sales_enabled=true,
         package_199_sales_enabled=true,package_312_sales_enabled=true;`);
-    const prepare = user => `select public.prepare_capacity_sandbox_workspace('${user}','Sandbox','capacity_99','price_Sandbox99','2026-06-v1')`;
+    const prepare = user => `select public.prepare_capacity_sandbox_workspace('${user}','Sandbox','capacity_99','price_Sandbox99','2026-06-v1',null)`;
     assert.throws(() => sql(service(prepare(confirmedUser))));
     assert.throws(() => sql(`begin;set local role authenticated;${prepare(owner)};rollback;`));
     const w = sql(service(prepare(owner)));
@@ -287,6 +287,7 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     assert.deepEqual({workspaceId:checkoutEvidence.workspaceId,basePriceId:checkoutEvidence.basePriceId,bound:checkoutEvidence.bound,
       customerId:checkoutEvidence.customerId,subscriptionId:checkoutEvidence.subscriptionId},
     {workspaceId:w,basePriceId:'price_Sandbox99',bound:false,customerId:null,subscriptionId:null});
+    assert.ok(Date.parse(checkoutEvidence.admittedUntil) > Date.now()+11*3600_000);
     assert.equal(sql('select count(*) from public.ai_capacity_workspace_entitlements'), '0');
     assert.throws(() => sql(`update public.workspaces set billing_status='active' where id='${w}'`),
       error => error.stderr.includes('capacity_sandbox_requires_atomic_finish'));
@@ -462,7 +463,7 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
       const changesPackage=from!==to;
       const fixtureOwner=sql(`select gen_random_uuid()`);
       sql(`insert into auth.users values('${fixtureOwner}','${label}@example.invalid',now(),null,'{"capacity_checkout_synthetic":true}')`);
-      const workspace=sql(service(`select public.prepare_capacity_sandbox_workspace('${fixtureOwner}','${label}','capacity_${from}','price_Sandbox${from}','2026-06-v1')`));
+      const workspace=sql(service(`select public.prepare_capacity_sandbox_workspace('${fixtureOwner}','${label}','capacity_${from}','price_Sandbox${from}','2026-06-v1',null)`));
       const customer=`cus_${label}`;
       const sub=`sub_${label}`;
       const item=`si_${label}`;
@@ -549,4 +550,65 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     await renewInto('Upgrade',99,312,1500000000,5000000000);
     await renewInto('Downgrade',312,199,5000000000,3000000000);
     await renewInto('Unchanged',199,199,3000000000,3000000000);
+
+    // An ordinary account keeps its unpaid Workspace, may choose again until it
+    // pays, and is admitted only for the terms revision an operator approved.
+    const terms='2027-01-synthetic';
+    const account=sql(`with created as (insert into public.workspaces(name,owner_user_id,plan_id,commercial_option,setup_fee_cents,
+      monthly_fee_cents,commitment_months,billing_status,billing_provider,payment_collection_method,billing_manual_override,
+      workspace_access_mode,test_access_flags) values('Account','${confirmedUser}','pilot','pilot_only',0,0,0,'pending_payment_setup',
+      'stripe','none',false,'active','{"account_workspace":true}') returning id)
+      insert into public.workspace_members select id,'${confirmedUser}','owner' from created returning workspace_id`);
+    const choose=(packageId,released=null,version=terms)=>sql(service(`select public.prepare_capacity_sandbox_workspace(
+      '${confirmedUser}','Ignored','capacity_${packageId}','price_Sandbox${packageId}',${quote(version)},${quote(released)})`));
+    const checkoutSession=(session=null,admitted=null,user=confirmedUser)=>sql(service(`select public.capacity_checkout_session(
+      '${user}',${quote(session&&account)},${quote(session)},${quote(admitted)})`));
+    const context=()=>JSON.parse(sql(service(`select public.read_capacity_sandbox_billing_context('${account}',null,null,'{}')`)));
+    assert.throws(()=>choose(99),/capacity_sandbox_admission_denied/u);
+    assert.throws(()=>sql(`insert into public.capacity_public_checkout(terms_version,enabled) values('2026-06-v1',true)`));
+    sql(`insert into public.capacity_public_checkout(terms_version) values('${terms}')`);
+    assert.throws(()=>choose(99),/capacity_sandbox_admission_denied/u);
+    sql('update public.capacity_public_checkout set enabled=true');
+    assert.throws(()=>choose(99,null,'2026-06-v1'),/capacity_sandbox_admission_denied/u);
+    assert.equal(checkoutSession(),'');
+    assert.equal(choose(99),account);
+    const first=context();
+    assert.equal(choose(99),account);
+    assert.equal(context().admittedUntil,first.admittedUntil);
+    assert.throws(()=>checkoutSession('cs_live_First','2020-01-01T00:00:00Z'),/capacity_checkout_session_denied/u);
+    assert.throws(()=>checkoutSession('cs_live_First',first.admittedUntil,owner),/capacity_checkout_session_denied/u);
+    assert.equal(checkoutSession('cs_live_First',first.admittedUntil),'cs_live_First');
+    assert.equal(checkoutSession('cs_live_Second',first.admittedUntil),'cs_live_First');
+    assert.throws(()=>choose(312),/capacity_checkout_session_open/u);
+    assert.throws(()=>choose(312,'cs_live_Second'),/capacity_checkout_session_open/u);
+    assert.equal(choose(312,checkoutSession()),account);
+    assert.equal(checkoutSession(),'');
+    assert.equal(context().basePriceId,'price_Sandbox312');
+    assert.notEqual(context().admittedUntil,first.admittedUntil);
+    assert.equal(sql(`select name||':'||(test_access_flags->>'capacity_checkout')||':'||payment_terms_version from public.workspaces where id='${account}'`),
+      `Account:public:${terms}`);
+    assert.throws(()=>sql(`update public.workspaces set test_access_flags='{}' where id='${account}'`));
+    assert.throws(()=>sql(`update public.workspaces set billing_status='active' where id='${account}'`),/capacity_sandbox_requires_atomic_finish/u);
+
+    const paidAt=Math.floor(Date.now()/1000)-20;
+    Object.assign(subscription,{id:'sub_Public',customer:'cus_Public',livemode:true,status:'active',schedule:null,created:paidAt,
+      metadata:{workspace_id:account},cancel_at_period_end:false,canceled_at:null,ended_at:null,
+      items:{object:'list',has_more:false,data:[{id:'si_Public',subscription:'sub_Public',quantity:1,
+        price:{object:'price',id:'price_Sandbox312',livemode:true},current_period_start:paidAt,current_period_end:paidAt+30*86400}]},
+      latest_invoice:{...paidInvoice,id:'in_Public',livemode:true,customer:'cus_Public',parent:{subscription_details:{subscription:'sub_Public'}},
+        amount_due:31200,amount_paid:31200,created:paidAt,status_transitions:{paid_at:paidAt+1}},lastResponse:{requestId:'req_Public'}});
+    capturedInput={event:{id:'evt_Public',type:'checkout.session.completed',livemode:true,created:paidAt+1,data:{object:{id:'cs_live_Public',
+      customer:'cus_Public',subscription:'sub_Public',metadata:{workspace_id:account},client_reference_id:account}}},
+      projection:{billing_status:'active',workspace_access_mode:'active',stripe_customer_id:'cus_Public',stripe_subscription_id:'sub_Public',
+        stripe_checkout_session_id:'cs_live_Public'},signedEventVerified:true};
+    const live={...adapters,testSecretKey:'sk_live_synthetic',livemode:true,clock:()=>1000*(paidAt+3),
+      stripe:{...stripe,subscriptions:{...stripe.subscriptions,list:async()=>({object:'list',has_more:false,
+        data:[{id:subscription.id,customer:subscription.customer,livemode:true}]})}}};
+    // The test-mode chain ignores live money, and the live chain ignores test events.
+    assert.deepEqual(await processCapacitySandboxBilling(capturedInput,{...live,livemode:false}),{status:'unhandled'});
+    assert.deepEqual(await processCapacitySandboxBilling(input,live),{status:'unhandled'});
+    assert.deepEqual(await processCapacitySandboxBilling(capturedInput,live),{status:'handled'});
+    assert.equal(sql(`select billing_status||':'||stripe_subscription_id from public.workspaces where id='${account}'`),'active:sub_Public');
+    assert.equal(sql(`select package_id||':'||active from public.ai_capacity_workspace_entitlements where workspace_id='${account}'`),'capacity_312:true');
+    assert.throws(()=>choose(99),/capacity_sandbox_admission_conflict/u);
 });

@@ -273,6 +273,9 @@ Mindestens diese Testfälle vor Pilotkundendaten prüfen:
       ändern; fremde Workspace-Zeilen bleiben durch RLS gesperrt.
 - [ ] `ensure_current_user_workspace(...)` ist idempotent, concurrency-sicher,
       Starter-only und erzeugt Workspace plus Owner-Membership atomar.
+- [ ] `ensure_current_user_account_workspace(...)` lehnt unbestätigte Konten,
+      Demo-Konten und reine Mitglieder ab, ändert keinen bestehenden Workspace
+      und erzeugt nie einen aktiven oder bezahlten Zustand.
 - [ ] User ohne Session wird auf Login geleitet oder bekommt 401.
 - [ ] Nicht-Admin wird aus Adminbereich auf Dashboard geleitet.
 - [ ] Temporärer Demo-User kann keine echten externen Verbindungen benutzen.

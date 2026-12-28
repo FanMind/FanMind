@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import buttonStyles from "@/components/BillingCheckoutButton.module.css";
+import { CapacityPurchaseForm } from "@/components/CapacityPurchaseForm";
 import { FanMindLogo } from "@/components/FanMindLogo";
+import { isUnpaidAccountWorkspace } from "@/lib/accountWorkspace";
+import { canPrepareCapacitySandboxWorkspace, prepareCapacitySandboxWorkspace } from "@/lib/capacitySandboxWorkspace";
+import { capacityChainLivemode } from "@/lib/stripeCapacityCheckout";
 import { shouldShowBillingCheckoutAction } from "@/lib/billing";
 import { isPlatformAdminEmail } from "@/lib/admin";
 import { isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
@@ -78,6 +82,19 @@ function getBillingPlanSummary(planId?: string | null, commercialOption?: string
   };
 }
 
+async function choosePackage(formData: FormData) {
+  "use server";
+
+  const { data } = await getSupabaseServerUser();
+  if (!data.user) redirect("/login?returnTo=/billing/start");
+  const prepared = await prepareCapacitySandboxWorkspace(data.user, {
+    planId: formData.get("capacityPackagePreference"),
+    paymentTermsAccepted: formData.get("paymentTermsAccepted") === "on",
+    paymentTermsVersion: formData.get("paymentTermsVersion"),
+  });
+  redirect(prepared ? "/billing/start" : "/billing/start?error=package-selection");
+}
+
 const checkoutSteps = ["Konto erstellt", "Zahlung", "Freischaltung"];
 
 export default async function BillingStartPage({ searchParams }: { searchParams?: Promise<{ error?: string }> }) {
@@ -129,6 +146,12 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
       !isDemo &&
       resolvedCheckoutPlan,
   );
+  // An account Workspace without a current admission has no package to pay for yet.
+  const packageMissing = isUnpaidAccountWorkspace(workspace) && !capacityPlan;
+  const packageSelectable = isUnpaidAccountWorkspace(workspace) && !checkoutFrozen &&
+    canPrepareCapacitySandboxWorkspace(data.user);
+  const packageForm = <CapacityPurchaseForm action={choosePackage} buttonClassName={buttonStyles.button} live={capacityChainLivemode()}
+    preference={capacityPlan?.planId ?? data.user.user_metadata?.registration_plan_preference} />;
   let checkoutUrl: string | undefined;
   let checkoutPreparationFailed = false;
 
@@ -182,10 +205,14 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
 
         <header className={styles.header}>
           <h1>FanMind freischalten</h1>
-          <p>Schließe deine Zahlung ab, damit dein Workspace aktiviert werden kann.</p>
+          <p>{packageMissing ? "Dein Workspace ist angelegt. Es wurde kein Abo gestartet." : "Schließe deine Zahlung ab, damit dein Workspace aktiviert werden kann."}</p>
         </header>
 
-        {workspace && plan ? (
+        {packageMissing ? (
+          packageSelectable ? packageForm : (
+            <div className={styles.infoBox}>Die Pakete sind noch nicht buchbar. Dein Workspace bleibt erhalten; du kannst nach der Freischaltung hier ein Paket wählen.</div>
+          )
+        ) : workspace && plan ? (
           <div className={styles.grid}>
             <section className={styles.panel} aria-labelledby="billing-plan-title">
               <p className={styles.panelKicker}>Ausgewähltes Angebot</p>
@@ -223,7 +250,10 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
             <li>Rechnungs- und Zahlungsdaten werden von FanMind nicht gespeichert</li>
           </ul>
           <div className={styles.actions}>
-            {checkoutFrozen ? (
+            {params?.error === "package-selection" ? (
+              <div className={styles.infoBox} role="alert">Das Paket konnte nicht übernommen werden. Bitte versuche es erneut oder kontaktiere FanMind.</div>
+            ) : null}
+            {packageMissing ? null : checkoutFrozen ? (
               <div className={styles.infoBox}>{STRIPE_BILLING_WRITE_FREEZE_MESSAGE}</div>
             ) : paymentTermsBlocked ? (
               <div className={styles.infoBox}>Die verbindliche Version der Zahlungsbedingungen ist noch nicht serverseitig bestätigt. Bis dahin wird keine Stripe-Zahlungssitzung erzeugt.</div>
@@ -246,6 +276,12 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
             ) : null}
           </div>
         </div>
+        {capacityPlan && packageSelectable ? (
+          <details>
+            <summary>Anderes Paket wählen</summary>
+            {packageForm}
+          </details>
+        ) : null}
         <Link className={styles.logout} href="/logout">Abmelden</Link>
       </section>
     </main>

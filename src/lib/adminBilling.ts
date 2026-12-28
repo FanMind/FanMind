@@ -186,7 +186,18 @@ export async function setAdminRegisteredUserCrmAccess(
   if (!user.email_confirmed_at) return { ok: false, status: 409, error: "registered_user_email_unconfirmed" };
   if (!user.email) return { ok: false, status: 409, error: "registered_user_email_missing" };
 
-  const rows = await getAdminOwnedWorkspaces(userId, key);
+  let rows = await getAdminOwnedWorkspaces(userId, key);
+  if (rows?.length === 1 && input.mode !== "blocked" && rows[0].test_access_flags?.account_workspace === true) {
+    // An unpaid account Workspace becomes the grant's own closed shape first.
+    // A paid or admitted Workspace is left unchanged and rejected below.
+    await fetch(getSupabaseRestUrl("rpc/prepare_account_workspace_for_admin_crm"), {
+      method: "POST",
+      headers: getSupabaseHeaders(key),
+      body: JSON.stringify({ p_target_user_id: userId }),
+      cache: "no-store",
+    });
+    rows = await getAdminOwnedWorkspaces(userId, key);
+  }
   if (!rows) return { ok: false, status: 503, error: "Workspace-Zuordnung konnte nicht geprüft werden." };
   if (rows.length > 1) return { ok: false, status: 409, error: "registered_user_workspace_ambiguous" };
   const workspace = rows[0] ?? null;
@@ -443,6 +454,7 @@ export type InternalTestAccessFlags = {
   ai_maintenance: boolean;
   stripe_live_daily_test?: boolean;
   admin_crm_access?: boolean;
+  account_workspace?: boolean;
   temporary_processing_access?: boolean;
   temporary_processing_access_expires_at?: string;
 };
