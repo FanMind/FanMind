@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { buildManualFlowSql, createManualFlowReceiptDataIds, MANUAL_FLOW_TASK_ID, CURRENT_CHAT_ADMIN_BASE_POSTFLIGHT_SQL } from "../scripts/operations/chat-admin-manual-flow-staging.mjs";
+import { createHash } from "node:crypto";
+import { buildManualFlowSql, createManualFlowReceiptDataIds, MANUAL_FLOW_TASK_ID, CURRENT_CHAT_ADMIN_BASE_POSTFLIGHT_SQL } from "./fixtures/legacy-chatadmin-sql-contract.mjs";
 import { CHAT_ADMIN_POSTFLIGHT_SQL } from "../scripts/operations/chat-admin-staging-runner.mjs";
 import { POSTFLIGHT_SQL as FAN_POSTFLIGHT_SQL, SQL_PATH as FAN_SQL_PATH } from "../scripts/operations/chat-admin-fan-staging-runner.mjs";
 import { POSTFLIGHT_SQL as OFFERS_POSTFLIGHT_SQL, SQL_PATH as OFFERS_SQL_PATH } from "../scripts/operations/chat-admin-structured-offers-staging-runner.mjs";
@@ -26,6 +27,16 @@ const env={
   ...Object.fromEntries(keys.map((key,i)=>[`FANMIND_CHAT_ADMIN_${key}`,ids[i]])),
 };
 function sql(query,db=database){assert.match(container,/^[0-9a-f]{12,64}$/u);return execFileSync("docker",["exec","-i",container,"psql","-X","-U","postgres","-d",db,"-v","ON_ERROR_STOP=1","-At"],{input:query,encoding:"utf8",timeout:60_000,maxBuffer:2*1024*1024,stdio:["pipe","pipe","pipe"]});}
+
+test("offline legacy SQL fixture preserves all four original query bytes and rejects unsafe targets",()=>{
+  const marker="f".repeat(32),receipt={marker,startedAt:"2026-09-26T10:00:00.000Z",dataIds:createManualFlowReceiptDataIds(marker)};
+  const id=(prefix,index)=>`${prefix.toString(16).padStart(8,"0")}-1111-4111-8111-${(index+1).toString(16).padStart(12,"0")}`;
+  receipt.usageWitness=Array.from({length:10},(_,i)=>({generationId:id(0xca000000,i),attempts:[...(i<2?[{id:id(0xcb000000,i),status:"error"}]:[]),{id:id(0xcc000000,i),status:"ok"}]}));
+  const expected={prepare:"f91ac7d307740c519d28ae40406943c6d26a559120fa28e793515c22c87d924d",verify:"11ab4848cada4652e76d93f4a9a04e3502fb2065c904ae48ec3543e1c2e05fbf",cleanup:"6a8d5cea4b7ad9939a0edd59ca02cbe06d836fe469ec7054d2c9f3b17e0a2127",absence:"c1578a50fb239c083aabc803afc5d5a676e5a7107e6d024eafb7ad20b9d80b61"};
+  for(const [mode,hash] of Object.entries(expected)) assert.equal(createHash("sha256").update(buildManualFlowSql(mode,env,receipt)).digest("hex"),hash,mode);
+  assert.throws(()=>buildManualFlowSql("prepare",{...env,PGSSLMODE:"require"},receipt));
+  assert.throws(()=>buildManualFlowSql("cleanup",env,{...receipt,marker:"not-a-marker"}));
+});
 
 test("native PG17 proves committed fixture ownership, identity negatives, read-only authority and cleanup",{skip:!enabled},()=>{
   sql(`create database ${database};`,"postgres");

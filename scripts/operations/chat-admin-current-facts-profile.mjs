@@ -17,7 +17,8 @@ export const PROFILE_PINS=Object.freeze({
  "scripts/operations/chat-admin-fan-staging-runner.mjs":"78bcdb0752cb15c59188a0bd16c0ee4260bda53369149446c81278093a051038",
  "scripts/operations/chat-admin-structured-offers-staging-runner.mjs":"f1eb9c30e7c77da69c696ede51894b9de032ad06a54a9bac65f0db952f3b1029",
  "scripts/operations/chat-admin-customer-tier-staging-runner.mjs":"a72b5e5b5429cf144886585be0876a615cb9a1fd8ec969557fe572bc8c57cf42",
- "scripts/operations/chat-admin-manual-flow-staging.mjs":"cdcf0569c1e445e3145b57b81ce10da400122a992685caf7b3343eae29e2ffe6",
+ "project-memory/legacy-evidence/chat-admin-manual-flow-staging.mjs.txt":"cdcf0569c1e445e3145b57b81ce10da400122a992685caf7b3343eae29e2ffe6",
+ "tests/fixtures/legacy-chatadmin-sql-contract.mjs":"525093bce9d5b7408ec57050832d2cd545d58f0eb56d80bfce1a857bff545fde",
  "scripts/operations/database-authorization-contract.mjs":"2a3203b46dd72d114c73ed006bbf637bffd2c9dcc46657493273fd62b90478bc",
 });
 // Fixed reviewed reference; never learn/approve a catalog from a checked target.

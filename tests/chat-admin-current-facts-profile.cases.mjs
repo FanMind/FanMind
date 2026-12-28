@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { loadCurrentFactsProfile, PROFILE_PINS, verifyCurrentFactsCatalog } from "../scripts/operations/chat-admin-current-facts-profile.mjs";
-import { CURRENT_CHAT_ADMIN_BASE_POSTFLIGHT_SQL as BASE } from "../scripts/operations/chat-admin-manual-flow-staging.mjs";
+import { CURRENT_CHAT_ADMIN_BASE_POSTFLIGHT_SQL as BASE } from "./fixtures/legacy-chatadmin-sql-contract.mjs";
 import { POSTFLIGHT_SQL as FAN } from "../scripts/operations/chat-admin-fan-staging-runner.mjs";
 import { POSTFLIGHT_SQL as OFFERS } from "../scripts/operations/chat-admin-structured-offers-staging-runner.mjs";
 import { POSTFLIGHT_SQL as TIER } from "../scripts/operations/chat-admin-customer-tier-staging-runner.mjs";

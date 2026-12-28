@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import "./chat-admin-current-facts-profile.cases.mjs";
 
 import {
   CHAT_ADMIN_ACCEPTANCE_CONFIRMATION,
@@ -267,4 +268,31 @@ test("legacy customer tier SQL retains independent status constraints", async ()
   assert.match(sql, /saved\.status <> coalesce\(fan_data->>'status','active'\)/u);
   assert.match(sql, /saved\.customer_tier <> coalesce\(fan_data->>'customer_tier','red'\)/u);
   assert.match(sql, /status,customer_tier,summary,notes/u);
+});
+
+test("controlled SQL snapshots price, binds tenant keys, enforces RLS and stays unapplied", async () => {
+  const sql = await readFile("supabase/controlled/20261213000000_chat_admin_orders.sql", "utf8");
+  for (const pattern of [
+    /CONTROLLED \/ UNAPPLIED/u,
+    /status in \('offen','bezahlt'\)/u,
+    /price_minor bigint not null check \(price_minor > 0\)/u,
+    /model_minor \+ agency_minor = gross_minor/u,
+    /foreign key \(workspace_id, character_id\) references public\.chat_characters/u,
+    /foreign key \(workspace_id, character_id, order_id\) references public\.chat_admin_orders/u,
+    /enable row level security/u,
+    /is_current_chat_admin_workspace\(workspace_id\)/u,
+  ]) assert.match(sql, pattern);
+  const settlementsBlock = sql.slice(sql.indexOf("chat_admin_settlements ("), sql.indexOf("chat_admin_deliveries ("));
+  assert.doesNotMatch(settlementsBlock, /character_id/u);
+  // Delete rule fail-closed: no DELETE grant, no ON DELETE CASCADE anywhere.
+  assert.doesNotMatch(sql, /grant[^;]*delete/iu);
+  assert.doesNotMatch(sql, /on delete cascade/iu);
+  assert.match(sql, /model_minor = \(gross_minor \* 30\) \/ 100/u);
+});
+
+test("dedicated current-facts SQL remains checksum-bound, default-off and unapplied", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const result = spawnSync(process.execPath, ["scripts/operations/chat-admin-current-facts-check.mjs"], { cwd: new URL("..", import.meta.url), encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), "CHAT_ADMIN_CURRENT_FACTS_CHECK=verified_unapplied");
 });

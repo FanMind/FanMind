@@ -3,3 +3,16 @@
 
 # Preserve whitespace in the byte-pinned upstream SQL statement.
 scripts/operations/creator-foundation-reconciliation-artifacts/provider-auth-uid.sql -whitespace
+
+# Original legacy evidence and the extracted pure fixture must keep exact bytes.
+project-memory/legacy-evidence/chat-admin-manual-flow-staging.mjs.txt -text
+tests/fixtures/legacy-chatadmin-sql-contract.mjs -text
+
+# Preserve all unchanged byte-pinned legacy contract inputs across checkout platforms.
+src/lib/chatAdminUsageWitness.mjs -text
+scripts/operations/chat-admin-staging-runner.mjs -text
+scripts/operations/chat-admin-fan-staging-runner.mjs -text
+scripts/operations/chat-admin-structured-offers-staging-runner.mjs -text
+scripts/operations/chat-admin-customer-tier-staging-runner.mjs -text
+scripts/operations/database-authorization-contract.mjs -text
+docs/operations/chat-admin-current-facts-profile-reference.json -text
