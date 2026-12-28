@@ -1,5 +1,9 @@
-import { MEDIA_BUCKET, MEDIA_UUID } from "./chatAdminMediaPolicy.mjs";
 import { isChatAdminStorageObjectAbsent } from "./chatAdminStorageAbsence.mjs";
+
+// Retain the exact old storage key and UUID contract for account erasure,
+// independently of the removed media generation/catalogue application.
+const MEDIA_BUCKET = "chat-character-media";
+const MEDIA_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 
 // Used only inside the existing explicitly gated account-deletion processor,
 // after its atomic owned-Workspace inventory. No independent execution path.

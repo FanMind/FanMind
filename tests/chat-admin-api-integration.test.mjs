@@ -1031,7 +1031,7 @@ test('usage storage preserves a server-generated event ID and leaves generic cal
  const dependencies={
   '@/lib/supabase/config':{getSupabaseHeaders:()=>({}),getSupabaseRestUrl:()=> 'https://database.invalid/ai_usage_events'},
   './aiCostEngine.mjs':{calculateOpenAiProviderCostMicros:()=>({costMicros:0})},
-  './chatAdminModelPolicy.mjs':{getChatAdminModelProfile:()=>({model:'synthetic'})},
+  '../config/openAiPriceCatalog.mjs':{resolveFanMindAiQualityProfile:()=>({model:'synthetic'})},
   '@/lib/aiUsageProviderMetrics.mjs':{normalizeOpenAiResponseUsage:()=>null},
  };
  runInNewContext(storageCode,{exports:exported,process:{env:{SUPABASE_SERVICE_ROLE_KEY:'synthetic-no-network'}},require(name){assert.ok(Object.hasOwn(dependencies,name),name);return dependencies[name];},fetch:async(url,init)=>{assert.equal(url,'https://database.invalid/ai_usage_events');bodies.push(JSON.parse(init.body));return new Response(null,{status:201});}});
