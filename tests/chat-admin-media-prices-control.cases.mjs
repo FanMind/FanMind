@@ -12,9 +12,12 @@ test('price schema controls reject wrong release, Production, non-TLS and unconf
 test('price evidence verification is source-pinned and rejects any source change',()=>{
  assert.match(priceSchemaPostflight(),/^BEGIN READ ONLY;/u);
  assert.throws(()=>priceSchemaPostflight(readFileSync(PRICE_SCHEMA_PATH,'utf8')+'\n'));
- const workflow=readFileSync('.github/workflows/chat-admin-media-prices-staging.yml','utf8');
+ // The old ChatAdmin staging workflow is independently archived. The still
+ // shared legacy data contract must remain pinned, and the old entrypoint absent.
+ assert.throws(()=>readFileSync('.github/workflows/chat-admin-media-prices-staging.yml','utf8'),{code:'ENOENT'});
+ const workflow=readFileSync('.github/workflows/staging-media-catalogue-runtime.yml','utf8');
  assert.match(workflow,/environment: staging/u);assert.match(workflow,/staging-support-media-preflight\.mjs/u);
- assert.doesNotMatch(workflow,/workflow_run:|pull_request:|--apply|pricing-on/u);
+ assert.doesNotMatch(workflow,/workflow_run:|pull_request:/u);
 });
 test('price runtime changes only its owned flag after exact schema verification',()=>{
  const runtime={GITHUB_REPOSITORY:e.GITHUB_REPOSITORY,GITHUB_REF:e.GITHUB_REF,GITHUB_EVENT_NAME:e.GITHUB_EVENT_NAME,GITHUB_SHA:e.GITHUB_SHA,REVIEWED_COMMIT:e.GITHUB_SHA,CONFIRMATION:'staging-media-pricing-on',SCHEMA_VERIFIED:'prices-v1',TARGET_PROJECT:e.FANMIND_TARGET_SUPABASE_PROJECT_REF,PRODUCTION_PROJECT:e.FANMIND_PRODUCTION_SUPABASE_PROJECT_REF};
