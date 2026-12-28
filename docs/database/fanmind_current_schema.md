@@ -237,6 +237,10 @@ RLS-Erwartung:
 
 - Nutzer sieht eigene Memberships.
 - Owner darf Membership für eigenen Workspace vorbereiten, soweit MVP benötigt.
+- Eintragen darf sich nur, wem der Workspace über `workspaces.owner_user_id`
+  gehört. Die zusätzliche Production-Policy `workspace_members_insert_own_owner`
+  prüfte das nicht und wurde am 28. Dezember 2026 entfernt. Ausgeführte
+  Anweisung: `docs/database/workspace_members_self_owner_policy_removal_20261228.sql`.
 - Member-Mutationen sind im App-Vertrag deaktiviert. Die direkte JWT-/RLS-
   Grenze ist bis zum nachgewiesenen Apply noch offen; danach erzwingt der
   vorbereitete Control für zwölf Tabellen aktive Workspace-Ownership, während
