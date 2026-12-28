@@ -32,7 +32,6 @@ import styles from "./dashboard.module.css";
 import { resolvePublicWorkspacePlanId } from "@/lib/publicDailyPlanPolicy.mjs";
 import { getMessageSourceContext } from "@/lib/sourceContext";
 import { adminCrmAccessLabel, isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
-import { hasChatAdminCapability } from "@/lib/chatAdmin";
 
 type WorkspaceDetailsProps = {
   workspace: WorkspaceDashboardRow;
@@ -46,7 +45,6 @@ type WorkspaceDetailsProps = {
   openFollowupCount: number;
   followupCompletionRate: FollowupCompletionRate | null;
   showAdminArea: boolean;
-  showChatAdmin: boolean;
 };
 
 type WorkspaceDisplay = {
@@ -415,7 +413,6 @@ function WorkspaceDetails({
   followupCompletionRate,
   locale,
   showAdminArea,
-  showChatAdmin,
 }: WorkspaceDetailsProps & { locale: FanMindLanguage }) {
   const display = getWorkspaceDisplay(workspace);
   const pageTitle = "Dashboard";
@@ -433,17 +430,6 @@ function WorkspaceDetails({
       showAdminArea,
       workspace.role,
     );
-  const savedViewsWithChatAdmin = showChatAdmin
-    ? [
-        ...savedViews,
-        {
-          label: "Creator-Chat",
-          href: "/chatadmin",
-          icon: "ai" as const,
-          active: false,
-        },
-      ]
-    : savedViews;
   const workInboxItems = getWorkInboxItems(contacts, followups, contactsError, locale);
   const newMessageItems = getNewMessageItems(contacts, unseenMessages);
   const workspaceKpis = getWorkspaceKpiStatsFromContacts(
@@ -459,7 +445,7 @@ function WorkspaceDetails({
       planStatus={wt(locale, planStatus)}
       mainNavigation={mainNavigation}
       settingsNavigation={settingsNavigation}
-      savedViews={savedViewsWithChatAdmin}
+      savedViews={savedViews}
       header={{
         title: wt(locale, pageTitle),
         subtitle: pageSubtitle,
@@ -651,7 +637,6 @@ export default async function DashboardPage({
   const unseenMessagesResult = workspace
     ? await getWorkspaceUnseenInboundMessages(workspace.id)
     : null;
-  const showChatAdmin = workspace ? await hasChatAdminCapability() : false;
 
   return (
     <main className={styles.page}>
@@ -685,7 +670,6 @@ export default async function DashboardPage({
           }
           locale={locale}
           showAdminArea={isPlatformAdminEmail(data.user.email)}
-          showChatAdmin={showChatAdmin}
         />
       ) : (
         <section className={styles.fallbackCard} aria-label="FanMind Workspace">
