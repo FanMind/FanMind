@@ -1,15 +1,15 @@
 "use client";
 
 import Image from "next/image";
-import { useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import dashboardStyles from "../app/dashboard/dashboard.module.css";
 import sidebarStyles from "./WorkspaceSidebar.module.css";
 import responsiveStyles from "./WorkspaceSidebarResponsive.module.css";
+import { DocumentLanguage } from "./DocumentLanguage";
 import { FanMindLogo } from "./FanMindLogo";
 import { WorkspaceHelpLauncher } from "./WorkspaceHelpLauncher";
 import {
   FanMindFunctionIcon,
-  resolveFanMindFunctionIcon,
   type FanMindFunctionIconKey,
 } from "./FanMindFunctionIcon";
 import { WorkspaceHeader, type WorkspaceHeaderProps } from "./WorkspaceHeader";
@@ -21,7 +21,7 @@ import type { FollowupCompletionRate } from "@/lib/workspaceKpiStats";
 export type WorkspaceNavLink = {
   label: string;
   href: string;
-  icon?: FanMindFunctionIconKey;
+  icon: FanMindFunctionIconKey;
   active?: boolean;
   badge?: string;
   disabled?: boolean;
@@ -91,7 +91,6 @@ function SidebarItem({
   collapsed?: boolean;
 }) {
   const { label, icon, active = false, badge, disabled = false, href } = item;
-  const iconName = icon ?? resolveFanMindFunctionIcon(href, label);
   const badgeKind = badge && /^\d+$/u.test(badge) ? "count" : "status";
   const itemClassName = `${active ? sidebarStyles.navItemActive : sidebarStyles.navItem} ${
     collapsed ? sidebarStyles.navItemCollapsed : ""
@@ -109,7 +108,7 @@ function SidebarItem({
     >
       <span className={sidebarStyles.navItemLead}>
         <span className={sidebarStyles.navIconSlot} aria-hidden="true">
-          <FanMindFunctionIcon name={iconName} />
+          <FanMindFunctionIcon name={icon} />
         </span>
         <span className={sidebarStyles.navItemLabel}>{label}</span>
       </span>
@@ -126,13 +125,86 @@ function SidebarItem({
   );
 }
 
-function LogoutIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24">
-      <path d="M10 5H6.8A2.8 2.8 0 0 0 4 7.8v8.4A2.8 2.8 0 0 0 6.8 19H10" />
-      <path d="m14 8 4 4-4 4M18 12H9" />
-    </svg>
+const SIDEBAR_STORAGE_KEY = "fanmind_sidebar_collapsed";
+// Same limit as the overlay rules in WorkspaceSidebarResponsive.module.css.
+const NARROW_VIEWPORT_QUERY = "(max-width: 960px)";
+// Same limit as the menu bar rules in WorkspaceSidebar.module.css.
+const PHONE_VIEWPORT_QUERY = "(max-width: 720px)";
+
+/** `null` on the server and while React hydrates. */
+function useViewport(media: string): boolean | null {
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      const query = window.matchMedia(media);
+      query.addEventListener("change", onChange);
+      return () => query.removeEventListener("change", onChange);
+    },
+    [media],
   );
+  return useSyncExternalStore<boolean | null>(
+    subscribe,
+    () => window.matchMedia(media).matches,
+    () => null,
+  );
+}
+
+function subscribeToNothing(): () => void {
+  return () => {};
+}
+
+/**
+ * The server knows neither the viewport nor localStorage. React therefore
+ * hydrates with `isNarrow === null` and switches before the next paint; until
+ * then the "initial" CSS classes keep the content free on narrow viewports.
+ * There the sidebar covers the content, so it always starts collapsed and
+ * opening it is never saved. The saved choice applies to wide viewports only.
+ * On phones the collapsed sidebar is a bar with a menu button above the content.
+ */
+function useSidebarState() {
+  const isNarrow = useViewport(NARROW_VIEWPORT_QUERY);
+  const isPhone = useViewport(PHONE_VIEWPORT_QUERY);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const savedCollapsed = useSyncExternalStore(
+    subscribeToNothing,
+    () => localStorage.getItem(SIDEBAR_STORAGE_KEY) === "true",
+    () => false,
+  );
+  const [wideCollapsed, setWideCollapsed] = useState<boolean | null>(null);
+  const [narrowCollapsed, setNarrowCollapsed] = useState<boolean | null>(null);
+  const sidebarCollapsed = isNarrow
+    ? (narrowCollapsed ?? true)
+    : (wideCollapsed ?? savedCollapsed);
+
+  const overlayOpen = Boolean(isNarrow) && !sidebarCollapsed;
+  useEffect(() => {
+    if (!overlayOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      setNarrowCollapsed(true);
+      toggleRef.current?.focus();
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [overlayOpen]);
+
+  function toggleSidebar() {
+    const next = !sidebarCollapsed;
+    if (isNarrow) {
+      setNarrowCollapsed(next);
+      return;
+    }
+    localStorage.setItem(SIDEBAR_STORAGE_KEY, String(next));
+    setWideCollapsed(next);
+  }
+
+  return {
+    isPhone: isPhone === true,
+    toggleRef,
+    sidebarCollapsed,
+    toggleSidebar,
+    sidebarHydrated: isNarrow !== null,
+    sidebarInitial: wideCollapsed === null && narrowCollapsed === null,
+  };
 }
 
 export function WorkspaceShell({
@@ -151,19 +223,8 @@ export function WorkspaceShell({
   children,
   locale = "de",
 }: WorkspaceShellProps) {
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
-    typeof window === "undefined"
-      ? false
-      : localStorage.getItem("fanmind_sidebar_collapsed") === "true",
-  );
-
-  function toggleSidebar() {
-    setSidebarCollapsed((current) => {
-      const next = !current;
-      localStorage.setItem("fanmind_sidebar_collapsed", String(next));
-      return next;
-    });
-  }
+  const { isPhone, toggleRef, sidebarCollapsed, toggleSidebar, sidebarHydrated, sidebarInitial } =
+    useSidebarState();
 
   const visibleMainNavigation = mainNavigation.filter(
     (item) => !isHiddenProductNavigationItem(item),
@@ -174,24 +235,32 @@ export function WorkspaceShell({
   const visibleSavedViews = savedViews.filter(
     (item) => !isHiddenProductNavigationItem(item),
   );
-  const toggleLabel = sidebarCollapsed
-    ? wt(locale, "Sidebar ausklappen")
-    : wt(locale, "Sidebar einklappen");
+  const toggleLabel = isPhone
+    ? wt(locale, sidebarCollapsed ? "Menü" : "Menü schließen")
+    : sidebarCollapsed
+      ? wt(locale, "Sidebar ausklappen")
+      : wt(locale, "Sidebar einklappen");
+  // The closed menu hides the counters of its entries, so the button shows them.
+  const hiddenCounters = isPhone && sidebarCollapsed
+    ? visibleMainNavigation.filter((item) => item.badge && /^\d+$/u.test(item.badge))
+    : [];
   const logoutLabel = wt(locale, "Abmelden");
 
   return (
+    <>
+    <DocumentLanguage language={locale} />
     <div
       className={`${dashboardStyles.dashboardShell} ${responsiveStyles.shell} ${
         sidebarCollapsed
           ? `${dashboardStyles.dashboardShellCollapsed} ${responsiveStyles.shellCollapsed}`
           : ""
-      }`}
+      } ${sidebarInitial ? responsiveStyles.shellInitial : ""}`}
       data-sidebar-state={sidebarCollapsed ? "collapsed" : "expanded"}
     >
       <aside
         className={`${sidebarStyles.sidebar} ${responsiveStyles.sidebarSurface} ${
           sidebarCollapsed ? sidebarStyles.sidebarCollapsed : ""
-        }`}
+        } ${sidebarInitial ? sidebarStyles.sidebarInitial : ""}`}
         aria-label="FanMind Navigation"
       >
         <div className={sidebarStyles.sidebarTop}>
@@ -209,9 +278,9 @@ export function WorkspaceShell({
             <a
               className={sidebarStyles.brandCollapsed}
               aria-label="FanMind Dashboard"
-              aria-hidden={!sidebarCollapsed}
+              aria-hidden={sidebarHydrated ? !sidebarCollapsed : undefined}
               href="/dashboard"
-              tabIndex={sidebarCollapsed ? undefined : -1}
+              tabIndex={sidebarHydrated && !sidebarCollapsed ? -1 : undefined}
               title="FanMind"
             >
               <Image
@@ -227,17 +296,23 @@ export function WorkspaceShell({
 
           <button
             type="button"
-            className={sidebarStyles.sidebarToggle}
+            ref={toggleRef}
+            className={`${sidebarStyles.sidebarToggle} ${
+              sidebarHydrated ? "" : sidebarStyles.sidebarTogglePending
+            }`}
             onClick={toggleSidebar}
             aria-controls="fanmind-workspace-navigation"
             aria-expanded={!sidebarCollapsed}
-            aria-label={toggleLabel}
-            title={toggleLabel}
+            aria-label={[toggleLabel, ...hiddenCounters.map((item) => `${item.label}: ${item.badge}`)].join(", ")}
+            title={isPhone ? undefined : toggleLabel}
           >
             <span className={sidebarStyles.sidebarToggleIcon} aria-hidden="true">
-              {sidebarCollapsed ? "→" : "←"}
+              {isPhone ? (sidebarCollapsed ? "☰" : "✕") : sidebarCollapsed ? "→" : "←"}
             </span>
             <span className={sidebarStyles.sidebarToggleLabel}>{toggleLabel}</span>
+            {hiddenCounters.map((item) => (
+              <small key={item.label} className={sidebarStyles.navItemBadge} data-badge-kind="count">{item.badge}</small>
+            ))}
           </button>
         </div>
 
@@ -329,7 +404,7 @@ export function WorkspaceShell({
               title={sidebarCollapsed ? logoutLabel : undefined}
             >
               <span className={sidebarStyles.logoutIcon}>
-                <LogoutIcon />
+                <FanMindFunctionIcon name="logout" />
               </span>
               <span className={sidebarStyles.logoutLabel}>{logoutLabel}</span>
             </button>
@@ -339,6 +414,7 @@ export function WorkspaceShell({
 
       <div
         className={`${dashboardStyles.dashboardContent} ${dashboardStyles.dashboardContentStart} ${responsiveStyles.content}`}
+        inert={isPhone && !sidebarCollapsed}
       >
         <WorkspaceHeader {...header} locale={locale} />
         <div className={dashboardStyles.dashboardScrollArea}>
@@ -353,7 +429,8 @@ export function WorkspaceShell({
           {children}
         </div>
       </div>
-      {process.env.NEXT_PUBLIC_FANMIND_INAPP_HELP_ENABLED === "true" ? <WorkspaceHelpLauncher /> : null}
+      {process.env.NEXT_PUBLIC_FANMIND_INAPP_HELP_ENABLED === "true" ? <WorkspaceHelpLauncher locale={locale} /> : null}
     </div>
+    </>
   );
 }

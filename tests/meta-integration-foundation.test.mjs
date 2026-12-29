@@ -1,4 +1,5 @@
 import "./instagram-unified.cases.mjs";
+import "./instagram-login.cases.mjs";
 import './facebook-staging-ingress.cases.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";

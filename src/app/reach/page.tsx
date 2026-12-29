@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import { isPlatformAdminEmail } from "@/lib/admin";
 import { getPreActivationRedirect } from "@/lib/preActivation";
 import {
-  getOpenFollowupCount,
   getSupabaseServerUser,
   getUserWorkspaceDashboard,
   getWorkspaceContacts,
@@ -13,8 +12,17 @@ import {
 } from "@/lib/supabase/server";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { getWorkspaceNavigationForUser } from "@/lib/workspaceNavigation";
-import { getWorkspaceKpiStatsFromContacts } from "@/lib/workspaceKpiStats";
+import {
+  getWorkspaceFollowupKpis,
+  getWorkspaceKpiStatsFromContacts,
+  type FollowupCompletionRate,
+} from "@/lib/workspaceKpiStats";
 import dashboardStyles from "../dashboard/dashboard.module.css";
+
+export { generateAccountMetadata as generateMetadata } from "../settings/accountMetadata";
+import type { FanMindLanguage } from "@/lib/fanmindCopy";
+import { wt, wtError } from "@/lib/workspaceCopy";
+import { resolveWorkspaceLocale } from "@/lib/workspaceLocale";
 
 type ReachChannelRow = {
   channel: string;
@@ -40,7 +48,9 @@ type ReachWorkspaceProps = {
   contacts: ContactRow[];
   contactsError?: string;
   openFollowupCount: number;
+  followupCompletionRate: FollowupCompletionRate | null;
   userEmail: string | null | undefined;
+  locale: FanMindLanguage;
 };
 
 const numberFormatter = new Intl.NumberFormat("de-DE");
@@ -172,13 +182,16 @@ function ReachWorkspace({
   contacts,
   contactsError,
   openFollowupCount,
+  followupCompletionRate,
   userEmail,
+  locale,
 }: ReachWorkspaceProps) {
+  const t = (text: string) => wt(locale, text);
   const { mainNavigation, settingsNavigation, savedViews } =
     getWorkspaceNavigationForUser(
       "reach",
       userEmail,
-      "de",
+      locale,
       openFollowupCount,
       workspace.role,
     );
@@ -198,85 +211,84 @@ function ReachWorkspace({
       settingsNavigation={settingsNavigation}
       savedViews={savedViews}
       header={{
-        title: "Reichweiten-Auswertung",
-        subtitle: "MVP-Modul: manuelle Kennzahlen jetzt, echte Plattform-APIs später.",
-        searchPlaceholder: "Suche nach Kanal, Kampagne, Zeitraum ...",
+        title: t("Reichweiten-Auswertung"),
+        subtitle: t("MVP-Modul: manuelle Kennzahlen jetzt, echte Plattform-APIs später."),
+        searchPlaceholder: t("Suche nach Kanal, Kampagne, Zeitraum ..."),
       }}
       contactCount={getWorkspaceKpiStatsFromContacts(contacts).totalFans}
       openFollowupCount={openFollowupCount}
+      followupCompletionRate={followupCompletionRate}
       logoutAction={logout}
+      locale={locale}
     >
-      <section className={dashboardStyles.kpiGrid} aria-label="Reichweiten-Kennzahlen">
+      <section className={dashboardStyles.kpiGrid} aria-label={t("Reichweiten-Kennzahlen")}>
         <article className={`${dashboardStyles.kpiCard} ${dashboardStyles["tone-cyan"]}`}>
           <div className={dashboardStyles.kpiTextBlock}>
-            <span className={dashboardStyles.kpiLabel}>Gesamtreichweite</span>
+            <span className={dashboardStyles.kpiLabel}>{t("Gesamtreichweite")}</span>
             <strong className={dashboardStyles.kpiValue}>{formatNumber(totals.reach)}</strong>
-            <span className={dashboardStyles.kpiMeta}>Demo-Summe über alle Kanäle</span>
+            <span className={dashboardStyles.kpiMeta}>{t("Demo-Summe über alle Kanäle")}</span>
           </div>
         </article>
         <article className={`${dashboardStyles.kpiCard} ${dashboardStyles["tone-blue"]}`}>
           <div className={dashboardStyles.kpiTextBlock}>
-            <span className={dashboardStyles.kpiLabel}>Impressions</span>
+            <span className={dashboardStyles.kpiLabel}>{t("Impressions")}</span>
             <strong className={dashboardStyles.kpiValue}>{formatNumber(totals.impressions)}</strong>
-            <span className={dashboardStyles.kpiMeta}>Sichtkontakte, nicht einzelne Personen</span>
+            <span className={dashboardStyles.kpiMeta}>{t("Sichtkontakte, nicht einzelne Personen")}</span>
           </div>
         </article>
         <article className={`${dashboardStyles.kpiCard} ${dashboardStyles["tone-green"]}`}>
           <div className={dashboardStyles.kpiTextBlock}>
-            <span className={dashboardStyles.kpiLabel}>Engagement-Rate</span>
+            <span className={dashboardStyles.kpiLabel}>{t("Engagement-Rate")}</span>
             <strong className={dashboardStyles.kpiValue}>{formatPercent(totals.engagements, totals.impressions)}</strong>
-            <span className={dashboardStyles.kpiMeta}>Engagements / Impressions</span>
+            <span className={dashboardStyles.kpiMeta}>{t("Engagements / Impressions")}</span>
           </div>
         </article>
         <article className={`${dashboardStyles.kpiCard} ${dashboardStyles["tone-violet"]}`}>
           <div className={dashboardStyles.kpiTextBlock}>
-            <span className={dashboardStyles.kpiLabel}>Neue Kontakte</span>
+            <span className={dashboardStyles.kpiLabel}>{t("Neue Kontakte")}</span>
             <strong className={dashboardStyles.kpiValue}>{formatNumber(totals.newContacts)}</strong>
-            <span className={dashboardStyles.kpiMeta}>Manuelle Zuordnung zu FanMind-Kontakten</span>
+            <span className={dashboardStyles.kpiMeta}>{t("Manuelle Zuordnung zu FanMind-Kontakten")}</span>
           </div>
         </article>
         <article className={`${dashboardStyles.kpiCard} ${dashboardStyles["tone-orange"]}`}>
           <div className={dashboardStyles.kpiTextBlock}>
-            <span className={dashboardStyles.kpiLabel}>Warme Signale</span>
+            <span className={dashboardStyles.kpiLabel}>{t("Warme Signale")}</span>
             <strong className={dashboardStyles.kpiValue}>{formatNumber(warmContactSignals)}</strong>
-            <span className={dashboardStyles.kpiMeta}>Status warm, buyer oder vip im Workspace</span>
+            <span className={dashboardStyles.kpiMeta}>{t("Status warm, buyer oder vip im Workspace")}</span>
           </div>
         </article>
         <article className={`${dashboardStyles.kpiCard} ${dashboardStyles["tone-cyan"]}`}>
           <div className={dashboardStyles.kpiTextBlock}>
-            <span className={dashboardStyles.kpiLabel}>Bester Kanal</span>
+            <span className={dashboardStyles.kpiLabel}>{t("Bester Kanal")}</span>
             <strong className={dashboardStyles.kpiValue}>{topChannel.channel}</strong>
-            <span className={dashboardStyles.kpiMeta}>{formatNumber(topChannel.reach)} Reichweite</span>
+            <span className={dashboardStyles.kpiMeta}>{formatNumber(topChannel.reach)} {t("Reichweite")}</span>
           </div>
         </article>
       </section>
 
-      <section className={dashboardStyles.crmGrid} aria-label="Reichweiten-Auswertung Details">
+      <section className={dashboardStyles.crmGrid} aria-label={t("Reichweiten-Auswertung Details")}>
         <section className={dashboardStyles.moduleCard} aria-labelledby="reach-chart-title">
           <div className={dashboardStyles.moduleHeader}>
             <div>
-              <p className={dashboardStyles.eyebrow}>Auswertung</p>
-              <h2 id="reach-chart-title">7-Tage-Reichweite</h2>
+              <p className={dashboardStyles.eyebrow}>{t("Auswertung")}</p>
+              <h2 id="reach-chart-title">{t("7-Tage-Reichweite")}</h2>
             </div>
             <span>MVP</span>
           </div>
           <div className={dashboardStyles.chartPlaceholder}>
-            <div className={dashboardStyles.chartBars} aria-label="Demo-Balkendiagramm Reichweite pro Tag">
+            <div className={dashboardStyles.chartBars} aria-label={t("Demo-Balkendiagramm Reichweite pro Tag")}>
               {REACH_TREND.map((point) => (
                 <span
                   key={point.label}
-                  title={`${point.label}: ${formatNumber(point.reach)} Reichweite`}
+                  title={`${point.label}: ${formatNumber(point.reach)} ${t("Reichweite")}`}
                   style={{ height: point.height }}
                 />
               ))}
             </div>
             <div className={dashboardStyles.chartSummary}>
-              <strong>Was Gerhard in der Demo zeigen kann:</strong>
+              <strong>{t("So hilft dir die Auswertung:")}</strong>
               <p>
-                FanMind verknüpft Reichweite nicht nur mit Eitelkeitszahlen, sondern
-                mit konkreten Gesprächsanlässen: Welche Kanäle bringen Sichtbarkeit,
-                wo entstehen Kommentare, und welche Kontakte müssen in Follow-ups oder
-                ins Fan-Memory übernommen werden.
+                {t("FanMind verknüpft Reichweite nicht nur mit Eitelkeitszahlen, sondern mit konkreten Gesprächsanlässen: Welche Kanäle bringen Sichtbarkeit, wo entstehen Kommentare, und welche Kontakte müssen in Follow-ups oder ins Fan-Memory übernommen werden.")}
               </p>
             </div>
           </div>
@@ -285,33 +297,31 @@ function ReachWorkspace({
         <section className={dashboardStyles.moduleCard} aria-labelledby="reach-table-title">
           <div className={dashboardStyles.moduleHeader}>
             <div>
-              <p className={dashboardStyles.eyebrow}>Kanäle</p>
-              <h2 id="reach-table-title">Reichweite nach Quelle</h2>
+              <p className={dashboardStyles.eyebrow}>{t("Kanäle")}</p>
+              <h2 id="reach-table-title">{t("Reichweite nach Quelle")}</h2>
             </div>
           </div>
           <p className={dashboardStyles.moduleText}>
-            Diese Ansicht ist bewusst kein Scraping und keine Live-Social-Integration.
-            Im MVP werden Kennzahlen als manuelle Demo-Werte geführt; echte APIs
-            kommen erst nach technischer und rechtlicher Prüfung.
+            {t("Diese Ansicht ist bewusst kein Scraping und keine Live-Social-Integration. Im MVP werden Kennzahlen als manuelle Demo-Werte geführt; echte APIs kommen erst nach technischer und rechtlicher Prüfung.")}
           </p>
           {contactsError ? (
             <p className={dashboardStyles.error}>
-              <strong>Kontakt-Signale konnten nicht vollständig geladen werden.</strong>
-              <span>{contactsError}</span>
+              <strong>{t("Kontakt-Signale konnten nicht vollständig geladen werden.")}</strong>
+              <span>{wtError(locale, contactsError, "Kontakt-Signale konnten nicht vollständig geladen werden.")}</span>
             </p>
           ) : null}
           <div className={dashboardStyles.tableWrap}>
             <table>
               <thead>
                 <tr>
-                  <th>Kanal</th>
-                  <th>Quelle</th>
-                  <th>Reichweite</th>
-                  <th>Impressions</th>
-                  <th>Engagement</th>
-                  <th>Kommentare</th>
-                  <th>Neue Kontakte</th>
-                  <th>Status</th>
+                  <th>{t("Kanal")}</th>
+                  <th>{t("Quelle")}</th>
+                  <th>{t("Reichweite")}</th>
+                  <th>{t("Impressions")}</th>
+                  <th>{t("Engagement")}</th>
+                  <th>{t("Kommentare")}</th>
+                  <th>{t("Neue Kontakte")}</th>
+                  <th>{t("Status")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -319,15 +329,15 @@ function ReachWorkspace({
                   <tr key={row.channel}>
                     <td>
                       <strong className={dashboardStyles.contactName}>{row.channel}</strong>
-                      <p className={dashboardStyles.moduleText}>{row.note}</p>
+                      <p className={dashboardStyles.moduleText}>{t(row.note)}</p>
                     </td>
-                    <td>{row.source}</td>
+                    <td>{t(row.source)}</td>
                     <td>{formatNumber(row.reach)}</td>
                     <td>{formatNumber(row.impressions)}</td>
                     <td>{formatPercent(row.engagements, row.impressions)}</td>
                     <td>{formatNumber(row.comments)}</td>
                     <td>{formatNumber(row.newContacts)}</td>
-                    <td><span className={dashboardStyles.tableBadge}>{row.status}</span></td>
+                    <td><span className={dashboardStyles.tableBadge}>{t(row.status)}</span></td>
                   </tr>
                 ))}
               </tbody>
@@ -337,34 +347,33 @@ function ReachWorkspace({
 
         <section className={dashboardStyles.featureSection} aria-labelledby="reach-next-title">
           <div>
-            <p className={dashboardStyles.eyebrow}>Nächster Ausbau</p>
-            <h2 id="reach-next-title">So wird daraus echte Produktlogik</h2>
+            <p className={dashboardStyles.eyebrow}>{t("Nächster Ausbau")}</p>
+            <h2 id="reach-next-title">{t("So wird daraus echte Produktlogik")}</h2>
             <p>
-              Reichweite wird als Entscheidungshelfer gebaut: erst sauber anzeigen,
-              dann mit Kontakten, Memory und Follow-ups verbinden, danach APIs prüfen.
+              {t("Reichweite wird als Entscheidungshelfer gebaut: erst sauber anzeigen, dann mit Kontakten, Memory und Follow-ups verbinden, danach APIs prüfen.")}
             </p>
           </div>
           <div className={dashboardStyles.featurePillGrid}>
             <article className={dashboardStyles.featurePill}>
               <div>
-                <h3>1. Manuelle Kennzahlen</h3>
-                <p>Datum, Kanal, Kampagne, Reichweite, Impressions, Engagements, Kommentare.</p>
+                <h3>{t("1. Manuelle Kennzahlen")}</h3>
+                <p>{t("Datum, Kanal, Kampagne, Reichweite, Impressions, Engagements, Kommentare.")}</p>
               </div>
-              <span>Jetzt</span>
+              <span>{t("Jetzt")}</span>
             </article>
             <article className={dashboardStyles.featurePill}>
               <div>
-                <h3>2. FanMind-Signale</h3>
-                <p>Neue Kontakte, warme Leads, offene Kommentare und passende Follow-ups.</p>
+                <h3>{t("2. FanMind-Signale")}</h3>
+                <p>{t("Neue Kontakte, warme Leads, offene Kommentare und passende Follow-ups.")}</p>
               </div>
               <span>MVP</span>
             </article>
             <article className={dashboardStyles.featurePill}>
               <div>
-                <h3>3. API-Prüfung</h3>
-                <p>Instagram, TikTok, X/Twitter und Discord nur über erlaubte Schnittstellen.</p>
+                <h3>{t("3. API-Prüfung")}</h3>
+                <p>{t("Instagram, TikTok, X/Twitter und Discord nur über erlaubte Schnittstellen.")}</p>
               </div>
-              <span>Später</span>
+              <span>{t("Später")}</span>
             </article>
           </div>
         </section>
@@ -373,7 +382,11 @@ function ReachWorkspace({
   );
 }
 
-export default async function ReachPage() {
+export default async function ReachPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ lang?: string | string[] }>;
+} = {}) {
   const { data, error: userError } = await getSupabaseServerUser();
 
   if (!data.user) {
@@ -385,6 +398,8 @@ export default async function ReachPage() {
     redirect("/login?demo_deleted=1");
   }
 
+  const locale = await resolveWorkspaceLocale({ user: data.user, lang: (await searchParams)?.lang });
+  const t = (text: string) => wt(locale, text);
   const workspace = workspaceResult.workspace;
   const preActivationRedirect = getPreActivationRedirect(workspace, data.user.email);
   if (preActivationRedirect) redirect(preActivationRedirect);
@@ -394,13 +409,13 @@ export default async function ReachPage() {
       <main className={dashboardStyles.page}>
         <section className={dashboardStyles.fallbackCard} aria-label="Reach Intelligence">
           <div>
-            <p className={dashboardStyles.eyebrow}>Späteres Modul</p>
-            <h1>Reach Intelligence kommt später</h1>
-            <p>Die Reichweitenanalyse ist nicht Teil der aktiven Starter-Funktionen und wird im Nutzerbereich aktuell nicht prominent angezeigt.</p>
+            <p className={dashboardStyles.eyebrow}>{t("Späteres Modul")}</p>
+            <h1>{t("Reach Intelligence kommt später")}</h1>
+            <p>{t("Die Reichweitenanalyse ist nicht Teil der aktiven Funktionen und wird im Nutzerbereich aktuell nicht prominent angezeigt.")}</p>
           </div>
           <div className={dashboardStyles.emptyActions}>
-            <Link className={dashboardStyles.primaryButton} href="/dashboard">Zum Dashboard</Link>
-            <Link className={dashboardStyles.secondaryButton} href="/roadmap">Roadmap ansehen</Link>
+            <Link className={dashboardStyles.primaryButton} href="/dashboard">{t("Zum Dashboard")}</Link>
+            <Link className={dashboardStyles.secondaryButton} href="/roadmap">{t("Roadmap ansehen")}</Link>
           </div>
         </section>
       </main>
@@ -409,8 +424,8 @@ export default async function ReachPage() {
   const contactsResult = workspace
     ? await getWorkspaceContacts(workspace.id)
     : null;
-  const openFollowupCountResult = workspace
-    ? await getOpenFollowupCount(workspace.id)
+  const followupKpis = workspace
+    ? await getWorkspaceFollowupKpis(workspace.id)
     : null;
 
   return (
@@ -424,37 +439,38 @@ export default async function ReachPage() {
           )}
           contacts={contactsResult?.contacts ?? []}
           contactsError={contactsResult?.error?.message}
-          openFollowupCount={openFollowupCountResult?.count ?? 0}
+          openFollowupCount={followupKpis?.openFollowupCount ?? 0}
+          followupCompletionRate={followupKpis?.followupCompletionRate ?? null}
           userEmail={data.user.email}
+          locale={locale}
         />
       ) : (
         <section
           className={dashboardStyles.fallbackCard}
-          aria-label="FanMind Reichweiten-Auswertung"
+          aria-label={t("FanMind Reichweiten-Auswertung")}
         >
           <div>
-            <p className={dashboardStyles.eyebrow}>FanMind Reichweite</p>
-            <h1>Workspace-Status</h1>
+            <p className={dashboardStyles.eyebrow}>{t("FanMind Reichweite")}</p>
+            <h1>{t("Workspace-Status")}</h1>
             <p>
-              Reichweiten-Auswertung ist geschützt: Supabase Auth ist aktiv. Für
-              deinen Account wurde noch kein Workspace gefunden.
+              {t("Du bist angemeldet, aber zu deinem Konto gibt es noch keinen Workspace.")}
             </p>
           </div>
           {userError ? (
             <p className={dashboardStyles.error}>
-              <strong>Supabase-Session konnte nicht vollständig geprüft werden.</strong>
-              <span>{userError.message}</span>
+              <strong>{t("Deine Anmeldung konnte nicht geprüft werden. Bitte melde dich erneut an.")}</strong>
+              <span>{wtError(locale, userError.message, "Deine Anmeldung konnte nicht geprüft werden. Bitte melde dich erneut an.")}</span>
             </p>
           ) : null}
           {workspaceResult.error ? (
             <p className={dashboardStyles.error}>
-              <strong>Workspace-Daten konnten nicht geladen werden.</strong>
-              <span>{workspaceResult.error.message}</span>
+              <strong>{t("Workspace-Daten konnten nicht geladen werden.")}</strong>
+              <span>{wtError(locale, workspaceResult.error.message, "Workspace-Daten konnten nicht geladen werden.")}</span>
             </p>
           ) : null}
           <form action={logout}>
             <button type="submit" className={dashboardStyles.secondaryButton}>
-              Abmelden
+              {t("Abmelden")}
             </button>
           </form>
         </section>

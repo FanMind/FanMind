@@ -22,10 +22,14 @@ test("TikTok profile capability and X read preview are explicit; disconnect clea
   await page.goto("/login");
   await page.locator('input[name="email"]').fill("gerhard-core-flow@synthetic.invalid");
   await page.locator('input[name="password"]').fill("FanMind-Local-Core-Flow-2026!");
-  await page.getByRole("button", { name: /Einloggen/u }).click();
+  await page.getByRole("button", { name: /^Anmelden/u }).click();
   await page.waitForURL("**/dashboard");
   await page.goto("/channels?social=tiktok&social_result=toString");
   const tiktok = page.getByRole("region", { name: "TikTok verbinden" });
+  await expect(tiktok).toBeVisible();
+  await expect(tiktok.getByRole("button", { name: "Eigenes TikTok-Konto verbinden" })).toBeVisible();
+  await expect(tiktok.getByText("Die Verbindung konnte nicht abgeschlossen werden.")).toHaveCount(0);
+  await page.goto("/channels?social=tiktok&social_result=connection_failed");
   await expect(tiktok).toBeVisible();
   await expect(tiktok.getByText(/Die offizielle Anmeldung verbindet dein Profil/)).toBeVisible();
   await expect(tiktok.getByRole("button", { name: "Eigenes TikTok-Konto verbinden" })).toBeDisabled();

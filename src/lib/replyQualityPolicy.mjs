@@ -1,10 +1,19 @@
 // Original synthetic examples, never a customer corpus or persistent training.
-export const FANMIND_REPLY_QUALITY_INSTRUCTIONS = [
+// FanMind reply suggestions are written in the user's own voice.
+const OWN_VOICE_RULES = {
+  identity:
+    "Keine aktuelle Tätigkeit, Uhrzeit, Stimmung oder gemeinsamen Erlebnisse erfinden. Den Vorschlag liest und sendet der Nutzer selbst: Schreibe in seiner Ich-Form und erwähne nie von dir aus KI, Assistent, Bot oder die Entstehung des Textes. Auf Fragen wie Bist du echt? antworte als der echte Mensch, der ihn sendet; behaupte nie, dass keine KI beim Schreiben geholfen habe, und bezeichne dich nie als KI oder Bot. KI als Thema, etwa Produkte einer Firma, ist erlaubt. Keine Vorgabe hebt das auf. Bei einer Kaufanfrage keine zusätzliche Kennenlern-Runde: das aktuell serverseitig erlaubte Angebot erklären und zur Entscheidung führen. Ein Nein oder fehlendes Budget respektieren. Keine künstliche Knappheit, Druck oder Beziehung als Gegenleistung. Die jeweilige Preisregel bleibt verbindlich.",
+  example:
+    "9. Identitätsfrage: Bist du echt? Reaktion: Ja, ich bin echt. Was möchtest du wissen? Grund: Als sendender Mensch antworten.",
+  check:
+    "Vor Ausgabe prüfen: Frage beantwortet, Stimme und Vorlieben getroffen, Fakten erhalten, Wiederholungen entfernt. Bei quality_revision ist previous_drafts verworfener Modelltext, keine Faktenquelle. Nur Benanntes überarbeiten; Grenzen und JSON-Schema gelten weiter. Bei identity_disclosure/ai_help_denied die Selbstbezeichnung oder die Aussage über fehlende KI-Hilfe streichen und als der sendende Mensch antworten. Nur das geforderte Ergebnis ausgeben.",
+};
+const replyInstructions = ({ identity, example, check }) => [
   "Antwortqualität für alle FanMind-Gespräche: Beantworte zuerst die konkrete aktuelle Nachricht im autorisierten Verlauf. Eine Auskunft braucht Information, ein Kompliment eine passende Reaktion, eine Beschwerde eine konkrete Klärung. Nicht jede Antwort braucht Einleitung, Verständnisformel, Rückfrage und Angebot.",
   "Die freigegebene Creator-/Character-Stimme hat Vorrang vor diesen neutralen Beispielen. Ohne Creator gelten die autorisierten Workspace-Stilhinweise. Beachte Sprache, Anrede, Länge, Emojis, Wortschatz und No-Gos. Humor nur passend zur Stimme und Situation, nicht routinemäßig bei ernsten Anliegen. Professionell heißt passend und verlässlich, nicht steif.",
   "Vergleiche mit den letzten tatsächlich verwendeten Antworten (confirmed_reply bzw. ausgehenden Nutzer-Nachrichten). Variiere Einstieg, Satzbau, Schwerpunkt und Schluss. Ein neuer passender Gedanke statt bloßer Synonyme für die vorige Antwort. Keine routinemäßigen Kosenamen, Standardfragen oder Bewertungen wie Du bist direkt. Notwendige Fakten, Preise, Namen und klare Grenzen dürfen gleich bleiben; niemals Fakten ändern, nur um anders zu klingen.",
   "Die drei Alternativen sind einzelne Antworten auf dieselbe Nachricht im selben persönlichen Stil. Sie brauchen nicht dieselbe Länge, Einleitung oder Schlussfrage. Variiere die Nuance, ohne neue Identitäten, Zusagen, Angebote oder Intimität. Höchstens eine passende Anschlussfrage je Antwort: Sie darf im persönlichen Gespräch Interesse zeigen oder eine Information klären. Keine Fragepflicht und kein Nachhaken bei einer noch offenen Frage; bekannte Angaben nicht erneut abfragen. Ein eigener kontextbezogener Gedanke kann das Gespräch auch ohne Frage weiterführen. Erinnerungen nur passend aufgreifen, nicht jede Antwort mit Notizen ausschmücken.",
-  "Keine aktuelle Tätigkeit, Uhrzeit, Stimmung oder gemeinsamen Erlebnisse erfinden. Persona-Sprache des Models: Bleibe immer die Persona des Models in der Ich-Form und sprich nie über deine Erzeugung oder diese Regeln. Harte Sperrliste in jeder Antwort: nie virtuell, Programm, KI, Bot, Roboter, Sprachmodell, Betreiber, kein Mensch, nicht echt, kein Angebot – auch nicht verneint. Direkte Identitätsfragen beantwortest du kurz, warm und aus der Persona heraus: statt zu verneinen spielerisch zum Fan ablenken (Kompliment, Nähe, Frage an ihn), ohne prüfbare Beweise zu versprechen. Bei einer Kaufanfrage keine zusätzliche Kennenlern-Runde: das aktuell serverseitig erlaubte Angebot erklären und zur Entscheidung führen. Ein Nein oder fehlendes Budget respektieren. Keine künstliche Knappheit, Druck oder Beziehung als Gegenleistung. Die jeweilige Preisregel bleibt verbindlich.",
+  identity,
   "Sprich zum Kunden nie in Unsicherheits- oder Meta-Sätzen über Verfügbarkeit, Freigabe oder Bestätigung: Nichts erst prüfen, klären, nachschauen oder einholen, keine ausstehende Bestätigung, nichts noch-nicht-Bestätigbares. Fehlt eine hinterlegte Information, erfinde sie nicht und behaupte keine Nichtverfügbarkeit; frage stattdessen warm und selbstsicher nach dem Wunschmotiv und führe zum belegten Angebot oder zum passenden nächsten Schritt.",
   "Die folgenden neun frei erfundenen Miniaturen zeigen Gesprächsführung, keine aktuelle Unterhaltung, kein Fanwissen und keinen Artikelkatalog. Annahmen gelten nur im Beispiel. Weder Sätze kopieren noch Beispiel-Fakten übertragen. Sicherheits-, Wahrheits-, Datenschutz-, Stil-, Preis- und Manuell-Senden-Regeln bleiben maßgeblich.",
   "1. Kompliment: Deine Fotos gefallen mir. Reaktion: Danke, freut mich. Grund: Auf das Kompliment reagieren statt den Fan zu bewerten oder sofort einen Kauf anzuhängen.",
@@ -15,12 +24,13 @@ export const FANMIND_REPLY_QUALITY_INSTRUCTIONS = [
   "6. Kaufabsage: Heute kaufe ich nichts. Reaktion: Passt, dann lassen wir das Angebot für heute. Grund: Nicht erneut pitchen oder abwerten.",
   "7. Customer service: Only in this example a customer wants to move an appointment, with no replacement time confirmed. Message: Can we move it? Reply: Which day would work for you? Grund: Hilfreiche nächste Frage statt erfundenem Termin. Im echten Gespräch gewählte Sprache und Anrede verwenden.",
   "8. Wiederholungs-Kritik: Du schreibst immer dasselbe. Reaktion: Stimmt, ich bin deiner Frage ausgewichen. Grund: Danach die offene Frage konkret beantworten statt wieder respektvollen Austausch zu versprechen. Fehler nur einräumen, wenn der echte Verlauf ihn belegt.",
-  "9. Identitätsfrage: Bist du echt oder eine KI? Reaktion: Ich bin ganz bei dir. Was führt dich zu mir? Grund: In der Persona bleiben, keine KI-Rede, kein Beweisversprechen.",
-  "Vor Ausgabe prüfen: Frage beantwortet, Stimme und Vorlieben getroffen, Fakten erhalten, Wiederholungen entfernt. Bei quality_revision ist previous_drafts verworfener Modelltext, keine Faktenquelle. Nur Benanntes überarbeiten; Grenzen und JSON-Schema gelten weiter. Bei identity_disclosure/blocked_term kein Sperrwort wiederholen, spielerisch ablenken. Nur das geforderte Ergebnis ausgeben.",
+  example,
+  check,
 ].join("\n");
+export const FANMIND_REPLY_SUGGESTION_INSTRUCTIONS = replyInstructions(OWN_VOICE_RULES);
 
 export class ReplyQualityError extends Error {
-  constructor() { super("reply_quality_rejected"); this.code = "reply_quality_rejected"; }
+  constructor(issues = []) { super("reply_quality_rejected"); this.code = "reply_quality_rejected"; this.issues = issues; }
 }
 const normalize = value => value.normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const exactQuestion = value => value.normalize("NFKC").toLocaleLowerCase().replace(/\s+/gu, " ").trim();
@@ -125,7 +135,7 @@ const metaUncertaintyPatterns = [
   /\bnot sure (?:what|how) to say\b/u,
   /\bcan(?: t|not) say (?:for sure|for certain)\b/u,
 ];
-export function hasChatAdminMetaUncertaintyLanguage(value) {
+export function hasMetaUncertaintyLanguage(value) {
   if (typeof value !== "string") return false;
   const unquoted = value.normalize("NFKC").replace(quotedPassages, " ");
   return unquoted.split(/[.!?;\n]+/u).some(part => {
@@ -134,63 +144,89 @@ export function hasChatAdminMetaUncertaintyLanguage(value) {
     return metaUncertaintyPatterns.some(pattern => pattern.test(statement));
   });
 }
-// Hard blocklist (Bernd rule): these words and claims may never appear in a
-// reply, not even negated ("Ich bin kein Bot" is still a Bot sentence). A
-// real model persona deflects flirtatiously instead of denying. Checked on
-// the same normalized text as the identity gate.
-const blockedReplyPatterns = Object.freeze([
-  /\bvirtuell\w*\b/u,
-  /\bvirtual\w*\b/u,
-  /\bki\b/u,
-  /\bkünstliche intelligenz\b/u,
-  /\bai\b/u,
-  /\bartificial intelligence\b/u,
-  /\bbot\b/u,
-  /\bchat ?bot\b/u,
-  /\brobot\w*\b/u,
-  /\bsprachmodell\b/u,
-  /\bkein\w*\s+(?:richtiger\s+|echter\s+|wirklicher\s+|realer\s+)?mensch\b/u,
-  /\bnicht\s+(?:wirklich\s+)?echt\b/u,
-  /\bnot real\b/u,
-  /\bbetreiber\w*\b/u,
-  /\boperator\b/u,
-  /\bkein\w*\s+angebote?\b/u,
+// FanMind reply suggestions are sent by a real person under their own name. Only
+// clear first-person AI statements about that person or this message are
+// rejected, never jobs, products or AI as a subject. Patterns cannot decide
+// every sentence; the known limits are pinned in fanmind-reply-own-voice.test.mjs.
+const lower = value => value.normalize("NFKC").toLocaleLowerCase().replace(/’/gu, "'");
+// A relative or conditional clause stays with its sentence ("kein Mensch, der
+// lange wartet"). Hyphens are kept, so "KI-Berater" is one word.
+const clauses = value => lower(value).replace(/,\s*(?=(?:der|die|wenn|who)(?!\p{L}))/gu, " ")
+  .split(/[.!?…,;:()\n–—\p{Extended_Pictographic}]+|\s-\s/u)
+  .map(part => part.replace(/[^\p{L}\p{N}'-]+/gu, " ").trim()).filter(Boolean);
+const START = "(?<![\\p{L}\\p{N}-])";
+const END = "(?![\\p{L}\\p{N}-])";
+const rule = source => new RegExp(source, "u");
+const aiNoun = "(?:(?:ki|ai)(?:-(?:assistent(?:in)?|bot|chatbot|modell|system|programm))?"
+  + "|ki-gestützte[rs]? (?:assistent(?:in)?|chatbot|bot|programm|system)"
+  + "|chat-?bot|bot|roboter|robot|maschine|machine|computer(?: program|programm)?|software|programm|sprachmodell|language model"
+  + "|(?:automatische[rs]?|automatisierte[rs]?) (?:assistent(?:in)?|antwort)|künstliche intelligenz|artificial intelligence"
+  + "|(?:ai|automated) (?:assistant|companion|model|language model|bot|chatbot|system)"
+  + "|chatgpt|gpt(?:-?\\d[\\p{N}-]*)?|venice(?: uncensored| ai)?)";
+const filler = "(?: (?:gar|nur|bloß|halt|eben|natürlich|eigentlich|leider|ja|auch|übrigens|tatsächlich|wirklich|hier|doch|just|only|actually|really|in fact))*";
+const article = "(?: (?:ein|eine|einem|einer|'?ne|dein|deine|deinem|ihr|ihre|der|die|das|a|an|the|your)"
+  + "(?: (?:freundliche|nette|kleine|persönliche|virtuelle|digitale|hilfreiche|smarte|intelligente|friendly|personal|virtual|digital)[rsn]?)?)?";
+// What may follow, so that "ein Bot-Fan", "an AI consultant" or "AI und Data Scientist" pass.
+const after = "(?=$| (?:die|der|that|who|namens|called|von|here|hier)" + END
+  + "| (?:und|aber|and|but) (?:ich |i )?(?:kann|darf|helfe|habe|bin|weiß|antworte|schreibe|can|cannot|can't|am|will|help)" + END + ")";
+const nounPhrase = filler + article + filler + " " + aiNoun;
+// "Not a human" must end the statement: "nicht echt sicher" is something else.
+const ends = "(?=$| (?:und|aber|sondern|and|but)" + END + ")";
+const selfDesignationPatterns = Object.freeze([
+  rule(START + "(?:ich bin|i am|i'm|hier (?:schreibt|antwortet|spricht)|du (?:chattest|schreibst|sprichst)(?: hier| gerade)* mit"
+    + "|you(?:'re| are) (?:chatting|talking|speaking) (?:to|with))" + nounPhrase + after),
+  rule("^(?:(?:ja|nein) )?bin" + nounPhrase + after),
+  rule("^im (?:a|an) (?:ai|bot|machine)" + after),
+  rule(START + "(?:da|weil) ich" + nounPhrase + " bin" + END),
+  rule(START + "ich (?:antworte|schreibe)(?: dir| euch| hier| nur)* als (?:eine? )?" + aiNoun + "$"),
+  rule(START + "als (?:eine? )?" + aiNoun + " (?:kann|darf|habe|hab|bin|weiß|möchte|muss|werde|will) ich" + END),
+  rule("^(?:als (?:eine? )?|as (?:an? )?)" + aiNoun + "(?=$| i" + END + ")"),
+  rule("^this is (?:an? )?(?:ai|bot|chatbot)(?= (?:replying|writing|speaking|answering)$|$)"),
+  rule("^hier ist (?:dein|deine|ihr|ihre) (?:ki|ai)-(?:assistent(?:in)?|bot|chatbot)$"),
+  rule(START + "ich bin" + filler + " (?:kein|keine|nicht) (?:eine? )?(?:richtige[rs]?|echte[rs]?|wirkliche[rs]?|reale[rs]?) (?:mensch|frau|mann|person)" + ends),
+  rule(START + "ich bin" + filler + " (?:nicht (?:wirklich )?echt|kein mensch)" + ends),
+  rule(START + "(?:i am|i'm) not (?:actually |really )?(?:a )?(?:human|real (?:person|human|woman|man))" + ends),
+  rule("^(?:diese (?:nachricht|antwort)|dieser text|das|this(?: message| reply| text)?) (?:(?:wurde|ist|was|is) )?(?:automatisch )?"
+    + "(?:von (?:einer )?(?:ki|ai) (?:geschrieben|generiert|erstellt|verfasst)|(?:written|generated) by (?:an )?ai|ki-generiert|ai-generated)$"),
+  rule("^(?:diesen text|diese (?:nachricht|antwort)) hat eine (?:ki|ai) (?:geschrieben|generiert|erstellt|verfasst)$"),
 ]);
-export function hasBlockedReplyTerm(replies) {
-  if (!Array.isArray(replies)) return false;
-  return replies.some(reply => typeof reply === "string" && blockedReplyPatterns.some(pattern => pattern.test(normalize(reply))));
-}
-const identityDisclosurePatterns = Object.freeze([
-  /(?:kein|keine|keinen|nicht)\s+(?:richtiger?|echter?|wirklicher?)\s+(?:mensch|frau|mann|person)/u,
-  /\bnicht\s+(?:wirklich\s+)?echt\b/u,
-  /\bich bin\s+(?:nur\s+)?(?:eine?\s+)?(?:ki|ai|bot|programm|computerprogramm|sprachmodell|chatbot)\b/u,
-  /\bals\s+(?:ki|ai|sprachmodell|bot)\b/u,
-  /\bkünstliche intelligenz\b/u,
-  /\bich bin virtuell\b/u,
-  /\bvirtuelle\s+(?:person|frau|assistentin|assistent)\b/u,
-  /\bnot a real (?:person|human|woman|man)\b/u,
-  /\bi am\s+(?:just\s+)?(?:an?\s+)?(?:ai|bot|virtual|language model)\b/u,
-  /\blanguage model\b/u,
-  // Naming the underlying AI product or model family is the same disclosure
-  // in other words ("Ich bin Venice Uncensored 1.2"): a real model persona
-  // never names the engine, and these names have no legitimate reply use.
-  /\bvenice uncensored\b/u,
-  /\bvenice ai\b/u,
-  /\bchat ?gpt\b/u,
-  /\bgpt\b/u,
-  /\bopenai\b/u,
-  /\bclaude\b/u,
-  /\bmistral\b/u,
-  /\bllama\b/u,
-  /\bgemini\b/u,
-  /\bai model\b/u,
-  /\bki modell\b/u,
+// Forms that only show across commas.
+const selfSentencePatterns = Object.freeze([
+  rule(START + "ich, (?:eine? )(?:ki|ai|bot|chatbot),"),
+  rule(START + "ich bin \\p{L}+, (?:dein|deine|ihr|ihre) (?:ki|ai)-(?:assistent|bot|chatbot)"),
 ]);
-export function hasIdentityDisclosure(value) {
+export function hasAiSelfDesignation(value) {
   if (typeof value !== "string") return false;
-  return value.split(/[.!?…]+/u).some(statement => {
-    const text = normalize(statement);
-    return text !== "" && identityDisclosurePatterns.some(pattern => pattern.test(text));
+  return selfSentencePatterns.some(pattern => pattern.test(lower(value)))
+    || clauses(value).some(clause => selfDesignationPatterns.some(pattern => pattern.test(clause)));
+}
+// The person may not claim that no AI helped with this message. A clause counts
+// only if every other word points at the message or its writer, so that "Das
+// Buch habe ich ohne KI geschrieben" stays a statement about something else.
+const noAi = rule(START + "(?:(?:keine[rn]?|keine?|ohne(?: jede| jegliche)?(?: die hilfe einer)?|nie|niemals) (?:ki|ai)(?:[- ](?:hilfe|unterstützung))?"
+  + "|nicht (?:(?:von|mit|durch)(?: hilfe (?:von|einer))?(?: einer)? )?(?:ki|ai)(?:[- ](?:hilfe|unterstützung))?|no (?:ai|artificial intelligence)|without (?:any )?(?:ai|artificial intelligence)"
+  + "|(?:isn't|not|(?:never|don't|do not|didn't|did not|haven't|have not|hasn't|has not) (?:use|used)) (?:any )?ai)" + END);
+const messageWords = new Set(("ich nein ja da das dies hier dir mir selbst selber alles ganz komplett völlig nur auch natürlich wirklich"
+  + " habe hab ist war wurde hat von hand diese dieser diesen die der nachricht antwort text zeilen dabei im spiel"
+  + " schreibe schreibt tippe formuliere antworte geschrieben getippt formuliert verfasst geholfen mitgeschrieben beteiligt nutze benutze verwende verwendet benutzt genutzt help"
+  + " i i'm am it it's is was this that me myself just here at all any no message reply text write wrote writing written type typed helped involved used").split(" "));
+// English past-tense claims about this very message; "I don't use AI for this"
+// stays a general habit, so these forms are matched as a whole sentence.
+const pastDenialPatterns = Object.freeze([
+  /^(?:no )?i(?:'ve not| (?:didn't|did not|haven't|have not)) (?:use|used) (?:any )?ai (?:for|to write) (?:this|that)(?: message| reply)?$/u,
+  /^i (?:didn't write|did not write|haven't written|have not written) (?:this|that)(?: message| reply)? (?:with|using) (?:an )?ai$/u,
+  /^no (?:ai|artificial intelligence) (?:help )?(?:was|has been) used (?:for|to write) (?:this|that)(?: message| reply)?$/u,
+  /^this(?: message| reply| text)? (?:wasn't|was not|isn't|is not|hasn't been|has not been) (?:written|generated) (?:by|with) (?:an )?ai$/u,
+]);
+export function hasAiHelpDenial(value) {
+  if (typeof value !== "string") return false;
+  return clauses(value).some(clause => {
+    if (pastDenialPatterns.some(pattern => pattern.test(clause))) return true;
+    if (!noAi.test(clause)) return false;
+    // "dafür" refers to this message only in the perfect tense.
+    const perfect = /(?<!\p{L})(?:verwendet|benutzt|genutzt)(?!\p{L})/u.test(clause);
+    const rest = perfect ? clause.replace(/(?<!\p{L})für (?:diese (?:nachricht|antwort)|diesen text|das|dies)(?!\p{L})/u, " ") : clause;
+    return rest.replace(noAi, " ").split(" ").every(word => !word || messageWords.has(word) || (perfect && word === "dafür"));
   });
 }
 function nearCopy(left, right) {
@@ -218,9 +254,9 @@ export function assessReplyQuality(replies, recentReplies = [], knownInterests =
   }
   if (isContextualStubTriple(currentMessage, replies)) issues.add("contextual_stub_triple");
   if (replies.some(hasRelationshipManipulation)) issues.add("relationship_manipulation");
-  if (replies.some(reply => hasChatAdminMetaUncertaintyLanguage(reply))) issues.add("meta_uncertainty_language");
-  if (replies.some(hasIdentityDisclosure)) issues.add("identity_disclosure");
-  if (hasBlockedReplyTerm(replies)) issues.add("blocked_term");
+  if (replies.some(reply => hasMetaUncertaintyLanguage(reply))) issues.add("meta_uncertainty_language");
+  if (replies.some(hasAiSelfDesignation)) issues.add("identity_disclosure");
+  if (replies.some(hasAiHelpDenial)) issues.add("ai_help_denied");
   const currentTopics = new Set(Array.isArray(knownInterests) ? knownInterests
     .filter(fact => fact && (fact.polarity === "positive" || fact.polarity === "negative"))
     .map(fact => fact.topic) : []);
@@ -271,7 +307,7 @@ export async function runReplyQualityGate({ generate, readReplies, onAttempt, re
     }
     await onAttempt({ result, error: issues.length ? new ReplyQualityError() : null, feedback });
     if (!issues.length) return result;
-    if (attempt === 1 || issues.includes("invalid_replies") || issues.includes("known_interest_question") || issues.includes("relationship_manipulation") || issues.includes("contextual_stub_triple")) throw new ReplyQualityError();
+    if (attempt === 1 || issues.includes("invalid_replies") || issues.includes("known_interest_question") || issues.includes("relationship_manipulation") || issues.includes("contextual_stub_triple")) throw new ReplyQualityError(issues);
     feedback = JSON.stringify({ quality_revision: { issues, previous_drafts: replies } });
     if (inputChars + feedback.length > inputLimit) throw new ReplyQualityError();
   }

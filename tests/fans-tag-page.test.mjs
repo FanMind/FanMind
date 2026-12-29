@@ -44,6 +44,7 @@ test("FansPage applies tag, text and channel within the authorized member worksp
     id, display_name, tags: [tag], source_platform, status,
   }));
   const reads = [];
+  const kpiReads = [];
   const empty = async () => ({});
   const page = loadPage({
     "@/lib/workspaceAuthorization": { getUserAuthorizedWorkspaceDashboard: async (actor) => {
@@ -53,14 +54,17 @@ test("FansPage applies tag, text and channel within the authorized member worksp
     "@/lib/supabase/server": {
       getSupabaseServerUser: async () => ({ data: { user } }),
       getWorkspaceContacts: async (id) => { reads.push(id); return { contacts }; },
-      getWorkspaceOpenFollowups: empty, getOpenFollowupCount: empty,
+      getWorkspaceOpenFollowups: empty,
       getWorkspaceConversationMessages: empty, getWorkspaceUnseenInboundMessages: empty,
     },
     "@/lib/workspaceLocale": { resolveWorkspaceLocale: async () => "en" },
     "@/lib/preActivation": { getPreActivationRedirect: () => null },
     "@/lib/workspaceNavigation": { getWorkspaceNavigationForUser: () => ({}) },
     "@/lib/workspaceCopy": { wt: (_, label) => label },
-    "@/lib/workspaceKpiStats": { getWorkspaceKpiStatsFromContacts: () => ({ totalFans: 4 }) },
+    "@/lib/workspaceKpiStats": {
+      getWorkspaceKpiStatsFromContacts: () => ({ totalFans: 4 }),
+      getWorkspaceFollowupKpis: async (id) => { kpiReads.push(id); return { openFollowupCount: 1, followupCompletionRate: null }; },
+    },
     "@/lib/fanIdentity": { getFanGroupKey: (contact) => contact.id },
     "@/lib/contactPlatform": { PLATFORM_OPTIONS: [], normalizePlatform: (v) => v, formatPlatformLabel: (v) => v },
   });
@@ -74,6 +78,7 @@ test("FansPage applies tag, text and channel within the authorized member worksp
   assert.deepEqual(Array.from(table.props.fanGroups, (group) => group.key), ["exact"]);
   assert.equal(table.props.readOnly, true);
   assert.deepEqual(reads, ["allowed"]);
+  assert.deepEqual(kpiReads, ["allowed"]);
   assert.equal(shell.props.header.hiddenSearchParams.tag, "ViP");
   const filter = children.find((child) => child.type?.name === "TagFilter");
   const controls = [...elements(filter.type(filter.props))];

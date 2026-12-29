@@ -290,3 +290,12 @@ test("Capacity selections retain exact amounts without granting payment authorit
   assert.ok(STAGING_TOPUP_PRICE_CONTRACTS.every(p => p.type === "one_time" && p.interval === null));
   assert.ok(capacityDataPackages().every(p => p.type === "one_time"));
 });
+
+test("registration offers exactly one package choice bound to the signup form", async () => {
+  const client = await source("src/app/register/RegisterClient.tsx");
+  assert.equal(client.match(/type="radio"/gu)?.length, 1);
+  assert.match(client, /name="commercialOption"\s+form=\{REGISTER_FORM_ID\}/u);
+  assert.match(client, /<form id=\{REGISTER_FORM_ID\}/u);
+  assert.match(client, /planSelectionCopy\.filter\(\(plan\) => !monthlyPackageSelected \|\| !plan\.packageId\)/u);
+  assert.doesNotMatch(client, /\? "99" : /u);
+});

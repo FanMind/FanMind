@@ -1,4 +1,7 @@
+import { DocumentLanguage } from "@/components/DocumentLanguage";
 import { CapacityPackageSelection } from "@/components/CapacityPackageSelection";
+import { PaidOrderConsent } from "@/components/PaidOrderConsent";
+import { recordWorkspacePaymentTermsAcceptance } from "@/lib/paymentTermsAcceptanceRecord";
 import { canPrepareCapacitySandboxWorkspace, prepareCapacitySandboxWorkspace } from "@/lib/capacitySandboxWorkspace";
 import Link from "next/link";
 import { redirect } from "next/navigation";
@@ -13,12 +16,14 @@ import {
   PAYMENT_TERMS_ACTIVATION_BLOCK_CODE,
 } from "@/lib/paymentTermsActivationPolicy.mjs";
 import { getPublicDailyTestPlanEnabled } from "@/lib/runtimeProductSettings";
+import { canBookDaily } from "@/lib/dailyAccess";
 import { getStripeConfigStatus } from "@/lib/stripeBilling";
 import {
   buildTrustedProvisioningUser,
   parseTrustedProvisioningSelection,
 } from "@/lib/trustedWorkspaceProvisioning";
 import {
+  DAILY_ACCESS_DENIED_ERROR,
   ensureUserWorkspace,
   getSupabaseServerUser,
   isInternalDailyTestWorkspaceProvisioningReady,
@@ -90,6 +95,9 @@ async function provisionWorkspace(formData: FormData) {
 
   const result = await ensureUserWorkspace(trustedUser);
   if (!result.workspace) {
+    if (result.error?.message === DAILY_ACCESS_DENIED_ERROR) {
+      redirect(`/workspace/setup?error=${DAILY_ACCESS_DENIED_ERROR}`);
+    }
     const dailyUnavailable =
       result.error?.message === PUBLIC_DAILY_TEST_PLAN_UNAVAILABLE_ERROR ||
       result.error?.message === PUBLIC_DAILY_TEST_BILLING_UNAVAILABLE_ERROR ||
@@ -101,6 +109,8 @@ async function provisionWorkspace(formData: FormData) {
       }`,
     );
   }
+  // If this write fails, /billing/start asks for the confirmation again.
+  await recordWorkspacePaymentTermsAcceptance(result.workspace.id, data.user.id);
   redirect(getBillingContinuationHref(result.workspace));
 }
 
@@ -131,10 +141,11 @@ export default async function WorkspaceSetupPage({
   if (existingWorkspaceResult.workspace) redirect(getBillingContinuationHref(existingWorkspaceResult.workspace));
 
   const dailyBetaEnabled = await getPublicDailyTestPlanEnabled();
-  const dailyPreferred = dailyBetaEnabled &&
+  const dailyVisible = dailyBetaEnabled && canBookDaily(data.user);
+  const dailyPreferred = dailyVisible &&
     data.user.user_metadata?.registration_option_preference === "internal_daily_test";
   const activationEnabled = isPaymentTermsActivationEnabled();
-  const dailyTestAvailable = activationEnabled
+  const dailyTestAvailable = activationEnabled && dailyVisible
     ? isInternalDailyTestAdmissionReady({
         windowEnabled: dailyBetaEnabled,
         workspaceProvisioningReady:
@@ -144,13 +155,11 @@ export default async function WorkspaceSetupPage({
       })
     : false;
   const errorCode = Array.isArray(params?.error) ? params.error[0] : params?.error;
-  const paymentTermsHref = locale === "en"
-    ? "/zahlungsbedingungen?lang=en"
-    : "/zahlungsbedingungen";
   const capacityPackages = <CapacityPackageSelection language={locale} preference={data.user.user_metadata?.registration_plan_preference} />;
 
   return (
     <main className={styles.page}>
+      <DocumentLanguage language={locale} />
       <section
         className={styles.fallbackCard}
         aria-label={locale === "en" ? "Set up workspace" : "Workspace einrichten"}
@@ -171,11 +180,7 @@ export default async function WorkspaceSetupPage({
           {canPrepareCapacitySandboxWorkspace(data.user) ? <form action={prepareCapacityWorkspace}>
             {capacityPackages}
             <input type="hidden" name="paymentTermsVersion" value={CURRENT_PAYMENT_TERMS_VERSION} />
-            <label>
-              <input type="checkbox" name="paymentTermsAccepted" required />{" "}
-              {locale === "en" ? "I confirm the selected package and terms for this Sandbox test." : "Ich bestätige das gewählte Paket und die Bedingungen für diesen Sandbox-Test."}
-            </label>
-            <p><Link href={paymentTermsHref}>{locale === "en" ? "Open payment terms" : "Zahlungsbedingungen öffnen"}</Link></p>
+            <PaidOrderConsent language={locale} />
             <button type="submit" className={styles.primaryButton}>{locale === "en" ? "Continue to Sandbox checkout" : "Weiter zum Sandbox-Checkout"}</button>
           </form> : capacityPackages}
           <p>{locale === "en" ? "Your account is free. No paid package is activated here and no subscription has started." : "Dein Konto ist kostenlos. Hier wird kein kostenpflichtiges Paket aktiviert und es wurde kein Abo gestartet."}</p>
@@ -184,7 +189,7 @@ export default async function WorkspaceSetupPage({
           </Link>}
         </div>
 
-        {dailyBetaEnabled ? <div className={styles.emptyState}>
+        {dailyVisible ? <div className={styles.emptyState}>
           <form action={provisionWorkspace}>
             {dailyPreferred ? (
               <p>
@@ -198,20 +203,7 @@ export default async function WorkspaceSetupPage({
               name="commercialOption"
               value="internal_daily_test"
             />
-            <label>
-              <input type="checkbox" name="paymentTermsAccepted" required disabled={!dailyTestAvailable} />
-              {" "}
-              {locale === "en"
-                ? "I accept the current payment terms."
-                : "Ich akzeptiere die aktuellen Zahlungsbedingungen."}
-            </label>
-            <p>
-              <Link href={paymentTermsHref}>
-                {locale === "en"
-                  ? "Open payment terms"
-                  : "Zahlungsbedingungen öffnen"}
-              </Link>
-            </p>
+            <PaidOrderConsent language={locale} disabled={!dailyTestAvailable} />
             <button
               className={styles.primaryButton}
               type="submit"
@@ -220,8 +212,8 @@ export default async function WorkspaceSetupPage({
               style={!dailyTestAvailable ? { opacity: 0.6, cursor: "not-allowed" } : undefined}
             >
               {locale === "en"
-                ? "Daily · €0 setup + €1/day"
-                : "Daily · 0 € Setup + 1 €/Tag"}
+                ? "Daily · €1/day"
+                : "Daily · 1 €/Tag"}
             </button>
             {!dailyTestAvailable ? (
               <p id="daily-activation-status" role="status">
@@ -235,7 +227,15 @@ export default async function WorkspaceSetupPage({
 
         {errorCode ? (
           <p className={styles.error} role="alert">
-            {errorCode === "payment_terms_changed"
+            {errorCode === "daily_access_denied"
+              ? locale === "en"
+                ? "This offer is not available for your account. No workspace was created."
+                : "Dieses Angebot ist für dein Konto nicht verfügbar. Es wurde kein Workspace angelegt."
+              : errorCode === "payment_terms_required"
+              ? locale === "en"
+                ? "Please accept the Terms and Payment Terms and confirm that you are ordering as a business."
+                : "Bitte akzeptiere AGB und Zahlungsbedingungen und bestätige, dass du als Unternehmer bestellst."
+              : errorCode === "payment_terms_changed"
               ? locale === "en"
                 ? "The payment terms have changed. Please review the current terms and confirm your package again."
                 : "Die Zahlungsbedingungen wurden geändert. Bitte lies die aktuellen Bedingungen und bestätige dein Paket erneut."

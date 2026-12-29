@@ -77,7 +77,7 @@ function persistConsent(consent: Exclude<FanMindMarketingConsent, "unset">) {
 export function MarketingConsentManager({
   initialConsent,
   pixelId,
-  locale,
+  locale: savedLocale,
 }: {
   initialConsent: FanMindMarketingConsent;
   pixelId: string;
@@ -86,6 +86,9 @@ export function MarketingConsentManager({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const search = searchParams.toString();
+  // Public pages take their language from the address; the saved one is only the fallback.
+  const urlLanguage = searchParams.get("lang");
+  const locale: FanMindLocale = urlLanguage ? (urlLanguage === "en" ? "en" : "de") : savedLocale;
   const [locationHash, setLocationHash] = useState<string | null>(null);
   const [documentReferrer, setDocumentReferrer] = useState<string | null>(null);
   const normalizedInitialConsent = normalizeMarketingConsent(initialConsent);
@@ -178,6 +181,7 @@ export function MarketingConsentManager({
       {panelOpen ? (
         <section
           className={styles.banner}
+          lang={locale}
           role="region"
           aria-label={copy.settings}
           aria-live="polite"
@@ -193,7 +197,7 @@ export function MarketingConsentManager({
             ) : consent === "denied" ? (
               <p className={styles.status}>{copy.statusDenied}</p>
             ) : null}
-            <Link className={styles.privacyLink} href="/datenschutz#marketing-messung">
+            <Link className={styles.privacyLink} href={locale === "en" ? "/datenschutz?lang=en#marketing-messung" : "/datenschutz#marketing-messung"}>
               {copy.privacy}
             </Link>
           </div>
@@ -224,14 +228,17 @@ export function MarketingConsentManager({
           </div>
         </section>
       ) : (
-        <button
-          className={styles.preferencesButton}
-          type="button"
-          onClick={() => setPanelOpen(true)}
-          data-fanmind-marketing-consent="settings"
-        >
-          {copy.settings}
-        </button>
+        <div className={styles.preferencesBar}>
+          <button
+            className={styles.preferencesButton}
+            lang={locale}
+            type="button"
+            onClick={() => setPanelOpen(true)}
+            data-fanmind-marketing-consent="settings"
+          >
+            {copy.settings}
+          </button>
+        </div>
       )}
     </>
   );

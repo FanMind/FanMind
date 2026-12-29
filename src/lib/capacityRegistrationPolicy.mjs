@@ -61,5 +61,5 @@ export function capacityDataPackages(language = "de") {
 }
 
 export function capacityPricingKnowledge() {
-  return `${capacityRegistrationPackages().map(p => `${p.name}: ${p.price}`).join("; ")}. Alle drei Monatspakete ohne Einrichtungsgebühr. Nettopreise; anwendbare Steuern werden vor Zahlung ausgewiesen. ${capacityDataPackages().map(p => `${p.name}: ${p.price} einmalig`).join("; ")}. Registrierung kostenlos, kein Abo. Kostenpflichtige Aktivierung und Datenpaketverkauf werden vorbereitet und benötigen gesonderte Bestätigung. Bestehende Verträge bleiben unverändert. Keine zugesagten Nachrichtenmengen oder neuen Mindestlaufzeiten.`;
+  return `${capacityRegistrationPackages().map(p => `${p.name}: ${p.price}`).join("; ")}. Alle drei Monatspakete ohne Einrichtungsgebühr und monatlich zum Ende des bezahlten Monats kündbar. Zahlung nur mit Kreditkarte. Nettopreise; anwendbare Steuern werden vor Zahlung ausgewiesen. ${capacityDataPackages().map(p => `${p.name}: ${p.price} einmalig`).join("; ")}. Registrierung kostenlos, kein Abo. Kostenpflichtige Aktivierung und Datenpaketverkauf werden vorbereitet und benötigen gesonderte Bestätigung. Bestehende Verträge bleiben unverändert. Keine zugesagten Nachrichtenmengen, keine Mindestlaufzeit.`;
 }

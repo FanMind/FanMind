@@ -20,16 +20,19 @@ async function render({ plan = 'starter', contacts = [], completedFixture = fals
     '@/components/CapacityPackageSelection': { CapacityPackageSelection: () => null },
     '@/lib/billing': { shouldShowBillingCheckoutAction: () => false },
     '@/lib/dashboardFeatures': Object.fromEntries(
-      ['getCommercialOptionLabel', 'getWorkspacePlanLabel', 'getWorkspacePlanStatus'].map(key => [key, () => 'Fixture'])
+      ['getCustomerOptionLabel', 'getWorkspacePlanLabel', 'getWorkspacePlanStatus'].map(key => [key, () => 'Fixture'])
     ),
     '@/lib/workspaceNavigation': { getWorkspaceNavigationForUser: () => ({}) },
-    '@/lib/workspaceKpiStats': { getWorkspaceKpiStatsFromContacts: () => ({ totalFans: contacts.length }) },
+    '@/lib/workspaceKpiStats': { getWorkspaceKpiStatsFromContacts: () => ({ totalFans: contacts.length }), getWorkspaceFollowupKpis: () => ({ openFollowupCount: 0, followupCompletionRate: null }) },
     '@/lib/supabase/server': {
       getSupabaseServerUser: () => ({ data: { user: {} } }),
       getUserWorkspaceDashboard: () => ({ workspace }),
       getWorkspaceContacts: () => ({ contacts }),
-      getOpenFollowupCount: () => ({ count: 0 }),
     },
+    '@/lib/workspaceCopy': { wt: (_, text) => text, wtError: (_, message) => message },
+    '@/lib/settingsCopy': { st: (_, text) => text },
+    '@/lib/workspaceLocale': { resolveWorkspaceLocale: async () => 'de' },
+    '../settings/accountMetadata': { generateAccountMetadata: async () => ({}) },
     '../dashboard/dashboard.module.css': { default: new Proxy({}, { get: (_, key) => key }) },
   };
   const exports = {};
@@ -72,6 +75,14 @@ test('Mit Kontakt ist genau der Chat als nächster Schritt verfügbar', async ()
   assert.equal(next.length, 1);
   assert.match(next[0], /Chatverlauf manuell einfügen/);
   assert.match(next[0], /class="primaryButton" href="\/fans\/test-fan"/);
+});
+test('Kontakt und Nachricht fordern keine echten Daten', async () => {
+  const list = rows(await render());
+  const contact = list.find(row => row.includes('Ersten Fan anlegen'));
+  const message = list.find(row => row.includes('Chatverlauf manuell einfügen'));
+  assert.match(contact, /Im Test nur erfundene Angaben\./);
+  assert.match(message, /Im Test nur erfundene Nachrichten\./);
+  assert.doesNotMatch(contact + message, /echten|WhatsApp/);
 });
 test('Vollständig erledigte Vertragsliste ohne nächsten Schritt', async () => {
   const html = await render({ completedFixture: true });

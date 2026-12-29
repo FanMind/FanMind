@@ -59,7 +59,7 @@ jobs:
               src/app/page.module.css|src/app/landing-header-visibility.css|src/app/landing-v2-six-steps-refine.css) ;;
               src/components/WorkspaceSidebar.module.css|src/components/WorkspaceSidebarResponsive.module.css) ;;
               src/lib/inboxMetricFormatting.mjs|src/lib/inboxMetricFormatting.d.mts) ;;
-              tests/channels-scroll-layout.test.mjs|tests/chat-admin-crm-layout.test.mjs|tests/workspace-sidebar-icons.test.mjs) ;;
+              tests/channels-scroll-layout.test.mjs|tests/workspace-sidebar-icons.test.mjs) ;;
               tests/landing-v2-cross-browser-layout.test.mjs|tests/fan-detail-layout-policy.test.mjs) ;;
               *) meaningful=1 ;;
             esac

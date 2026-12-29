@@ -1,10 +1,11 @@
 "use client";
 
+import { FanMindFunctionIcon } from "@/components/FanMindFunctionIcon";
 import type { CreatorStrategy } from "@/lib/creatorIntelligencePolicy.mjs";
 
 import { useEffect, useMemo, useState } from "react";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
-import { wt } from "@/lib/workspaceCopy";
+import { wt, wtError } from "@/lib/workspaceCopy";
 import { saveSuggestedFollowup, saveSuggestedMemory } from "../actions";
 import { OriginalChannelButton } from "./OriginalChannelButton";
 import { CreatorFanReview } from "./CreatorFanReview";
@@ -156,10 +157,11 @@ export function AiReplySuggestions({
 
       if (!response.ok || !data || !("reply_options" in data)) {
         setError(
-          (data && "error" in data && data.error) ||
-            (locale === "en"
-              ? "Reply suggestions could not be created."
-              : "Antwortvorschläge konnten gerade nicht erzeugt werden."),
+          wtError(
+            locale,
+            data && "error" in data ? data.error : null,
+            "Antwortvorschläge konnten gerade nicht erzeugt werden.",
+          ),
         );
         return;
       }
@@ -228,7 +230,14 @@ export function AiReplySuggestions({
                   ? "Saved to contact knowledge."
                   : "Im Kontaktwissen gespeichert.",
             }
-          : result,
+          : {
+              ok: false,
+              message: wtError(
+                locale,
+                result.message,
+                "Kontaktwissen konnte nicht gespeichert werden.",
+              ),
+            },
       );
     } catch {
       setMemoryStatus({
@@ -253,7 +262,16 @@ export function AiReplySuggestions({
         reason: suggestedFollowup.reason.trim(),
         inDays: suggestedFollowup.in_days,
       });
-      setFollowupStatus(result);
+      setFollowupStatus({
+        ok: result.ok,
+        message: wtError(
+          locale,
+          result.message,
+          result.ok
+            ? "Follow-up gespeichert."
+            : "Follow-up konnte nicht gespeichert werden.",
+        ),
+      });
     } catch {
       setFollowupStatus({
         ok: false,
@@ -284,20 +302,46 @@ export function AiReplySuggestions({
       } | null;
       if (!response.ok) {
         setTelegramStatus(
-          data?.error ?? "Telegram-Nachricht konnte nicht gesendet werden.",
+          wtError(
+            locale,
+            data?.error,
+            "Telegram-Nachricht konnte nicht gesendet werden.",
+          ),
         );
         return;
       }
       setTelegramStatus(
-        "Telegram-Nachricht wurde manuell gesendet und dokumentiert.",
+        wt(locale, "Telegram-Nachricht wurde manuell gesendet und dokumentiert."),
       );
       setTelegramDraft("");
     } catch {
-      setTelegramStatus("Telegram-Nachricht konnte nicht gesendet werden.");
+      setTelegramStatus(
+        wt(locale, "Telegram-Nachricht konnte nicht gesendet werden."),
+      );
     } finally {
       setTelegramSending(false);
     }
   }
+
+  // The collapsed line still tells what the next request will use.
+  const profileName = promptProfiles.find(
+    (profile) => profile.id === selectedPromptProfileId,
+  )?.name;
+  const replyOptionsSummary = [
+    `${locale === "en" ? "Tone" : "Tonart"}: ${wt(locale, activeMode?.label ?? "")}`,
+    profileName
+      ? `${locale === "en" ? "Profile" : "Profil"}: ${profileName}`
+      : "",
+    replyInstruction.trim()
+      ? locale === "en"
+        ? "with instruction"
+        : "mit Zusatzanweisung"
+      : locale === "en"
+        ? "Add instruction"
+        : "Anweisung ergänzen",
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <article
@@ -309,77 +353,83 @@ export function AiReplySuggestions({
           <p className={dashboardStyles.eyebrow}>
             {wt(locale, "KI-Antwortvorschläge")}
           </p>
-          <h3 id="ai-replies-title">
+          <h3 id="ai-replies-title"><FanMindFunctionIcon className={dashboardStyles.titleIcon} name="ai" />
             {locale === "en" ? "Three distinct suggestions" : "Drei unterschiedliche Vorschläge"}
           </h3>
-          <p className={styles.muted}>
-            {locale === "en"
-              ? "Choose a direction, add an instruction if needed, and copy the best draft."
-              : "Richtung wählen, bei Bedarf eine Anweisung ergänzen und den passenden Entwurf kopieren."}
-          </p>
         </div>
         <span className={styles.statusBadge}>
           {wt(locale, "Keine automatische Sendefunktion.").replace(/\.$/, "")}
         </span>
       </div>
 
-      {!demoConnectionsDisabled ? <CreatorFanReview key={contact.contactId} contactId={contact.contactId} locale={locale} /> : null}
-      <div className={styles.modeBar} aria-label="Antwort-Richtung wählen">
-        {modes.map((mode) => (
-          <button
-            className={
-              mode.id === activeModeId
-                ? styles.modeButtonActive
-                : styles.modeButton
-            }
-            key={mode.id}
-            onClick={() => setActiveModeId(mode.id)}
-            type="button"
-          >
-            {mode.label}
-          </button>
-        ))}
-      </div>
-
-      <div className={styles.promptProfileBar}>
-        <label>
-          <span>{locale === "en" ? "Company reply profile" : "Unternehmens-Antwortprofil"}</span>
-          {promptProfiles.length ? (
-            <select
-              onChange={(event) => setSelectedPromptProfileId(event.target.value)}
-              value={selectedPromptProfileId}
+      <details className={`${styles.inlineDisclosure} ${styles.replyOptions}`}>
+        <summary>
+          <span aria-hidden="true">▾ </span>
+          {replyOptionsSummary}
+        </summary>
+        <p className={styles.muted}>
+          {locale === "en"
+            ? "Choose a direction, add an instruction if needed, and copy the best draft."
+            : "Richtung wählen, bei Bedarf eine Anweisung ergänzen und den passenden Entwurf kopieren."}
+        </p>
+        <div className={styles.modeBar} role="group" aria-label={wt(locale, "Antwort-Richtung wählen")}>
+          {modes.map((mode) => (
+            <button
+              aria-pressed={mode.id === activeModeId}
+              className={
+                mode.id === activeModeId
+                  ? styles.modeButtonActive
+                  : styles.modeButton
+              }
+              key={mode.id}
+              onClick={() => setActiveModeId(mode.id)}
+              type="button"
             >
-              {promptProfiles.map((profile) => (
-                <option key={profile.id} value={profile.id}>
-                  {profile.name}{profile.isDefault ? (locale === "en" ? " · Default" : " · Standard") : ""}
-                </option>
-              ))}
-            </select>
-          ) : (
-            <small>{locale === "en" ? "No custom profile is active yet." : "Noch kein eigenes Profil aktiv."}</small>
-          )}
-        </label>
-        <a href="/settings/ai-usage">
-          {locale === "en" ? "Manage prompts" : "Prompts verwalten"}
-        </a>
-      </div>
+              {wt(locale, mode.label)}
+            </button>
+          ))}
+        </div>
 
-      <label className={styles.replyBox}>
-        <span className={styles.label}>
-          {locale === "en" ? "Additional instruction" : "Zusatzanweisung"}
-        </span>
-        <textarea
-          maxLength={1000}
-          onChange={(event) => setReplyInstruction(event.target.value)}
-          placeholder={
-            locale === "en"
-              ? "e.g. shorter, more direct, ask one clarifying question"
-              : "z. B. kürzer, direkter oder eine Rückfrage stellen"
-          }
-          rows={2}
-          value={replyInstruction}
-        />
-      </label>
+        <div className={styles.promptProfileBar}>
+          <label>
+            <span>{locale === "en" ? "Company reply profile" : "Unternehmens-Antwortprofil"}</span>
+            {promptProfiles.length ? (
+              <select
+                onChange={(event) => setSelectedPromptProfileId(event.target.value)}
+                value={selectedPromptProfileId}
+              >
+                {promptProfiles.map((profile) => (
+                  <option key={profile.id} value={profile.id}>
+                    {profile.name}{profile.isDefault ? (locale === "en" ? " · Default" : " · Standard") : ""}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <small>{locale === "en" ? "No custom profile is active yet." : "Noch kein eigenes Profil aktiv."}</small>
+            )}
+          </label>
+          <a href="/settings/ai-usage">
+            {locale === "en" ? "Manage prompts" : "Prompts verwalten"}
+          </a>
+        </div>
+
+        <label className={styles.replyBox}>
+          <span className={styles.label}>
+            {locale === "en" ? "Additional instruction" : "Zusatzanweisung"}
+          </span>
+          <textarea
+            maxLength={1000}
+            onChange={(event) => setReplyInstruction(event.target.value)}
+            placeholder={
+              locale === "en"
+                ? "e.g. shorter, more direct, ask one clarifying question"
+                : "z. B. kürzer, direkter oder eine Rückfrage stellen"
+            }
+            rows={2}
+            value={replyInstruction}
+          />
+        </label>
+      </details>
 
       <div className={styles.replyFooter}>
         <button
@@ -411,6 +461,8 @@ export function AiReplySuggestions({
         ) : null}
       </div>
 
+      {!demoConnectionsDisabled ? <CreatorFanReview key={contact.contactId} contactId={contact.contactId} locale={locale} /> : null}
+
       {error ? (
         <p className={dashboardStyles.error} role="alert">
           <strong>{error}</strong>
@@ -435,9 +487,9 @@ export function AiReplySuggestions({
           >
             <div className={styles.replyCardHeader}>
               <div>
-                <strong>{option.label || `Vorschlag ${index + 1}`}</strong>
+                <strong>{option.label || `${wt(locale, "Vorschlag")} ${index + 1}`}</strong>
                 <p className={styles.muted}>
-                  {option.tone || activeMode?.label}
+                  {option.tone || wt(locale, activeMode?.label ?? "")}
                 </p>
               </div>
             </div>
@@ -447,9 +499,7 @@ export function AiReplySuggestions({
                 className={dashboardStyles.secondaryButton}
                 onClick={() => setTelegramDraft(option.text)}
                 type="button"
-              >
-                Als Telegram-Entwurf übernehmen
-              </button>
+              >{wt(locale, "Als Telegram-Entwurf übernehmen")}</button>
             ) : null}
             <div className={styles.replyCardActions}>
               <button
@@ -538,7 +588,7 @@ export function AiReplySuggestions({
             <article className={styles.suggestionCard}>
               <div className={styles.replyCardHeader}>
                 <div>
-                  <strong>Follow-up-Vorschlag</strong>
+                  <strong>{wt(locale, "Follow-up-Vorschlag")}</strong>
                   <p className={styles.muted}>
                     {locale === "en"
                       ? "Save as a manual reminder"
@@ -600,17 +650,15 @@ export function AiReplySuggestions({
 
       {canSendTelegram ? (
         <div className={styles.fallbackHelp}>
-          <strong>Manueller Telegram-Antwortfluss</strong>
-          <p className={styles.muted}>
-            FanMind sendet nur nach deinem Klick. Prüfe den Entwurf vor dem Versand.
-          </p>
+          <strong>{wt(locale, "Manueller Telegram-Antwortfluss")}</strong>
+          <p className={styles.muted}>{wt(locale, "FanMind sendet nur nach deinem Klick. Prüfe den Entwurf vor dem Versand.")}</p>
           <label>
-            Antwortentwurf
+            {wt(locale, "Antwortentwurf")}
             <textarea
               value={telegramDraft}
               onChange={(event) => setTelegramDraft(event.target.value)}
               maxLength={4096}
-              placeholder="Geprüften Telegram-Antwortentwurf eingeben …"
+              placeholder={wt(locale, "Geprüften Telegram-Antwortentwurf eingeben …")}
               rows={5}
             />
           </label>
@@ -620,7 +668,9 @@ export function AiReplySuggestions({
             onClick={() => void sendTelegramDraft()}
             type="button"
           >
-            {telegramSending ? "Sende manuell …" : "Manuell über Telegram senden"}
+            {telegramSending
+              ? wt(locale, "Wird gesendet …")
+              : wt(locale, "Manuell über Telegram senden")}
           </button>
           {telegramStatus ? <p className={styles.muted}>{telegramStatus}</p> : null}
         </div>

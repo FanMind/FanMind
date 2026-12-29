@@ -3,6 +3,7 @@ import { shouldShowBillingCheckoutAction, isWorkspaceBillingSuspended } from "@/
 import { isPlatformAdminEmail } from "@/lib/admin";
 import { isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
 import { isDemoWorkspace, isTemporaryDemoUser } from "@/lib/demoMode";
+import { canBookDaily } from "@/lib/dailyAccess";
 import { PAYMENT_TERMS_ACTIVATION_BLOCK_CODE } from "@/lib/paymentTermsActivationPolicy.mjs";
 import { hasCurrentWorkspacePaymentTermsEvidence } from "@/lib/paymentTermsServerEvidence";
 import { isTrustedFanMindMutationRequest } from "@/lib/httpMutationPolicy.mjs";
@@ -75,6 +76,10 @@ async function startCheckout(request: Request, method: "GET" | "POST") {
     return redirectTo("/billing/start");
   }
 
+  if (plan.commercialOption === "internal_daily_test" && !canBookDaily(data.user)) {
+    return redirectTo("/billing/start?error=daily-unavailable");
+  }
+
   if (
     workspace.commercial_option === "internal_daily_test" &&
     (!(await getPublicDailyTestPlanEnabled()) || !isInternalDailyTestBillingRuntimeReady())
@@ -88,7 +93,7 @@ async function startCheckout(request: Request, method: "GET" | "POST") {
       : config.readyForCheckout;
   if (!checkoutReady) return redirectTo("/billing/start?error=payment-start");
 
-  const session = await createStripeCheckoutSession({ plan, userId: data.user.id, workspaceId: workspace.id, userEmail: data.user.email });
+  const session = await createStripeCheckoutSession({ plan, userId: data.user.id, workspaceId: workspace.id, userEmail: data.user.email, actor: data.user });
   if (session.code === STRIPE_BILLING_WRITE_FREEZE_CODE) {
     return redirectTo(`/billing/start?error=${STRIPE_BILLING_WRITE_FREEZE_CODE}`);
   }

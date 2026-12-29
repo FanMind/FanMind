@@ -1,9 +1,9 @@
+import { FanMindFunctionIcon } from "@/components/FanMindFunctionIcon";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getPreActivationRedirect } from "@/lib/preActivation";
 import { isPlatformAdminEmail } from "@/lib/admin";
 import {
-  getFollowupCompletionCounts,
   getSupabaseServerUser,
   getWorkspaceContacts,
   getWorkspaceOpenFollowups,
@@ -19,20 +19,21 @@ import { getCommercialOptionLabel, getWorkspacePlanStatus } from "@/lib/dashboar
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { getWorkspaceNavigation } from "@/lib/workspaceNavigation";
 import { resolveWorkspaceLocale } from "@/lib/workspaceLocale";
-import { wt } from "@/lib/workspaceCopy";
+import { wt, wtSourceLabel } from "@/lib/workspaceCopy";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
 import {
-  calculateFollowupCompletionRate,
+  getWorkspaceFollowupKpis,
   getWorkspaceKpiStatsFromContacts,
   type FollowupCompletionRate,
 } from "@/lib/workspaceKpiStats";
 import { getFanGroupKey } from "@/lib/fanIdentity";
-import { PlatformLogo } from "@/components/PlatformLogo";
+import { getPlatformLogoLabel, PlatformLogo } from "@/components/PlatformLogo";
 import styles from "./dashboard.module.css";
 import { resolvePublicWorkspacePlanId } from "@/lib/publicDailyPlanPolicy.mjs";
 import { getMessageSourceContext } from "@/lib/sourceContext";
 import { adminCrmAccessLabel, isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
-import { hasChatAdminCapability } from "@/lib/chatAdmin";
+
+export { generateAccountMetadata as generateMetadata } from "../settings/accountMetadata";
 
 type WorkspaceDetailsProps = {
   workspace: WorkspaceDashboardRow;
@@ -46,7 +47,6 @@ type WorkspaceDetailsProps = {
   openFollowupCount: number;
   followupCompletionRate: FollowupCompletionRate | null;
   showAdminArea: boolean;
-  showChatAdmin: boolean;
 };
 
 type WorkspaceDisplay = {
@@ -108,12 +108,12 @@ function getWorkspaceDisplay(
       commercialOptionName: "Mitglied · CRM-Lesezugriff",
       setupFeeLabel: "Nicht freigegeben",
       monthlyFeeLabel: "Nicht freigegeben",
-      commitmentLabel: "Nur für den Workspace-Owner sichtbar",
+      commitmentLabel: "Nur für den Workspace-Inhaber sichtbar",
       planHint: "Sicherer Teamzugang",
       packageSummary:
         "Teammitglieder sehen nur die für den CRM-Arbeitsfluss freigegebene Workspace-Projektion.",
       contractNote:
-        "Vertrags-, Rechnungs-, Stripe-, Steuer-, Adress- und Testzugangsdaten bleiben dem Workspace-Owner vorbehalten.",
+        "Vertrags-, Rechnungs-, Stripe-, Steuer-, Adress- und Testzugangsdaten bleiben dem Workspace-Inhaber vorbehalten.",
     };
   }
   if (isAdminCrmAccessWorkspace(workspace)) {
@@ -137,8 +137,8 @@ function getWorkspaceDisplay(
       monthlyFeeLabel: "1 €/Tag",
       commitmentLabel: "täglich kündbar",
       planHint: "Daily · tägliche Abrechnung",
-      packageSummary: "FanMind mit täglicher Abrechnung ohne Einrichtungsgebühr.",
-      contractNote: "0 € Setup + 1 €/Tag · täglich zum Ende des bezahlten Abrechnungstags kündbar; kein Referral-Rabatt.",
+      packageSummary: "FanMind mit täglicher Abrechnung.",
+      contractNote: "1 €/Tag · täglich zum Ende des bezahlten Abrechnungstags kündbar.",
     };
   }
   const setupFee = formatEuro(workspace.setup_fee_cents);
@@ -149,18 +149,17 @@ function getWorkspaceDisplay(
     workspace.commercial_option === "pilot_only"
   ) {
     return {
-      packageName: "Pilot / Setup",
-      commercialOptionName: getCommercialOptionLabel(
-        workspace.commercial_option,
-      ),
+      // The monthly packages are stored like the demo, so no contract is named here.
+      packageName: "FanMind-Paket",
+      commercialOptionName: "FanMind-Paket",
       setupFeeLabel: setupFee,
       monthlyFeeLabel: monthlyFee,
       commitmentLabel: "keine",
-      planHint: "Pilot / Setup · Demo-/Setupmonat",
+      planHint: "FanMind-Paket · Details unter Einstellungen",
       packageSummary:
-        "1 Monat Test-/Setup-Zugang mit sicheren Workspace-Daten und manuell gepflegten Kontakten.",
+        "Workspace mit manuell gepflegten Kontakten.",
       contractNote:
-        "990 € einmalig · 1 Monat testen · keine Bindung. Du arbeitest im sicheren Demo-/Setupmodus; es gibt keine automatische Verlängerung und wenn du nicht weitermachst, endet der Pilot.",
+        "Paket, Laufzeit und Kündigung stehen in den Einstellungen unter Paket.",
     };
   }
 
@@ -170,21 +169,21 @@ function getWorkspaceDisplay(
       commercialOption === "starter_no_setup_commitment";
 
     return {
-      packageName: isCommitmentOption ? "Starter Option B" : "Starter Option A",
+      packageName: isCommitmentOption ? "Starter 12 Monate" : "Starter Flex",
       commercialOptionName: isCommitmentOption
         ? "312 €/Monat · 12 Monate"
-        : "990 € Setup + 312 €/Monat",
+        : "312 €/Monat · monatlich kündbar",
       setupFeeLabel: setupFee,
       monthlyFeeLabel: monthlyFee,
       commitmentLabel: isCommitmentOption ? "12 Monate" : "monatlich kündbar",
       planHint: isCommitmentOption
-        ? "Starter · ohne Einrichtung · 12 Monate"
-        : "Starter · Setup + monatlich kündbar",
+        ? "Starter · 12 Monate"
+        : "Starter · monatlich kündbar",
       packageSummary:
         "Produktiver MVP-Kern für Kontakte und manuelle Kontaktpflege.",
       contractNote: isCommitmentOption
-        ? "312 €/Monat · ohne Einrichtung · 12 Monate Bindung. Hier wird keine Zahlungs- oder Subscription-Logik ausgelöst."
-        : "990 € einmalige Einrichtung + 312 €/Monat · jederzeit zum Ende des laufenden, vollständig zu bezahlenden Abrechnungsmonats kündbar.",
+        ? "312 €/Monat · 12 Monate Bindung. Hier wird keine Zahlungs- oder Subscription-Logik ausgelöst."
+        : "312 €/Monat · jederzeit zum Ende des laufenden, vollständig zu bezahlenden Abrechnungsmonats kündbar.",
     };
   }
 
@@ -294,6 +293,7 @@ function getWorkInboxItems(
 function getNewMessageItems(
   contacts: ContactRow[],
   messages: ConversationMessageRow[],
+  locale: FanMindLanguage,
 ): NewMessageItem[] {
   const contactsById = new Map(
     contacts.map((contact) => [contact.id, contact]),
@@ -326,7 +326,7 @@ function getNewMessageItems(
           contact?.display_name ||
           contact?.handle ||
           message.author_label ||
-          "Unbenannter Kontakt",
+          wt(locale, "Unbenannter Kontakt"),
         source: formatSource(message.source_platform),
         sourceContext: getMessageSourceContext(message).contextLabel,
         sourceKey: getMessageSourceContext(message).contextKey,
@@ -357,9 +357,9 @@ function formatDueDate(value: string | null, locale: FanMindLanguage): string {
   }).format(new Date(`${value}T00:00:00Z`));
 }
 
-function formatDateTime(value: string | null): string {
-  if (!value) return "Zeitpunkt unbekannt";
-  return new Intl.DateTimeFormat("de-DE", {
+function formatDateTime(value: string | null, locale: FanMindLanguage): string {
+  if (!value) return wt(locale, "Zeitpunkt unbekannt");
+  return new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "de-DE", {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(value));
@@ -415,13 +415,12 @@ function WorkspaceDetails({
   followupCompletionRate,
   locale,
   showAdminArea,
-  showChatAdmin,
 }: WorkspaceDetailsProps & { locale: FanMindLanguage }) {
   const display = getWorkspaceDisplay(workspace);
   const pageTitle = "Dashboard";
-  const displayName = userDisplayName ?? workspace.name ?? "Nutzer";
-  const pageSubtitle = wt(locale, "Willkommen zurück, Pilot Test 👋");
-  const primaryActionLabel = wt(locale, "+ Neuer Kontakt");
+  const displayName = userDisplayName ?? workspace.name ?? wt(locale, "Nutzer");
+  const pageSubtitle = wt(locale, "Willkommen zurück 👋");
+  const primaryActionLabel = wt(locale, "+ Neuer Fan");
   const planStatus = getWorkspacePlanStatus(workspace);
   const userLabel = displayName;
   const dueFollowupCount = countDueOrOverdueOpenFollowups(followups);
@@ -433,19 +432,8 @@ function WorkspaceDetails({
       showAdminArea,
       workspace.role,
     );
-  const savedViewsWithChatAdmin = showChatAdmin
-    ? [
-        ...savedViews,
-        {
-          label: "Creator-Chat",
-          href: "/chatadmin",
-          icon: "ai" as const,
-          active: false,
-        },
-      ]
-    : savedViews;
   const workInboxItems = getWorkInboxItems(contacts, followups, contactsError, locale);
-  const newMessageItems = getNewMessageItems(contacts, unseenMessages);
+  const newMessageItems = getNewMessageItems(contacts, unseenMessages, locale);
   const workspaceKpis = getWorkspaceKpiStatsFromContacts(
     contacts,
     openFollowupCount,
@@ -459,7 +447,7 @@ function WorkspaceDetails({
       planStatus={wt(locale, planStatus)}
       mainNavigation={mainNavigation}
       settingsNavigation={settingsNavigation}
-      savedViews={savedViewsWithChatAdmin}
+      savedViews={savedViews}
       header={{
         title: wt(locale, pageTitle),
         subtitle: pageSubtitle,
@@ -488,7 +476,7 @@ function WorkspaceDetails({
           <div className={styles.moduleHeader}>
             <div>
               <p className={styles.eyebrow}>{wt(locale, "Arbeits-Eingang")}</p>
-              <h2 id="work-inbox-title">{wt(locale, "Neue Nachrichten")}</h2>
+              <h2 id="work-inbox-title"><FanMindFunctionIcon className={styles.titleIcon} name="inbox" />{wt(locale, "Neue Nachrichten")}</h2>
             </div>
             <Link className={styles.moduleHeaderLink} href="/fans#fans-list">
               {wt(locale, "Alle Fans öffnen")}
@@ -539,14 +527,15 @@ function WorkspaceDetails({
                         </Link>
                         <PlatformLogo
                           className={styles.newMessageChannelLogo}
+                          label={wt(locale, getPlatformLogoLabel(item.source))}
                           platform={item.source}
                           size="sm"
                         />
                         <span className={styles.tableBadge}>
-                          {item.sourceContext}
+                          {wtSourceLabel(locale, item.sourceContext)}
                         </span>
                         <time dateTime={item.createdAt ?? undefined}>
-                          {formatDateTime(item.createdAt)}
+                          {formatDateTime(item.createdAt, locale)}
                         </time>
                       </div>
                       <p className={styles.newMessageExcerpt}>{item.excerpt}</p>
@@ -574,7 +563,7 @@ function WorkspaceDetails({
                       </Link>
                     </h3>
                     <p>{item.reason}</p>
-                    {(item.handle || item.source) && <small>{[item.handle, item.source].filter(Boolean).join(" · ")}</small>}
+                    {(item.handle || item.source) && <small>{[item.handle, item.source && wt(locale, item.source)].filter(Boolean).join(" · ")}</small>}
                   </div>
                   <div className={styles.workInboxMeta}>
                     <strong>{item.due}</strong>
@@ -602,11 +591,7 @@ function WorkspaceDetails({
 
       <div className={styles.safetyNote} role="note">
         <strong>{wt(locale, "Keine automatische Sendefunktion.")}</strong>
-        <span>
-          Social-Media-Synchronisation wird als Pflichtbereich ausgebaut, soweit
-          Plattformen es technisch und rechtlich zulassen. Mensch prüft und
-          sendet final selbst.
-        </span>
+        <span>{wt(locale, "Du prüfst und sendest jede Antwort selbst.")}</span>
       </div>
     </WorkspaceShell>
   );
@@ -620,14 +605,14 @@ export default async function DashboardPage({
   const resolvedSearchParams = await searchParams;
   const { data, error: userError } = await getSupabaseServerUser();
 
-  if (!data.user) {
-    redirect("/login");
-  }
-
   const locale = await resolveWorkspaceLocale({
     lang: resolvedSearchParams?.lang,
     user: data.user,
   });
+  if (!data.user) {
+    redirect(locale === "en" ? "/login?lang=en" : "/login");
+  }
+
   const workspaceResult = await getUserAuthorizedWorkspaceDashboard(data.user);
   if (workspaceResult.error?.message === "TEMPORARY_DEMO_DELETED") {
     redirect("/login?demo_deleted=1");
@@ -645,13 +630,12 @@ export default async function DashboardPage({
   const followupsResult = workspace
     ? await getWorkspaceOpenFollowups(workspace.id)
     : null;
-  const followupCompletionCountsResult = workspace
-    ? await getFollowupCompletionCounts(workspace.id)
+  const followupKpis = workspace
+    ? await getWorkspaceFollowupKpis(workspace.id)
     : null;
   const unseenMessagesResult = workspace
     ? await getWorkspaceUnseenInboundMessages(workspace.id)
     : null;
-  const showChatAdmin = workspace ? await hasChatAdminCapability() : false;
 
   return (
     <main className={styles.page}>
@@ -668,53 +652,32 @@ export default async function DashboardPage({
           followupsError={Boolean(followupsResult?.error)}
           unseenMessages={unseenMessagesResult?.messages ?? []}
           unseenMessagesError={Boolean(unseenMessagesResult?.error)}
-          openFollowupCount={
-            followupCompletionCountsResult &&
-            !followupCompletionCountsResult.error
-              ? followupCompletionCountsResult.open
-              : 0
-          }
-          followupCompletionRate={
-            followupCompletionCountsResult &&
-            !followupCompletionCountsResult.error
-              ? calculateFollowupCompletionRate(
-                  followupCompletionCountsResult.open,
-                  followupCompletionCountsResult.completed,
-                )
-              : null
-          }
+          openFollowupCount={followupKpis?.openFollowupCount ?? 0}
+          followupCompletionRate={followupKpis?.followupCompletionRate ?? null}
           locale={locale}
           showAdminArea={isPlatformAdminEmail(data.user.email)}
-          showChatAdmin={showChatAdmin}
         />
       ) : (
         <section className={styles.fallbackCard} aria-label="FanMind Workspace">
           <div>
             <p className={styles.eyebrow}>FanMind Dashboard</p>
-            <h1>Workspace-Status</h1>
-            <p>
-              Dashboard geschützt: Supabase Auth ist aktiv. Für deinen Account
-              wurde noch kein Workspace gefunden.
-            </p>
+            <h1>{wt(locale, "Workspace-Status")}</h1>
+            <p>{wt(locale, "Du bist angemeldet, aber zu deinem Konto gibt es noch keinen Workspace.")}</p>
           </div>
           {userError ? (
             <p className={styles.error}>
-              <strong>
-                Supabase-Session konnte nicht vollständig geprüft werden.
-              </strong>
-              <span>{userError.message}</span>
+              <strong>{wt(locale, "Deine Anmeldung konnte nicht geprüft werden. Bitte melde dich erneut an.")}</strong>
+              {locale === "en" ? null : <span>{userError.message}</span>}
             </p>
           ) : null}
           {workspaceResult.error ? (
             <p className={styles.error}>
-              <strong>Workspace-Daten konnten nicht geladen werden.</strong>
-              <span>{workspaceResult.error.message}</span>
+              <strong>{wt(locale, "Workspace-Daten konnten nicht geladen werden.")}</strong>
+              {locale === "en" ? null : <span>{workspaceResult.error.message}</span>}
             </p>
           ) : null}
           <form action={logout}>
-            <button type="submit" className={styles.secondaryButton}>
-              Abmelden
-            </button>
+            <button type="submit" className={styles.secondaryButton}>{wt(locale, "Abmelden")}</button>
           </form>
         </section>
       )}

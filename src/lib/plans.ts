@@ -255,7 +255,7 @@ export function getOnboardingSteps(planId: PlanId): OnboardingStep[] {
   if (planId === "growth") {
     return [
       {
-        title: "3–5 Profile planen",
+        title: "Mehrere Profile als Vorschau prüfen",
         description: "Profile für Creator, Teams oder Events strukturieren.",
         featureKey: "multiple_profiles",
       },
@@ -271,7 +271,7 @@ export function getOnboardingSteps(planId: PlanId): OnboardingStep[] {
   const agencySteps: OnboardingStep[] = [
     {
       title: "Kundenstruktur als Vorschau prüfen",
-      description: "Mehrere Profile oder Kunden als Agency-Roadmap einordnen, ohne produktive Freischaltung.",
+      description: "Mehrere Profile oder Kunden als Vorschau einordnen, ohne produktive Freischaltung.",
       featureKey: "multi_client_workspace",
     },
     {

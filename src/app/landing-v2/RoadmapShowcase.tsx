@@ -1,20 +1,9 @@
 "use client";
 
 import { ComingSoonMark } from "@/components/ComingSoonMark";
+import type { PublicRoadmapPhase } from "@/config/publicRoadmap";
 import styles from "./landing-v2.module.css";
 import fitStyles from "./roadmap-card-fit.module.css";
-
-type RoadmapPhase = {
-  number: string;
-  phase: string;
-  icon: string;
-  title: string;
-  status: string;
-  statusIcon: string;
-  tone: string;
-  availability: "done" | "upcoming" | "later";
-  items: Array<{ label: string; state: string; status?: string }>;
-};
 
 function RoadmapLineIcon({ icon }: { icon: string }) {
   const common = {
@@ -80,7 +69,7 @@ function RoadmapLineIcon({ icon }: { icon: string }) {
   );
 }
 
-export default function RoadmapShowcase({ phases, ariaLabel }: { phases: RoadmapPhase[]; ariaLabel: string }) {
+export default function RoadmapShowcase({ phases, ariaLabel }: { phases: PublicRoadmapPhase[]; ariaLabel: string }) {
   function scrollToPhase(number: string) {
     document.getElementById(`roadmap-phase-${number}`)?.scrollIntoView({
       behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
@@ -112,7 +101,7 @@ export default function RoadmapShowcase({ phases, ariaLabel }: { phases: Roadmap
       <div className={styles.roadmapMarquee} aria-label={ariaLabel}>
         <div className={styles.roadmapGrid}>
           {phases.map((phase) => {
-            const contentFitPhase = ["05", "06", "07", "08", "10"].includes(phase.number);
+            const contentFitPhase = ["03", "04", "05", "06", "07", "08", "10"].includes(phase.number);
 
             return (
               <article
@@ -130,20 +119,7 @@ export default function RoadmapShowcase({ phases, ariaLabel }: { phases: Roadmap
                 <div className={`${styles.roadmapStatus} ${contentFitPhase ? fitStyles.contentFitStatus : ""}`}>
                   <span>{phase.statusIcon}</span> {phase.status}
                 </div>
-                <ul>
-                  {phase.items.map((item) => (
-                    <li
-                      className={contentFitPhase ? fitStyles.contentFitItem : undefined}
-                      data-state={item.state}
-                      key={item.label}
-                    >
-                      <span className={contentFitPhase ? fitStyles.contentFitItemLabel : undefined}>{item.label}</span>
-                      {item.status ? (
-                        <em className={contentFitPhase ? fitStyles.contentFitItemStatus : undefined}>{item.status}</em>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
+                <p className={fitStyles.benefit}>{phase.benefit}</p>
                 {phase.availability === "upcoming" ? <ComingSoonMark size="medium" className={styles.comingSoonImage} /> : null}
               </article>
             );

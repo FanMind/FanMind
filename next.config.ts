@@ -27,6 +27,12 @@ if (deploymentId && !/^[0-9a-f]{40}$/u.test(deploymentId)) {
 }
 
 const nextConfig: NextConfig = {
+  // Always fix this value at build time. If it is missing there, only the server
+  // would read it at runtime and hydration would fail (React error #418).
+  env: {
+    NEXT_PUBLIC_FANMIND_INAPP_HELP_ENABLED:
+      process.env.NEXT_PUBLIC_FANMIND_INAPP_HELP_ENABLED === "true" ? "true" : "false",
+  },
   allowedDevOrigins: ["*.app.github.dev", "localhost:3000", "127.0.0.1:3000"],
   ...(deploymentId ? { deploymentId } : {}),
   async headers() {

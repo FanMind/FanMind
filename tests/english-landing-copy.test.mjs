@@ -38,7 +38,7 @@ test("English landing uses the complete translation wrapper", async () => {
 
   const requiredTranslations = [
     '"Dein KI-gestütztes": "Your AI-powered"',
-    '"Fan-CRM für Nachrichten, Erinnerungen": "Fan CRM for messages and reminders"',
+    '"Fan-CRM für Nachrichten, Erinnerungen": "Fan CRM for messages, reminders"',
     '"ein nächster Schritt.": "a next step."',
     '"Kostenlos testen": "Try for free"',
     '"Hilfe & Support": "Help & support"',
@@ -95,6 +95,51 @@ test("English landing uses the complete translation wrapper", async () => {
   );
 });
 
+test("every phase 4 roadmap text has its reviewed English version", async () => {
+  const [roadmap, supplement] = await Promise.all([
+    read("src/config/roadmap.ts"),
+    read(supplementPath),
+  ]);
+  const phase4 = roadmap.slice(
+    roadmap.indexOf('number: "04"'),
+    roadmap.indexOf('number: "05"'),
+  );
+  const entries = new Map(
+    [...supplement.matchAll(/^\s*(?:"([^"]+)"|([\p{L}]+)):\s*"([^"]*)",\r?$/gmu)].map(
+      ([, quoted, bare, english]) => [quoted ?? bare, english],
+    ),
+  );
+
+  for (const [german, english] of [
+    ["Stripe-Grundeinrichtung", "Basic Stripe setup"],
+    [
+      "Preise und Statusmeldungen eingerichtet · Zahlungsabnahme offen",
+      "Prices and status notifications set up · payment acceptance pending",
+    ],
+    ["Admin-Bereich für Abrechnung", "Admin area for billing"],
+    ["Ansichten vorhanden", "Views available"],
+    ["Seiten für Profil, Paket und Rechnungen", "Profile, plan and invoice pages"],
+    ["Im Konto vorhanden", "Available in the account"],
+    ["Seite ist online", "Site is online"],
+  ]) {
+    assert.ok(phase4.includes(`"${german}"`), `Not used in phase 4: ${german}`);
+    assert.equal(entries.get(german), english);
+  }
+
+  const items = [...phase4.matchAll(/label: "([^"]+)", state: "[^"]+", status: "([^"]+)"/gu)];
+  assert.equal(items.length, 6);
+  for (const text of items.flatMap(([, label, status]) => [label, status])) {
+    assert.ok(entries.has(text), `Phase 4 text without English version: ${text}`);
+    // language-runtime-guard rejects visible text that is identical in both languages.
+    assert.notEqual(entries.get(text), text, `Phase 4 text identical in German and English: ${text}`);
+  }
+
+  assert.doesNotMatch(
+    supplement,
+    /Stripe live steps|Billing & admin foundation|Profile\/package\/invoices/u,
+  );
+});
+
 test("remaining static landing copy is passed through the translator", async () => {
   const [page, roadmapShowcase, footerForm, rootPage] = await Promise.all([
     read(pagePath),
@@ -107,14 +152,14 @@ test("remaining static landing copy is passed through the translator", async () 
   assert.match(page, /t\("ein nächster Schritt\."\)/);
   assert.match(
     page,
-    /`\$\{localizedChannel\.title\} is assigned to Phase 8\. Implementation has not started\.`/,
+    /`\$\{localizedChannel\.title\} is planned for later\. There is no connection yet\.`/,
   );
   assert.doesNotMatch(
     page,
-    /`\$\{channel\.title\} is assigned to Phase 8\. Implementation has not started\.`/,
+    /`\$\{channel\.title\} is planned for later\. There is no connection yet\.`/,
   );
   assert.match(page, /preparedPhase8IntegrationPlatforms = new Set\(\["telegram"\]\)/u);
-  assert.match(page, /Phase 8 · vorbereitet \/ inaktiv/u);
+  assert.match(page, /Vorbereitet, noch nicht aktiv/u);
   assert.match(
     page,
     /t\("Beispieldaten zeigen den manuellen Workflow: Antwort vorbereiten, Follow-up planen und final selbst senden\."\)/,
@@ -123,7 +168,7 @@ test("remaining static landing copy is passed through the translator", async () 
   assert.doesNotMatch(page, /<FooterInquiryForm \/>/);
   assert.match(
     roadmapShowcase,
-    /const contentFitPhase = \["05", "06", "07", "08", "10"\]\.includes\(phase\.number\)/u,
+    /const contentFitPhase = \["03", "04", "05", "06", "07", "08", "10"\]\.includes\(phase\.number\)/u,
   );
   assert.match(
     roadmapShowcase,
@@ -143,5 +188,41 @@ test("remaining static landing copy is passed through the translator", async () 
 
   assert.match(rootPage, /export async function generateMetadata/);
   assert.match(rootPage, /FanMind \| AI CRM for creators, clubs and events/);
+});
+
+test("landing describes reply suggestions as based on the conversation history", async () => {
+  const [page, translations] = await Promise.all([
+    read(pagePath),
+    read(translationPath),
+  ]);
+
+  const draftText =
+    "FanMind erstellt passende Entwürfe aus dem Gesprächsverlauf. Du prüfst, kopierst und sendest selbst.";
+  const sandraText = "Antwortvorschläge nutzen Sandras Gesprächsverlauf.";
+  assert.ok(page.includes(`text: "${draftText}"`));
+  assert.ok(page.includes(`t("${sandraText}")`));
+  assert.ok(
+    translations.includes(
+      `"${draftText}": "FanMind creates suitable drafts from the conversation history. You review, copy and send them yourself."`,
+    ),
+  );
+  assert.ok(
+    translations.includes(
+      `"${sandraText}": "Reply suggestions use Sandra's conversation history."`,
+    ),
+  );
+
+  for (const oldText of [
+    "FanMind erstellt passende Entwürfe aus Kontext und Kontaktwissen.",
+    "Jede Antwort nutzt Sandras Kontext und Kontaktwissen.",
+    "FanMind creates suitable drafts from context and contact knowledge.",
+    "Every reply uses Sandra's context and contact knowledge.",
+  ]) {
+    assert.ok(!page.includes(oldText), `Obsolete landing copy: ${oldText}`);
+    assert.ok(
+      !translations.includes(oldText),
+      `Obsolete landing translation: ${oldText}`,
+    );
+  }
 });
 

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import './server-channel-runtime.cases.mjs';
 import { assertProductionMetaTarget, assertProductionRuntimeConsistency, assertProductionManagedPreserved, verifyProductionAppSecret, productionMetaTransaction, productionMetaReadiness, productionAppSubscription, APP } from '../scripts/operations/production-meta-runtime.mjs';
 import { renderMetaConfiguration } from '../scripts/operations/staging-meta-runtime.mjs';
 const values={FANMIND_RUNTIME_ENVIRONMENT:'production',NEXT_PUBLIC_APP_URL:'https://fanmind.ch',NEXT_PUBLIC_SUPABASE_URL:'https://drqkpdvtbbrrdwmtrodz.supabase.co',FACEBOOK_APP_ID:APP,FACEBOOK_APP_SECRET:'a'.repeat(32),FACEBOOK_REDIRECT_URI:'https://fanmind.ch/api/integrations/facebook/callback',FANMIND_TOKEN_ENCRYPTION_KEY:'b'.repeat(64),FACEBOOK_WEBHOOK_VERIFY_TOKEN:'synthetic'.repeat(8)};
@@ -127,12 +128,12 @@ test('real Linux process proves exec-time proc environment can omit subsequently
  assert.equal(result.status,0,result.stderr);assert.equal(result.stdout.trim(),'MANAGED_RUNTIME_BOUNDARY=PASS');
 });
 
-test('reviewed PM2-owned Support/Adminchat flags may differ from the file but must survive reload unchanged',()=>{
- const file={...values,FANMIND_SUPPORT_CENTRE_ENABLED:'false',FANMIND_CHAT_ADMIN_CHARACTER_FANS_ENABLED:'false'};
- const managed={FANMIND_RUNTIME_ENVIRONMENT:'production',FANMIND_RELEASE_COMMIT:control.LIVE_COMMIT,FANMIND_SUPPORT_CENTRE_ENABLED:'true',FANMIND_CHAT_ADMIN_CHARACTER_FANS_ENABLED:'true'};
+test('reviewed PM2-owned Support flag may differ from the file but must survive reload unchanged',()=>{
+ const file={...values,FANMIND_SUPPORT_CENTRE_ENABLED:'false'};
+ const managed={FANMIND_RUNTIME_ENVIRONMENT:'production',FANMIND_RELEASE_COMMIT:control.LIVE_COMMIT,FANMIND_SUPPORT_CENTRE_ENABLED:'true'};
  assert.doesNotThrow(()=>assertProductionRuntimeConsistency(file,{},control.LIVE_COMMIT,managed));
  assert.doesNotThrow(()=>assertProductionManagedPreserved(managed,{...managed,FACEBOOK_APP_ID:APP,pm_uptime:123},Object.keys(file)));
- for(const name of ['FANMIND_SUPPORT_CENTRE_ENABLED','FANMIND_CHAT_ADMIN_CHARACTER_FANS_ENABLED']){
+ for(const name of ['FANMIND_SUPPORT_CENTRE_ENABLED']){
   assert.throws(()=>assertProductionManagedPreserved(managed,{...managed,[name]:'false'},[]),/unrelated_process_drift/);
   assert.throws(()=>assertProductionManagedPreserved(managed,{...managed,[name]:undefined},Object.keys(file)),/unrelated_process_drift/);
  }

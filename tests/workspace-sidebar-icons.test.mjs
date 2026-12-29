@@ -24,7 +24,11 @@ test("workspace sidebar uses one DOM tree for expanded and collapsed navigation"
   );
   assert.match(shell, /function SidebarItem\(/u);
   assert.equal((shell.match(/<aside\b/gu) ?? []).length, 1);
-  assert.equal((shell.match(/<FanMindFunctionIcon\b/gu) ?? []).length, 1);
+  assert.deepEqual(
+    shell.match(/<FanMindFunctionIcon\b[^>]*>/gu),
+    ["<FanMindFunctionIcon name={icon} />", '<FanMindFunctionIcon name="logout" />'],
+    "one renderer for all entries, and the logout button",
+  );
   assert.equal(
     (shell.match(/collapsed=\{sidebarCollapsed\}/gu) ?? []).length,
     3,
@@ -45,10 +49,11 @@ test("workspace navigation keeps the canonical sidebar order and icon keys", asy
   const expectedSequence = [
     ["Dashboard", "dashboard"],
     ["Fans", "contacts"],
+    ["Posteingang", "inbox"],
     ["Follow-ups", "followups"],
     ["Kanäle", "channels"],
     ["Profil & Konto", "profile"],
-    ["Top Fans", "topFans"],
+    ["Top-Fans", "topFans"],
     ["Reaktivierung", "reactivation"],
   ];
 
@@ -62,6 +67,11 @@ test("workspace navigation keeps the canonical sidebar order and icon keys", asy
     assert.ok(iconIndex > labelIndex, `${label} must keep icon key ${icon}`);
     previousIndex = labelIndex;
   }
+
+  // Only the follow-up counter is a badge; a fixed text would claim a live state.
+  assert.deepEqual(navigation.match(/badge: .*/gu), [
+    "badge: dueFollowupCount > 0 ? String(dueFollowupCount) : undefined,",
+  ]);
 });
 
 test("workspace account shortcuts stay out of expanded and collapsed sidebar navigation", async () => {

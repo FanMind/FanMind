@@ -1658,7 +1658,7 @@ test("monthly dispatch uses one bound token and fails closed before approval out
   const output = join(directory, "output");
   const base = "b".repeat(40), candidate = "a".repeat(40), source = "c".repeat(64), admission = "d".repeat(64);
   const token = `monthly:${base}:${candidate}:${source}:${admission}`;
-  await writeFile(join(directory,"node"), `#!/bin/bash\n[[ "$1" == scripts/operations/production-release-preflight.mjs && "$REVIEWED_MAIN_COMMIT" == "$GITHUB_SHA" && "$CONFIRMATION" == deploy-reviewed-chatadmin ]]\n`, {mode:0o700});
+  await writeFile(join(directory,"node"), `#!/bin/bash\n[[ "$1" == scripts/operations/production-release-preflight.mjs && "$REVIEWED_MAIN_COMMIT" == "$GITHUB_SHA" && "$CONFIRMATION" == deploy-reviewed-fanmind ]]\n`, {mode:0o700});
   const run = async env => {
     await writeFile(output, "");
     await execFileAsync("/bin/bash", ["-c", validate], { env: {
@@ -1668,7 +1668,7 @@ test("monthly dispatch uses one bound token and fails closed before approval out
     return readFile(output, "utf8");
   };
   assert.equal(await run({}), `mode=monthly\ncandidate=${candidate}\nbase=${base}\npackage=${source}\nadmission=${admission}\n`);
-  assert.equal(await run({ CONFIRMATION: "deploy-reviewed-chatadmin", EXPECTED_CURRENT_RELEASE: base, REVIEWED_MAIN_COMMIT: candidate }),
+  assert.equal(await run({ CONFIRMATION: "deploy-reviewed-fanmind", EXPECTED_CURRENT_RELEASE: base, REVIEWED_MAIN_COMMIT: candidate }),
     `mode=legacy\ncandidate=${candidate}\nbase=${base}\npackage=\nadmission=\n`);
   for (const invalid of [{ CONFIRMATION:token.slice(0,-1), EXPECTED_CURRENT_RELEASE:base, REVIEWED_MAIN_COMMIT:candidate },
     { GITHUB_SHA:base }, { GITHUB_RUN_ATTEMPT:"2" }, { EXPECTED_CURRENT_RELEASE:base }, { REVIEWED_MAIN_COMMIT:candidate },

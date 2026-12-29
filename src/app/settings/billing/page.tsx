@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { redirectWithQuery, type RedirectSearchParams } from "../redirectWithQuery";
 
-export default function BillingSettingsPage() {
-  redirect("/settings/invoices");
+export default async function BillingSettingsPage({ searchParams }: { searchParams?: RedirectSearchParams }) {
+  await redirectWithQuery("/settings/invoices", searchParams);
 }

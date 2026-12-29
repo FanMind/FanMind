@@ -1,1 +1,1 @@
-export function assertReplyPrices(replies: string[], requestedOffer: Record<string, unknown> | null): string[];
+export function assertReplyPrices(replies: string[]): string[];

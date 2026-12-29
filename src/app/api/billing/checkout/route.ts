@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDemoWorkspace, isTemporaryDemoUser } from "@/lib/demoMode";
+import { canBookDaily } from "@/lib/dailyAccess";
 import { isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
 import {
   isTrustedMutationRequest,
@@ -71,6 +72,10 @@ export async function POST(request: NextRequest) {
   }
   if (isDemoWorkspace(workspaceResult.workspace)) return NextResponse.json({ error: "Demo-Workspaces können keinen Checkout starten." }, { status: 403 });
 
+  if (payload.commercialOption === "internal_daily_test" && !canBookDaily(data.user)) {
+    return NextResponse.json({ error: "Dieses Angebot ist für dein Konto nicht verfügbar.", code: "daily_access_denied" }, { status: 403 });
+  }
+
   if (payload.commercialOption === "internal_daily_test" &&
       (!(await getPublicDailyTestPlanEnabled()) || !isInternalDailyTestBillingRuntimeReady())) {
     return NextResponse.json({ error: "Das interne Live-Testabo kann nur im Adminbereich gestartet werden." }, { status: 403 });
@@ -101,7 +106,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const session = await createStripeCheckoutSession({ plan, userId: data.user.id, workspaceId: workspaceResult.workspace.id, userEmail: data.user.email });
+  const session = await createStripeCheckoutSession({ plan, userId: data.user.id, workspaceId: workspaceResult.workspace.id, userEmail: data.user.email, actor: data.user });
   if (session.code === STRIPE_BILLING_WRITE_FREEZE_CODE) {
     return NextResponse.json(
       { error: STRIPE_BILLING_WRITE_FREEZE_MESSAGE, code: STRIPE_BILLING_WRITE_FREEZE_CODE },

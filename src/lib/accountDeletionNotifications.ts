@@ -48,7 +48,7 @@ export async function sendAccountDeletionAcknowledgement(input: {
 
   return sendResendEmail({
     to: input.email,
-    subject: "FanMind Löschanfrage wurde aufgenommen",
+    subject: "FanMind: Löschanfrage aufgenommen",
     text: [
       "Deine Anfrage zur vollständigen Löschung des FanMind-Accounts wurde authentifiziert aufgenommen.",
       "",
@@ -96,7 +96,7 @@ export async function sendAccountDeletionCompletionNotice(input: {
 }): Promise<AccountDeletionNotificationResult> {
   return sendResendEmail({
     to: input.email,
-    subject: "FanMind Account wurde gelöscht",
+    subject: "Dein FanMind-Konto wurde gelöscht",
     text: [
       "Die vollständige Löschung deines FanMind-Accounts wurde abgeschlossen.",
       "",

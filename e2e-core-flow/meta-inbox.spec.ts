@@ -8,10 +8,10 @@ test("one fan's chats and post comments stay separate with exact manual reply ta
   await page.goto("/login");
   await page.getByRole("textbox", { name: "E-Mail", exact: true }).fill("gerhard-core-flow@synthetic.invalid");
   await page.locator('input[name="password"]').fill("FanMind-Local-Core-Flow-2026!");
-  await page.getByRole("button", { name: /Einloggen/u }).click();
+  await page.getByRole("button", { name: /^Anmelden/u }).click();
   await page.waitForURL("**/dashboard");
   await page.goto("/inbox");
-  const queue = page.getByRole("table", { name: "Lokale Conversation Queue" });
+  const queue = page.getByRole("table", { name: "Lokale Arbeitsliste der Gespräche" });
   await expect(queue.getByText("Synthetic post comment 202", { exact: true }).first()).toBeVisible();
   await expect(queue.getByText("Synthetic post comment 203", { exact: true }).first()).toBeVisible();
   await expect(queue.getByText("Hallo Gerhard, kannst du mir am Montag die neuen Termine schicken?", { exact: true }).first()).toBeVisible();

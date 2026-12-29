@@ -1,4 +1,6 @@
 import { createHash } from "node:crypto";
+import { transferWhatsAppPhoneOnMerge } from "@/lib/whatsappContactPhonePolicy.mjs";
+import { isWhatsAppEnabledForWorkspace } from "@/lib/whatsappCloudSendPolicy.mjs";
 import {
   getMessageKindFromAttachments,
   normalizeMessageAttachments,
@@ -29,6 +31,7 @@ import {
 import type { PlanId } from "@/config/plans";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
 import { getPublicDailyTestPlanEnabled } from "@/lib/runtimeProductSettings";
+import { canBookDaily } from "@/lib/dailyAccess";
 import { getStripeConfigStatus } from "@/lib/stripeBilling";
 import {
   isInternalDailyTestBillingRuntimeReady,
@@ -65,6 +68,7 @@ import {
 export type SupabaseServerUser = {
   id: string;
   email?: string;
+  email_confirmed_at?: string | null;
   user_metadata?: Record<string, unknown>;
 };
 
@@ -85,6 +89,8 @@ export const PUBLIC_DAILY_TEST_PROVISIONING_UNAVAILABLE_ERROR =
 
 export const PUBLIC_DAILY_TEST_BILLING_UNAVAILABLE_ERROR =
   "public_daily_test_billing_unavailable";
+
+export const DAILY_ACCESS_DENIED_ERROR = "daily_access_denied";
 
 export type WorkspaceBackfillRow = {
   id: string;
@@ -3725,6 +3731,20 @@ export async function mergeWorkspaceContacts(input: {
     if (creator.data?.length) return contactUpdateError("Kontakte in Creator-Accounts können derzeit nicht zusammengeführt werden. Bitte die getrennten Fanverläufe beibehalten.");
   }
 
+  // Before anything moves: a failure here leaves both contacts untouched.
+  const whatsappNumber = await transferWhatsAppPhoneOnMerge(
+    {
+      workspaceId: input.workspaceId,
+      source,
+      target,
+      required: isWhatsAppEnabledForWorkspace(process.env, input.workspaceId),
+    },
+    { read: getContactWhatsAppPhone, update: updateContactWhatsAppPhone },
+  );
+  if (!whatsappNumber.ok) {
+    return contactUpdateError("Die WhatsApp-Nummer konnte nicht übernommen werden. Es wurden keine Kontakte zusammengeführt.");
+  }
+
   for (const table of [
     "conversations",
     "conversation_messages",
@@ -3773,6 +3793,7 @@ export async function mergeWorkspaceContacts(input: {
     target.internal_notes,
     [
       `Kontakt ${source.id} (${source.display_name}) wurde in diesen Kontakt zusammengeführt.`,
+      whatsappNumber.note,
       sourceHandleNote,
       sourcePlatformNote,
       source.internal_notes
@@ -4380,6 +4401,40 @@ export async function getWorkspaceConversations(
       })),
     error: null,
   };
+}
+
+/** Channel data of every conversation of one contact, archived ones included. */
+export async function getContactConversationChannels(
+  workspaceId: string,
+  contactId: string,
+): Promise<{
+  conversations: Array<
+    Pick<ConversationRow, "source_platform" | "external_thread_id">
+  >;
+  error: Error | null;
+}> {
+  const accessToken = await getAccessToken();
+
+  if (!accessToken) {
+    return conversationsError(
+      "Keine aktive Supabase-Session gefunden. Bitte melde dich erneut an.",
+    );
+  }
+
+  const result = await postgrestSelect<
+    Array<Pick<ConversationRow, "source_platform" | "external_thread_id">>
+  >("conversations", accessToken, "source_platform,external_thread_id", [
+    ["workspace_id", workspaceId],
+    ["contact_id", contactId],
+  ]);
+
+  if (result.error || !result.data) {
+    return conversationsError(
+      "Kanalverbindungen des Kontakts konnten nicht geladen werden.",
+    );
+  }
+
+  return { conversations: result.data, error: null };
 }
 
 export async function getContactConversationMessages(
@@ -6446,7 +6501,7 @@ export async function createTemporaryDemoWorkspace(input: {
   const profileResult = await postgrestRequest("profiles", "POST", {
     id: input.userId,
     email: input.userEmail,
-    display_name: locale === "en" ? "Demo User" : "Demo Nutzer",
+    display_name: locale === "en" ? "Demo User" : "Demo-Nutzer",
   }, accessToken, { upsert: true });
   if (profileResult.error) {
     return {
@@ -7201,6 +7256,11 @@ export async function ensureUserWorkspace(
       workspaceTerms.commercialOption === "internal_daily_test";
 
     if (isInternalDailyTest) {
+      // Checked first so that other accounts learn nothing about readiness.
+      if (!canBookDaily(user)) {
+        return workspaceBackfillError(DAILY_ACCESS_DENIED_ERROR);
+      }
+
       if (!(await isInternalDailyTestWorkspaceProvisioningReady())) {
         return workspaceBackfillError(
           PUBLIC_DAILY_TEST_PROVISIONING_UNAVAILABLE_ERROR,
@@ -8209,4 +8269,411 @@ function getDefaultWebhookSourceType(
   return messageType === "comment"
     ? `${platform}_comments`
     : `${platform}_messages`;
+}
+
+// --- WhatsApp Cloud: connect and human-triggered reply (server only) ---
+
+export async function precheckWhatsAppCloudConnection(input: {
+  workspaceId: string;
+  phoneNumberId: string;
+}): Promise<"ready" | "schema" | "other_connection" | "number_taken" | "lookup"> {
+  const service = getServiceAccessToken();
+  if (!service) return "lookup";
+  const [inbound, sending] = await Promise.all([
+    postgrestRequest<WhatsAppCloudSchemaStateRow>(
+      "rpc/whatsapp_cloud_inbound_schema_state",
+      "POST",
+      {},
+      service,
+      { select: "ready", single: true },
+    ),
+    postgrestSelect<{ id: string }[]>("whatsapp_cloud_send_requests", service, "id", [], 1),
+  ]);
+  const phones = await postgrestSelect<{ id: string }[]>("contacts", service, "id,whatsapp_phone", [], 1);
+  if (inbound.error || inbound.data?.ready !== true || sending.error || phones.error) return "schema";
+  const [own, bound] = await Promise.all([
+    postgrestSelect<SocialConnectionRow[]>(
+      "social_connections",
+      service,
+      SOCIAL_CONNECTION_PUBLIC_COLUMNS,
+      [["workspace_id", input.workspaceId], ["platform", "whatsapp"], ["status", "connected"]],
+      2,
+    ),
+    postgrestSelect<SocialConnectionRow[]>(
+      "social_connections",
+      service,
+      SOCIAL_CONNECTION_PUBLIC_COLUMNS,
+      [["platform", "whatsapp"], ["page_id", input.phoneNumberId], ["status", "connected"]],
+      2,
+    ),
+  ]);
+  if (own.error || bound.error) return "lookup";
+  if ((own.data ?? []).some((row) => row.page_id !== input.phoneNumberId)) return "other_connection";
+  if ((bound.data ?? []).some((row) => row.workspace_id !== input.workspaceId)) return "number_taken";
+  return "ready";
+}
+
+export async function saveWhatsAppCloudConnection(input: {
+  workspaceId: string;
+  userId: string;
+  phoneNumberId: string;
+  businessAccountId: string;
+  displayName: string;
+  accountName: string;
+  tokenEncrypted: string;
+  tokenLastFour: string;
+}): Promise<boolean> {
+  const service = getServiceAccessToken();
+  if (!service) return false;
+  const existing = await postgrestSelect<SocialConnectionRow>(
+    "social_connections",
+    service,
+    SOCIAL_CONNECTION_PUBLIC_COLUMNS,
+    [["workspace_id", input.workspaceId], ["platform", "whatsapp"], ["page_id", input.phoneNumberId]],
+    1,
+    true,
+  );
+  if (existing.error) return false;
+  const values = {
+    workspace_id: input.workspaceId,
+    platform: "whatsapp",
+    provider: "meta_whatsapp_cloud",
+    status: "connected",
+    external_account_id: input.businessAccountId,
+    external_account_name: input.accountName,
+    page_id: input.phoneNumberId,
+    page_name: input.displayName,
+    page_access_token_encrypted: input.tokenEncrypted,
+    token_last_four: input.tokenLastFour,
+    scopes: ["whatsapp_business_management", "whatsapp_business_messaging"],
+    webhook_subscribed: true,
+    connected_by: input.userId,
+    connected_at: new Date().toISOString(),
+    disconnected_at: null,
+  };
+  const result = existing.data
+    ? await postgrestUpdate("social_connections", values, service, [["id", existing.data.id]])
+    : await postgrestRequest("social_connections", "POST", values, service);
+  return !result.error;
+}
+
+export async function loadWhatsAppCloudReplyContext(input: {
+  workspaceId: string;
+  conversationId: string;
+}): Promise<{
+  connection: { id: string; page_id: string; page_access_token_encrypted: string };
+  conversation: { id: string; contact_id: string; external_thread_id: string };
+  lastInboundAt: string | null;
+} | null> {
+  const service = getServiceAccessToken();
+  if (!service) return null;
+  const conversation = await postgrestSelect<{
+    id: string;
+    contact_id: string;
+    external_thread_id: string;
+  }>(
+    "conversations",
+    service,
+    "id,contact_id,external_thread_id",
+    [["workspace_id", input.workspaceId], ["id", input.conversationId], ["source_platform", "whatsapp"]],
+    1,
+    true,
+  );
+  if (conversation.error || !conversation.data?.external_thread_id) return null;
+  const connection = await postgrestSelect<{
+    id: string;
+    page_id: string;
+    page_access_token_encrypted: string;
+  }>(
+    "social_connections",
+    service,
+    "id,page_id,page_access_token_encrypted",
+    [
+      ["workspace_id", input.workspaceId],
+      ["id", conversation.data.external_thread_id.split(":", 1)[0]],
+      ["platform", "whatsapp"],
+      ["provider", "meta_whatsapp_cloud"],
+      ["status", "connected"],
+    ],
+    1,
+    true,
+  );
+  if (connection.error || !connection.data) return null;
+  const lastInbound = await postgrestSelect<{ created_at: string }>(
+    "conversation_messages",
+    service,
+    "created_at",
+    [
+      ["workspace_id", input.workspaceId],
+      ["conversation_id", input.conversationId],
+      ["source_platform", "whatsapp"],
+      // Only a message received on this very connection opens the window.
+      ["whatsapp_social_connection_id", connection.data.id],
+      ["direction", "inbound"],
+    ],
+    1,
+    true,
+    "created_at.desc",
+  );
+  if (lastInbound.error) return null;
+  return {
+    connection: connection.data,
+    conversation: conversation.data,
+    lastInboundAt: lastInbound.data?.created_at ?? null,
+  };
+}
+
+type WhatsAppSendRow = {
+  id: string;
+  request_key: string;
+  content_sha256: string;
+  status: "sending" | "accepted" | "failed" | "unknown";
+  created_at: string;
+};
+
+export async function claimWhatsAppCloudSend(input: {
+  workspaceId: string;
+  socialConnectionId: string;
+  conversationId: string;
+  requestKey: string;
+  contentSha256: string;
+  userId: string;
+  repeatBlockedSince: string;
+}): Promise<
+  | { outcome: "claimed"; id: string }
+  | { outcome: "duplicate"; status: WhatsAppSendRow["status"] }
+  | { outcome: "repeat" }
+  | { outcome: "unavailable" }
+> {
+  const service = getServiceAccessToken();
+  if (!service) return { outcome: "unavailable" };
+  const columns = "id,request_key,content_sha256,status,created_at";
+  const recent = await postgrestSelect<WhatsAppSendRow[]>(
+    "whatsapp_cloud_send_requests",
+    service,
+    columns,
+    [["workspace_id", input.workspaceId], ["conversation_id", input.conversationId]],
+    50,
+    false,
+    "created_at.desc",
+  );
+  if (recent.error) return { outcome: "unavailable" };
+  const rows = recent.data ?? [];
+  const sameKey = rows.find((row) => row.request_key === input.requestKey);
+  if (sameKey) return { outcome: "duplicate", status: sameKey.status };
+  const since = Date.parse(input.repeatBlockedSince);
+  if (
+    rows.some(
+      (row) =>
+        row.content_sha256 === input.contentSha256 &&
+        row.status !== "failed" &&
+        Date.parse(row.created_at) >= since,
+    )
+  ) {
+    return { outcome: "repeat" };
+  }
+  // A request that never got an answer must not block this text forever.
+  for (const row of rows) {
+    if (row.status === "sending" && Date.parse(row.created_at) < since) {
+      await finishWhatsAppCloudSend({ id: row.id, status: "unknown", providerMessageId: null, errorCode: "outcome_unknown" });
+    }
+  }
+  // The unique constraints decide between two parallel clicks.
+  const inserted = await postgrestRequest<{ id: string }>(
+    "whatsapp_cloud_send_requests",
+    "POST",
+    {
+      workspace_id: input.workspaceId,
+      social_connection_id: input.socialConnectionId,
+      conversation_id: input.conversationId,
+      request_key: input.requestKey,
+      content_sha256: input.contentSha256,
+      created_by: input.userId,
+    },
+    service,
+    { select: "id", single: true },
+  );
+  if (inserted.error || !inserted.data?.id) return { outcome: "unavailable" };
+  return { outcome: "claimed", id: inserted.data.id };
+}
+
+export async function finishWhatsAppCloudSend(input: {
+  id: string;
+  status: "accepted" | "failed" | "unknown";
+  providerMessageId: string | null;
+  errorCode: string | null;
+}): Promise<void> {
+  const result = await postgrestUpdate(
+    "whatsapp_cloud_send_requests",
+    {
+      status: input.status,
+      provider_message_id: input.providerMessageId,
+      error_code: input.errorCode,
+      updated_at: new Date().toISOString(),
+    },
+    getServiceAccessToken(),
+    [["id", input.id]],
+  );
+  // The row stays "sending" then; its request key still cannot be used again.
+  if (result.error) console.error("WhatsApp send state not saved", { errorCode: "send_state" });
+}
+
+export async function saveWhatsAppCloudOutboundMessage(input: {
+  workspaceId: string;
+  conversation: { id: string; contact_id: string; external_thread_id: string };
+  messageId: string;
+  content: string;
+}): Promise<boolean> {
+  const result = await postgrestRequest(
+    "conversation_messages",
+    "POST",
+    {
+      workspace_id: input.workspaceId,
+      conversation_id: input.conversation.id,
+      contact_id: input.conversation.contact_id,
+      direction: "outbound",
+      message_type: "dm",
+      message_kind: "text",
+      source_platform: "whatsapp",
+      source_type: "whatsapp_messages",
+      external_thread_id: input.conversation.external_thread_id,
+      external_message_id: input.messageId,
+      author_label: "FanMind",
+      content: input.content,
+    },
+    getServiceAccessToken(),
+  );
+  return !result.error;
+}
+
+// Phone number on contacts. The column exists only after its SQL draft is
+// applied, so it stays out of CONTACT_COLUMNS and is read on its own.
+export async function getContactWhatsAppPhone(
+  workspaceId: string,
+  contactId: string,
+): Promise<{ phone: string | null; error: boolean }> {
+  const result = await postgrestSelect<{ whatsapp_phone: string | null }>(
+    "contacts",
+    getServiceAccessToken(),
+    "whatsapp_phone",
+    [["workspace_id", workspaceId], ["id", contactId]],
+    1,
+    true,
+  );
+  return { phone: result.data?.whatsapp_phone ?? null, error: Boolean(result.error) };
+}
+
+export async function findWhatsAppPhoneOwners(input: {
+  workspaceId: string;
+  phone: string;
+}): Promise<{
+  contactIds: string[];
+  archivedThreads: { socialConnectionId: string; phoneNumberId: string }[];
+  error: boolean;
+}> {
+  const failed = { contactIds: [], archivedThreads: [], error: true };
+  const service = getServiceAccessToken();
+  if (!service) return failed;
+  const archivedThreads: { socialConnectionId: string; phoneNumberId: string }[] = [];
+  const byNumber = await postgrestSelect<{ id: string; status: string | null }[]>(
+    "contacts",
+    service,
+    "id,status",
+    [["workspace_id", input.workspaceId], ["whatsapp_phone", input.phone]],
+  );
+  // Contacts that already have a WhatsApp thread with this number.
+  const connections = await postgrestSelect<{ id: string; page_id: string; status: string }[]>(
+    "social_connections",
+    service,
+    "id,page_id,status",
+    [["workspace_id", input.workspaceId], ["platform", "whatsapp"]],
+  );
+  if (byNumber.error || connections.error) return failed;
+  const rows = [...(byNumber.data ?? [])];
+  for (const connection of connections.data ?? []) {
+    const thread = `${connection.id}:${connection.page_id}:${input.phone.slice(1)}`;
+    const threads = await postgrestSelect<{ contact_id: string }[]>(
+      "conversations",
+      service,
+      "contact_id",
+      [["workspace_id", input.workspaceId], ["external_thread_id", thread]],
+    );
+    if (threads.error) return failed;
+    for (const { contact_id } of threads.data ?? []) {
+      const contact = await postgrestSelect<{ id: string; status: string | null }>(
+        "contacts",
+        service,
+        "id,status",
+        [["workspace_id", input.workspaceId], ["id", contact_id]],
+        1,
+        true,
+      );
+      if (contact.error) return failed;
+      if (contact.data) rows.push(contact.data);
+      if (contact.data?.status?.toLowerCase() === "archived" && connection.status === "connected") {
+        archivedThreads.push({ socialConnectionId: connection.id, phoneNumberId: connection.page_id });
+      }
+    }
+  }
+  return {
+    contactIds: rows.filter((row) => row.status?.toLowerCase() !== "archived").map((row) => row.id),
+    archivedThreads,
+    error: false,
+  };
+}
+
+export async function updateContactWhatsAppPhone(input: {
+  workspaceId: string;
+  contactId: string;
+  phone: string | null;
+}): Promise<"saved" | "taken" | "unavailable"> {
+  const result = await postgrestUpdate(
+    "contacts",
+    { whatsapp_phone: input.phone },
+    getServiceAccessToken(),
+    [["workspace_id", input.workspaceId], ["id", input.contactId]],
+  );
+  if (!result.error) return "saved";
+  return /duplicate key|contacts_whatsapp_phone_unique_idx/iu.test(result.error.message)
+    ? "taken"
+    : "unavailable";
+}
+
+export async function relinkWhatsAppCloudThreads(input: {
+  workspaceId: string;
+  phone: string;
+  threads: { socialConnectionId: string; phoneNumberId: string }[];
+}): Promise<boolean> {
+  let moved = true;
+  for (const thread of input.threads) {
+    moved =
+      (await linkWhatsAppCloudContactThread({
+        workspaceId: input.workspaceId,
+        ...thread,
+        senderId: input.phone.slice(1),
+      })) && moved;
+  }
+  return moved;
+}
+
+/** Binds the thread to the contact that carries this number, before the message is stored. */
+export async function linkWhatsAppCloudContactThread(input: {
+  workspaceId: string;
+  socialConnectionId: string;
+  phoneNumberId: string;
+  senderId: string;
+}): Promise<boolean> {
+  const result = await postgrestRequest<{ linked: boolean }>(
+    "rpc/link_whatsapp_cloud_contact_thread",
+    "POST",
+    {
+      p_workspace_id: input.workspaceId,
+      p_social_connection_id: input.socialConnectionId,
+      p_phone_number_id: input.phoneNumberId,
+      p_sender_id: input.senderId,
+    },
+    getServiceAccessToken(),
+    { select: "linked", single: true },
+  );
+  return !result.error;
 }

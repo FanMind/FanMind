@@ -14,6 +14,7 @@ import {
   archiveWorkspaceContact,
   archiveWorkspaceContactServer,
   mergeWorkspaceContacts,
+  getContactConversationChannels,
   getWorkspaceContact,
   getWorkspaceContacts,
   getWorkspaceConversations,
@@ -38,7 +39,13 @@ import {
   getContactGroupIdentity,
   normalizeFanIdentity,
 } from "@/lib/fanIdentity";
+import {
+  allowsManualMessages,
+  manualMessageContentError,
+  normalizeManualMessage,
+} from "@/lib/manualEntry.mjs";
 import { isAllowedManualFacebookThreadUrl } from "@/lib/sourceContext";
+import { runManualSave, type ManualSaveState } from "./manualSave";
 
 type SuggestedSaveResult = {
   ok: boolean;
@@ -51,7 +58,7 @@ export async function updateTopFanMark(formData: FormData) {
   const returnTo = sanitizeFanReturnTo(formValue(formData, "return_to") || `/fans/${contactId}`);
 
   if (!contactId) {
-    redirect(`${returnTo}?notice=top_fan_unknown_contact`);
+    redirect(withQuery(returnTo, "notice=top_fan_unknown_contact"));
   }
 
   let workspaceId: string;
@@ -60,10 +67,10 @@ export async function updateTopFanMark(formData: FormData) {
       await requireContactInActiveAuthorizedWorkspace(contactId);
     workspaceId = workspace.id;
     if (contact.workspace_id !== workspace.id) {
-      redirect(`${returnTo}?notice=top_fan_forbidden`);
+      redirect(withQuery(returnTo, "notice=top_fan_forbidden"));
     }
   } catch {
-    redirect(`${returnTo}?notice=top_fan_forbidden`);
+    redirect(withQuery(returnTo, "notice=top_fan_forbidden"));
   }
 
   const result = await updateContactTopFanMarkServer({
@@ -73,15 +80,14 @@ export async function updateTopFanMark(formData: FormData) {
   });
 
   if (result.error) {
-    redirect(`${returnTo}?notice=top_fan_save_failed`);
+    redirect(withQuery(returnTo, "notice=top_fan_save_failed"));
   }
 
   revalidatePath(`/fans/${contactId}`);
   revalidatePath("/fans");
   revalidatePath("/top-fans");
 
-  const separator = returnTo.includes("?") ? "&" : "?";
-  redirect(`${returnTo}${separator}notice=${isTopFan ? "top_fan_marked" : "top_fan_removed"}`);
+  redirect(withQuery(returnTo, `notice=${isTopFan ? "top_fan_marked" : "top_fan_removed"}`));
 }
 
 export async function saveFacebookReplyTarget(formData: FormData) {
@@ -121,35 +127,36 @@ export async function saveFacebookReplyTarget(formData: FormData) {
   redirect(`/fans/${contactId}?notice=reply_target_saved`);
 }
 
-export async function saveContactInternalNotes(formData: FormData) {
-  const workspace = await getCurrentWorkspaceOrThrow();
-  const contactId = formValue(formData, "contact_id");
-  const locale = formValue(formData, "lang") === "en" ? "en" : "de";
-  const langParam = locale === "en" ? "&lang=en" : "";
+export async function saveContactInternalNotes(
+  _previousState: ManualSaveState,
+  formData: FormData,
+): Promise<ManualSaveState> {
+  return runManualSave("notes_save_failed", async () => {
+    const { workspace } = await requireActiveAuthorizedWorkspace();
+    const contactId = formValue(formData, "contact_id");
+    await ensureContactInWorkspace(workspace.id, contactId);
 
-  await ensureContactInWorkspace(workspace.id, contactId);
+    const internalNotes = formValue(formData, "internal_notes");
+    if (!internalNotes) return { ok: false, code: "notes_empty" };
 
-  const internalNotes = formValue(formData, "internal_notes");
-  if (!internalNotes.trim()) {
-    redirect(`/fans/${contactId}?notice=notes_empty${langParam}`);
-  }
+    const result = await updateContactInternalNotesServer({
+      workspaceId: workspace.id,
+      contactId,
+      internalNotes,
+    });
 
-  const result = await updateContactInternalNotesServer({
-    workspaceId: workspace.id,
-    contactId,
-    internalNotes,
-  });
+    // No revalidation here: rendering the page again could redirect to the
+    // login and drop the entered text.
+    if (result.error || result.contact?.internal_notes !== internalNotes) {
+      return { ok: false, code: "notes_save_failed" };
+    }
 
-  if (result.error || result.contact?.internal_notes !== internalNotes.trim()) {
     revalidatePath(`/fans/${contactId}`);
-    redirect(`/fans/${contactId}?notice=notes_save_failed${langParam}`);
-  }
-
-  revalidatePath(`/fans/${contactId}`);
-  revalidatePath("/fans/[id]", "page");
-  revalidatePath("/fans");
-  refresh();
-  redirect(`/fans/${contactId}?notice=notes_saved${langParam}`);
+    revalidatePath("/fans/[id]", "page");
+    revalidatePath("/fans");
+    refresh();
+    return { ok: true, code: "notes_saved" };
+  });
 }
 
 export async function saveSuggestedMemory(input: {
@@ -175,7 +182,7 @@ export async function saveSuggestedMemory(input: {
   revalidatePath(`/fans/${input.contactId}`);
   revalidatePath("/dashboard");
 
-  return { ok: true, message: "Memory gespeichert." };
+  return { ok: true, message: "Im Kontaktwissen gespeichert." };
 }
 
 export async function saveSuggestedFollowup(input: {
@@ -205,104 +212,109 @@ export async function saveSuggestedFollowup(input: {
   return { ok: true, message: "Follow-up gespeichert." };
 }
 
-export async function saveManualFanMessage(formData: FormData) {
-  const workspace = await getCurrentWorkspaceOrThrow();
-  const contactId = formValue(formData, "contact_id");
-  const locale = formValue(formData, "lang") === "en" ? "en" : "de";
-  const langParam = locale === "en" ? "?lang=en" : "";
-  await ensureContactInWorkspace(workspace.id, contactId);
+export async function saveManualFanMessage(
+  _previousState: ManualSaveState,
+  formData: FormData,
+): Promise<ManualSaveState> {
+  return runManualSave("message_save_failed", async () => {
+    const { workspace } = await requireActiveAuthorizedWorkspace();
+    const contactId = formValue(formData, "contact_id");
+    const contact = await ensureContactInWorkspace(workspace.id, contactId);
 
-  const direction =
-    formValue(formData, "direction") === "outbound" ? "outbound" : "inbound";
-  const result = await createManualConversationMessage({
-    workspaceId: workspace.id,
-    contactId,
-    direction,
-    sourcePlatform: formValue(formData, "source_platform") || "manual",
-    messageType: "manual",
-    sourceType: "manual_note",
-    authorLabel: direction === "inbound" ? "Fan" : "Team",
-    content: formValue(formData, "content"),
-  });
+    const content = normalizeManualMessage(formValue(formData, "content"));
+    const contentError = manualMessageContentError(content);
+    if (contentError) return { ok: false, code: contentError };
 
-  if (result.error) {
-    redirect(
-      `/fans/${contactId}${langParam ? `${langParam}&` : "?"}notice=message_save_failed`,
+    const channels = await getContactConversationChannels(
+      workspace.id,
+      contactId,
     );
-  }
+    if (channels.error) return { ok: false, code: "message_save_failed" };
+    if (!allowsManualMessages(contact, channels.conversations)) {
+      return { ok: false, code: "message_not_allowed" };
+    }
 
-  revalidatePath(`/fans/${contactId}`);
-  revalidatePath("/fans");
-  revalidatePath("/dashboard");
-  redirect(
-    `/fans/${contactId}${langParam ? `${langParam}&` : "?"}notice=message_saved`,
-  );
+    const result = await createManualConversationMessage({
+      workspaceId: workspace.id,
+      contactId,
+      direction: "inbound",
+      sourcePlatform: "manual",
+      messageType: "manual",
+      sourceType: "manual_note",
+      authorLabel: "Fan",
+      content,
+    });
+
+    // An error next to a message only concerns the conversation preview. The
+    // message itself is stored, so a retry would create a duplicate.
+    if (result.error && !result.message) {
+      return { ok: false, code: "message_save_failed" };
+    }
+
+    revalidatePath(`/fans/${contactId}`);
+    revalidatePath("/fans");
+    revalidatePath("/dashboard");
+    return { ok: true, code: "message_saved" };
+  });
 }
 
-export async function saveManualMemory(formData: FormData) {
-  const workspace = await getCurrentWorkspaceOrThrow();
-  const contactId = formValue(formData, "contact_id");
-  const locale = formValue(formData, "lang") === "en" ? "en" : "de";
-  const langParam = locale === "en" ? "?lang=en" : "";
-  await ensureContactInWorkspace(workspace.id, contactId);
+export async function saveManualMemory(
+  _previousState: ManualSaveState,
+  formData: FormData,
+): Promise<ManualSaveState> {
+  return runManualSave("memory_save_failed", async () => {
+    const { workspace } = await requireActiveAuthorizedWorkspace();
+    const contactId = formValue(formData, "contact_id");
+    await ensureContactInWorkspace(workspace.id, contactId);
 
-  const content = formValue(formData, "content").trim();
-  if (!content) {
-    redirect(
-      `/fans/${contactId}${langParam ? `${langParam}&` : "?"}notice=memory_empty`,
-    );
-  }
+    const content = formValue(formData, "content");
+    if (!content) return { ok: false, code: "memory_empty" };
 
-  const result = await createContactMemory({
-    workspaceId: workspace.id,
-    contactId,
-    content,
-    importance: formValue(formData, "importance") || "normal",
-    type: formValue(formData, "type") || "note",
+    const result = await createContactMemory({
+      workspaceId: workspace.id,
+      contactId,
+      content,
+      importance: formValue(formData, "importance") || "normal",
+      type: formValue(formData, "type") || "note",
+    });
+
+    if (result.error) return { ok: false, code: "memory_save_failed" };
+
+    revalidatePath(`/fans/${contactId}`);
+    revalidatePath("/dashboard");
+    return { ok: true, code: "memory_saved" };
   });
-
-  if (result.error) {
-    redirect(
-      `/fans/${contactId}${langParam ? `${langParam}&` : "?"}notice=memory_save_failed`,
-    );
-  }
-
-  revalidatePath(`/fans/${contactId}`);
-  revalidatePath("/dashboard");
-  redirect(
-    `/fans/${contactId}${langParam ? `${langParam}&` : "?"}notice=memory_saved`,
-  );
 }
 
-export async function saveManualFollowup(formData: FormData) {
-  const workspace = await getCurrentWorkspaceOrThrow();
-  const contactId = formValue(formData, "contact_id");
-  const locale = formValue(formData, "lang") === "en" ? "en" : "de";
-  const langParam = locale === "en" ? "?lang=en" : "";
-  await ensureContactInWorkspace(workspace.id, contactId);
+export async function saveManualFollowup(
+  _previousState: ManualSaveState,
+  formData: FormData,
+): Promise<ManualSaveState> {
+  return runManualSave("followup_save_failed", async () => {
+    const { workspace } = await requireActiveAuthorizedWorkspace();
+    const contactId = formValue(formData, "contact_id");
+    await ensureContactInWorkspace(workspace.id, contactId);
 
-  const result = await createContactFollowup({
-    workspaceId: workspace.id,
-    contactId,
-    reason: formValue(formData, "reason"),
-    dueDate: formValue(formData, "due_date"),
-    priority: formValue(formData, "priority") || "normal",
-    status: "open",
+    const reason = formValue(formData, "reason");
+    if (!reason) return { ok: false, code: "followup_empty" };
+
+    const result = await createContactFollowup({
+      workspaceId: workspace.id,
+      contactId,
+      reason,
+      dueDate: formValue(formData, "due_date"),
+      priority: formValue(formData, "priority") || "normal",
+      status: "open",
+    });
+
+    if (result.error) return { ok: false, code: "followup_save_failed" };
+
+    revalidatePath(`/fans/${contactId}`);
+    revalidatePath("/fans");
+    revalidatePath("/followups");
+    revalidatePath("/dashboard");
+    return { ok: true, code: "followup_saved" };
   });
-
-  if (result.error) {
-    redirect(
-      `/fans/${contactId}${langParam ? `${langParam}&` : "?"}notice=followup_save_failed`,
-    );
-  }
-
-  revalidatePath(`/fans/${contactId}`);
-  revalidatePath("/fans");
-  revalidatePath("/followups");
-  revalidatePath("/dashboard");
-  redirect(
-    `/fans/${contactId}${langParam ? `${langParam}&` : "?"}notice=followup_saved`,
-  );
 }
 
 export async function saveInboundMessage(formData: FormData) {
@@ -903,11 +915,14 @@ function getActionTime(value: string | null): number {
 }
 
 function sanitizeFanReturnTo(value: string): string {
-  if (value.startsWith("/fans/") || value.startsWith("/fans?") || value === "/fans" || value.startsWith("/top-fans")) {
-    return value;
-  }
+  return /^\/(?:fans(?:\/[\w-]+)?|top-fans)(?:[?#]|$)/u.test(value) ? value : "/fans";
+}
 
-  return "/fans";
+// The server never sees anything behind the anchor, so the query goes before it.
+function withQuery(path: string, query: string): string {
+  const [address, ...anchor] = path.split("#");
+  const separator = address.includes("?") ? "&" : "?";
+  return [`${address}${separator}${query}`, ...anchor].join("#");
 }
 
 function formValue(formData: FormData, key: string): string {
@@ -967,12 +982,13 @@ async function getCurrentWorkspaceOrThrow() {
 async function ensureContactInWorkspace(
   workspaceId: string,
   contactId: string,
-) {
+): Promise<ContactRow> {
   const authorized =
     await requireContactInActiveAuthorizedWorkspace(contactId);
   if (authorized.workspace.id !== workspaceId) {
     throw new Error("Kontakt wurde im aktuellen Workspace nicht gefunden.");
   }
+  return authorized.contact;
 }
 
 function getDueDate(inDays: number | null | undefined): string | null {
@@ -998,15 +1014,11 @@ export async function syncFacebookChatForContact(contactId: string) {
     contactId,
     markInboundSeen: true,
   });
-  const params = new URLSearchParams();
-  params.set(
-    "notice",
-    result.ok
-      ? `Facebook-Chat synchronisiert: ${result.importedInbound} inbound, ${result.importedOutbound} outbound neu.`
-      : "Facebook-Verlauf konnte nicht abgerufen werden. Prüfe Page Access Token und Messenger-Berechtigungen.",
-  );
   revalidatePath(`/fans/${contactId}`);
-  redirect(`/fans/${contactId}?${params.toString()}`);
+  if (!result.ok) redirect(`/fans/${contactId}?notice=facebook_sync_failed`);
+  redirect(
+    `/fans/${contactId}?notice=facebook_sync_completed&inbound=${result.importedInbound}&outbound=${result.importedOutbound}`,
+  );
 }
 
 export async function syncInstagramChatForContact(contactId: string) {
@@ -1021,13 +1033,9 @@ export async function syncInstagramChatForContact(contactId: string) {
     contactId,
     markInboundSeen: true,
   });
-  const params = new URLSearchParams();
-  params.set(
-    "notice",
-    result.ok
-      ? `Instagram-Chat synchronisiert: ${result.importedInbound} inbound, ${result.importedOutbound} outbound neu.`
-      : "Instagram-Verlauf konnte nicht abgerufen werden. Prüfe DM-Berechtigung und Professional-Konto.",
-  );
   revalidatePath(`/fans/${contactId}`);
-  redirect(`/fans/${contactId}?${params.toString()}`);
+  if (!result.ok) redirect(`/fans/${contactId}?notice=instagram_sync_failed`);
+  redirect(
+    `/fans/${contactId}?notice=instagram_sync_completed&inbound=${result.importedInbound}&outbound=${result.importedOutbound}`,
+  );
 }

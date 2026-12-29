@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { instagramUnifiedEnabled, assertUnifiedOperator, stagingInstagramIngressEnabled, validateUnifiedDiagnostics, selectUnifiedAccount, readUnifiedCredential, instagramUnifiedContinuation, UNIFIED_SCOPES } from '../src/lib/instagramUnifiedPolicy.mjs';
+import { instagramUnifiedEnabled, assertUnifiedOperator, stagingInstagramIngressEnabled, validateUnifiedDiagnostics, selectUnifiedAccount, readUnifiedCredential, stagingInstagramOAuthContinuation, UNIFIED_SCOPES } from '../src/lib/instagramUnifiedPolicy.mjs';
 import { OPERATOR_USER, OPERATOR_WORKSPACE } from '../src/lib/stagingOperatorIdentity.mjs';
 import { validateInstagramGraphPagingUrl, resolveInstagramGraphPagingCursor } from '../src/lib/instagramGraphPagingPolicy.mjs';
 const env={INSTAGRAM_LOGIN_MODE:'unified',FANMIND_RUNTIME_ENVIRONMENT:'staging',FANMIND_STAGING_OPERATOR_SESSION_ENABLED:'true',NEXT_PUBLIC_APP_URL:'https://staging.fanmind.ch',NEXT_PUBLIC_SUPABASE_URL:'https://vshyhvgcmrlagvfnvomc.supabase.co',INSTAGRAM_APP_ID:'1547928503809961',FACEBOOK_APP_ID:'1547928503809961',INSTAGRAM_APP_SECRET:'a'.repeat(32),FACEBOOK_APP_SECRET:'a'.repeat(32),INSTAGRAM_UNIFIED_CONFIG_ID:'12345678',INSTAGRAM_REDIRECT_URI:'https://staging.fanmind.ch/api/integrations/instagram/callback'};
@@ -50,10 +50,10 @@ test('Paging is pinned to the selected provider host and never crosses protocols
 });
 test('Strict continuation is single-step, escaped, no-store and exact Operator/origin bound',async()=>{
  const state={userId:OPERATOR_USER,workspaceId:OPERATOR_WORKSPACE};const request=q=>new Request(env.INSTAGRAM_REDIRECT_URI+'?'+q);
- const r=instagramUnifiedContinuation(request('code=%22%3E%3Cscript%3E&state=signed'),env,state);assert.equal(r.status,200);assert.equal(r.headers.get('set-cookie'),null);assert.equal(r.headers.get('referrer-policy'),'no-referrer');assert.doesNotMatch(await r.text(),/<script\b/iu);
- assert.equal(instagramUnifiedContinuation(request('code=x&state=signed&same_site_continue=1'),env,state),null);
- assert.equal(instagramUnifiedContinuation(request('code=x&state=signed'),env,{...state,workspaceId:'foreign'}),null);
- assert.equal(instagramUnifiedContinuation(new Request('https://foreign.invalid/api/integrations/instagram/callback?code=x&state=signed'),env,state),null);
+ const r=stagingInstagramOAuthContinuation(request('code=%22%3E%3Cscript%3E&state=signed'),env,state);assert.equal(r.status,200);assert.equal(r.headers.get('set-cookie'),null);assert.equal(r.headers.get('referrer-policy'),'no-referrer');assert.doesNotMatch(await r.text(),/<script\b/iu);
+ assert.equal(stagingInstagramOAuthContinuation(request('code=x&state=signed&same_site_continue=1'),env,state),null);
+ assert.equal(stagingInstagramOAuthContinuation(request('code=x&state=signed'),env,{...state,workspaceId:'foreign'}),null);
+ assert.equal(stagingInstagramOAuthContinuation(new Request('https://foreign.invalid/api/integrations/instagram/callback?code=x&state=signed'),env,state),null);
 });
 
 import { readFileSync } from 'node:fs';

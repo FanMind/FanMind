@@ -75,7 +75,7 @@ test.describe("öffentliche kritische FanMind-Flows", () => {
     await expect(
       page.getByText(/Keine automatische Sendefunktion|Du prüfst, kopierst und sendest selbst/u).first(),
     ).toBeVisible();
-    await expect(page.getByRole("link", { name: "Login" }).first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "Anmelden" }).first()).toBeVisible();
     await expect(page.getByRole("link", { name: /Registrieren|Zugang/u }).first()).toBeVisible();
     await expectNoHorizontalOverflow(page);
   });
@@ -257,10 +257,10 @@ test.describe("öffentliche kritische FanMind-Flows", () => {
 
     await email.fill("e2e.invalid@example.com");
     await password.fill("Synthetic-Invalid-Password-2026");
-    await page.getByRole("button", { name: /Einloggen/u }).click();
+    await page.getByRole("button", { name: /^Anmelden/u }).click();
 
     await expect(page.locator('form [role="alert"]')).toContainText(
-      "Login nicht möglich",
+      "Anmeldung nicht möglich",
     );
     await expect(page).toHaveURL(/\/login(?:\?|$)/u);
     await expectNoHorizontalOverflow(page);
@@ -495,12 +495,12 @@ test.describe("öffentliche kritische FanMind-Flows", () => {
     await expect(page.getByRole("heading", { name: "Create your FanMind account" })).toBeVisible();
     await expect(page.getByText(/Paid package activation is still being prepared/u)).toBeVisible();
     await expect(page.locator('input[value="capacity_199"]')).toBeChecked();
-    await expect(page.locator('input[name="paymentTermsAccepted"]')).toHaveCount(0);
+    await expect(page.locator('input[name="paymentTermsAccepted"]')).not.toBeChecked();
     await expect(page.getByText("payment_terms_version_unresolved", { exact: true })).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
   });
 
-  test("manuell aktive Daily-Beta bleibt in DE/EN wählbar und erzeugt nur eine Kontopräferenz", async ({ page }) => {
+  test("manuell aktive Daily-Beta bleibt für Fremde in DE/EN unsichtbar und erzeugt keine Daily-Präferenz", async ({ page }) => {
     const settingsPath = "/tmp/fanmind-browser-e2e-runtime-settings.json";
     await writeFile(settingsPath, JSON.stringify({
       publicDailyTestPlanEnabled: true,
@@ -516,19 +516,33 @@ test.describe("öffentliche kritische FanMind-Flows", () => {
       await fulfillCorsJson(route, 200, { id: "synthetic-daily-user", email: "daily@example.invalid" });
     });
     try {
-      await page.goto("/register?plan=daily");
-      await expect(page.getByText("Daily · 0 € Setup + 1 €/Tag", { exact: true })).toBeVisible();
-      await page.getByRole("link", { name: "EN", exact: true }).click();
-      await expect(page).toHaveURL(/plan=daily&lang=en/u);
-      await expect(page.getByText("Daily · €0 setup + €1/day", { exact: true })).toBeVisible();
+      for (const path of ["/", "/?lang=en"]) {
+        expect((await page.goto(path))?.ok()).toBe(true);
+        await expect(page.getByRole("heading", { name: "Daily", exact: true })).toHaveCount(0);
+        await expect(page.locator('a[href*="daily"]')).toHaveCount(0);
+      }
+      for (const query of ["plan=pilot&test_plan=daily", "plan=daily"]) {
+        for (const language of ["de", "en"]) {
+          await page.goto(`/register?${query}&lang=${language}`);
+          await expect(page.getByText(language === "en"
+            ? /This offer is not publicly available/u
+            : /Dieses Angebot ist nicht öffentlich verfügbar/u)).toBeVisible();
+          await expect(page.locator("main")).not.toContainText(/Daily|1 €\/Tag|€1\/day/u);
+          await expect(page.locator('a[href*="daily"]')).toHaveCount(0);
+          await expect(page.locator('input[value="capacity_99"]')).toBeChecked();
+        }
+      }
       await page.locator('input[name="email"]').fill("daily@example.invalid");
       await page.locator('input[name="password"]').fill("Synthetic-Only-2026!");
       await page.locator('input[name="organisation"]').fill("Synthetic Daily Team");
       await page.locator('select[name="rolle"]').selectOption("Creator");
+      await page.locator('input[name="paymentTermsAccepted"]').check();
       await page.getByRole("button", { name: /^Create account/u }).click();
-      await expect(page.getByRole("status")).toBeVisible();
+      await expect(page.getByRole("status").filter({ hasText: "Please check your inbox" })).toBeVisible();
       const metadata = (signupBody as unknown as { data: Record<string, unknown> }).data;
-      expect(metadata.registration_option_preference).toBe("internal_daily_test");
+      expect(metadata.registration_plan_preference).toBe("capacity_99");
+      expect(metadata.registration_option_preference).toBe("capacity_v2");
+      expect(JSON.stringify(signupBody)).not.toMatch(/internal_daily_test|"pilot"/u);
       expect(metadata).not.toHaveProperty("commercial_option");
       expect(metadata).not.toHaveProperty("payment_terms_accepted");
       expect(workspaceWrites).toBe(0);
@@ -543,7 +557,7 @@ test.describe("öffentliche kritische FanMind-Flows", () => {
     await page.goto("/");
     await expect(page.getByRole("heading", { name: "Daily", exact: true })).toHaveCount(0);
     await page.goto("/register?plan=daily");
-    await expect(page.getByText("Daily · 0 € Setup + 1 €/Tag", { exact: true })).toHaveCount(0);
+    await expect(page.locator("main")).not.toContainText(/Daily|1 €\/Tag/u);
     await expect(page.locator('input[value="internal_daily_test"]')).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
   });
@@ -568,6 +582,9 @@ test.describe("öffentliche kritische FanMind-Flows", () => {
     await page.locator('input[name="password"]').fill("Synthetic-Password-2026!");
     await page.locator('input[name="organisation"]').fill("Synthetic Team");
     await page.locator('select[name="rolle"]').selectOption("Creator");
+    await page.getByRole("button", { name: "Konto erstellen" }).click();
+    expect(signupBody).toBeNull();
+    await page.locator('input[name="paymentTermsAccepted"]').check();
     await page.getByRole("button", { name: "Konto erstellen" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Bitte prüfe dein Postfach" })).toBeVisible();
     expect(signupRedirect).toBe(`${E2E_BASE_URL}/register/confirm`);

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {assertStagingRuntimeTarget,renderStagingRuntimeFlags,changeStagingRuntime,waitForStagingRelease,supportRuntimeCapabilities,renderStagingWidgetSecret,renderStagingDiagnostics,renderStagingPortalBinding,verifyStagingPortalProvider,assertPortalBackupOrder} from '../scripts/operations/staging-support-media-runtime.mjs';
 import {STRIPE_OUTBOUND_API_VERSION} from '../src/lib/stripeKeyPolicy.mjs';
-const env={GITHUB_REPOSITORY:'FanMind/FanMind',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_SHA:'a'.repeat(40),REVIEWED_COMMIT:'a'.repeat(40),CONFIRMATION:'staging-support-media-activate',FANMIND_RUNTIME_ENVIRONMENT:'staging',NEXT_PUBLIC_APP_URL:'https://staging.fanmind.ch',NEXT_PUBLIC_SUPABASE_URL:'https://vshyhvgcmrlagvfnvomc.supabase.co',FANMIND_TARGET_SUPABASE_PROJECT_REF:'vshyhvgcmrlagvfnvomc',FANMIND_PRODUCTION_SUPABASE_PROJECT_REF:'drqkpdvtbbrrdwmtrodz',FANMIND_CHAT_ADMIN_MEDIA_ANALYSIS_ENABLED:'false',FANMIND_OPERATIONS_EMAIL_ENABLED:'false',FANMIND_SERVER_ERROR_EMAIL_ENABLED:'false',FANMIND_ENABLE_TELEGRAM_SEND:'false',SUPPORT_OWNER_UUID:'5995a803-2ae2-46fa-8e4d-b030bf71da3c',GITHUB_RUN_ID:'12345',SUPPORT_SCHEMA_VERIFIED:'true',SUPPORT_RETENTION_VERIFIED:'true'};
+const env={GITHUB_REPOSITORY:'FanMind/FanMind',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_SHA:'a'.repeat(40),REVIEWED_COMMIT:'a'.repeat(40),CONFIRMATION:'staging-support-media-activate-support',FANMIND_RUNTIME_ENVIRONMENT:'staging',NEXT_PUBLIC_APP_URL:'https://staging.fanmind.ch',NEXT_PUBLIC_SUPABASE_URL:'https://vshyhvgcmrlagvfnvomc.supabase.co',FANMIND_TARGET_SUPABASE_PROJECT_REF:'vshyhvgcmrlagvfnvomc',FANMIND_PRODUCTION_SUPABASE_PROJECT_REF:'drqkpdvtbbrrdwmtrodz',FANMIND_OPERATIONS_EMAIL_ENABLED:'false',FANMIND_SERVER_ERROR_EMAIL_ENABLED:'false',FANMIND_ENABLE_TELEGRAM_SEND:'false',SUPPORT_OWNER_UUID:'5995a803-2ae2-46fa-8e4d-b030bf71da3c',GITHUB_RUN_ID:'12345',SUPPORT_SCHEMA_VERIFIED:'true',SUPPORT_RETENTION_VERIFIED:'true'};
 const portalId='bpc_1UibTlPSYMcFG13mYQaD1LCv';
 
 test('invoice portal dispatch binds the exact Staging release, owner and existing Sandbox configuration',()=>{
@@ -74,15 +74,15 @@ test('invoice portal verifies only the exact existing Test account and configura
  }
 });
 test('runtime rejects Production, branch source, absent schema proof and external delivery',()=>{
- assert.doesNotThrow(()=>assertStagingRuntimeTarget(env,'activate'));
- for(const patch of [{NEXT_PUBLIC_APP_URL:'https://fanmind.ch'},{NEXT_PUBLIC_SUPABASE_URL:'https://drqkpdvtbbrrdwmtrodz.supabase.co'},{FANMIND_TARGET_SUPABASE_PROJECT_REF:'drqkpdvtbbrrdwmtrodz'},{GITHUB_REF:'refs/heads/feature'},{GITHUB_EVENT_NAME:'pull_request'},{REVIEWED_COMMIT:'b'.repeat(40)},{SUPPORT_SCHEMA_VERIFIED:'false'},{SUPPORT_RETENTION_VERIFIED:'false'},{FANMIND_CHAT_ADMIN_MEDIA_ANALYSIS_ENABLED:'true'},{FANMIND_OPERATIONS_EMAIL_ENABLED:'true'},{FANMIND_ENABLE_TELEGRAM_SEND:'true'}])assert.throws(()=>assertStagingRuntimeTarget({...env,...patch},'activate'));
+ assert.doesNotThrow(()=>assertStagingRuntimeTarget(env,'activate-support'));
+ for(const patch of [{NEXT_PUBLIC_APP_URL:'https://fanmind.ch'},{NEXT_PUBLIC_SUPABASE_URL:'https://drqkpdvtbbrrdwmtrodz.supabase.co'},{FANMIND_TARGET_SUPABASE_PROJECT_REF:'drqkpdvtbbrrdwmtrodz'},{GITHUB_REF:'refs/heads/feature'},{GITHUB_EVENT_NAME:'pull_request'},{REVIEWED_COMMIT:'b'.repeat(40)},{SUPPORT_SCHEMA_VERIFIED:'false'},{SUPPORT_RETENTION_VERIFIED:'false'},{FANMIND_OPERATIONS_EMAIL_ENABLED:'true'},{FANMIND_ENABLE_TELEGRAM_SEND:'true'}])assert.throws(()=>assertStagingRuntimeTarget({...env,...patch},'activate-support'));
 });
-test('only the two authorized flags change; analysis stays false and unrelated bytes survive',()=>{
- const before='OTHER=unchanged\nFANMIND_SUPPORT_CENTRE_ENABLED=false\nFANMIND_CHAT_ADMIN_MEDIA_ENABLED=false\nFANMIND_CHAT_ADMIN_MEDIA_ANALYSIS_ENABLED=false\n';
+test('only the authorized Support flag changes and unrelated bytes survive',()=>{
+ const before='OTHER=unchanged\nFANMIND_SUPPORT_CENTRE_ENABLED=false\nFANMIND_META_ENABLED=false\n';
  const enabled=renderStagingRuntimeFlags(before,['BILLING=false\n','SECRET=private\n'],true);
- assert.equal(enabled,before.replace('FANMIND_SUPPORT_CENTRE_ENABLED=false','FANMIND_SUPPORT_CENTRE_ENABLED=true').replace('FANMIND_CHAT_ADMIN_MEDIA_ENABLED=false','FANMIND_CHAT_ADMIN_MEDIA_ENABLED=true'));
+ assert.equal(enabled,before.replace('FANMIND_SUPPORT_CENTRE_ENABLED=false','FANMIND_SUPPORT_CENTRE_ENABLED=true'));
  assert.equal(renderStagingRuntimeFlags(enabled,[],false),before);
- for(const override of ['FANMIND_SUPPORT_CENTRE_ENABLED=false','export FANMIND_CHAT_ADMIN_MEDIA_ENABLED=false','FANMIND_CHAT_ADMIN_MEDIA_ANALYSIS_ENABLED=true'])assert.throws(()=>renderStagingRuntimeFlags(before,[override],true));
+ for(const override of ['FANMIND_SUPPORT_CENTRE_ENABLED=false','export FANMIND_SUPPORT_CENTRE_ENABLED=true'])assert.throws(()=>renderStagingRuntimeFlags(before,[override],true));
  for(const unsafe of [before+'FANMIND_SUPPORT_CENTRE_ENABLED=false\n',before.replace('ENABLED=false','ENABLED=$(private)')])assert.throws(()=>renderStagingRuntimeFlags(unsafe,[],true));
 });
 test('postflight failure restores exact prior configuration and restarts; concurrent changes are retained',async()=>{
@@ -111,29 +111,31 @@ test('rollback failure never reports restored state; deactivation failure never 
  await assert.rejects(changeStagingRuntime({before:'enabled',after:'disabled',write:s=>{state=s;},read:()=>state,restart:()=>{},restoreOnFailure:false,verify:async()=>{throw Error('offline');},verifyRollback:async()=>{throw Error('must not run');}}),/deactivation_failed_reconciliation_required/);
  assert.equal(state,'disabled');
 });
-test('media preflight is source-bound, read-only and checks private storage and existing owner',async()=>{
- const {mediaRuntimePreflightSql}=await import('../scripts/operations/staging-support-media-preflight.mjs');
- const {readFileSync}=await import('node:fs');
- const source=readFileSync(new URL('../supabase/controlled/chat_admin_media.sql',import.meta.url),'utf8');
- const sql=mediaRuntimePreflightSql(source,env.GITHUB_SHA,env.SUPPORT_OWNER_UUID);
- assert.match(sql,/BEGIN READ ONLY/);assert.match(sql,/ROLLBACK/);assert.match(sql,/NOT public/);assert.match(sql,/support_centre_owners/);assert.match(sql,/source_commit=/);assert.match(sql,/md5\(p.prosrc\)/);
+test('support preflight is source-bound, read-only and checks owner, retention and private storage',async()=>{
+ const {supportRuntimePreflightSql}=await import('../scripts/operations/staging-support-media-preflight.mjs');
+ const sql=supportRuntimePreflightSql(env.GITHUB_SHA,env.SUPPORT_OWNER_UUID);
+ assert.match(sql,/BEGIN READ ONLY/);assert.match(sql,/ROLLBACK/);assert.match(sql,/support_centre_owners/);assert.match(sql,/source_commit=/);assert.match(sql,/30 hours/);assert.match(sql,/'public'=ANY\(roles\)/);
+ assert.doesNotMatch(sql,/chat_character|chat_admin/);
  assert.doesNotMatch(sql,/\b(?:insert|update|delete|alter|create|grant|truncate)\s+(?:into|table|function|on)\b/i);
- assert.throws(()=>mediaRuntimePreflightSql(source,"'; private",env.SUPPORT_OWNER_UUID));
- assert.throws(()=>mediaRuntimePreflightSql('',env.GITHUB_SHA,env.SUPPORT_OWNER_UUID));
+ assert.throws(()=>supportRuntimePreflightSql("'; private",env.SUPPORT_OWNER_UUID),/invalid_binding/);
+ assert.throws(()=>supportRuntimePreflightSql(env.GITHUB_SHA,"'; private"),/invalid_binding/);
+ assert.throws(()=>supportRuntimePreflightSql(env.GITHUB_SHA,env.SUPPORT_OWNER_UUID,'short'),/invalid_binding/);
 });
 
-test('support-only actions retain target gates and leave every media byte unchanged',()=>{
+test('retired combined Media actions stay rejected',()=>{
+ for(const action of ['activate','deactivate'])assert.throws(()=>assertStagingRuntimeTarget({...env,CONFIRMATION:`staging-support-media-${action}`},action),/execution/);
+});
+
+test('support-only actions retain target gates and leave every other byte unchanged',()=>{
  for(const action of ['verify-support','activate-support','deactivate-support']){
   const scoped={...env,CONFIRMATION:`staging-support-media-${action}`};
   assert.doesNotThrow(()=>assertStagingRuntimeTarget(scoped,action));
   assert.throws(()=>assertStagingRuntimeTarget({...scoped,NEXT_PUBLIC_APP_URL:'https://fanmind.ch'},action));
   if(action==='activate-support')assert.throws(()=>assertStagingRuntimeTarget({...scoped,SUPPORT_RETENTION_VERIFIED:'false'},action));
  }
- const before='OTHER=unchanged\nFANMIND_SUPPORT_CENTRE_ENABLED=false\nFANMIND_CHAT_ADMIN_MEDIA_ENABLED=false\nFANMIND_CHAT_ADMIN_MEDIA_ANALYSIS_ENABLED=false\n';
- assert.equal(renderStagingRuntimeFlags(before,[],true,true),before.replace('FANMIND_SUPPORT_CENTRE_ENABLED=false','FANMIND_SUPPORT_CENTRE_ENABLED=true'));
- const withMedia=before.replace('FANMIND_CHAT_ADMIN_MEDIA_ENABLED=false','FANMIND_CHAT_ADMIN_MEDIA_ENABLED=true');
- assert.equal(renderStagingRuntimeFlags(withMedia,[],true,true),withMedia.replace('FANMIND_SUPPORT_CENTRE_ENABLED=false','FANMIND_SUPPORT_CENTRE_ENABLED=true'));
- assert.throws(()=>renderStagingRuntimeFlags(before,['FANMIND_SUPPORT_CENTRE_ENABLED=false'],true,true));
+ const before='OTHER=unchanged\nFANMIND_SUPPORT_CENTRE_ENABLED=false\nFANMIND_META_ENABLED=false\n';
+ assert.equal(renderStagingRuntimeFlags(before,[],true),before.replace('FANMIND_SUPPORT_CENTRE_ENABLED=false','FANMIND_SUPPORT_CENTRE_ENABLED=true'));
+ assert.throws(()=>renderStagingRuntimeFlags(before,['FANMIND_SUPPORT_CENTRE_ENABLED=false'],true));
 });
 
 test('service startup waits for reachability but never accepts wrong source or endless startup',async()=>{

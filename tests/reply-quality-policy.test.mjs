@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { FANMIND_REPLY_QUALITY_INSTRUCTIONS, ReplyQualityError, assessReplyQuality, fitRecentDialogueContext, hasChatAdminMetaUncertaintyLanguage, runReplyQualityGate } from "../src/lib/replyQualityPolicy.mjs";
+import { FANMIND_REPLY_SUGGESTION_INSTRUCTIONS, ReplyQualityError, assessReplyQuality, fitRecentDialogueContext, hasMetaUncertaintyLanguage, runReplyQualityGate } from "../src/lib/replyQualityPolicy.mjs";
 
 const copied = "Ich freue mich über deine konkrete Rückmeldung und möchte mit dir gemeinsam die nächsten Schritte im Gespräch in aller Ruhe besprechen.";
 const fresh = ["Die Größe fehlt noch. Welche brauchst du?", "Gerne, schick mir bitte die gewünschte Größe.", "Welche Größe soll ich prüfen?"];
@@ -121,10 +121,10 @@ test("repair cannot exceed the original context budget or retry invalid shape", 
   const invalid = gateHarness([["One"], fresh]); await assert.rejects(invalid.run, ReplyQualityError); assert.equal(invalid.calls.length, 1);
 });
 test("shared examples remain bounded and cannot supply prices or override a voice", () => {
-  assert.ok(FANMIND_REPLY_QUALITY_INSTRUCTIONS.length < 6_000);
-  assert.doesNotMatch(FANMIND_REPLY_QUALITY_INSTRUCTIONS, /\d+\s*(?:EUR|USD|CHF|GBP|€)/u);
-  assert.match(FANMIND_REPLY_QUALITY_INSTRUCTIONS, /Creator-\/Character-Stimme hat Vorrang/u);
-  assert.match(FANMIND_REPLY_QUALITY_INSTRUCTIONS, /verworfen\w* Modelltext, keine Faktenquelle/u);
+  assert.ok(FANMIND_REPLY_SUGGESTION_INSTRUCTIONS.length < 6_000);
+  assert.doesNotMatch(FANMIND_REPLY_SUGGESTION_INSTRUCTIONS, /\d+\s*(?:EUR|USD|CHF|GBP|€)/u);
+  assert.match(FANMIND_REPLY_SUGGESTION_INSTRUCTIONS, /Creator-\/Character-Stimme hat Vorrang/u);
+  assert.match(FANMIND_REPLY_SUGGESTION_INSTRUCTIONS, /verworfen\w* Modelltext, keine Faktenquelle/u);
 });
 
 test("different numbers and negations are not collapsed into the same long factual answer", () => {
@@ -283,7 +283,7 @@ test("meta uncertainty guard rejects availability, approval and confirmation tal
  for(const reply of blocked){
   const replies=[reply,...fresh.slice(1)];
   assert.ok(assessReplyQuality(replies).includes("meta_uncertainty_language"),reply);
-  assert.equal(hasChatAdminMetaUncertaintyLanguage(reply),true,reply);
+  assert.equal(hasMetaUncertaintyLanguage(reply),true,reply);
   const h=gateHarness([replies,fresh]);
   assert.equal(await h.run(),fresh,reply);assert.equal(h.calls.length,2,reply);
   const feedback=JSON.parse(h.calls[1]);
@@ -308,8 +308,6 @@ test("meta uncertainty guard preserves confident, warm desire questions and hone
   "The price is 25 EUR if you want to buy it.",
  ]){
   assert.ok(!assessReplyQuality([reply,...fresh.slice(1)]).includes("meta_uncertainty_language"),reply);
-  assert.equal(hasChatAdminMetaUncertaintyLanguage(reply),false,reply);
+  assert.equal(hasMetaUncertaintyLanguage(reply),false,reply);
  }
 });
-
-

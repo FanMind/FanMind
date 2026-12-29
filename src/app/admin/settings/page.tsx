@@ -122,7 +122,7 @@ export default async function AdminSettingsPage({ searchParams }: AdminSettingsP
           <div className={styles.cardHeader}>
             <div>
               <span className={styles.eyebrow}>Interne Beta</span>
-              <h2>Daily · 0 € Setup + 1 €/Tag</h2>
+              <h2>Daily · 1 €/Tag</h2>
               <p className={styles.cardSubtitle}>
                 Der Platform-Admin kann Daily während der internen Beta für neue Anmeldungen ein- oder ausschalten. Es gibt keinen automatischen Ablauf.
               </p>

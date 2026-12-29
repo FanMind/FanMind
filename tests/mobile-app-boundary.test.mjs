@@ -138,8 +138,7 @@ test("mobile uses the square FM-over-wordmark splash and dedicated high-resoluti
     "utf8",
   );
   assert.match(splashSource, /aria-label="FM"/u);
-  assert.match(splashSource, />Fan</u);
-  assert.match(splashSource, />Mind</u);
+  assert.match(splashSource, /aria-label="FANMIND"/u);
   assert.deepEqual(
     await pngHeader("assets/branding/fanmind-app-icon.png"),
     { width: 1024, height: 1024, bitDepth: 8, colorType: 2 },

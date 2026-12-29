@@ -202,7 +202,7 @@ test("verifier safely binds the optional canonical WhatsApp identity trigger", a
   assert.match(runner, /WHATSAPP_INBOUND_REPO_PATH/u);
   assert.match(
     runner,
-    /EXPECTED_WHATSAPP_INBOUND_GIT_BLOB_SHA1 = "2aac4ab447eaf34685aa7fcff3b78be41332c22b"/u,
+    /EXPECTED_WHATSAPP_INBOUND_GIT_BLOB_SHA1 = "84c402cf097ef4927aa0a87a177f9dd8f4a95247"/u,
   );
   assert.match(runner, /functionBodyHash\(\s*foundationSources\.whatsappInbound,\s*"protect_whatsapp_cloud_message_identity"/u);
   assert.match(

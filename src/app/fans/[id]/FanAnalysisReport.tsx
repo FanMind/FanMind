@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
 import dashboardStyles from "../../dashboard/dashboard.module.css";
@@ -27,6 +27,10 @@ type Report = {
 type Props = {
   contactId: string;
   initialReport: Report;
+  /** Any object the server sends anew with every answer, even for the same report. */
+  serverSnapshot?: unknown;
+  /** False while another tab hides this one. */
+  active?: boolean;
   loadError?: string;
   locale?: FanMindLanguage;
   hasNewMessages?: boolean;
@@ -44,6 +48,8 @@ const initialState: FanAnalysisActionState = { ok: false, message: "" };
 export function FanAnalysisReport({
   contactId,
   initialReport,
+  serverSnapshot = initialReport,
+  active = true,
   loadError,
   locale = "de",
   hasNewMessages = false,
@@ -61,7 +67,60 @@ export function FanAnalysisReport({
     deleteFanCommunicationProfile,
     initialState,
   );
-  const report = state.report ?? initialReport;
+  // The own result only fills the gap until the next answer of the server. That
+  // answer also knows what other windows changed or deleted, so it wins.
+  const [ownResult, setOwnResult] = useState<{
+    analysis: FanAnalysisActionState;
+    deletion: FanAnalysisActionState;
+    report: Report;
+    snapshot: unknown;
+  }>({ analysis: state, deletion: deleteState, report: null, snapshot: null });
+  // Success messages that are done. Errors are never put here.
+  const [doneAnalysis, setDoneAnalysis] = useState<FanAnalysisActionState | null>(null);
+  const [doneDeletion, setDoneDeletion] = useState<FanAnalysisActionState | null>(null);
+  const newAnalysis = state !== ownResult.analysis;
+  const newDeletion = deleteState !== ownResult.deletion;
+  if (newAnalysis || newDeletion) {
+    const analysed = newAnalysis && state.ok && Boolean(state.report);
+    const deleted = newDeletion && deleteState.ok;
+    setOwnResult({
+      analysis: state,
+      deletion: deleteState,
+      report: analysed ? (state.report ?? null) : deleted ? null : ownResult.report,
+      snapshot: analysed || deleted ? serverSnapshot : ownResult.snapshot,
+    });
+    if (analysed) setDoneDeletion(deleteState);
+    if (deleted) setDoneAnalysis(state);
+  }
+  const report =
+    ownResult.snapshot !== null && ownResult.snapshot === serverSnapshot
+      ? ownResult.report
+      : initialReport;
+
+  // A message must not outlive its tab or the state it talks about.
+  const [wasActive, setWasActive] = useState(active);
+  if (active !== wasActive) {
+    setWasActive(active);
+    if (!active) {
+      setDoneAnalysis(state);
+      setDoneDeletion(deleteState);
+    }
+  }
+  if (!newAnalysis && !newDeletion) {
+    if (state.ok && state.report && !report && doneAnalysis !== state) {
+      setDoneAnalysis(state);
+    }
+    if (deleteState.ok && report && doneDeletion !== deleteState) {
+      setDoneDeletion(deleteState);
+    }
+  }
+  const showAnalysisMessage =
+    Boolean(state.message) &&
+    (!state.ok || (!pending && doneAnalysis !== state));
+  // The delete form disappears with its profile, the confirmation must not.
+  const showDeleteMessage =
+    Boolean(deleteState.message) &&
+    (!deleteState.ok || (!report && doneDeletion !== deleteState));
   const reportHasCompleteProvenance = hasCompleteReportProvenance(report);
   const rejectedReport = hasRejectedReportProvenance(report) ? report : null;
   const rejectedReportUpdatedAt =
@@ -75,11 +134,11 @@ export function FanAnalysisReport({
 
   useEffect(() => {
     if (state.ok) router.refresh();
-  }, [router, state.ok, state.generatedAt]);
+  }, [router, state]);
 
   useEffect(() => {
     if (deleteState.ok) router.refresh();
-  }, [deleteState.ok, router]);
+  }, [deleteState, router]);
 
   return (
     <article className={styles.card}>
@@ -99,7 +158,11 @@ export function FanAnalysisReport({
       </div>
 
       {readOnly ? null : generationEnabled ? (
-        <form action={formAction} className={polishStyles.analysisForm}>
+        <form
+          action={formAction}
+          className={polishStyles.analysisForm}
+          onInput={() => setDoneAnalysis(state)}
+        >
         <input name="contact_id" type="hidden" value={contactId} />
         <input name="locale" type="hidden" value={locale} />
         <div className={polishStyles.analysisControlRow}>
@@ -168,7 +231,7 @@ export function FanAnalysisReport({
               : "Die Übersicht erscheint direkt nach dem Speichern."}
           </p>
         ) : null}
-        {state.message ? (
+        {showAnalysisMessage ? (
           <p className={state.ok ? styles.safeNotice : dashboardStyles.error}>
             <strong>
               {state.ok
@@ -206,13 +269,16 @@ export function FanAnalysisReport({
                 ? "Delete communication profile"
                 : "Kommunikationsprofil löschen"}
           </button>
-          {deleteState.message ? (
-            <p className={deleteState.ok ? styles.safeNotice : dashboardStyles.error}>
-              {deleteState.message}
-            </p>
-          ) : null}
         </form>
       ) : null}
+
+      <div aria-live="polite">
+        {showDeleteMessage ? (
+          <p className={deleteState.ok ? styles.safeNotice : dashboardStyles.error}>
+            {deleteState.message}
+          </p>
+        ) : null}
+      </div>
 
       {loadError ? (
         <p className={dashboardStyles.error}>
@@ -229,7 +295,7 @@ export function FanAnalysisReport({
         <p className={dashboardStyles.error}>
           {locale === "en"
             ? `This overview was rejected by a human reviewer. Its conclusions are hidden. Review: rejected · Updated: ${rejectedReportUpdatedAt ? formatDate(rejectedReportUpdatedAt, locale) : "not yet"}`
-            : `Diese Übersicht wurde menschlich abgelehnt. Ihre Schlussfolgerungen werden nicht angezeigt. Prüfstatus: abgelehnt · Aktualisiert: ${rejectedReportUpdatedAt ? formatDate(rejectedReportUpdatedAt, locale) : "noch nicht"}`}
+            : `Diese Übersicht wurde bei der Prüfung abgelehnt. Ihre Schlussfolgerungen werden nicht angezeigt. Prüfstatus: abgelehnt · Aktualisiert: ${rejectedReportUpdatedAt ? formatDate(rejectedReportUpdatedAt, locale) : "noch nicht"}`}
         </p>
       ) : null}
 

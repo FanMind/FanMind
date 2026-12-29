@@ -8,9 +8,12 @@ import { buildRegistrationAccountMetadata, buildWebRegistrationRedirect, registr
 import { isPublicDailyRegistrationRequest } from "@/lib/publicDailyPlanPolicy.mjs";
 import type { PlanId } from "@/config/plans";
 import FeatureStatusLabel, { type FeatureStatusLabelVariant } from "@/components/FeatureStatusLabel";
+import { DocumentLanguage } from "@/components/DocumentLanguage";
+import { FanMindFunctionIcon } from "@/components/FanMindFunctionIcon";
 import { FanMindLogo } from "@/components/FanMindLogo";
 import { fanmindCopy, getFanMindLanguage, landingPath, localizedPath, type FanMindLanguage } from "@/lib/fanmindCopy";
 import { ComingSoonMark } from "@/components/ComingSoonMark";
+import { PaidOrderConsent } from "@/components/PaidOrderConsent";
 import {
   buildRegistrationHref,
   isDailyTestRegistration,
@@ -55,7 +58,13 @@ type CapacityOptionCopy = {
   badge?: string;
 };
 
+const REGISTER_FORM_ID = "register-form";
 const ACTIVE_REGISTER_PLANS: RegisterPlanId[] = ["starter"];
+// Referral programme is hidden for now; codes from existing links are still stored.
+const REFERRAL_PROGRAM_VISIBLE: boolean = false;
+// Growth and Agency cannot be booked. Set to true to list their cards next to the
+// real packages again. Old links (?plan=growth, ?plan=agency) keep their preview.
+const PREVIEW_PACKAGES_VISIBLE: boolean = false;
 
 function firstParamValue(value?: string | string[]) {
   return Array.isArray(value) ? value[0] : value;
@@ -107,17 +116,17 @@ function getPlanSelectionCopy(
     return [
       ...capacitySelectionCopy(language, referralCode),
       ...(enablePublicDailyTestPlan ? [{
-        label: "3",
+        label: "4",
         badge: "Daily",
         title: "Daily",
-        price: "€0 setup + €1/day",
-        description: "Daily billing with no setup fee.",
-        bullets: ["cancel daily", "no referral discount"],
+        price: "€1/day",
+        description: "Daily billing.",
+        bullets: ["cancel daily"],
         href: buildRegistrationHref({ language, planId: "pilot", referralCode, testPlan: "daily" }),
         cta: "Choose Daily",
       }] : []),
       {
-        label: enablePublicDailyTestPlan ? "4" : "3",
+        label: enablePublicDailyTestPlan ? "5" : "4",
         badge: "Preview",
         title: "Growth",
         price: "Coming Soon",
@@ -127,8 +136,8 @@ function getPlanSelectionCopy(
         cta: "Learn more",
       },
       {
-        label: enablePublicDailyTestPlan ? "5" : "4",
-        badge: "Demo",
+        label: enablePublicDailyTestPlan ? "6" : "5",
+        badge: "Preview",
         title: "Agency",
         price: "Coming Soon",
         description: "Roadmap preview.",
@@ -142,17 +151,17 @@ function getPlanSelectionCopy(
   return [
     ...capacitySelectionCopy(language, referralCode),
     ...(enablePublicDailyTestPlan ? [{
-      label: "3",
+      label: "4",
       badge: "Tagestarif",
       title: "Daily",
-      price: "0 € Setup + 1 €/Tag",
-      description: "Tägliche Abrechnung ohne Einrichtungsgebühr.",
-      bullets: ["täglich kündbar", "kein Referral-Rabatt"],
+      price: "1 €/Tag",
+      description: "Tägliche Abrechnung.",
+      bullets: ["täglich kündbar"],
       href: buildRegistrationHref({ language, planId: "pilot", referralCode, testPlan: "daily" }),
       cta: "Daily wählen",
     }] : []),
     {
-      label: enablePublicDailyTestPlan ? "4" : "3",
+      label: enablePublicDailyTestPlan ? "5" : "4",
       badge: "Vorschau",
       title: "Growth",
       price: "Coming Soon",
@@ -162,8 +171,8 @@ function getPlanSelectionCopy(
       cta: "Mehr erfahren",
     },
     {
-      label: enablePublicDailyTestPlan ? "5" : "4",
-      badge: "Demo",
+      label: enablePublicDailyTestPlan ? "6" : "5",
+      badge: "Vorschau",
       title: "Agency",
       price: "Coming Soon",
       description: "Roadmap-Vorschau.",
@@ -220,6 +229,9 @@ export default function RegisterClient({ searchParams, enablePublicDailyTestPlan
       planId: selectedPlanId,
       testPlan: requestedTestPlan,
     });
+  // The radio group is the only package choice here; the package link cards
+  // appear only where no radio group exists (Daily, Growth, Agency).
+  const monthlyPackageSelected = selectedPlanId === "starter";
   const copy = fanmindCopy[language].register;
   const setupHref = language === "en" ? "/workspace/setup?lang=en" : "/workspace/setup";
   const loginHref = `${localizedPath("/login", language)}${language === "en" ? "&" : "?"}returnTo=${encodeURIComponent(setupHref)}`;
@@ -229,9 +241,12 @@ export default function RegisterClient({ searchParams, enablePublicDailyTestPlan
     useState<CapacityRegistrationPackageId>(requestedCapacityPackage);
   const planSelectionCopy = getPlanSelectionCopy(
     language,
-    enablePublicDailyTestPlan,
+    // Daily is for invited testers only: the card appears solely via /register?plan=daily.
+    isDailyTestPlanSelected,
     referralCodeFromUrl,
   );
+  const planCards = planSelectionCopy.filter((plan) => !monthlyPackageSelected || !plan.packageId)
+    .filter((plan) => PREVIEW_PACKAGES_VISIBLE || isPreviewPlan(selectedPlanId) || !/plan=(?:growth|agency)\b/u.test(plan.href));
   const [success, setSuccess] = useState(false);
   const [awaitingEmailConfirmation, setAwaitingEmailConfirmation] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -254,9 +269,15 @@ export default function RegisterClient({ searchParams, enablePublicDailyTestPlan
       setError(language === "en" ? "Please select a monthly package to create an account." : "Bitte wähle ein Monatspaket, um ein Konto anzulegen.");
       return;
     }
+    const formData = new FormData(event.currentTarget);
+    // No account is requested without the confirmation. It is not stored in
+    // editable Auth metadata; the server demands it again before any order.
+    if (formData.get("paymentTermsAccepted") !== "on") {
+      setError(language === "en" ? "Please accept the Terms and Payment Terms and confirm that you are ordering as a business." : "Bitte akzeptiere AGB und Zahlungsbedingungen und bestätige, dass du als Unternehmer bestellst.");
+      return;
+    }
     setError(null);
     setIsSubmitting(true);
-    const formData = new FormData(event.currentTarget);
     const email = String(formData.get("email") ?? "").trim();
     const password = String(formData.get("password") ?? "");
     const commercialOptionValue = String(formData.get("commercialOption") ?? capacityPackage);
@@ -314,13 +335,21 @@ export default function RegisterClient({ searchParams, enablePublicDailyTestPlan
     finally { setIsSubmitting(false); }
   }
 
+  const priceNotes = (
+    <div>
+      <p className={styles.notice}>{language === "en" ? "Net prices; applicable tax is shown before payment. Monthly AI capacity is included; no fixed message quota is promised." : "Nettopreise; anwendbare Steuern werden vor der Zahlung ausgewiesen. Monatliche KI-Kapazität ist enthalten; es wird keine feste Nachrichtenanzahl zugesagt."}</p>
+      <details className={styles.notice}><summary>{language === "en" ? "One-time data packages" : "Einmalige Datenpakete"}</summary><ul>{capacityDataPackages(language).map(plan => <li key={plan.id}>{plan.name}: {plan.price} · {language === "en" ? "one-time, no subscription" : "einmalig, kein Abo"}</li>)}</ul><p>{language === "en" ? "Separate purchase in preparation." : "Gesonderter Kauf in Vorbereitung."}</p></details>
+    </div>
+  );
+
   return (
     <main className={styles.page}>
+      <DocumentLanguage language={language} />
       <div className={styles.gridPattern} aria-hidden="true" />
       <section className={styles.shell} aria-label={language === "en" ? "FanMind access" : "FanMind Zugang"}>
         <header className={styles.header}>
           <FanMindLogo className={styles.logo} compact href={landingPath(language)} ariaLabel={language === "en" ? "Open FanMind homepage" : "FanMind Startseite öffnen"} />
-          <nav className={styles.topLinks} aria-label="Registrierung Navigation">
+          <nav className={styles.topLinks} aria-label={language === "en" ? "Registration navigation" : "Registrierung Navigation"}>
             <LanguageSwitch
               language={language}
               planId={selectedPlanId}
@@ -346,14 +375,50 @@ export default function RegisterClient({ searchParams, enablePublicDailyTestPlan
                 {language === "en" ? `Unknown package “${rawPlan}”. The current monthly packages are shown instead.` : `Unbekanntes Paket „${rawPlan}“. Die aktuellen Monatspakete werden stattdessen angezeigt.`}
               </p>
             )}
+            {!enablePublicDailyTestPlan && (rawPlan === "daily" || firstParamValue(params.test_plan) === "daily") && (
+              <p className={styles.warning} role="status">
+                {language === "en" ? "This offer is not publicly available. The current monthly packages are shown instead. If you were invited, please sign in." : "Dieses Angebot ist nicht öffentlich verfügbar. Stattdessen werden die aktuellen Monatspakete angezeigt. Wenn du eingeladen wurdest, melde dich bitte an."}
+              </p>
+            )}
             {isRetiredPilotRequested && (
               <p className={styles.warning} role="status">
                 {language === "en" ? "The former paid pilot offer is closed. The current monthly packages are shown instead." : "Das frühere entgeltliche Pilotangebot ist geschlossen. Stattdessen werden die aktuellen Monatspakete angezeigt."}
               </p>
             )}
 
-            <div className={styles.planSelection}>
-              {planSelectionCopy.map((plan) => {
+            {monthlyPackageSelected && (
+              <fieldset className={`${styles.commercialOptions} ${styles.packageOptions}`}>
+                <legend>{language === "en" ? "Monthly packages" : "Monatspakete"}</legend>
+                {capacityPackagesCopy.map((option) => (
+                  <label key={option.id} className={`${styles.optionCard} ${option.id === capacityPackage ? styles.optionCardSelected : ""}`}>
+                    <input
+                      type="radio"
+                      name="commercialOption"
+                      form={REGISTER_FORM_ID}
+                      value={option.id}
+                      checked={capacityPackage === option.id}
+                      onChange={() => setCapacityPackage(option.id)}
+                    />
+                    <span className={styles.optionMarker} aria-hidden="true">{option.id === capacityPackage ? "✓" : ""}</span>
+                    <span>
+                      <span className={styles.optionTitleRow}>
+                        <strong>{option.title}</strong>
+                      </span>
+                      <b>{option.price}</b>
+                      {option.id === capacityPackage ? <em className={styles.selectedOptionLabel}>{language === "en" ? "Selected" : "Ausgewählt"}</em> : null}
+                      <small>{option.description}</small>
+                      <ul>
+                        {option.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}
+                      </ul>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            {monthlyPackageSelected && priceNotes}
+
+            {planCards.length > 0 && <div className={styles.planSelection}>
+              {planCards.map((plan) => {
                 const planId = plan.href.match(/plan=([^&]+)/)?.[1] as RegisterPlanId;
                 const isSelected = isDailyTestPlanSelected ? plan.href.includes("plan=daily") : plan.packageId ? selectedPlanId === "starter" && plan.packageId === capacityPackage : planId === selectedPlanId;
                 return (
@@ -363,12 +428,12 @@ export default function RegisterClient({ searchParams, enablePublicDailyTestPlan
                     href={plan.href}
                     aria-current={isSelected ? "page" : undefined}
                   >
-                    <div className={styles.planCardHeader}>
+                    {!monthlyPackageSelected && <div className={styles.planCardHeader}>
                       <span className={styles.planNumber}>{plan.label}</span>
                       {showPlanStatusBadge(planId) ? (
                         <FeatureStatusLabel variant={planStatusVariant(planId)}>{plan.badge}</FeatureStatusLabel>
                       ) : null}
-                    </div>
+                    </div>}
                     <h2>{plan.title}</h2>
                     <strong>{plan.price}</strong>
                     <p>{plan.description}</p>
@@ -380,11 +445,11 @@ export default function RegisterClient({ searchParams, enablePublicDailyTestPlan
                   </a>
                 );
               })}
-            </div>
+            </div>}
           </aside>
 
           {isProductiveRegistration ? (
-            <form className={styles.formCard} onSubmit={handleRegister}>
+            <form id={REGISTER_FORM_ID} className={styles.formCard} onSubmit={handleRegister}>
               <div className={styles.formHeader}>
                 <p className={styles.eyebrow}>{language === "en" ? "1 · Create account" : "1 · Konto anlegen"}</p>
                 <h1>{language === "en" ? "Create your FanMind account" : "Erstelle dein FanMind-Konto"}</h1>
@@ -394,41 +459,11 @@ export default function RegisterClient({ searchParams, enablePublicDailyTestPlan
                 {language === "en" ? "Account registration is available. Paid package activation is still being prepared; your account does not start a subscription." : "Du kannst dich bereits registrieren. Die Aktivierung kostenpflichtiger Pakete wird noch vorbereitet; dein Konto startet kein Abo."}
               </p>}
               {isDailyTestPlanSelected && <p className={styles.notice}>
-                <strong>{language === "en" ? "Daily · €0 setup + €1/day" : "Daily · 0 € Setup + 1 €/Tag"}</strong><br />
-                {language === "en" ? "Daily billing, cancel daily. No referral discount. Your choice is saved for account setup; registration starts no subscription." : "Tägliche Abrechnung, täglich kündbar. Kein Referral-Rabatt. Deine Auswahl wird für die Einrichtung vorgemerkt; die Registrierung startet kein Abo."}
+                <strong>{language === "en" ? "Daily · €1/day" : "Daily · 1 €/Tag"}</strong><br />
+                {language === "en" ? "Daily billing, cancel daily. Your choice is saved for account setup; registration starts no subscription." : "Tägliche Abrechnung, täglich kündbar. Deine Auswahl wird für die Einrichtung vorgemerkt; die Registrierung startet kein Abo."}
               </p>}
 
-              {selectedPlanId === "starter" && (
-                <fieldset className={styles.commercialOptions}>
-                  <legend>{language === "en" ? "Monthly packages" : "Monatspakete"}</legend>
-                  {capacityPackagesCopy.map((option) => (
-                    <label key={option.id} className={`${styles.optionCard} ${option.id === capacityPackage ? styles.optionCardSelected : ""}`}>
-                      <input
-                        type="radio"
-                        name="commercialOption"
-                        value={option.id}
-                        checked={capacityPackage === option.id}
-                        onChange={() => setCapacityPackage(option.id)}
-                      />
-                      <span className={styles.optionMarker} aria-hidden="true">{option.id === "capacity_99" ? "99" : option.id === "capacity_199" ? "199" : "312"}</span>
-                      <span>
-                        <span className={styles.optionTitleRow}>
-                          <strong>{option.title}</strong>
-                        </span>
-                        <b>{option.price}</b>
-                        {option.id === capacityPackage ? <em className={styles.selectedOptionLabel}>{language === "en" ? "Selected" : "Ausgewählt"}</em> : null}
-                        <small>{option.description}</small>
-                        <ul>
-                          {option.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}
-                        </ul>
-                      </span>
-                    </label>
-                  ))}
-                </fieldset>
-              )}
-
-              <p className={styles.notice}>{language === "en" ? "Net prices; applicable tax is shown before payment. Monthly AI capacity is included; no fixed message quota is promised." : "Nettopreise; anwendbare Steuern werden vor der Zahlung ausgewiesen. Monatliche KI-Kapazität ist enthalten; es wird keine feste Nachrichtenanzahl zugesagt."}</p>
-              <details className={styles.notice}><summary>{language === "en" ? "One-time data packages" : "Einmalige Datenpakete"}</summary><ul>{capacityDataPackages(language).map(plan => <li key={plan.id}>{plan.name}: {plan.price} · {language === "en" ? "one-time, no subscription" : "einmalig, kein Abo"}</li>)}</ul><p>{language === "en" ? "Separate purchase in preparation." : "Gesonderter Kauf in Vorbereitung."}</p></details>
+              {!monthlyPackageSelected && priceNotes}
 
               {selectedPlanId !== "starter" ? <input type="hidden" name="commercialOption" value={commercialOption} /> : null}
 
@@ -453,12 +488,12 @@ export default function RegisterClient({ searchParams, enablePublicDailyTestPlan
               <label className={styles.field}>
                 <span>{copy.password}</span>
                 <div className={styles.inputWrap}>
-                  <span aria-hidden="true">▣</span>
+                  <span aria-hidden="true"><FanMindFunctionIcon name="security" /></span>
                   <input type={showPassword ? "text" : "password"} name="password" maxLength={128} placeholder={language === "en" ? "Choose a secure password" : "Wähle ein sicheres Passwort"} autoComplete="new-password" minLength={8} required />
                   <button
                     className={styles.passwordToggle}
                     type="button"
-                    aria-label={showPassword ? "Passwort verbergen" : "Passwort anzeigen"}
+                    aria-label={language === "en" ? (showPassword ? "Hide password" : "Show password") : showPassword ? "Passwort verbergen" : "Passwort anzeigen"}
                     onClick={() => setShowPassword((current) => !current)}
                   >
                     {showPassword ? "◉" : "◌"}
@@ -492,7 +527,7 @@ export default function RegisterClient({ searchParams, enablePublicDailyTestPlan
 
               </div>
 
-              <label className={`${styles.field} ${styles.referralField}`}>
+              {REFERRAL_PROGRAM_VISIBLE && <label className={`${styles.field} ${styles.referralField}`}>
                 <span>{language === "en" ? "Referral code" : "Referral-Code"}</span>
                 {referralCodeFromUrl ? (
                   <div className={styles.referralDetected}>
@@ -504,7 +539,7 @@ export default function RegisterClient({ searchParams, enablePublicDailyTestPlan
                   <span aria-hidden="true">%</span>
                   <input type="text" name="referralCode" maxLength={80} defaultValue={referralCodeFromUrl} placeholder={language === "en" ? "Optional, e.g. FM-ABC123" : "Optional, z. B. FM-ABC123"} autoComplete="off" />
                 </div>
-              </label>
+              </label>}
 
               <label className={styles.field}>
                 <span>{copy.message}</span>
@@ -516,9 +551,11 @@ export default function RegisterClient({ searchParams, enablePublicDailyTestPlan
               <p className={styles.notice}>
                 {language === "en" ? "Information about how we handle your account data:" : "Informationen zum Umgang mit deinen Kontodaten:"}{" "}
                 <a href={language === "en" ? "/datenschutz?lang=en" : "/datenschutz"} target="_blank" rel="noreferrer">
-                  {language === "en" ? "Privacy policy" : "Datenschutzhinweise"}
+                  {language === "en" ? "Privacy policy (German only)" : "Datenschutzhinweise"}
                 </a>
               </p>
+
+              <PaidOrderConsent language={language} />
 
               <button className={styles.primaryButton} type="submit" disabled={isSubmitting || success}>
                 {isSubmitting ? (language === "en" ? "Creating account…" : "Konto wird erstellt…") : copy.submit} <span>→</span>
@@ -544,19 +581,19 @@ export default function RegisterClient({ searchParams, enablePublicDailyTestPlan
                 </button>}
                 <p><a href={localizedPath("/forgot-password", language)}>{language === "en" ? "Forgot password?" : "Passwort vergessen?"}</a></p>
               </div>}
-              <p className={styles.notice}>{language === "en" ? "Registration is free. No payment details are required. The package choice and payment terms are confirmed separately before paid activation." : "Die Registrierung ist kostenlos. Du brauchst keine Zahlungsdaten. Paketwahl und Zahlungsbedingungen bestätigst du separat vor der kostenpflichtigen Aktivierung."}</p>
+              <p className={styles.notice}>{language === "en" ? "Registration is free. No payment details are required. You confirm the package and terms again before paid activation." : "Die Registrierung ist kostenlos. Du brauchst keine Zahlungsdaten. Paket und Bedingungen bestätigst du vor der kostenpflichtigen Aktivierung noch einmal."}</p>
 
               <div className={styles.footerLinks}>
                 <a href={loginHref}>{copy.loginPrompt} {copy.loginLink}</a>
                 <a href={landingPath(language)}>{copy.landing}</a>
-                <a href={paymentTermsHref}>{language === "en" ? "Payment terms" : "Zahlungsbedingungen"}</a>
+                <a href={paymentTermsHref}>{language === "en" ? "Payment terms (German only)" : "Zahlungsbedingungen"}</a>
               </div>
             </form>
           ) : (
             <section className={`${styles.previewCard} ${styles.cardWithComingSoon}`} aria-label={selectedPlanId === "growth" ? "Growth Vorschau" : "Agency Demo"}>
               <p className={styles.eyebrow}>{selectedPlanId === "growth" ? (language === "en" ? "Growth preview" : "Growth Vorschau") : (language === "en" ? "Agency demo" : "Agency Demo/Erstgespräch")}</p>
               <h1>{selectedPlanId === "growth" ? "Growth" : "Agency"}</h1>
-              <p>{selectedPlanId === "growth" ? (language === "en" ? "Growth is visible for planning, but it is not directly available as a productive registration in the Produkt start." : "Growth ist für die Planung sichtbar, aber zum Produkt-Start noch nicht direkt produktiv registrierbar.") : (language === "en" ? "Agency starts with a demo/intro call. It is not directly available as a productive registration in the Produkt start." : "Agency startet mit Demo/Erstgespräch. Zum Produkt-Start ist es noch nicht direkt produktiv registrierbar.")}</p>
+              <p>{selectedPlanId === "growth" ? (language === "en" ? "Growth is visible for planning, but it is not directly available as a productive registration at product launch." : "Growth ist für die Planung sichtbar, aber zum Produktstart noch nicht direkt produktiv registrierbar.") : (language === "en" ? "Agency starts with a demo/intro call. It is not directly available as a productive registration at product launch." : "Agency startet mit Demo/Erstgespräch. Zum Produktstart ist es noch nicht direkt produktiv registrierbar.")}</p>
               <div className={styles.previewNotice}>
                 <FeatureStatusLabel variant={selectedPlanId === "growth" ? "preview" : "roadmap"}>
                   {selectedPlanId === "growth" ? (language === "en" ? "Preview" : "Vorschau") : "Roadmap"}
@@ -573,7 +610,7 @@ export default function RegisterClient({ searchParams, enablePublicDailyTestPlan
               <div className={styles.footerLinks}>
                 <a href={loginHref}>{copy.loginPrompt} {copy.loginLink}</a>
                 <a href={landingPath(language)}>{copy.landing}</a>
-                <a href={paymentTermsHref}>{language === "en" ? "Payment terms" : "Zahlungsbedingungen"}</a>
+                <a href={paymentTermsHref}>{language === "en" ? "Payment terms (German only)" : "Zahlungsbedingungen"}</a>
               </div>
             </section>
           )}

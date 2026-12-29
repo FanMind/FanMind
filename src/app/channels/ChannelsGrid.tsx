@@ -3,27 +3,32 @@
 import { StagingInstagramIngressControls } from "./StagingInstagramIngressControls";
 import { StagingFacebookIngressControls } from "./StagingFacebookIngressControls";
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { ComingSoonMark } from "@/components/ComingSoonMark";
-import { PlatformLogo } from "@/components/PlatformLogo";
+import { getPlatformLogoLabel, PlatformLogo } from "@/components/PlatformLogo";
+import { showUnfinished } from "@/lib/unfinishedFeatures";
 import { SocialProviderConnection } from "./SocialProviderConnection";
 import { ChannelConnectionSteps } from "./ChannelConnectionSteps";
 import { FacebookCommentSyncForm } from "./FacebookCommentSyncForm";
 import styles from "./channels.module.css";
 import { type TelegramWebhookStatus } from "@/lib/telegramStatus";
+import type { FanMindLanguage } from "@/lib/fanmindCopy";
+import { wt, wtError } from "@/lib/workspaceCopy";
 import {
   syncFacebookMessengerHistoryFromChannelPage,
   syncInstagramMessengerHistoryFromChannelPage,
 } from "./metaSyncActions";
+import { WhatsAppConnectionBox, type WhatsAppConnection } from "./WhatsAppConnectionBox";
 
 type ChannelStatus =
   | "Live / manuell nutzbar"
   | "Phase 3 / Beta oder Roadmap"
   | "Phase 7 / Roadmap"
   | "Phase 8 / noch nicht begonnen"
-  | "Coming Soon / geplant / vorbereitet";
+  | "Coming Soon / geplant / vorbereitet"
+  | "Beta";
 type ChannelPurpose =
   | "Nachrichten"
   | "Kommentare"
@@ -255,7 +260,7 @@ const channelGroups: ChannelGroup[] = [
         "instagram",
         "Instagram",
         "Inbox",
-        "DMs und Kommentare werden als getrennte spätere Verbindungen vorbereitet.",
+        "Direktnachrichten und Kommentare deines Professional-Kontos, je mit eigener Berechtigung.",
         "2 vorbereitete Eingänge",
         [
           makeInput(
@@ -277,7 +282,7 @@ const channelGroups: ChannelGroup[] = [
         "tiktok",
         "TikTok",
         "Inbox",
-        "Offizielle Profilanmeldung in Vorbereitung. Nachrichten und Kommentare benötigen eine gesonderte Freigabe.",
+        "Offizielle Profilanmeldung. Nachrichten und Kommentare benötigen eine gesonderte Freigabe.",
         "Profilanbindung in Arbeit",
         [
           makeInput(
@@ -321,7 +326,7 @@ const channelGroups: ChannelGroup[] = [
         "facebook",
         "Facebook",
         "Inbox",
-        "Messenger und Page-Kommentare sind getrennte Beta-Eingänge mit eigener Meta-Berechtigung.",
+        "Messenger-Nachrichten und Seiten-Kommentare, je mit eigener Meta-Berechtigung.",
         "2 Meta-Beta-Eingänge",
         [
           makeInput(
@@ -345,7 +350,7 @@ const channelGroups: ChannelGroup[] = [
         "whatsapp",
         "WhatsApp",
         "Nachrichten",
-        "WhatsApp Business Inbox als Roadmap-Kanal.",
+        "Die Anbindung an WhatsApp Business ist in Vorbereitung. Eine Verbindung ist noch nicht möglich.",
         "1 vorbereiteter Eingang",
         [
           makeInput(
@@ -414,7 +419,7 @@ const channelGroups: ChannelGroup[] = [
         "twitter",
         "X / Twitter",
         "Inbox",
-        "Offizielle Kontoanmeldung und Direktnachrichten-Lesevorschau in Vorbereitung. Mentions und Antworten folgen separat.",
+        "Offizielle Kontoanmeldung mit Lesevorschau für Direktnachrichten. Erwähnungen und Antworten sind nicht enthalten.",
       ),
       makeChannel(
         "Globale Hauptkanäle",
@@ -435,15 +440,14 @@ const channelGroups: ChannelGroup[] = [
         "email",
         "E-Mail",
         "Inbox",
-        "Starter: 1 E-Mail-Inbox. Growth: bis zu 3. Agency: bis zu 10.",
-        "Inbox-Kontingente vorbereitet",
+        "E-Mail-Postfach als geplanter Eingang.",
+        "Roadmap-Eingang vorbereitet",
         [
           makeInput(
             "email-inbox",
             "E-Mail-Inbox",
             "Inbox",
-            "Starter: 1 E-Mail-Inbox · Growth: bis zu 3 · Agency: bis zu 10.",
-            "1 / 3 / 10 Inboxes vorbereitet",
+            "E-Mail-Postfach als geplanter Eingang.",
           ),
         ],
       ),
@@ -610,6 +614,63 @@ const channelGroups: ChannelGroup[] = [
     ),
   },
 ];
+
+/** Channels with a working entry or a real connection, and WhatsApp for the launch. The others stay in the catalogue above. */
+const connectableChannelKeys = new Set(["facebook", "instagram", "whatsapp", "tiktok", "twitter", "manual"]);
+
+const visibleChannelGroups: ChannelGroup[] = showUnfinished.plannedChannels
+  ? channelGroups
+  : channelGroups
+      .map((group) => ({
+        ...group,
+        channels: group.channels.filter((channel) => connectableChannelKeys.has(channel.key)),
+      }))
+      .filter((group) => group.channels.length > 0);
+
+/** The planning words belong to the catalogue above and are only shown together with it. */
+const plainChannelTexts = new Map([
+  ["Phase 3 / Beta oder Roadmap", "In Vorbereitung"],
+  ["Phase 7 / Roadmap", "In Vorbereitung"],
+  ["Coming Soon / geplant / vorbereitet", "In Vorbereitung"],
+  ["Roadmap-Eingang vorbereitet", "Eingang vorbereitet"],
+  ["Kanal-Roadmap", "Kanal"],
+]);
+
+function channelText(locale: FanMindLanguage, text: string): string {
+  return wt(locale, showUnfinished.plannedChannels ? text : plainChannelTexts.get(text) ?? text);
+}
+
+/** With the server switch on, WhatsApp is a working beta channel, not a plan. */
+const whatsappLiveTexts = {
+  description: "WhatsApp-Nachrichten empfangen und selbst beantworten.",
+  status: "Beta" as const,
+  technology: "Cloud API · Textnachrichten",
+};
+
+/** The WhatsApp card exists only while the server switch is on. */
+const whatsappChannelGroups: ChannelGroup[] = channelGroups
+  .map((group) => ({
+    ...group,
+    channels: group.channels
+      .filter(
+        (channel) =>
+          channel.key === "whatsapp" ||
+          visibleChannelGroups.some((visible) =>
+            visible.channels.some((entry) => entry.key === channel.key),
+          ),
+      )
+      .map((channel) =>
+        channel.key === "whatsapp"
+          ? {
+              ...channel,
+              ...whatsappLiveTexts,
+              inputs: channel.inputs.map((input) => ({ ...input, ...whatsappLiveTexts })),
+            }
+          : channel,
+      ),
+  }))
+  .filter((group) => group.channels.length > 0);
+
 function BodyPortal({ children }: { children: ReactNode }) {
   if (typeof document === "undefined") return null;
 
@@ -622,14 +683,23 @@ export function ChannelsGrid({
   facebookLiveSetupStatus,
   instagramConnection,
   instagramError,
+  connectedSocialChannels = [],
   instagramOAuthConfigured,
   demoConnectionsDisabled = false,
+  locale,
+  whatsappEnabled = false,
+  whatsappConnection = null,
+  whatsappError = null,
 }: {
+  whatsappEnabled?: boolean;
+  whatsappConnection?: WhatsAppConnection | null;
+  whatsappError?: string | null;
   facebookConnection: FacebookConnection | null;
   facebookError?: string | null;
   instagramConnection: InstagramConnection | null;
   instagramError?: string | null;
   instagramOAuthConfigured: boolean;
+  connectedSocialChannels?: string[];
   metaWebhookEvents: MetaWebhookEvent[];
   metaWebhookError?: string | null;
   metaWebhookStorageHealth: MetaWebhookStorageHealth;
@@ -639,15 +709,18 @@ export function ChannelsGrid({
   telegramSetupStatus: TelegramWebhookStatus;
   telegramCheckRequested: boolean;
   demoConnectionsDisabled?: boolean;
+  locale: FanMindLanguage;
 }) {
-  const [activeGroupId, setActiveGroupId] = useState(channelGroups[0].id);
+  const shownChannelGroups = whatsappEnabled ? whatsappChannelGroups : visibleChannelGroups;
+  const [activeGroupId, setActiveGroupId] = useState(shownChannelGroups[0].id);
   const [activeChannel, setActiveChannel] = useState<Channel | null>(null);
   const [notice, setNotice] = useState("");
   const modalRef = useRef<HTMLDivElement>(null);
   const modalBodyRef = useRef<HTMLDivElement>(null);
   const activeGroup =
-    channelGroups.find((group) => group.id === activeGroupId) ??
-    channelGroups[0];
+    shownChannelGroups.find((group) => group.id === activeGroupId) ??
+    shownChannelGroups[0];
+  const showTabs = shownChannelGroups.length > 1;
   const facebookOAuthConfigured =
     facebookLiveSetupStatus.facebookAppIdConfigured &&
     facebookLiveSetupStatus.facebookAppSecretConfigured &&
@@ -658,23 +731,52 @@ export function ChannelsGrid({
       facebookConnection?.scopes?.includes("pages_read_user_content"),
   );
 
+  const [socialConnected, setSocialConnected] = useState<Record<string, boolean>>(() =>
+    Object.fromEntries(connectedSocialChannels.map((key) => [key, true])),
+  );
+  // The dialog reports a change, so the card behind it stays right.
+  const onSocialConnection = useCallback((provider: "tiktok" | "x", connected: boolean) => {
+    setSocialConnected((current) => ({ ...current, [provider === "x" ? "twitter" : provider]: connected }));
+  }, []);
+
+  /** The only status of a channel. Card and dialog both show it, so they always agree. */
+  const channelStatus = (channel: Channel): { label: string; connected: boolean } => {
+    const status = (label: string, connected = false) => ({ label: channelText(locale, label), connected });
+    if (isMetaPilotChannel(channel.key)) {
+      const [connection, access, configured] = channel.key === "facebook"
+        ? [facebookConnection, facebookConnection?.has_page_access_token, facebookOAuthConfigured]
+        : [instagramConnection, instagramConnection?.has_access_token, instagramOAuthConfigured];
+      if (connection) return access === false ? status("Erneut verbinden nötig") : status("Verbunden", true);
+      return status(configured ? "Nicht verbunden" : "In Vorbereitung");
+    }
+    if (whatsappEnabled && channel.key === "whatsapp") {
+      if (!whatsappConnection) return status("Nicht verbunden");
+      return whatsappConnection.has_access_token ? status("Verbunden", true) : status("Erneut verbinden nötig");
+    }
+    if (socialConnected[channel.key]) return status("Verbunden", true);
+    return status(channel.status, channel.live);
+  };
+  const activeStatus = activeChannel ? channelStatus(activeChannel) : null;
+
   useEffect(() => {
     const openReturnedChannel = () => {
       const query = new URLSearchParams(window.location.search);
       const provider = query.get("social");
       const connected = query.get("connected");
-      const instagramReturn = ["instagram_messages", "instagram_comments", "instagram_insights"].includes(connected ?? "") || query.has("instagram_error");
-      const facebookReturn = ["facebook_messages", "facebook_comments", "facebook_insights"].includes(connected ?? "") || query.has("facebook_error");
-      const key = provider === "x" ? "twitter" : provider === "tiktok" ? "tiktok" : instagramReturn ? "instagram" : facebookReturn ? "facebook" : null;
+      const instagramReturn = ["instagram_messages", "instagram_comments", "instagram_insights"].includes(connected ?? "") || (query.has("instagram_error") && Boolean(instagramError));
+      const facebookReturn = ["facebook_messages", "facebook_comments", "facebook_insights"].includes(connected ?? "") || (query.has("facebook_error") && Boolean(facebookError));
+      const whatsappReturn = whatsappEnabled && (connected === "whatsapp" || query.has("whatsapp_error") || query.get("disconnected") === "whatsapp");
+      const key = provider === "x" ? "twitter" : provider === "tiktok" ? "tiktok" : instagramReturn ? "instagram" : facebookReturn ? "facebook" : whatsappReturn ? "whatsapp" : null;
       if (!key) return;
       const group = channelGroups.find(group => group.channels.some(channel => channel.key === key));
-      const channel = group?.channels.find(channel => channel.key === key);
+      const groups = whatsappReturn ? whatsappChannelGroups : channelGroups;
+      const channel = groups.flatMap(entry => entry.channels).find(channel => channel.key === key);
       if (group && channel) { setActiveGroupId(group.id); setActiveChannel(channel); }
     };
     const frame = window.requestAnimationFrame(openReturnedChannel);
     window.addEventListener("popstate", openReturnedChannel);
     return () => { window.cancelAnimationFrame(frame); window.removeEventListener("popstate", openReturnedChannel); };
-  }, []);
+  }, [facebookError, instagramError, whatsappEnabled]);
 
   useEffect(() => {
     if (!activeChannel) return;
@@ -705,42 +807,46 @@ export function ChannelsGrid({
   };
 
   return (
-    <section className={styles.gridSection} aria-label="Kanalkarten">
+    <section className={styles.gridSection} aria-label={wt(locale, "Kanalkarten")}>
       {demoConnectionsDisabled ? (
         <p className={styles.modalNotice} role="status">
-          {demoNotice}
+          {wt(locale, demoNotice)}
         </p>
       ) : null}
 
-      <div className={styles.tabs} role="tablist" aria-label="Kanalgruppen">
-        {channelGroups.map((group) => {
-          const active = group.id === activeGroup.id;
+      {showTabs ? (
+        <div className={styles.tabs} role="tablist" aria-label={wt(locale, "Kanalgruppen")}>
+          {shownChannelGroups.map((group) => {
+            const active = group.id === activeGroup.id;
 
-          return (
-            <button
-              key={group.id}
-              type="button"
-              className={`${styles.tabButton} ${active ? styles.tabButtonActive : ""}`}
-              role="tab"
-              aria-selected={active}
-              aria-controls="channel-tab-panel"
-              id={`channel-tab-${group.id}`}
-              onClick={() => setActiveGroupId(group.id)}
-            >
-              <span>{group.label}</span>
-              <span className={styles.tabCount}>{group.channels.length}</span>
-            </button>
-          );
-        })}
-      </div>
+            return (
+              <button
+                key={group.id}
+                type="button"
+                className={`${styles.tabButton} ${active ? styles.tabButtonActive : ""}`}
+                role="tab"
+                aria-selected={active}
+                aria-controls="channel-tab-panel"
+                id={`channel-tab-${group.id}`}
+                onClick={() => setActiveGroupId(group.id)}
+              >
+                <span>{wt(locale, group.label)}</span>
+                <span className={styles.tabCount}>{group.channels.length}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
 
       <div
         id="channel-tab-panel"
-        role="tabpanel"
-        aria-labelledby={`channel-tab-${activeGroup.id}`}
+        role={showTabs ? "tabpanel" : undefined}
+        aria-labelledby={showTabs ? `channel-tab-${activeGroup.id}` : undefined}
         className={styles.channelGrid}
       >
-        {activeGroup.channels.map((channel) => (
+        {activeGroup.channels.map((channel) => {
+          const status = channelStatus(channel);
+          return (
           <article className={styles.channelCard} key={channel.key}>
             <button
               type="button"
@@ -751,17 +857,18 @@ export function ChannelsGrid({
                 <div className={styles.identityGroup}>
                   <PlatformLogo
                     className={styles.logoTile}
+                    label={wt(locale, getPlatformLogoLabel(channel.logoKey))}
                     platform={channel.logoKey}
                     size="md"
                   />
                   <div>
-                    <h3>{channel.name}</h3>
-                    <p>{channel.description}</p>
+                    <h3>{wt(locale, channel.name)}</h3>
+                    <p>{wt(locale, channel.description)}</p>
                   </div>
                 </div>
                 <span
                   className={styles.infoIcon}
-                  title="Keine automatische Sendefunktion"
+                  title={wt(locale, "Keine automatische Sendefunktion")}
                   aria-label="Info"
                 >
                   i
@@ -771,37 +878,43 @@ export function ChannelsGrid({
               <span className={styles.metaRow}>
                 <span
                   className={`${styles.statusBadge} ${
-                    channel.live ? styles.statusConnected : styles.statusPreview
+                    status.connected ? styles.statusConnected : styles.statusPreview
                   }`}
                 >
-                  {channel.live ? (
+                  {status.connected ? (
                     <span className={styles.signalDot} aria-hidden="true" />
                   ) : null}
-                  {channel.status}
+                  {status.label}
                 </span>
-                <span className={styles.techBadge}>{channel.technology}</span>
+                {showUnfinished.plannedChannels ? (
+                  <span className={styles.techBadge}>{channelText(locale, channel.technology)}</span>
+                ) : null}
               </span>
 
               <span className={styles.cardSummary}>
+                {showUnfinished.plannedChannels ? (
                 <span className={styles.inputCountBadge}>
                   {channel.status === "Phase 8 / noch nicht begonnen"
-                    ? "Noch keine Eingänge umgesetzt"
-                    : isMetaPilotChannel(channel.key)
-                      ? `${channel.inputs.length} Beta-Eingänge`
+                    ? wt(locale, "Noch keine Eingänge umgesetzt")
+                    : whatsappEnabled && channel.key === "whatsapp"
+                      ? wt(locale, "1 Beta-Eingang")
+                      : isMetaPilotChannel(channel.key)
+                      ? `${channel.inputs.length} ${wt(locale, "Beta-Eingänge")}`
                       : channel.inputs.length === 1
-                        ? "1 Eingang vorbereitet"
-                        : `${channel.inputs.length} Eingänge vorbereitet`}
+                        ? wt(locale, "1 Eingang vorbereitet")
+                        : `${channel.inputs.length} ${wt(locale, "Eingänge vorbereitet")}`}
                 </span>
+                ) : null}
                 <span className={styles.inputTypeHint}>
-                  {channel.inputs.map((input) => input.purpose).join(" · ")}
+                  {channel.inputs.map((input) => wt(locale, input.purpose)).join(" · ")}
                 </span>
               </span>
 
               <span className={styles.cardSpacer} />
               <span className={styles.cardActions}>
-                <span className={styles.primaryCardAction}>Details</span>
+                <span className={styles.primaryCardAction}>{wt(locale, "Details")}</span>
               </span>
-              {!channel.live && !isMetaPilotChannel(channel.key) ? (
+              {showUnfinished.plannedChannels && !channel.live && !isMetaPilotChannel(channel.key) ? (
                 <ComingSoonMark
                   className={styles.soonCornerBadge}
                   size="overlay"
@@ -809,7 +922,8 @@ export function ChannelsGrid({
               ) : null}
             </button>
           </article>
-        ))}
+          );
+        })}
       </div>
 
       {activeChannel ? (
@@ -831,177 +945,169 @@ export function ChannelsGrid({
               <div className={styles.modalHeader}>
                 <PlatformLogo
                   className={styles.modalLogo}
+                  label={wt(locale, getPlatformLogoLabel(activeChannel.logoKey))}
                   platform={activeChannel.logoKey}
                   size="lg"
                 />
                 <div>
                   <p className={styles.modalEyebrow}>
-                    {isMetaPilotChannel(activeChannel.key) ? "Kanal-Beta" : "Kanal-Roadmap"}
+                    {whatsappEnabled && activeChannel.key === "whatsapp" ? wt(locale, "Kanal-Beta") : channelText(locale, "Kanal-Roadmap")}
                   </p>
-                  <h2 id="channel-modal-title">{activeChannel.name}</h2>
+                  <h2 id="channel-modal-title">{wt(locale, activeChannel.name)}</h2>
                   <div className={styles.metaRow}>
-                    {!activeChannel.live && !isMetaPilotChannel(activeChannel.key) ? (
+                    {showUnfinished.plannedChannels && !activeChannel.live && !isMetaPilotChannel(activeChannel.key) ? (
                       <ComingSoonMark
                         className={styles.soonBadgeImage}
                         size="small"
-                        alt="Coming Soon / geplant / vorbereitet"
+                        alt={wt(locale, "Coming Soon / geplant / vorbereitet")}
                       />
                     ) : (
                       <span
                         className={`${styles.statusBadge} ${
-                          activeChannel.live ? styles.statusConnected : styles.statusPreview
+                          activeStatus?.connected ? styles.statusConnected : styles.statusPreview
                         }`}
                       >
-                        {activeChannel.status}
+                        {activeStatus?.label}
                       </span>
                     )}
                     <span className={styles.techBadge}>
-                      {activeChannel.category}
+                      {wt(locale, activeChannel.category)}
                     </span>
                   </div>
                 </div>
               </div>
 
               <div ref={modalBodyRef} className={styles.modalBody}>
-                <p className={styles.modalText}>{activeChannel.description}</p>
+                <p className={styles.modalText}>{wt(locale, activeChannel.description)}</p>
                 <div className={styles.modalDetailGrid}>
                   {["facebook", "instagram", "onlyfans", "website-chat"].includes(activeChannel.key) ? (
                     <div className={`${styles.releaseBox} ${styles.fullWidthBlock}`}>
-                      <strong>KI-Antworten mit menschlicher Übergabe</strong>
-                      <p>Jeder Creator verwendet seinen eigenen FanMind-Account. Öffne den passenden Fan, prüfe den KI-Entwurf, kopiere die Antwort und sende sie selbst im Originalkanal. Speichere anschließend nur den tatsächlich gesendeten Text als bestätigten Ausgang.</p>
-                      <p>Das Öffnen oder Kopieren einer Antwort ist weder ein Versand- noch ein Kaufnachweis.</p>
-                      {activeChannel.key === "onlyfans" ? <p>OnlyFans kann als manuelle Quelle verwendet werden. Eine direkte API-Anbindung, automatischer Abruf oder automatisches Senden ist damit nicht freigegeben. Die technische und rechtliche Prüfung bleibt offen.</p> : null}
-                      <Link href="/fans">Fans und Antwortentwürfe öffnen</Link>{" · "}<Link href="/settings/ai-usage">Creator-Stimme vorbereiten</Link>
+                      <strong>{wt(locale, "KI-Antworten mit menschlicher Übergabe")}</strong>
+                      <p>{wt(locale, "Jeder Creator verwendet seinen eigenen FanMind-Account. Öffne den passenden Fan, prüfe den KI-Entwurf, kopiere die Antwort und sende sie selbst im Originalkanal. Speichere anschließend nur den tatsächlich gesendeten Text als bestätigten Ausgang.")}</p>
+                      <p>{wt(locale, "Das Öffnen oder Kopieren einer Antwort ist weder ein Versand- noch ein Kaufnachweis.")}</p>
+                      {activeChannel.key === "onlyfans" ? <p>{wt(locale, "OnlyFans kann als manuelle Quelle verwendet werden. Eine direkte API-Anbindung, automatischer Abruf oder automatisches Senden ist damit nicht freigegeben. Die technische und rechtliche Prüfung bleibt offen.")}</p> : null}
+                      <Link href="/fans">{wt(locale, "Fans und Antwortentwürfe öffnen")}</Link>{" · "}<Link href="/settings/ai-usage">{wt(locale, "Creator-Stimme vorbereiten")}</Link>
                     </div>
                   ) : null}
                   {activeChannel.key === "facebook" ? (
                     <div
                       className={`${styles.releaseBox} ${styles.fullWidthBlock}`}
                     >
-                      <strong>Eigene Facebook-Seite verbinden · Beta</strong>
-                      <ChannelConnectionSteps name="Facebook" />
+                      <strong>{facebookConnection ? wt(locale, "Eigene Facebook-Seite · Beta") : wt(locale, "Eigene Facebook-Seite verbinden · Beta")}</strong>
+                      <ChannelConnectionSteps name="Facebook" locale={locale} />
                       {facebookError ? (
                         <p className={styles.modalNotice} role="alert">
                           {facebookError === "disconnect_unconfirmed"
-                            ? "FanMind konnte die Trennung von Facebook nicht bestätigen. Prüfe den angezeigten Verbindungsstatus."
+                            ? wt(locale, "FanMind konnte die Trennung von Facebook nicht bestätigen. Prüfe den angezeigten Verbindungsstatus.")
                             : facebookError === "page_selection_required"
-                            ? "Dieses Meta-Konto verwaltet mehrere Seiten. FanMind hat bewusst keine Seite automatisch gewählt. Die ausdrückliche Seitenauswahl wird vor dieser Verbindung benötigt."
+                            ? wt(locale, "Dieses Meta-Konto verwaltet mehrere Seiten. FanMind hat bewusst keine Seite automatisch gewählt. Die ausdrückliche Seitenauswahl wird vor dieser Verbindung benötigt.")
                             : facebookError === "workspace_inactive"
-                              ? "Die Freigabe deines Workspaces konnte nicht bestätigt werden. Bitte lass deinen Zugang im FanMind-Adminbereich prüfen und versuche die Verbindung danach erneut."
+                              ? wt(locale, "Die Freigabe deines Workspaces konnte nicht bestätigt werden. Bitte lass deinen Zugang im FanMind-Adminbereich prüfen und versuche die Verbindung danach erneut.")
                               : facebookError === "config"
-                                ? "Die Facebook-Serverkonfiguration ist noch nicht vollständig. Es wurde keine Meta-Verbindung gestartet."
+                                ? wt(locale, "Die Facebook-Serverkonfiguration ist noch nicht vollständig. Es wurde keine Meta-Verbindung gestartet.")
                                 : facebookError === "page_permissions"
-                                  ? "Meta hat die benötigten Messenger-Berechtigungen nicht bestätigt. Die Verbindung wurde nicht gespeichert."
+                                  ? wt(locale, "Meta hat die benötigten Messenger-Berechtigungen nicht bestätigt. Die Verbindung wurde nicht gespeichert.")
                                   : /^page_discovery_(accounts_edge|accounts_field|granular_page|granular_targets|token_debug)_(transport|http|shape)_[0-9]{1,3}_[0-9]{1,4}$/.test(facebookError)
-                                    ? `Die Meta-Seitenliste konnte nicht vollständig geladen werden. Diagnose: ${facebookError}. Es wurde keine Verbindung gespeichert.`
+                                    ? `${wt(locale, "Die Meta-Seitenliste konnte nicht vollständig geladen werden. Diagnose:")} ${facebookError}. ${wt(locale, "Es wurde keine Verbindung gespeichert.")}`
                                   : facebookError === "no_page"
-                                    ? "Meta hat keine technisch abrufbare Seite geliefert. Prüfe die ausgewählten Seiten und deine Seitenzugriffsrechte bei Facebook und verbinde erneut."
+                                    ? wt(locale, "Meta hat keine technisch abrufbare Seite geliefert. Prüfe die ausgewählten Seiten und deine Seitenzugriffsrechte bei Facebook und verbinde erneut.")
                                     : facebookError === "no_page_token"
-                                      ? "Für diese Seite fehlt ein gültiger Seitentoken. Prüfe deine Seitenrechte bei Meta."
+                                      ? wt(locale, "Für diese Seite fehlt ein gültiger Seitentoken. Prüfe deine Seitenrechte bei Meta.")
                                       : facebookError === "page_selection_fetch"
-                                        ? "Die Seitenliste konnte nicht vollständig geladen werden. Bitte starte die Facebook-Verbindung erneut."
+                                        ? wt(locale, "Die Seitenliste konnte nicht vollständig geladen werden. Bitte starte die Facebook-Verbindung erneut.")
                                   : facebookError === "comment_review"
-                                    ? "Meta hat die benötigten Kommentar-Berechtigungen noch nicht freigegeben."
-                                    : "Die Facebook-Verbindung wurde nicht abgeschlossen. Es wurden keine fremden Kontodaten übernommen."}
+                                    ? wt(locale, "Meta hat die benötigten Kommentar-Berechtigungen noch nicht freigegeben.")
+                                    : wt(locale, "Die Facebook-Verbindung wurde nicht abgeschlossen. Es wurden keine fremden Kontodaten übernommen.")}
                         </p>
                       ) : null}
                       {facebookConnection ? (
                         <>
                           <ul className={styles.compactStatusList}>
                             <li>
-                              Verbundene Seite: {facebookConnection.page_name ?? "Name nicht verfügbar"}
+                              {wt(locale, "Verbundene Seite:")} {facebookConnection.page_name ?? wt(locale, "Name nicht verfügbar")}
                             </li>
                             <li>
-                              Token serverseitig vorhanden: {facebookConnection.has_page_access_token ? "ja" : "nein"}
+                              {wt(locale, "Token serverseitig vorhanden:")} {facebookConnection.has_page_access_token ? wt(locale, "ja") : wt(locale, "nein")}
                             </li>
                             <li>
-                              Automatische Webhook-Synchronisierung: {facebookConnection.webhook_subscribed ? "separat aktiviert" : "aus"}
+                              {wt(locale, "Automatische Webhook-Synchronisierung:")} {facebookConnection.webhook_subscribed ? wt(locale, "separat aktiviert") : wt(locale, "aus")}
                             </li>
                             <li>
-                              Berechtigungen: {facebookConnection.scopes?.length ?? 0}
+                              {wt(locale, "Berechtigungen:")} {facebookConnection.scopes?.length ?? 0}
                             </li>
                             <li>
-                              Messenger-Abgleich: {formatSyncTimestamp(facebookConnection.last_messenger_sync_at)}
+                              {wt(locale, "Messenger-Abgleich:")} {formatSyncTimestamp(locale, facebookConnection.last_messenger_sync_at)}
                             </li>
                             <li>
-                              Letzter Lauf: {facebookConnection.last_messenger_sync_imported_inbound_count ?? 0} inbound · {facebookConnection.last_messenger_sync_imported_outbound_count ?? 0} outbound · {facebookConnection.last_messenger_sync_skipped_count ?? 0} bereits vorhanden
+                              {wt(locale, "Letzter Lauf:")} {facebookConnection.last_messenger_sync_imported_inbound_count ?? 0} inbound · {facebookConnection.last_messenger_sync_imported_outbound_count ?? 0} outbound · {facebookConnection.last_messenger_sync_skipped_count ?? 0} {wt(locale, "bereits vorhanden")}
                             </li>
                             {facebookConnection.last_messenger_sync_error ? (
-                              <li>Letzter Sync-Fehler: {facebookConnection.last_messenger_sync_error}</li>
+                              <li>{wt(locale, "Letzter Sync-Fehler:")} {wtError(locale, facebookConnection.last_messenger_sync_error, "Der letzte Abgleich ist fehlgeschlagen.")}</li>
                             ) : null}
                             <li>
-                              Kommentar-Berechtigung: {facebookCommentsAuthorized ? "bereit" : "noch nicht freigegeben"}
+                              {wt(locale, "Kommentar-Berechtigung:")} {facebookCommentsAuthorized ? wt(locale, "bereit") : wt(locale, "noch nicht freigegeben")}
                             </li>
                             <li>
-                              Kommentare verarbeitet bis: {formatSyncTimestamp(facebookConnection.last_comment_fetch_at)}
+                              {wt(locale, "Kommentare verarbeitet bis:")} {formatSyncTimestamp(locale, facebookConnection.last_comment_fetch_at)}
                             </li>
                             <li>
-                              Letzter Kommentar-Lauf: {facebookConnection.last_comment_fetch_count ?? 0} importiert
+                              {wt(locale, "Letzter Kommentar-Lauf:")} {facebookConnection.last_comment_fetch_count ?? 0} {wt(locale, "importiert")}
                             </li>
                             {facebookConnection.last_comment_fetch_error ? (
                               <li>
                                 {facebookConnection.last_comment_fetch_error.startsWith("__fanmind_comment_cursor_v1__:")
-                                  ? "Kommentar-Sync: weitere Kommentare warten auf Fortsetzung."
-                                  : `Letzter Kommentar-Fehler: ${facebookConnection.last_comment_fetch_error}`}
+                                  ? wt(locale, "Kommentar-Sync: weitere Kommentare warten auf Fortsetzung.")
+                                  : `${wt(locale, "Letzter Kommentar-Fehler:")} ${wtError(locale, facebookConnection.last_comment_fetch_error, "Der letzte Abgleich ist fehlgeschlagen.")}`}
                               </li>
                             ) : null}
                           </ul>
-                          {facebookLiveSetupStatus.stagingIngressEnabled && facebookConnection.page_id === "1208778912321696" ? <StagingFacebookIngressControls /> : null}
+                          {facebookLiveSetupStatus.stagingIngressEnabled && facebookConnection.page_id === "1208778912321696" ? <StagingFacebookIngressControls locale={locale} /> : null}
                           <div className={styles.connectionCardActions}>
                             <form action={syncFacebookMessengerHistoryFromChannelPage}>
-                              <button type="submit" disabled={demoConnectionsDisabled}>
-                                Facebook-DMs jetzt synchronisieren
-                              </button>
+                              <button type="submit" disabled={demoConnectionsDisabled}>{wt(locale, "Facebook-DMs jetzt synchronisieren")}</button>
                             </form>
-                            <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("facebook", "messages")}>
-                                Messenger-Berechtigung prüfen
-                              </button>
-                            <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("facebook", "comments")}>
-                                Kommentare freigeben
-                              </button>
+                            <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("facebook", "messages")}>{wt(locale, "Messenger-Berechtigung prüfen")}</button>
+                            <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("facebook", "comments")}>{wt(locale, "Kommentare freigeben")}</button>
                             <FacebookCommentSyncForm
                               disabled={demoConnectionsDisabled}
                               authorized={facebookCommentsAuthorized}
+                              locale={locale}
                             />
-                            <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("facebook", "insights")}>
-                                Insights freigeben
-                              </button>
+                            {showUnfinished.insightsPermissions ? (
+                              <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("facebook", "insights")}>{wt(locale, "Insights freigeben")}</button>
+                            ) : null}
                             <form action="/api/integrations/facebook/disconnect" method="post">
-                              <button type="submit" disabled={demoConnectionsDisabled}>
-                                Verbindung trennen
-                              </button>
+                              <button type="submit" disabled={demoConnectionsDisabled}>{wt(locale, "Verbindung trennen")}</button>
                             </form>
                           </div>
                         </>
                       ) : (
                         <>
                           <ul className={styles.compactStatusList}>
-                            <li>Login erfolgt direkt bei Meta; kein Passwort wird an FanMind übergeben.</li>
-                            <li>Die Verbindung gilt nur für den aktuell angemeldeten FanMind-Workspace.</li>
-                            <li>Mehrere verwaltete Seiten werden nicht automatisch ausgewählt.</li>
-                            <li>Eigene Posts und Insights werden als Workspace-Cache gespeichert.</li>
-                            <li>Beim Erstabgleich werden bis zu 150 aktuelle Nachrichten je Thread geladen; danach ergänzt der Webhook nur neue Ereignisse.</li>
-                            <li>Persönliche fremde Profile und Posts werden nicht gespiegelt oder gescrapt.</li>
+                            <li>{wt(locale, "Login erfolgt direkt bei Meta; kein Passwort wird an FanMind übergeben.")}</li>
+                            <li>{wt(locale, "Die Verbindung gilt nur für den aktuell angemeldeten FanMind-Workspace.")}</li>
+                            <li>{wt(locale, "Mehrere verwaltete Seiten werden nicht automatisch ausgewählt.")}</li>
+                            <li>{wt(locale, "Eigene Posts und Insights werden als Workspace-Cache gespeichert.")}</li>
+                            <li>{wt(locale, "Beim Erstabgleich werden bis zu 150 aktuelle Nachrichten je Thread geladen; danach ergänzt der Webhook nur neue Ereignisse.")}</li>
+                            <li>{wt(locale, "Persönliche fremde Profile und Posts werden nicht gespiegelt oder gescrapt.")}</li>
                             <li>
-                              Serverkonfiguration: {facebookOAuthConfigured ? "bereit" : "noch unvollständig"}
+                              {wt(locale, "Serverkonfiguration:")} {facebookOAuthConfigured ? wt(locale, "bereit") : wt(locale, "noch unvollständig")}
                             </li>
                             <li>
-                              Facebook App-ID: {facebookLiveSetupStatus.facebookAppIdConfigured ? "bereit" : "fehlt/ungültig"}
+                              {wt(locale, "Facebook App-ID:")} {facebookLiveSetupStatus.facebookAppIdConfigured ? wt(locale, "bereit") : wt(locale, "fehlt/ungültig")}
                             </li>
                             <li>
-                              OAuth-Callback: {facebookLiveSetupStatus.redirectUriConfigured ? "bereit" : "fehlt/ungültig"}
+                              {wt(locale, "OAuth-Callback:")} {facebookLiveSetupStatus.redirectUriConfigured ? wt(locale, "bereit") : wt(locale, "fehlt/ungültig")}
                             </li>
                             <li>
-                              Token-Verschlüsselung: {facebookLiveSetupStatus.tokenEncryptionConfigured ? "bereit" : "fehlt/ungültig"}
+                              {wt(locale, "Token-Verschlüsselung:")} {facebookLiveSetupStatus.tokenEncryptionConfigured ? wt(locale, "bereit") : wt(locale, "fehlt/ungültig")}
                             </li>
                           </ul>
                           <div className={styles.connectionCardActions}>
                             <button
                                 type="button"
                                 disabled={demoConnectionsDisabled || !facebookOAuthConfigured}
-                               onClick={() => beginMetaAuthorization("facebook", "messages")}>
-                                Eigene Facebook-Seite verbinden
-                              </button>
+                               onClick={() => beginMetaAuthorization("facebook", "messages")}>{wt(locale, "Eigene Facebook-Seite verbinden")}</button>
                           </div>
                         </>
                       )}
@@ -1012,116 +1118,118 @@ export function ChannelsGrid({
                     <div
                       className={`${styles.releaseBox} ${styles.fullWidthBlock}`}
                     >
-                      <strong>Eigenes Instagram-Professional-Konto · Beta</strong>
-                      <ChannelConnectionSteps name="Instagram" />
+                      <strong>{wt(locale, "Eigenes Instagram-Professional-Konto · Beta")}</strong>
+                      <ChannelConnectionSteps name="Instagram" locale={locale} />
                       {instagramError ? (
                         <p className={styles.modalNotice} role="alert">
                           {instagramError === "disconnect_unconfirmed"
-                            ? "FanMind konnte die Trennung von Instagram nicht bestätigen. Prüfe den angezeigten Verbindungsstatus."
+                            ? wt(locale, "FanMind konnte die Trennung von Instagram nicht bestätigen. Prüfe den angezeigten Verbindungsstatus.")
                             : instagramError === "workspace_inactive"
-                            ? "Die Freigabe deines Workspaces konnte nicht bestätigt werden. Bitte lass deinen Zugang im FanMind-Adminbereich prüfen und versuche die Verbindung danach erneut."
-                            : "Die Instagram-Verbindung wurde nicht abgeschlossen. Es wurden keine fremden Kontodaten oder Meta-Rohinhalte gespeichert."}
+                            ? wt(locale, "Die Freigabe deines Workspaces konnte nicht bestätigt werden. Bitte lass deinen Zugang im FanMind-Adminbereich prüfen und versuche die Verbindung danach erneut.")
+                            : wt(locale, "Die Instagram-Verbindung wurde nicht abgeschlossen. Es wurden keine fremden Kontodaten oder Meta-Rohinhalte gespeichert.")}
                         </p>
                       ) : null}
                       {instagramConnection ? (
                         <>
                           <ul className={styles.compactStatusList}>
-                            <li>Verbundener Account: @{instagramConnection.account_name ?? "Name nicht verfügbar"}</li>
-                            <li>Verschlüsselter Zugriff serverseitig: {instagramConnection.has_access_token ? "ja" : "nein"}</li>
-                            <li>Berechtigungen: {instagramConnection.scopes?.length ?? 0}</li>
-                            <li>Inkrementeller Webhook: {instagramConnection.webhook_subscribed ? "aktiv" : "noch nicht aktiv"}</li>
-                            <li>Eigene Posts/Insights: als Workspace-Cache vorgesehen</li>
-                            <li>Chats: Erstabgleich bis 150 je Thread, danach inkrementell; KI-Kontext je Stufe 50/100/150</li>
-                            <li>DM-Abgleich: {formatSyncTimestamp(instagramConnection.last_messenger_sync_at)}</li>
-                            <li>Letzter Lauf: {instagramConnection.last_messenger_sync_imported_inbound_count ?? 0} inbound · {instagramConnection.last_messenger_sync_imported_outbound_count ?? 0} outbound · {instagramConnection.last_messenger_sync_skipped_count ?? 0} bereits vorhanden</li>
+                            <li>{wt(locale, "Verbundener Account:")} @{instagramConnection.account_name ?? wt(locale, "Name nicht verfügbar")}</li>
+                            <li>{wt(locale, "Verschlüsselter Zugriff serverseitig:")} {instagramConnection.has_access_token ? wt(locale, "ja") : wt(locale, "nein")}</li>
+                            <li>{wt(locale, "Berechtigungen:")} {instagramConnection.scopes?.length ?? 0}</li>
+                            <li>{wt(locale, "Inkrementeller Webhook:")} {instagramConnection.webhook_subscribed ? wt(locale, "aktiv") : wt(locale, "noch nicht aktiv")}</li>
+                            <li>{wt(locale, "Eigene Posts/Insights: als Workspace-Cache vorgesehen")}</li>
+                            <li>{wt(locale, "Chats: Erstabgleich bis 150 je Thread, danach inkrementell; KI-Kontext je Stufe 50/100/150")}</li>
+                            <li>{wt(locale, "DM-Abgleich:")} {formatSyncTimestamp(locale, instagramConnection.last_messenger_sync_at)}</li>
+                            <li>{wt(locale, "Letzter Lauf:")} {instagramConnection.last_messenger_sync_imported_inbound_count ?? 0} inbound · {instagramConnection.last_messenger_sync_imported_outbound_count ?? 0} outbound · {instagramConnection.last_messenger_sync_skipped_count ?? 0} {wt(locale, "bereits vorhanden")}</li>
                             {instagramConnection.last_messenger_sync_error ? (
-                              <li>Letzter Sync-Fehler: {instagramConnection.last_messenger_sync_error}</li>
+                              <li>{wt(locale, "Letzter Sync-Fehler:")} {wtError(locale, instagramConnection.last_messenger_sync_error, "Der letzte Abgleich ist fehlgeschlagen.")}</li>
                             ) : null}
-                            <li>Persönliche fremde Posts: keine dauerhafte Kopie</li>
+                            <li>{wt(locale, "Persönliche fremde Posts: keine dauerhafte Kopie")}</li>
                           </ul>
-                          {instagramConnection.unified ? <StagingInstagramIngressControls /> : null}
+                          {instagramConnection.unified ? <StagingInstagramIngressControls locale={locale} /> : null}
                           <div className={styles.connectionCardActions}>
                             <form action={syncInstagramMessengerHistoryFromChannelPage}>
-                              <button type="submit" disabled={demoConnectionsDisabled}>
-                                Instagram-DMs jetzt synchronisieren
-                              </button>
+                              <button type="submit" disabled={demoConnectionsDisabled}>{wt(locale, "Instagram-DMs jetzt synchronisieren")}</button>
                             </form>
-                            <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("instagram", "messages")}>
-                                DM-Zugriff prüfen
-                              </button>
-                            <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("instagram", "comments")}>
-                                Kommentare freigeben
-                              </button>
-                            <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("instagram", "insights")}>
-                                Insights freigeben
-                              </button>
+                            <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("instagram", "messages")}>{wt(locale, "DM-Zugriff prüfen")}</button>
+                            <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("instagram", "comments")}>{wt(locale, "Kommentare freigeben")}</button>
+                            {showUnfinished.insightsPermissions ? (
+                              <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("instagram", "insights")}>{wt(locale, "Insights freigeben")}</button>
+                            ) : null}
                             <form action="/api/integrations/instagram/disconnect" method="post">
-                              <button type="submit" disabled={demoConnectionsDisabled}>
-                                Verbindung trennen
-                              </button>
+                              <button type="submit" disabled={demoConnectionsDisabled}>{wt(locale, "Verbindung trennen")}</button>
                             </form>
                           </div>
                         </>
                       ) : (
                         <>
                           <ul className={styles.compactStatusList}>
-                            <li>Login erfolgt direkt bei Instagram; kein Passwort wird an FanMind übergeben.</li>
-                            <li>Unterstützt werden nur Professional-Konten.</li>
-                            <li>Eigene Posts/Insights werden gecacht; autorisierte Chats werden inkrementell gespeichert.</li>
-                            <li>Persönliche fremde Posts oder Profile werden nicht gespiegelt oder gescrapt.</li>
-                            <li>Vollständige Followerlisten und Consumer-Konten werden nicht unterstützt.</li>
-                            <li>Serverkonfiguration: {instagramOAuthConfigured ? "bereit" : "noch unvollständig"}</li>
+                            <li>{wt(locale, "Login erfolgt direkt bei Instagram; kein Passwort wird an FanMind übergeben.")}</li>
+                            <li>{wt(locale, "Unterstützt werden nur Professional-Konten.")}</li>
+                            <li>{wt(locale, "Eigene Posts/Insights werden gecacht; autorisierte Chats werden inkrementell gespeichert.")}</li>
+                            <li>{wt(locale, "Persönliche fremde Posts oder Profile werden nicht gespiegelt oder gescrapt.")}</li>
+                            <li>{wt(locale, "Vollständige Followerlisten und Consumer-Konten werden nicht unterstützt.")}</li>
+                            <li>{wt(locale, "Serverkonfiguration:")} {instagramOAuthConfigured ? wt(locale, "bereit") : wt(locale, "noch unvollständig")}</li>
                           </ul>
                           <div className={styles.connectionCardActions}>
                             <button
                                 type="button"
                                 disabled={demoConnectionsDisabled || !instagramOAuthConfigured}
-                               onClick={() => beginMetaAuthorization("instagram", "messages")}>
-                                Eigenes Instagram-Konto verbinden
-                              </button>
+                               onClick={() => beginMetaAuthorization("instagram", "messages")}>{wt(locale, "Eigenes Instagram-Konto verbinden")}</button>
                           </div>
                         </>
                       )}
                     </div>
                   ) : null}
 
+                  {whatsappEnabled && activeChannel.key === "whatsapp" ? (
+                    <WhatsAppConnectionBox
+                      connection={whatsappConnection}
+                      error={whatsappError}
+                      disabled={demoConnectionsDisabled}
+                      locale={locale}
+                    />
+                  ) : null}
+
                   {activeChannel.key === "tiktok" || activeChannel.key === "twitter" ? (
-                    <SocialProviderConnection key={activeChannel.key} provider={activeChannel.key === "twitter" ? "x" : "tiktok"} demo={demoConnectionsDisabled} />
+                    <SocialProviderConnection key={activeChannel.key} provider={activeChannel.key === "twitter" ? "x" : "tiktok"} demo={demoConnectionsDisabled} locale={locale} onConnection={onSocialConnection} />
                   ) : null}
 
                   <div className={styles.releaseBox}>
-                    <strong>Details</strong>
+                    <strong>{wt(locale, "Details")}</strong>
                     <ul className={styles.compactStatusList}>
-                      <li>Kanalname: {activeChannel.name}</li>
-                      <li>Kategorie: {activeChannel.category}</li>
-                      <li>Status: {activeChannel.status}</li>
-                      <li>Zweck: {activeChannel.purpose}</li>
-                      <li>
-                        Verbindungen: {activeChannel.inputs.length} getrennte
-                        Eingänge
-                      </li>
+                      <li>{wt(locale, "Kanalname:")} {wt(locale, activeChannel.name)}</li>
+                      <li>{wt(locale, "Kategorie:")} {wt(locale, activeChannel.category)}</li>
+                      <li>Status: {activeStatus?.label}</li>
+                      <li>{wt(locale, "Zweck:")} {wt(locale, activeChannel.purpose)}</li>
+                      {showUnfinished.plannedChannels ? (
+                        <li>
+                          {wt(locale, "Verbindungen:")} {activeChannel.inputs.length} {wt(locale, "getrennte Eingänge")}
+                        </li>
+                      ) : null}
                       {activeChannel.key === "facebook" || activeChannel.key === "instagram" ? (
                         <>
-                          <li>Workspace-gebundener Meta-OAuth-Beta-Pfad vorhanden</li>
-                          <li>Nachrichten werden erst nach erfolgreicher Kontoautorisierung importiert; Kommentare benötigen eine separate Berechtigung.</li>
-                          <li>Automatisches Senden bleibt deaktiviert.</li>
+                          <li>{wt(locale, "Workspace-gebundener Meta-OAuth-Beta-Pfad vorhanden")}</li>
+                          <li>{wt(locale, "Nachrichten werden erst nach erfolgreicher Kontoautorisierung importiert; Kommentare benötigen eine separate Berechtigung.")}</li>
+                          <li>{wt(locale, "Automatisches Senden bleibt deaktiviert.")}</li>
                         </>
                       ) : activeChannel.key === "tiktok" || activeChannel.key === "twitter" ? (
-                        <li>Offizielle Kontoanbindung in Vorbereitung; Nutzung erst nach Testfreigabe.</li>
+                        activeStatus?.connected ? null : <li>{wt(locale, "Offizielle Kontoanbindung in Vorbereitung; Nutzung erst nach Testfreigabe.")}</li>
+                      ) : whatsappEnabled && activeChannel.key === "whatsapp" ? (
+                        <li>{locale === "en" ? "Receiving text messages; replies only by your own click." : "Empfang von Textnachrichten; Antworten nur mit eigenem Klick."}</li>
                       ) : (
                         <>
-                          <li>Keine OAuth-, Connect- oder Sync-Aktion</li>
-                          <li>Externe Kanalaktionen bleiben deaktiviert</li>
+                          <li>{wt(locale, "Keine OAuth-, Connect- oder Sync-Aktion")}</li>
+                          <li>{wt(locale, "Externe Kanalaktionen bleiben deaktiviert")}</li>
                         </>
                       )}
                     </ul>
                   </div>
 
-                  {!isMetaPilotChannel(activeChannel.key) ? (
+                  {showUnfinished.plannedChannels && !isMetaPilotChannel(activeChannel.key) ? (
                   <div
                     className={`${styles.releaseBox} ${styles.fullWidthBlock}`}
                   >
-                    <strong>Geplante Verbindungsblöcke</strong>
+                    <strong>{wt(locale, "Geplante Verbindungsblöcke")}</strong>
                     <div className={styles.connectionGrid}>
                       {activeChannel.inputs.map((input) => (
                         <article
@@ -1130,7 +1238,7 @@ export function ChannelsGrid({
                         >
                           <div className={styles.connectionCardHeader}>
                             <strong>
-                              {activeChannel.name} {input.name}
+                              {wt(locale, activeChannel.name)} {wt(locale, input.name)}
                             </strong>
                             <span
                               className={`${styles.statusBadge} ${
@@ -1139,17 +1247,15 @@ export function ChannelsGrid({
                                   : styles.statusPreview
                               }`}
                             >
-                              {input.live ? "Live / manuell" : input.status}
+                              {input.live ? wt(locale, "Live / manuell") : wt(locale, input.status)}
                             </span>
                           </div>
-                          <p>{input.description}</p>
+                          <p>{wt(locale, input.description)}</p>
                           <div className={styles.inputMeta}>
-                            <span>{input.purpose}</span>
-                            <span>{input.technology}</span>
+                            <span>{wt(locale, input.purpose)}</span>
+                            <span>{wt(locale, input.technology)}</span>
                           </div>
-                          <span className={styles.connectionHint}>
-                            Separat verbindbar, sobald freigegeben.
-                          </span>
+                          <span className={styles.connectionHint}>{wt(locale, "Separat verbindbar, sobald freigegeben.")}</span>
                           <div className={styles.connectionCardActions}>
                             <button
                               type="button"
@@ -1157,16 +1263,16 @@ export function ChannelsGrid({
                               onClick={() =>
                                 setNotice(
                                   demoConnectionsDisabled
-                                    ? demoNotice
-                                    : `${activeChannel.name} ${input.name} wurde lokal vorgemerkt. Es wurde keine API-Aktion gestartet.`,
+                                    ? wt(locale, demoNotice)
+                                    : `${wt(locale, activeChannel.name)} ${wt(locale, input.name)} ${wt(locale, "wurde lokal vorgemerkt. Es wurde keine API-Aktion gestartet.")}`,
                                 )
                               }
                             >
                               {demoConnectionsDisabled
-                                ? "Im Demo-Modus deaktiviert"
+                                ? wt(locale, "Im Demo-Modus deaktiviert")
                                 : input.live
-                                  ? "Details vormerken"
-                                  : "Verbindung vormerken"}
+                                  ? wt(locale, "Details vormerken")
+                                  : wt(locale, "Verbindung vormerken")}
                             </button>
                           </div>
                         </article>
@@ -1175,13 +1281,11 @@ export function ChannelsGrid({
                   </div>
                   ) : null}
                   <div className={styles.releaseBox}>
-                    <strong>Sicherheit</strong>
+                    <strong>{wt(locale, "Sicherheit")}</strong>
                     <ul>
-                      <li>{safetyNotice}</li>
-                      {demoConnectionsDisabled ? <li>{demoNotice}</li> : null}
-                      <li>
-                        Kein Scraping, kein automatisches Senden, kein Payment.
-                      </li>
+                      <li>{wt(locale, safetyNotice)}</li>
+                      {demoConnectionsDisabled ? <li>{wt(locale, demoNotice)}</li> : null}
+                      <li>{wt(locale, "Kein Scraping, kein automatisches Senden, kein Payment.")}</li>
                     </ul>
                   </div>
                 </div>
@@ -1191,7 +1295,7 @@ export function ChannelsGrid({
                   </p>
                 ) : null}
                 <div className={styles.modalActions}>
-                  {!isMetaPilotChannel(activeChannel.key) ? (
+                  {showUnfinished.plannedChannels && !isMetaPilotChannel(activeChannel.key) ? (
                     <button
                       type="button"
                       className={styles.secondaryModalButton}
@@ -1199,23 +1303,21 @@ export function ChannelsGrid({
                       onClick={() =>
                         setNotice(
                           demoConnectionsDisabled
-                            ? demoNotice
-                            : `${activeChannel.name} wurde lokal vorgemerkt. Es wurde keine API-Aktion gestartet.`,
+                            ? wt(locale, demoNotice)
+                            : `${wt(locale, activeChannel.name)} ${wt(locale, "wurde lokal vorgemerkt. Es wurde keine API-Aktion gestartet.")}`,
                         )
                       }
                     >
                       {demoConnectionsDisabled
-                        ? "Demo-Modus aktiv"
-                        : "Details vormerken"}
+                        ? wt(locale, "Demo-Modus aktiv")
+                        : wt(locale, "Details vormerken")}
                     </button>
                   ) : null}
                   <button
                     type="button"
                     className={styles.secondaryModalButton}
                     onClick={() => setActiveChannel(null)}
-                  >
-                    Schließen
-                  </button>
+                  >{wt(locale, "Schließen")}</button>
                 </div>
               </div>
             </div>
@@ -1226,11 +1328,11 @@ export function ChannelsGrid({
   );
 }
 
-function formatSyncTimestamp(value: string | null): string {
-  if (!value) return "noch nicht ausgeführt";
+function formatSyncTimestamp(locale: FanMindLanguage, value: string | null): string {
+  if (!value) return wt(locale, "noch nicht ausgeführt");
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "Zeitpunkt nicht verfügbar";
-  return new Intl.DateTimeFormat("de-CH", {
+  if (Number.isNaN(date.getTime())) return wt(locale, "Zeitpunkt nicht verfügbar");
+  return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "de-CH", {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(date);

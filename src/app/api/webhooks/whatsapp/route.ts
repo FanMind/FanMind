@@ -5,6 +5,7 @@ import {
   readBoundedWhatsAppCloudBody,
   validateWhatsAppCloudSignature,
   validateWhatsAppCloudVerifyToken,
+  whatsappCloudMinimumSecretLength,
 } from "@/lib/whatsappCloudInboundPolicy.mjs";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +25,7 @@ export async function GET(request: Request) {
   const validation = validateWhatsAppCloudVerifyToken({
     configuredToken: process.env.WHATSAPP_CLOUD_WEBHOOK_VERIFY_TOKEN,
     receivedToken,
+    minimumLength: whatsappCloudMinimumSecretLength(process.env),
   });
 
   if (validation.errorCode === "verify_token_not_configured") {
@@ -85,6 +87,7 @@ export async function POST(request: Request) {
     rawBody: boundedBody.body,
     signatureHeader: request.headers.get("x-hub-signature-256"),
     configuredAppSecret: process.env.WHATSAPP_CLOUD_APP_SECRET,
+    minimumLength: whatsappCloudMinimumSecretLength(process.env),
   });
   if (signature.errorCode === "app_secret_not_configured") {
     console.error("WhatsApp Cloud webhook signature unavailable", {

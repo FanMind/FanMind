@@ -48,10 +48,16 @@ export function readUnifiedCredential(text, env, accountId) {
   return v;
 }
 const escape = value => value.replace(/[&<>"']/gu,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-export function instagramUnifiedContinuation(request, env, state) {
+// Instagram Login (not Unified) on the Operator test site. Production uses Lax
+// session cookies and needs no continuation.
+function stagingInstagramLoginEnabled(env) {
+  return operatorSessionEnabled(env) && !env.INSTAGRAM_LOGIN_MODE &&
+    env.INSTAGRAM_REDIRECT_URI === STAGING_ORIGIN + '/api/integrations/instagram/callback';
+}
+export function stagingInstagramOAuthContinuation(request, env, state) {
   const u = new URL(request.url), code = u.searchParams.get('code'), signed = u.searchParams.get('state');
   const transport = u.origin === STAGING_ORIGIN || (['https://localhost:3001','http://localhost:3001','https://127.0.0.1:3001','http://127.0.0.1:3001'].includes(u.origin) && request.headers.get('host')==='staging.fanmind.ch' && request.headers.get('x-forwarded-proto')==='https');
-  if (!instagramUnifiedEnabled(env) || state?.userId !== OPERATOR_USER || state?.workspaceId !== OPERATOR_WORKSPACE ||
+  if (!(instagramUnifiedEnabled(env) || stagingInstagramLoginEnabled(env)) || state?.userId !== OPERATOR_USER || state?.workspaceId !== OPERATOR_WORKSPACE ||
       !transport || request.method !== 'GET' || u.pathname !== '/api/integrations/instagram/callback' ||
       u.searchParams.has('same_site_continue') || !code || code.length>4096 || !signed || signed.length>8192) return null;
   return new Response(`<!doctype html><html lang="de"><meta charset="utf-8"><title>Instagram-Verbindung fortsetzen</title><h1>Instagram-Verbindung fortsetzen</h1><form action="/api/integrations/instagram/callback" method="get"><input type="hidden" name="code" value="${escape(code)}"><input type="hidden" name="state" value="${escape(signed)}"><input type="hidden" name="same_site_continue" value="1"><button>Verbindung abschließen</button></form></html>`,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store, private','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",'X-Content-Type-Options':'nosniff'}});

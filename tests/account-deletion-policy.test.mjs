@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
@@ -21,10 +22,12 @@ import {
 } from "../apps/mobile/src/lib/accountDeletionPolicy.mjs";
 import {
   AccountDeletionProcessorError,
+  assertValidArguments,
   evaluateAccountDeletionEligibility,
   processAccountDeletion,
   persistOwnedWorkspaceInventory,
   recoverWorkspaceIdsForResume,
+  resolvePendingCompletionNotification,
   workspaceSubscriptionRequiresResolution,
 } from "../scripts/operations/process-account-deletion.mjs";
 
@@ -52,15 +55,16 @@ function makeProcessorFetch({ completionMailOk = true } = {}) {
     owned_workspace_ids: null,
   };
   let requestState = { ...deletionRequest };
+  const mail = { ok: completionMailOk };
 
   const fetchImpl = async (url, init = {}) => {
     const value = String(url);
     const method = String(init.method ?? "GET").toUpperCase();
-    calls.push({ url: value, method, body: init.body });
+    calls.push({ url: value, method, body: init.body, headers: init.headers });
 
     if (value === "https://api.resend.com/emails") {
       return new Response(JSON.stringify({ id: "mail-test" }), {
-        status: completionMailOk ? 200 : 503,
+        status: mail.ok ? 200 : 503,
         headers: { "Content-Type": "application/json" },
       });
     }
@@ -131,8 +135,63 @@ function makeProcessorFetch({ completionMailOk = true } = {}) {
     throw new Error(`unexpected_fetch:${method}:${value}`);
   };
 
-  return { fetchImpl, calls };
+  return { fetchImpl, calls, mail, getRequest: () => requestState };
 }
+
+const EXECUTION_ENV = {
+  NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+  SUPABASE_SERVICE_ROLE_KEY: SERVICE_KEY,
+  FANMIND_ACCOUNT_DELETION_EXECUTION_ENABLED: "true",
+  FANMIND_ACCOUNT_DELETION_HASH_SECRET: HASH_SECRET,
+  RESEND_API_KEY: "resend-test-key-that-must-never-be-logged",
+};
+
+async function deleteWithFailedCompletionMail() {
+  const mock = makeProcessorFetch({ completionMailOk: false });
+  const lines = [];
+  const result = await processAccountDeletion({
+    env: EXECUTION_ENV,
+    requestId: REQUEST_ID,
+    execute: true,
+    confirmation: REQUEST_ID,
+    fetchImpl: mock.fetchImpl,
+    log: () => undefined,
+    now: new Date("2026-07-24T12:00:00.000Z"),
+  });
+  assert.equal(result.finalStatus, "completed_notification_pending");
+  assert.equal(mock.getRequest().notification_email, ACCOUNT_EMAIL);
+  assert.equal(mock.getRequest().user_id, null);
+  const firstMail = mock.calls.find(
+    (call) => call.url === "https://api.resend.com/emails",
+  );
+  mock.calls.length = 0;
+  const resolve = (options) =>
+    resolvePendingCompletionNotification({
+      env: EXECUTION_ENV,
+      requestId: REQUEST_ID,
+      execute: true,
+      confirmation: REQUEST_ID,
+      fetchImpl: mock.fetchImpl,
+      log: (line) => lines.push(String(line)),
+      ...options,
+    });
+  return { ...mock, lines, resolve, firstMail };
+}
+
+// After the deletion only the mail provider and the request row may be touched.
+function assertNoFurtherDeletion(calls) {
+  for (const call of calls) {
+    assert.notEqual(call.method, "DELETE");
+    assert.ok(
+      call.url === "https://api.resend.com/emails" ||
+        call.url.includes("/rest/v1/account_deletion_requests?"),
+      "unexpected call after completed deletion",
+    );
+  }
+}
+
+const mailCalls = (calls) =>
+  calls.filter((call) => call.url === "https://api.resend.com/emails").length;
 
 test("Web and Mobile require exact email and explicit destructive confirmation", () => {
   assert.deepEqual(
@@ -760,4 +819,344 @@ test("deployment installs the processor but no timer or automatic execution exis
   assert.match(processor, /FANMIND_ACCOUNT_DELETION_EXECUTION_ENABLED/u);
   assert.match(processor, /confirmation !== requestId/u);
   assert.match(processor, /createHmac\("sha256"/u);
+});
+
+test("failed completion mail can be retried without a second deletion and then clears the address", async () => {
+  const { calls, mail, getRequest, lines, resolve, firstMail } =
+    await deleteWithFailedCompletionMail();
+  const completedAt = getRequest().completed_at;
+  const hash = getRequest().user_reference_hash;
+
+  const failed = await resolve({ action: "retry" });
+  assert.equal(failed.finalStatus, "completed_notification_pending");
+  assert.equal(getRequest().status, "completed_notification_pending");
+  assert.equal(getRequest().notification_email, ACCOUNT_EMAIL);
+  assert.equal(getRequest().last_error_code, "mail_delivery_failed");
+
+  mail.ok = true;
+  const sent = await resolve({ action: "retry" });
+  assert.equal(sent.finalStatus, "completed");
+  assert.equal(getRequest().status, "completed");
+  assert.equal(getRequest().notification_email, null);
+  assert.ok(getRequest().completion_notification_sent_at);
+  assert.equal(getRequest().last_error_code, null);
+  assert.equal(getRequest().completed_at, completedAt);
+  assert.equal(getRequest().user_reference_hash, hash);
+  assert.equal(mailCalls(calls), 2);
+
+  // Same key and byte-identical payload, otherwise the provider rejects it.
+  for (const call of calls.filter((entry) => entry.url === firstMail.url)) {
+    assert.equal(
+      call.headers["Idempotency-Key"],
+      `account-deletion-completion/${REQUEST_ID}`,
+    );
+    assert.deepEqual(call.headers, firstMail.headers);
+    assert.equal(call.body, firstMail.body);
+  }
+
+  const patches = calls.filter((call) => call.method === "PATCH");
+  assert.equal(patches.length, 2);
+  for (const patch of patches) {
+    const query = new URL(patch.url).searchParams;
+    assert.equal(query.get("id"), `eq.${REQUEST_ID}`);
+    assert.equal(query.get("status"), "eq.completed_notification_pending");
+    assert.equal(query.get("user_id"), "is.null");
+  }
+
+  await assert.rejects(resolve({ action: "retry" }), /notification_not_pending/u);
+  assert.equal(mailCalls(calls), 2);
+  assertNoFurtherDeletion(calls);
+  assert.doesNotMatch(
+    lines.join("\n"),
+    new RegExp([ACCOUNT_EMAIL, USER_ID, SERVICE_KEY, HASH_SECRET, hash].join("|"), "u"),
+  );
+});
+
+test("permanently failing completion mail can be closed deliberately without mail and clears the address", async () => {
+  const { calls, getRequest, resolve } = await deleteWithFailedCompletionMail();
+  const result = await resolve({ action: "close" });
+  assert.equal(result.finalStatus, "completed");
+  assert.equal(getRequest().status, "completed");
+  assert.equal(getRequest().notification_email, null);
+  assert.equal(getRequest().completion_notification_sent_at, null);
+  assert.equal(getRequest().last_error_code, "completion_notification_abandoned");
+  assert.equal(mailCalls(calls), 0);
+  assertNoFurtherDeletion(calls);
+});
+
+test("pending notification actions keep dry-run default and every execution gate", async () => {
+  const { calls, getRequest, resolve } = await deleteWithFailedCompletionMail();
+  for (const action of ["retry", "close"]) {
+    const dryRun = await resolve({ action, execute: false, confirmation: null });
+    assert.equal(dryRun.executed, false);
+    await assert.rejects(
+      resolve({ action, confirmation: null }),
+      /execution_confirmation_invalid/u,
+    );
+    await assert.rejects(
+      resolve({
+        action,
+        env: { ...EXECUTION_ENV, FANMIND_ACCOUNT_DELETION_EXECUTION_ENABLED: "false" },
+      }),
+      /execution_gate_disabled/u,
+    );
+  }
+  await assert.rejects(resolve({ action: "other" }), /notification_action_invalid/u);
+  assert.equal(getRequest().notification_email, ACCOUNT_EMAIL);
+  assert.ok(calls.every((call) => call.method === "GET"));
+});
+
+test("pending notification actions refuse a request whose account is not deleted yet", async () => {
+  const { fetchImpl, calls } = makeProcessorFetch();
+  for (const action of ["retry", "close"]) {
+    await assert.rejects(
+      resolvePendingCompletionNotification({
+        env: EXECUTION_ENV,
+        requestId: REQUEST_ID,
+        action,
+        execute: true,
+        confirmation: REQUEST_ID,
+        fetchImpl,
+        log: () => undefined,
+      }),
+      /notification_not_pending/u,
+    );
+  }
+  assert.ok(calls.every((call) => call.method === "GET"));
+});
+
+test("the deletion path itself still refuses a finished request", async () => {
+  const { fetchImpl, calls } = await deleteWithFailedCompletionMail();
+  await assert.rejects(
+    processAccountDeletion({
+      env: EXECUTION_ENV,
+      requestId: REQUEST_ID,
+      execute: true,
+      resume: true,
+      confirmation: REQUEST_ID,
+      fetchImpl,
+      log: () => undefined,
+    }),
+    /request_not_processable/u,
+  );
+  assert.ok(calls.every((call) => call.method === "GET"));
+});
+
+test("command line accepts both documented spellings and rejects everything else", () => {
+  for (const args of [
+    [],
+    ["--request-id", REQUEST_ID],
+    [`--request-id=${REQUEST_ID}`, "--execute", `--confirm=${REQUEST_ID}`, "--resume"],
+    ["--env-file", "synthetic", "--request-id", REQUEST_ID, "--retry-notification", "--execute", "--confirm", REQUEST_ID],
+    ["--env-file=synthetic=1", "--close-without-notification"],
+  ]) {
+    assert.doesNotThrow(() => assertValidArguments(args));
+  }
+  for (const args of [
+    ["--retry-notification=true"],
+    ["--retry-notification="],
+    ["--close-without-notification=true"],
+    ["--execute=false"],
+    ["--resume=true"],
+    ["--retry-notifications"],
+    ["--Retry-Notification"],
+    ["-execute"],
+    ["--retry-notification", "true"],
+    [REQUEST_ID],
+    [""],
+    ["--"],
+    ["--request-id"],
+    ["--request-id="],
+    ["--request-id", "--execute"],
+    ["--confirm=--execute"],
+    ["--execute", "--execute"],
+    [`--request-id=${REQUEST_ID}`, "--request-id", REQUEST_ID],
+  ]) {
+    assert.throws(
+      () => assertValidArguments(args),
+      /arguments_invalid/u,
+      JSON.stringify(args),
+    );
+  }
+});
+
+test("real command line stops invalid switches before any read and reports a failed retry by exit code", () => {
+  const envText = Object.entries(EXECUTION_ENV)
+    .map(([key, value]) => `${key}=${value}`)
+    .join("\n");
+  const row = {
+    id: REQUEST_ID,
+    user_id: null,
+    notification_email: ACCOUNT_EMAIL,
+    status: "completed_notification_pending",
+    completed_at: "2026-07-24T12:00:00.000Z",
+    user_reference_hash: "a".repeat(64),
+  };
+  // Replaces the env file and the network inside the child process.
+  const run = (mailStatus, ...args) => {
+    const preload = `
+      import fs from "node:fs";
+      import { syncBuiltinESMExports } from "node:module";
+      const realReadFile = fs.promises.readFile;
+      // Node 22 also loads modules through this function, so those reads pass through.
+      fs.promises.readFile = async (file, ...rest) => { if (String(file).endsWith(".mjs")) return realReadFile(file, ...rest); console.log("ENV_READ"); return ${JSON.stringify(envText)}; };
+      syncBuiltinESMExports();
+      globalThis.fetch = async (url, init = {}) => {
+        console.log("CALL " + (init.method ?? "GET") + " " + new URL(url).pathname);
+        return String(url) === "https://api.resend.com/emails"
+          ? new Response("{}", { status: ${mailStatus} })
+          : new Response(${JSON.stringify(JSON.stringify([row]))});
+      };`;
+    return spawnSync(
+      process.execPath,
+      [
+        "--import",
+        `data:text/javascript,${encodeURIComponent(preload)}`,
+        "scripts/operations/process-account-deletion.mjs",
+        `--request-id=${REQUEST_ID}`,
+        "--execute",
+        `--confirm=${REQUEST_ID}`,
+        ...args,
+      ],
+      {
+        encoding: "utf8",
+        timeout: 30_000,
+        env: { ...process.env, FANMIND_ENV_FILE: "synthetic" },
+      },
+    );
+  };
+
+  const invalid = run(200, "--retry-notification=true");
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /ACCOUNT_DELETION_FATAL=arguments_invalid/u);
+  assert.equal(invalid.stdout, "");
+
+  const conflict = run(200, "--retry-notification", "--resume");
+  assert.equal(conflict.status, 1);
+  assert.match(conflict.stderr, /ACCOUNT_DELETION_FATAL=arguments_conflict/u);
+  assert.equal(conflict.stdout, "");
+
+  const failed = run(503, "--retry-notification");
+  assert.equal(failed.status, 1);
+  assert.equal(failed.stderr, "");
+  assert.match(failed.stdout, /ACCOUNT_DELETION_RESULT=completed_notification_pending/u);
+
+  const sent = run(200, "--retry-notification");
+  assert.equal(sent.status, 0);
+  assert.match(sent.stdout, /ACCOUNT_DELETION_RESULT=completed\r?\n/u);
+
+  for (const result of [failed, sent]) {
+    assert.match(result.stdout, /ENV_READ/u);
+    assert.doesNotMatch(result.stdout, /CALL DELETE|\/auth\/|\/rpc\//u);
+  }
+});
+
+// Runs the real processor; `answer` replaces the REST reply for chosen reads.
+async function runDeletionWithReads(answer) {
+  const mock = makeProcessorFetch();
+  const run = () =>
+    processAccountDeletion({
+      env: EXECUTION_ENV,
+      requestId: REQUEST_ID,
+      execute: true,
+      confirmation: REQUEST_ID,
+      fetchImpl: async (url, init = {}) => {
+        const override =
+          (init.method ?? "GET") === "GET" ? answer(new URL(String(url))) : null;
+        if (!override) return mock.fetchImpl(url, init);
+        mock.calls.push({ url: String(url), method: "GET" });
+        return new Response(JSON.stringify(override.body), {
+          status: override.status,
+          headers: { "Content-Type": "application/json" },
+        });
+      },
+      log: () => undefined,
+      now: new Date("2026-07-24T12:00:00.000Z"),
+    });
+  return { ...mock, run };
+}
+
+const WHATSAPP_TABLES = [
+  "whatsapp_cloud_send_requests",
+  "whatsapp_cloud_webhook_receipts",
+];
+const onTable = (name, reply) => (url) =>
+  url.pathname === `/rest/v1/${name}` ? reply : null;
+const denied = (table) => ({
+  status: 403,
+  body: { code: "42501", message: `permission denied for table ${table}` },
+});
+
+test("post-delete verification covers both WhatsApp tables for every owned Workspace", async () => {
+  const { run, calls } = await runDeletionWithReads(
+    onTable("whatsapp_cloud_webhook_receipts", denied("whatsapp_cloud_webhook_receipts")),
+  );
+  assert.equal((await run()).finalStatus, "completed");
+  for (const table of WHATSAPP_TABLES) {
+    assert.ok(
+      calls.some((call) =>
+        call.url.includes(`/rest/v1/${table}?select=workspace_id&workspace_id=eq.${WORKSPACE_ID}`),
+      ),
+      `post-delete verification must cover ${table}`,
+    );
+  }
+});
+
+test("WhatsApp tables that are not installed do not block the deletion", async () => {
+  const { run } = await runDeletionWithReads((url) =>
+    url.pathname.startsWith("/rest/v1/whatsapp_")
+      ? { status: 404, body: { code: "PGRST205", message: "Could not find the table in the schema cache" } }
+      : null,
+  );
+  assert.equal((await run()).finalStatus, "completed");
+});
+
+test("remaining WhatsApp rows, unexpected denials and a surviving Workspace fail the proof", async () => {
+  const failures = [
+    ...WHATSAPP_TABLES.map((table) =>
+      onTable(table, { status: 200, body: [{ workspace_id: WORKSPACE_ID }] }),
+    ),
+    // Only the receipts table is closed by design.
+    onTable("whatsapp_cloud_send_requests", denied("whatsapp_cloud_send_requests")),
+    onTable("contacts", denied("contacts")),
+    onTable("whatsapp_cloud_webhook_receipts", {
+      status: 403,
+      body: { code: "42501", message: "permission denied for schema public" },
+    }),
+    onTable("whatsapp_cloud_webhook_receipts", { status: 500, body: {} }),
+    (url) =>
+      url.pathname === "/rest/v1/workspaces" && url.searchParams.has("id")
+        ? { status: 200, body: [{ id: WORKSPACE_ID }] }
+        : null,
+  ];
+  for (const failure of failures) {
+    const { run, getRequest, calls } = await runDeletionWithReads(failure);
+    await assert.rejects(run, /deletion_verification_failed/u);
+    assert.notEqual(getRequest().status, "completed");
+    assert.equal(calls.some((call) => call.url === "https://api.resend.com/emails"), false);
+  }
+});
+
+test("a send log row that still names the deleted account fails the proof", async () => {
+  // The Workspace changed owner, so only the author filter can find the row.
+  const byAuthor = (reply) => (url) =>
+    url.pathname === "/rest/v1/whatsapp_cloud_send_requests" &&
+    url.searchParams.get("created_by") === `eq.${USER_ID}`
+      ? reply
+      : null;
+  for (const reply of [
+    { status: 200, body: [{ id: WORKSPACE_ID }] },
+    denied("whatsapp_cloud_send_requests"),
+    { status: 400, body: { code: "42703", message: "column created_by does not exist" } },
+    { status: 500, body: {} },
+  ]) {
+    const { run, getRequest, calls } = await runDeletionWithReads(byAuthor(reply));
+    await assert.rejects(run, /deletion_verification_failed/u);
+    assert.notEqual(getRequest().status, "completed");
+    assert.equal(calls.some((call) => call.url === "https://api.resend.com/emails"), false);
+  }
+
+  const { run, calls } = await runDeletionWithReads(byAuthor({ status: 200, body: [] }));
+  assert.equal((await run()).finalStatus, "completed");
+  assert.ok(calls.some((call) => call.url.includes(`created_by=eq.${USER_ID}`)));
 });

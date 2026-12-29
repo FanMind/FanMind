@@ -16,12 +16,11 @@ const ORIGIN='https://staging.fanmind.ch';
 const ROOT='/var/www/fanmind-staging';
 const ENV_FILE=ROOT+'/.env.production';
 const OVERRIDES=['/etc/fanmind-staging/runtime-secrets.env',ROOT+'/.release.env'];
-export const FLAGS=['FANMIND_SUPPORT_CENTRE_ENABLED','FANMIND_CHAT_ADMIN_MEDIA_ENABLED'];
+export const FLAGS=['FANMIND_SUPPORT_CENTRE_ENABLED'];
 const WIDGET_SECRET='FANMIND_WEBSITE_CHAT_SESSION_SECRET';
 const widgetAction=action=>action==='prepare-widget';
 const diagnosticAction=action=>['activate-diagnostics','deactivate-diagnostics'].includes(action);
 const DIAGNOSTIC_FLAGS=['FANMIND_INAPP_HELP_DIAGNOSTICS_ENABLED','FANMIND_INAPP_HELP_AUTOMATIC_CHECKS_ENABLED'];
-const ANALYSIS='FANMIND_CHAT_ADMIN_MEDIA_ANALYSIS_ENABLED';
 const PORTAL_KEY='STRIPE_BILLING_PORTAL_CONFIGURATION';
 const PORTAL_ID='bpc_1UibTlPSYMcFG13mYQaD1LCv';
 const PORTAL_ACCOUNT='acct_1TnMJbPSYMcFG13m';
@@ -31,11 +30,10 @@ const portalAction=action=>action==='bind-stripe-invoice-portal';
 const SHA=/^[a-f0-9]{40}$/u;
 const UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-[1-8][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u;
 const fail=code=>{throw new Error(code);};
-const supportOnly=action=>['verify-support','activate-support','deactivate-support'].includes(action);
-const enabledAction=action=>['activate','activate-support'].includes(action);
+const enabledAction=action=>action==='activate-support';
 
 export function assertStagingRuntimeTarget(env,action){
- if((!portalAction(action)&&!['activate','deactivate','verify-support','activate-support','deactivate-support','prepare-widget','activate-diagnostics','deactivate-diagnostics'].includes(action))||env.GITHUB_REPOSITORY!=='FanMind/FanMind'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch')fail('execution_boundary');
+ if((!portalAction(action)&&!['verify-support','activate-support','deactivate-support','prepare-widget','activate-diagnostics','deactivate-diagnostics'].includes(action))||env.GITHUB_REPOSITORY!=='FanMind/FanMind'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch')fail('execution_boundary');
  if(!SHA.test(env.GITHUB_SHA??'')||env.REVIEWED_COMMIT!==env.GITHUB_SHA||env.CONFIRMATION!==`staging-support-media-${action}`)fail('source_binding');
  if(env.FANMIND_RUNTIME_ENVIRONMENT!=='staging'||env.NEXT_PUBLIC_APP_URL!==ORIGIN||env.NEXT_PUBLIC_SUPABASE_URL!==`https://${STAGING_PROJECT}.supabase.co`||env.FANMIND_TARGET_SUPABASE_PROJECT_REF!==STAGING_PROJECT||env.FANMIND_PRODUCTION_SUPABASE_PROJECT_REF!==PRODUCTION_PROJECT)fail('target_binding');
  if(portalAction(action)){
@@ -46,7 +44,6 @@ export function assertStagingRuntimeTarget(env,action){
    !isStripeTestSecretKey(env.STRIPE_SECRET_KEY)||!['true','false'].includes(env.FANMIND_STRIPE_BILLING_WRITE_FREEZE))fail('portal_runtime_binding');
   return;
  }
- if(env[ANALYSIS]!==undefined&&env[ANALYSIS]!=='false')fail('analysis_must_remain_disabled');
  for(const key of ['FANMIND_OPERATIONS_EMAIL_ENABLED','FANMIND_SERVER_ERROR_EMAIL_ENABLED','FANMIND_ENABLE_TELEGRAM_SEND'])if(env[key]!=='false')fail('external_delivery_not_disabled');
  if(!UUID.test(env.SUPPORT_OWNER_UUID??'')||!/^\d{1,20}$/u.test(env.GITHUB_RUN_ID??''))fail('owner_or_run_binding');
  if((enabledAction(action)||widgetAction(action)||action==='activate-diagnostics')&&(env.SUPPORT_SCHEMA_VERIFIED!=='true'||env.SUPPORT_RETENTION_VERIFIED!=='true'))fail('schema_verification_required');
@@ -88,14 +85,14 @@ export function assertPrivatePortalBackupOrder(){
  }catch{fail('portal_backup_order_unconfirmed');}
 }
 
-export function renderStagingRuntimeFlags(original,overrides,enabled,onlySupport=false){
+export function renderStagingRuntimeFlags(original,overrides,enabled){
  let text=original;
- for(const key of onlySupport?['FANMIND_SUPPORT_CENTRE_ENABLED']:[...FLAGS,ANALYSIS]){
+ for(const key of FLAGS){
   const pattern=new RegExp(`^[ \\t]*(?:export[ \\t]+)?${key}[ \\t]*=.*$`,'gm');
   const rows=[...text.matchAll(pattern)];
   if(rows.length>1||rows.some(r=>!/=\s*(?:true|false)\s*$/u.test(r[0])))fail('ambiguous_flag');
   if(overrides.some(value=>new RegExp(`^[ \\t]*(?:export[ \\t]+)?${key}[ \\t]*=`,'m').test(value)))fail('override_flag');
-  const line=`${key}=${key===ANALYSIS?'false':String(enabled)}`;
+  const line=`${key}=${String(enabled)}`;
   text=rows.length?text.replace(pattern,line):text+(text.endsWith('\n')?'':'\n')+line+'\n';
  }
  return text;
@@ -189,7 +186,7 @@ function processSnapshot(expectedStripeKey){
  const bytes=readFileSync(`/proc/${pid}/environ`,'utf8');
  if(bytes.length>1048576)fail('process_environment_invalid');
  const values=Object.fromEntries(bytes.split('\0').filter(line=>line.indexOf('=')>0).map(line=>{const i=line.indexOf('=');return [line.slice(0,i),line.slice(i+1)];}));
- return {flags:Object.fromEntries(Object.entries(values).filter(([key])=>[...FLAGS,ANALYSIS,...DIAGNOSTIC_FLAGS].includes(key))),capabilities:supportRuntimeCapabilities(values),
+ return {flags:Object.fromEntries(Object.entries(values).filter(([key])=>[...FLAGS,...DIAGNOSTIC_FLAGS].includes(key))),capabilities:supportRuntimeCapabilities(values),
   ...(expectedStripeKey?{portal:{
    binding:values[PORTAL_KEY],freeze:values.FANMIND_STRIPE_BILLING_WRITE_FREEZE,source:values.FANMIND_RELEASE_COMMIT,
    target:values.FANMIND_RUNTIME_ENVIRONMENT==='staging'&&values.NEXT_PUBLIC_APP_URL===ORIGIN&&
@@ -264,7 +261,7 @@ export async function runStagingRuntime(action,env=process.env){
   console.log('STAGING_WIDGET_PREPARE=ALREADY_CONFIGURED');return;
  }
  if((widgetAction(action)||action==='activate-diagnostics')&&current.FANMIND_SUPPORT_CENTRE_ENABLED!=='true')fail('support_must_be_enabled');
- const after=bindingPortal?renderStagingPortalBinding(before,overrides,env.PORTAL_CONFIGURATION_ID):diagnosticAction(action)?renderStagingDiagnostics(before,overrides,action==='activate-diagnostics'):widgetAction(action)?renderStagingWidgetSecret(before,overrides,randomBytes(32).toString('hex')):renderStagingRuntimeFlags(before,overrides,enabledAction(action),supportOnly(action));
+ const after=bindingPortal?renderStagingPortalBinding(before,overrides,env.PORTAL_CONFIGURATION_ID):diagnosticAction(action)?renderStagingDiagnostics(before,overrides,action==='activate-diagnostics'):widgetAction(action)?renderStagingWidgetSecret(before,overrides,randomBytes(32).toString('hex')):renderStagingRuntimeFlags(before,overrides,enabledAction(action));
  if(bindingPortal){
   assertPrivatePortalBackupOrder();
   if(env[PORTAL_KEY]!==parseEnv(before)[PORTAL_KEY])fail('portal_configuration_ambiguous');
@@ -280,8 +277,7 @@ export async function runStagingRuntime(action,env=process.env){
   }
  }
  execute('/usr/bin/sudo',['-n','-l','/usr/bin/systemctl','restart','fanmind-staging.service'],'restart_authority_missing');
- if(!bindingPortal&&current[ANALYSIS]!==undefined&&current[ANALYSIS]!=='false')fail('running_analysis_not_disabled');
- const prior=Object.fromEntries([...FLAGS,ANALYSIS,...DIAGNOSTIC_FLAGS].map(key=>[key,current[key]==='true']));
+ const prior=Object.fromEntries([...FLAGS,...DIAGNOSTIC_FLAGS].map(key=>[key,current[key]==='true']));
  const receiptPath=ROOT+`/.support-media-runtime-${env.GITHUB_RUN_ID}.json`;
  const receipt={version:1,source:env.GITHUB_SHA,run:env.GITHUB_RUN_ID,action,prior,priorWidgetConfigured:initial.capabilities.widgetSessionConfigured,
   ...(bindingPortal?{portalConfiguration:PORTAL_ID,priorPortalConfigured:false,billingFreeze:initial.portal.freeze}:{}),phase:'prepared'};
@@ -294,7 +290,7 @@ export async function runStagingRuntime(action,env=process.env){
   const fd=openSync(receiptPath,constants.O_WRONLY|constants.O_APPEND|constants.O_NOFOLLOW);
   try{const stat=fstatSync(fd);if(!stat.isFile()||stat.nlink!==1||stat.ino!==receiptStat.ino||stat.dev!==receiptStat.dev||stat.uid!==process.getuid()||(stat.mode&0o777)!==0o600)fail('receipt_changed');writeFileSync(fd,JSON.stringify({...receipt,phase})+'\n');fsyncSync(fd);}finally{closeSync(fd);}
  };
- try{await changeStagingRuntime({before,after,beforeWrite:bindingPortal?verifyPortalMain:undefined,restoreOnFailure:!['deactivate','deactivate-support','deactivate-diagnostics'].includes(action),read:()=>privateFile(ENV_FILE),write:text=>{verifyOverrides();if(privateFile(ENV_FILE)!==(text===after?before:after))fail('configuration_changed');if(bindingPortal&&text===after)assertPortalProcess(processSnapshot(stripeKey).portal,env,env[PORTAL_KEY]);replace(text);},restart:()=>{
+ try{await changeStagingRuntime({before,after,beforeWrite:bindingPortal?verifyPortalMain:undefined,restoreOnFailure:!['deactivate-support','deactivate-diagnostics'].includes(action),read:()=>privateFile(ENV_FILE),write:text=>{verifyOverrides();if(privateFile(ENV_FILE)!==(text===after?before:after))fail('configuration_changed');if(bindingPortal&&text===after)assertPortalProcess(processSnapshot(stripeKey).portal,env,env[PORTAL_KEY]);replace(text);},restart:()=>{
   execute('/usr/bin/sudo',['-n','/usr/bin/systemctl','restart','fanmind-staging.service'],'restart_command_failed');
   execute('/usr/bin/systemctl',['is-active','--quiet','fanmind-staging.service'],'service_inactive');
  },verify:async()=>{
@@ -304,12 +300,10 @@ export async function runStagingRuntime(action,env=process.env){
   if(bindingPortal){await verifyPortalRuntime(PORTAL_ID,after);await verifyPortalMain();verifyOverrides();return;}
   const flags=processFlags();
   if(diagnosticAction(action)){
-   if(DIAGNOSTIC_FLAGS.some(key=>flags[key]!==String(action==='activate-diagnostics'))||[...FLAGS,ANALYSIS].some(key=>(flags[key]??'false')!==(current[key]??'false')))fail('effective_flags_mismatch');
+   if(DIAGNOSTIC_FLAGS.some(key=>flags[key]!==String(action==='activate-diagnostics'))||FLAGS.some(key=>(flags[key]??'false')!==(current[key]??'false')))fail('effective_flags_mismatch');
   }else if(widgetAction(action)){
-   if(!processSnapshot().capabilities.widgetSessionConfigured||[...FLAGS,ANALYSIS].some(key=>(flags[key]??'false')!==(current[key]??'false')))fail('effective_flags_mismatch');
-  }else if(supportOnly(action)){
-   if(flags.FANMIND_SUPPORT_CENTRE_ENABLED!==String(enabledAction(action))||['FANMIND_CHAT_ADMIN_MEDIA_ENABLED',ANALYSIS].some(key=>(flags[key]??'false')!==(current[key]??'false')))fail('effective_flags_mismatch');
-  }else if(FLAGS.some(key=>flags[key]!==String(enabledAction(action)))||flags[ANALYSIS]!=='false')fail('effective_flags_mismatch');
+   if(!processSnapshot().capabilities.widgetSessionConfigured||FLAGS.some(key=>(flags[key]??'false')!==(current[key]??'false')))fail('effective_flags_mismatch');
+  }else if(FLAGS.some(key=>flags[key]!==String(enabledAction(action))))fail('effective_flags_mismatch');
  },verifyRollback:async()=>{
   verifyOverrides();
   await waitForStagingRelease(()=>verifyRelease(env,5000));
@@ -317,7 +311,7 @@ export async function runStagingRuntime(action,env=process.env){
   if(bindingPortal){await verifyPortalRuntime(env[PORTAL_KEY],before,'rollback_effective_flags_mismatch');verifyOverrides();return;}
   const snapshot=processSnapshot(),restored=snapshot.flags;
   if(widgetAction(action)&&snapshot.capabilities.widgetSessionConfigured!==initial.capabilities.widgetSessionConfigured)fail('rollback_effective_flags_mismatch');
-  if([...FLAGS,ANALYSIS,...DIAGNOSTIC_FLAGS].some(key=>(restored[key]??'false')!==(current[key]??'false')))fail('rollback_effective_flags_mismatch');
+  if([...FLAGS,...DIAGNOSTIC_FLAGS].some(key=>(restored[key]??'false')!==(current[key]??'false')))fail('rollback_effective_flags_mismatch');
  }});updateReceipt('verified');}
  catch(error){updateReceipt(error?.message==='activation_failed_rolled_back'?'rolled_back_verified':error?.message==='portal_source_stale'?'preflight_blocked':'reconciliation_required');throw error;}
  console.log(`STAGING_SUPPORT_MEDIA_ACTION=${action}`);

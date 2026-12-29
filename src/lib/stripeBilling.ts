@@ -20,6 +20,8 @@ import {
 } from "@/lib/stripeBillingWriteFreeze.mjs";
 import { isInternalDailyTestBillingRuntimeReady } from "@/lib/internalDailyTestReadinessPolicy.mjs";
 import { getPublicDailyTestPlanEnabled } from "@/lib/runtimeProductSettings";
+import { canBookDaily } from "@/lib/dailyAccess";
+import type { SupabaseServerUser } from "@/lib/supabase/server";
 import {
   STRIPE_BILLING_ALLOWED,
   STRIPE_BILLING_BLOCKED,
@@ -43,6 +45,7 @@ import { createStripeRetryableIntegrationIdentifier } from "@/lib/stripeIntegrat
 import { hasCurrentWorkspacePaymentTermsEvidence } from "@/lib/paymentTermsServerEvidence";
 import { STAGING_CAPACITY_PRICE_CONTRACTS, validateStripeTestPrice } from "@/lib/stagingStripeCatalogPolicy.mjs";
 import { verifyStripeWebhookSignature } from "@/lib/stripeWebhookSignaturePolicy.mjs";
+import { stripeCheckoutPaymentMethodParams } from "@/lib/stripePaymentMethodPolicy.mjs";
 
 export type CheckoutCommercialOption =
   | "pilot_only"
@@ -244,7 +247,12 @@ export async function createStripeCheckoutSession(input: {
   userId: string;
   workspaceId: string;
   userEmail?: string;
+  // Signed-in account that starts this checkout; required for Daily.
+  actor?: SupabaseServerUser;
 }): Promise<{ url?: string; id?: string; error?: string; code?: string }> {
+  if (input.plan.commercialOption === "internal_daily_test" && !canBookDaily(input.actor)) {
+    return { error: "Dieses Angebot ist für dein Konto nicht verfügbar.", code: "daily_access_denied" };
+  }
   if (
     input.plan.commercialOption === "internal_daily_test" &&
     (!(await getPublicDailyTestPlanEnabled()) ||
@@ -314,6 +322,7 @@ export async function createStripeCheckoutSession(input: {
     };
     const params: Stripe.Checkout.SessionCreateParams = {
       mode: plan.mode,
+      ...stripeCheckoutPaymentMethodParams(),
       success_url: `${appUrl}/billing/success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${appUrl}/billing/cancel`,
       client_reference_id: input.workspaceId,

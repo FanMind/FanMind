@@ -45,7 +45,7 @@ Wichtige Felder:
 - `workspace_id = null`;
 - `owned_workspace_ids = null`;
 - `user_reference_hash` auf einen serverseitigen HMAC-SHA-256-Wert;
-- `notification_email = null`, sobald die Abschlussbestätigung zugestellt wurde.
+- `notification_email = null`, sobald die Abschlussbestätigung zugestellt oder der Request bewusst ohne Mail abgeschlossen wurde. Bis dahin bleibt er `completed_notification_pending`; Ablauf in `docs/mobile/ACCOUNT_DELETION.md`, Abschnitt „Offene Abschlussmail erledigen“.
 
 Die Constraint erlaubt eine Zeile ohne `user_id` ausschließlich in einem abgeschlossenen Status mit pseudonymer Referenz.
 
@@ -130,3 +130,21 @@ destruktiver Fortsetzung.
 Damit werden übertragene historische Workspaces nicht fremd traversiert,
 während alle beim destruktiven Start tatsächlich eigenen Workspaces auch nach
 Auth-Cascade noch vollständig nachgeprüft werden können.
+
+### WhatsApp-Tabellen in der Nachprüfung
+
+Die Nachprüfung belegt zuerst je gespeichertem Workspace, dass dessen Zeile in
+`workspaces` fehlt, und fragt dann die Workspace-Tabellen ab.
+`whatsapp_cloud_send_requests` wird wie die übrigen Tabellen auf Restzeilen
+geprüft. `whatsapp_cloud_webhook_receipts` ist für `service_role` absichtlich
+gesperrt. Dort gilt genau die Antwort „permission denied for table“ (HTTP 403,
+Code `42501`) als erwartet; der Nachweis ist der fehlende Workspace zusammen mit
+`workspace_id NOT NULL ... ON DELETE CASCADE`. Es ist also ein Nachweis über die
+Datenbankregel, keine Zeilenabfrage. Solange eine der Tabellen nicht installiert
+ist, blockiert sie die Löschung nicht.
+
+Zusätzlich sucht die Nachprüfung in `whatsapp_cloud_send_requests` nach
+`created_by` mit der ID des gelöschten Kontos, auch in fremden Workspaces (nach
+einem Eigentümerwechsel). Die Spalte wird durch
+`ON DELETE SET NULL` geleert. Ein Treffer oder ein anderer Fehler als „Tabelle
+fehlt“ lässt die Löschung mit `deletion_verification_failed` enden.

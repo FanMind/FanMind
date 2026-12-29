@@ -18,10 +18,10 @@
 }
 .contactHeader {
   display: grid;
-  gap: 8px;
+  gap: 6px;
   border: 1px solid rgba(148, 163, 184, 0.16);
   border-radius: 18px;
-  padding: 9px 10px;
+  padding: 7px 10px;
   background: linear-gradient(
     135deg,
     rgba(15, 23, 42, 0.9),
@@ -55,17 +55,11 @@
 .headerMetrics {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(116px, 1fr));
-  gap: 7px;
+  gap: 4px 12px;
   margin: 0;
 }
 .metric {
-  display: grid;
-  align-content: center;
-  min-height: 48px;
-  border: 1px solid rgba(148, 163, 184, 0.14);
-  border-radius: 12px;
-  padding: 7px 9px;
-  background: rgba(15, 23, 42, 0.58);
+  min-width: 0;
 }
 .metric dd {
   margin: 0;
@@ -75,7 +69,7 @@
 .metric span,
 .label {
   display: block;
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 9px;
   font-weight: 950;
   letter-spacing: 0.08em;
@@ -179,7 +173,7 @@
 }
 .reportSectionHeader span,
 .reportSafetyNote {
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 11px;
   font-weight: 850;
 }
@@ -260,7 +254,7 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 8px;
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 11px;
   font-weight: 850;
 }
@@ -341,7 +335,6 @@
   }
 }
 @media (max-width: 720px) {
-  .headerMetrics,
   .analysisGrid {
     grid-template-columns: 1fr;
   }
@@ -448,9 +441,24 @@
   box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
 }
 
-.timeline {
-  max-height: min(680px, 72vh);
+/* column-reverse on the box around the list makes the browser start at its
+   end, the newest message. The order of the messages stays as it is. */
+.timelineScroll {
+  display: flex;
+  flex-direction: column-reverse;
+  max-height: clamp(220px, 36vh, 680px);
+  margin-top: 8px;
   overflow-y: auto;
+  border-radius: 16px;
+}
+
+.timelineScroll:focus-visible {
+  outline: 2px solid #67e8f9;
+  outline-offset: 2px;
+}
+
+.timelineScroll > .timeline {
+  flex: 0 0 auto;
 }
 
 .message {
@@ -470,7 +478,7 @@
 
 .messageTime {
   padding-top: 8px;
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 10px;
   font-weight: 850;
   line-height: 1.35;
@@ -633,7 +641,7 @@
 
 .attachmentCard small {
   margin-top: 3px;
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 11px;
 }
 
@@ -647,7 +655,7 @@
 
 .syncHint {
   margin: 0;
-  color: #64748b;
+  color: #a8b6c9;
   font-size: 0.9rem;
 }
 .notesForm,
@@ -720,7 +728,7 @@
 }
 
 .promptProfileBar small {
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 11px;
 }
 
@@ -986,10 +994,26 @@
 }
 
 .contactHeaderTop h2 {
+  overflow-wrap: anywhere;
   margin: 2px 0 0;
   color: #f8fbff;
   font-size: 18px;
   letter-spacing: -0.03em;
+}
+
+.contactName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 8px;
+}
+
+.contactName > p {
+  flex: 0 0 100%;
+}
+
+.contactName > .topFanBadge {
+  margin-top: 2px;
 }
 
 .actionMenuWrap {
@@ -1079,9 +1103,26 @@
   box-shadow: 0 16px 38px rgba(0, 0, 0, 0.24);
 }
 
+/* The buttons keep their width, a long name wraps beside them. */
+.contactHeaderTop > .headerActions,
+.contactHeaderTop > .demoModeBadge {
+  flex: 0 0 auto;
+}
+
 @media (max-width: 720px) {
+  /* The long button gets its own line instead of covering the name. */
   .contactHeaderTop {
-    align-items: center;
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .contactHeaderTop > .headerActions {
+    justify-content: flex-start;
+  }
+
+  .contactHeaderTop > .headerActions button {
+    max-width: 100%;
+    white-space: normal;
   }
 
   .actionMenu {
@@ -1193,7 +1234,7 @@
   gap: 6px;
 }
 .manualActionForm label span {
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 10px;
   font-weight: 950;
   letter-spacing: 0.08em;
@@ -1214,6 +1255,12 @@
   font-size: 13px;
   background: rgba(2, 6, 23, 0.62);
 }
+.notesForm textarea::placeholder,
+.manualActionForm input::placeholder,
+.manualActionForm textarea::placeholder {
+  color: #a8b6c9;
+}
+
 .manualActionForm textarea {
   min-height: 92px;
   resize: vertical;
@@ -1273,6 +1320,12 @@
   background: rgba(2, 6, 23, 0.42);
 }
 
+.contextTabIcon {
+  margin-right: 5px;
+  font-size: 15px;
+  vertical-align: -3px;
+}
+
 .contextTabActive {
   border-color: rgba(103, 232, 249, 0.58);
   color: #ecfeff;
@@ -1299,6 +1352,19 @@
   gap: 8px;
 }
 
+.manualSave {
+  min-width: 0;
+}
+
+.manualSave [role="status"] > p {
+  margin-top: 10px;
+}
+
+.manualSave [role="alert"] a {
+  width: fit-content;
+  text-decoration: underline;
+}
+
 .inlineDisclosure summary {
   width: fit-content;
   border: 1px solid rgba(125, 211, 252, 0.24);
@@ -1310,6 +1376,15 @@
   list-style: none;
   cursor: pointer;
   background: rgba(8, 47, 73, 0.34);
+}
+
+.replyOptions {
+  margin-bottom: 8px;
+}
+
+.replyOptions summary {
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .inlineDisclosure summary::-webkit-details-marker {
@@ -1327,9 +1402,15 @@
 }
 
 @media (max-width: 720px) {
+  /* The wider column goes to the longer label; very narrow screens may wrap it. */
   .contextTabs {
-    grid-template-columns: 1fr 1fr;
-    overflow-x: auto;
+    grid-template-columns: auto auto;
+  }
+
+  .contextTab,
+  .contextTabActive {
+    padding-inline: 5px;
+    white-space: normal;
   }
 }
 
@@ -1389,15 +1470,118 @@
   justify-content: flex-end;
 }
 
+/* The history never gets wider than its box; long button texts wrap. */
+.timeline {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.messageBubble {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.messageBubble a,
+.replyFooter > a,
+.replyFooter > button,
+.syncBox a,
+.syncBox button {
+  max-width: 100%;
+  white-space: normal;
+}
+
+@media (max-width: 720px) {
+  .timelineScroll {
+    max-height: clamp(280px, 62vh, 680px);
+  }
+}
+
 .topFanBadge {
   align-items: center;
   background: rgba(245, 158, 11, 0.16);
   border: 1px solid rgba(245, 158, 11, 0.34);
   border-radius: 999px;
-  color: #92400e;
+  color: #fcd34d;
   display: inline-flex;
   font-size: 0.82rem;
   font-weight: 800;
   margin-top: 0.5rem;
   padding: 0.28rem 0.65rem;
+}
+
+.whatsappCard {
+  color: #cbd5e1;
+  font-size: 13px;
+}
+
+.whatsappCard h2 {
+  margin: 0 0 8px;
+  color: #fff;
+  font-size: 15px;
+}
+
+.whatsappCard form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.whatsappCard label {
+  display: grid;
+  flex: 1 1 220px;
+  gap: 4px;
+  min-width: 0;
+}
+
+.whatsappCard input,
+.whatsappCard textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 40px;
+  border: 1px solid rgba(125, 211, 252, 0.35);
+  border-radius: 12px;
+  padding: 10px 12px;
+  color: #f8fbff;
+  font: inherit;
+  background: #0f2340;
+  color-scheme: dark;
+  resize: vertical;
+}
+
+.whatsappCard button {
+  border: 0;
+  border-radius: 999px;
+  min-height: 40px;
+  margin-top: 8px;
+  padding: 10px 16px;
+  color: #06111f;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 950;
+  cursor: pointer;
+  background: linear-gradient(135deg, #67e8f9, #a7f3d0);
+}
+
+.whatsappCard form button {
+  margin-top: 0;
+}
+
+.whatsappCard button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.whatsappCard input:focus-visible,
+.whatsappCard textarea:focus-visible,
+.whatsappCard button:focus-visible {
+  outline: 3px solid rgba(103, 232, 249, 0.65);
+  outline-offset: 2px;
+}
+
+.whatsappCard p {
+  margin: 0 0 8px;
+  line-height: 1.45;
+}
+
+.whatsappCard form + p {
+  margin-top: 8px;
 }

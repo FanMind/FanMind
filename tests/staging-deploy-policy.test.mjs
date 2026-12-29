@@ -1,3 +1,4 @@
+import './staging-support-media-runtime.cases.mjs';
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
@@ -292,10 +293,15 @@ test("staging host provisioning creates a separate user, path, vhost and runner"
     whatsappBlock[1],
     /^        proxy_pass http:\/\/127\.0\.0\.1:3001;$/mu,
   );
+  const metaBlocks = [
+    ...nginx.matchAll(/location = \/api\/webhooks\/meta \{([\s\S]*?)^    \}/gmu),
+  ];
+  assert.equal(metaBlocks.length, 1);
+  assert.equal(metaBlocks[0][1], whatsappBlock[1]);
   assert.match(workflow, /"\$WHATSAPP_TLS_BOUNDARY" != "valid"/u);
   assert.match(
     workflow,
-    /Existing staging TLS virtual host lacks the exact WhatsApp query-redaction boundary/u,
+    /Existing staging TLS virtual host lacks the exact WhatsApp query-redaction boundary\. The Meta route, the webhook variant location/u,
   );
   assert.doesNotMatch(nginx, /server_name (?:www\.)?fanmind\.ch;/);
 });
@@ -305,6 +311,8 @@ test("staging nginx verifier binds the log boundary to one exact TLS server", ()
 server {
     listen 80;
     server_name staging.fanmind.ch;
+    access_log off;
+    error_log /dev/null crit;
     location / {
         proxy_pass http://127.0.0.1:3001;
     }
@@ -327,6 +335,30 @@ server {
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
     }
+    location = /api/webhooks/meta {
+        access_log off;
+        error_log /dev/null crit;
+        proxy_pass http://127.0.0.1:3001;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+    location ~* ^/api/webhooks/(whatsapp|meta)(/|$) {
+        access_log off;
+        error_log /dev/null crit;
+        proxy_pass http://127.0.0.1:3001;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
     location / {
         proxy_pass http://127.0.0.1:3001;
     }
@@ -335,6 +367,51 @@ server {
   const accepted = verifyStagingNginxBoundary(valid);
   assert.equal(accepted.status, 0, accepted.stderr);
   assert.equal(accepted.stdout.trim(), "valid");
+
+  const metaStart = valid.indexOf("    location = /api/webhooks/meta {");
+  const variantStart = valid.indexOf("    location ~* ");
+  const metaBlock = valid.slice(metaStart, variantStart);
+  const variantBlock = valid.slice(variantStart, valid.indexOf("    location / {", variantStart));
+  // String.replace would expand "$)" style patterns, so use replacer functions.
+  const swap = (search, replacement) => valid.replace(search, () => replacement);
+  const variant = (search, replacement) =>
+    swap(variantBlock, variantBlock.replace(search, () => replacement));
+  const beforeVariant = (extra) => swap(variantBlock, extra + variantBlock);
+  const loggedRegex = "    location ~ ^/api/ {\n        proxy_pass http://127.0.0.1:3001;\n    }\n";
+  assert.match(variantBlock, /access_log off;/u);
+  for (const [label, configuration] of [
+    ["variant missing", swap(variantBlock, "")],
+    ["variant logged", variant("        access_log off;\n", "")],
+    ["variant other log", variant("access_log off;", "access_log /var/log/nginx/a.log;")],
+    ["variant error log", variant("        error_log /dev/null crit;\n", "")],
+    ["variant upstream", variant(":3001;", ":3000;")],
+    ["variant rewrite", variant("        access_log off;", "        access_log off;\n        rewrite ^ /logged-webhook last;")],
+    ["variant duplicate", swap(variantBlock, variantBlock + variantBlock)],
+    ["variant case sensitive", variant("location ~* ", "location ~ ")],
+    ["variant narrower pattern", variant("(/|$)", "/")],
+    ["variant http only", swap(variantBlock, "").replace("    location / {", () => `${variantBlock}    location / {`)],
+    ["earlier regex", beforeVariant(loggedRegex)],
+    ["prefix without regex", beforeVariant("    location ^~ /api/ {\n        proxy_pass http://127.0.0.1:3001;\n    }\n")],
+    ["nested regex", swap(`${variantBlock}    location / {\n`, `${variantBlock}    location / {\n${loggedRegex}`)],
+  ]) {
+    const result = verifyStagingNginxBoundary(configuration);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), "invalid", label);
+  }
+  assert.match(metaBlock, /access_log off;/u);
+  for (const [label, configuration] of [
+    ["missing", valid.replace(metaBlock, "")],
+    ["logged", valid.replace(metaBlock, metaBlock.replace("        access_log off;\n", ""))],
+    ["error log", valid.replace(metaBlock, metaBlock.replace("        error_log /dev/null crit;\n", ""))],
+    ["wrong upstream", valid.replace(metaBlock, metaBlock.replace(":3001;", ":3000;"))],
+    ["rewrite", valid.replace(metaBlock, metaBlock.replace("        access_log off;", "        access_log off;\n        rewrite ^ /logged-webhook last;"))],
+    ["duplicate", valid.replace(metaBlock, metaBlock + metaBlock)],
+    ["http only", valid.replace(metaBlock, "").replace("    location / {", `${metaBlock}    location / {`)],
+  ]) {
+    const result = verifyStagingNginxBoundary(configuration);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trim(), "invalid", label);
+  }
 
   const certbotManaged = valid.replace(
     `    ssl_certificate_key ${stagingCertificateKey};`,
@@ -588,6 +665,71 @@ server {
   assert.equal(ipv6WithoutSslRejected.stdout.trim(), "invalid");
 });
 
+test("certbot redirect output becomes valid only with a silent port 80 server", async () => {
+  const nginx = (await read(nginxPath)).replace(/\r\n/gu, "\n");
+  const tls = nginx.replace(
+    /    listen 80;\n    listen \[::\]:80;\n/u,
+    `    listen 443 ssl; # managed by Certbot
+    ssl_certificate ${stagingCertificate};
+    ssl_certificate_key ${stagingCertificateKey};
+`,
+  );
+  const certbot = `${tls}server {
+    if ($host = staging.fanmind.ch) {
+        return 301 https://$host$request_uri;
+    } # managed by Certbot
+
+    listen 80;
+    listen [::]:80;
+    server_name staging.fanmind.ch;
+    return 404; # managed by Certbot
+}
+`;
+  const verdict = (configuration) => {
+    const result = verifyStagingNginxBoundary(configuration);
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const quiet = (configuration) => {
+    const result = spawnSync(
+      "awk",
+      ["-f", "scripts/operations/quiet-staging-nginx-http-redirect.awk"],
+      { input: configuration, encoding: "utf8" },
+    );
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.replace(/\r\n/gu, "\n");
+  };
+
+  assert.equal(verdict(certbot), "invalid");
+  const repaired = quiet(certbot);
+  assert.equal(verdict(repaired), "valid");
+  assert.equal(quiet(repaired), repaired);
+  assert.ok(repaired.startsWith(tls), "TLS server stays unchanged");
+
+  const off = "    access_log off;\n    error_log /dev/null crit;\n";
+  for (const [label, configuration] of [
+    ["no port 80 server", tls],
+    ["access log on", repaired.replace(off, "    error_log /dev/null crit;\n")],
+    ["error log on", repaired.replace(off, "    access_log off;\n")],
+    ["extra log", repaired.replace(off, `${off}    error_log /var/log/nginx/e.log;\n`)],
+    ["log in if", repaired.replace("        return 301", "        access_log /var/log/nginx/a.log;\n        return 301")],
+    ["include", repaired.replace(off, `${off}    include /etc/letsencrypt/options-ssl-nginx.conf;\n`)],
+    ["second logged server", `${repaired}server {\n    listen 80;\n    server_name staging.fanmind.ch;\n}\n`],
+  ]) {
+    assert.equal(verdict(configuration), "invalid", label);
+  }
+
+  assert.match(nginx, /location ~\* \^\/api\/webhooks\/\(whatsapp\|meta\)\(\/\|\$\) \{\n        access_log off;\n        error_log \/dev\/null crit;/u);
+  const workflow = await read(tlsWorkflowPath);
+  assert.match(workflow, /quiet-staging-nginx-http-redirect\.awk/u);
+  assert.match(workflow, /verify-staging-nginx-whatsapp-boundary\.awk/u);
+  // Existing TLS files are never rewritten, so both failures name the manual step.
+  for (const path of [tlsWorkflowPath, provisioningWorkflowPath]) {
+    assert.match(await read(path), /Add the three webhook locations by hand: docs\/operations\/STAGING_PROVISIONING\.md/u, path);
+  }
+  assert.match(await read(runbookPath), /## Handschritt: Webhook-Blöcke in einer bestehenden TLS-Datei ergänzen/u);
+});
+
 test("staging application is owned by a hardened system service", async () => {
   const service = await read(stagingServicePath);
 
@@ -620,4 +762,3 @@ test("staging TLS is manual, DNS-bound and reuses the existing certbot account",
   assert.doesNotMatch(workflow, /https:\/\/fanmind\.ch\//);
 });
 
-import './staging-media-upload-proxy.cases.mjs';

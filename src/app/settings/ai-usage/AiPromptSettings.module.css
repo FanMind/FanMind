@@ -84,6 +84,11 @@
   background: rgba(2, 6, 23, 0.48);
 }
 
+.field input::placeholder,
+.field textarea::placeholder {
+  color: #a8b6c9;
+}
+
 .field input:focus,
 .field textarea:focus {
   border-color: rgba(103, 232, 249, 0.5);
@@ -99,7 +104,7 @@
 .field small,
 .templateArea small,
 .footer small {
-  color: #94a3b8;
+  color: #c0ccdb;
   font-size: 10px;
   line-height: 1.4;
 }

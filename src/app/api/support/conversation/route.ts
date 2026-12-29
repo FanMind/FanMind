@@ -21,12 +21,15 @@ export async function POST(request:NextRequest){
  try{
   const identity=await supportCustomer();if(!identity)return fail(401);
   const body=await readSupportRequest(request,5000);
-  if(Object.keys(body).some(k=>!["requestId","question","context","handoff","scope","aiConsent"].includes(k))||body.scope!==identity.scope)return fail(409);
+  if(Object.keys(body).some(k=>!["requestId","question","context","handoff","scope","aiConsent","language"].includes(k))||body.scope!==identity.scope)return fail(409);
   const limit=await consumeSharedRateLimit({scope:"support.conversation",subject:`${identity.actor}:${identity.workspace}`,maxRequests:20,windowMs:60000});if(!limit.allowed)return fail(429);
   if(body.handoff===true){if(Object.keys(body).some(k=>!["handoff","scope"].includes(k)))return fail(400);await supportCentreDatabase("rpc/support_chat_handoff",{p_actor:identity.actor,p_workspace:identity.workspace});return NextResponse.json({scope:identity.scope,status:"handed_off"},{headers});}
   if(!isSupportUuid(body.requestId)||typeof body.question!=="string"||!body.question.trim()||body.question.length>1000||typeof body.context!=="string"||!["dashboard","channels","billing","support"].includes(body.context))return fail(400);
   if(body.aiConsent!==undefined&&typeof body.aiConsent!=="boolean")return fail(400);
-  let response=supportAnswer(body.question),answerMode="knowledge";
+  // The page language decides the answer language; a missing field means German.
+  if(body.language!==undefined&&body.language!=="de"&&body.language!=="en")return fail(400);
+  const language=body.language==="en"?"en":"de";
+  let response=supportAnswer(body.question,language),answerMode="knowledge";
   if(body.aiConsent===true){
    const consent=persistentSupportConsentEnabled()?await readSupportAIConsent(identity.actor):null;
    if(consent&&!consent.granted)return fail(409);
@@ -35,12 +38,12 @@ export async function POST(request:NextRequest){
    const retained=await readSupportConversation(identity);
    if(retained.some(turn=>turn.request_id===body.requestId))return NextResponse.json({scope:identity.scope,turns:retained,answerMode:"stored"},{headers});
    const {isPublicSupportPricingQuestion,publicSupportPricingReply}=await import("@/lib/publicSupportPolicy.mjs");
-   if(isPublicSupportPricingQuestion(body.question)){response={answer:publicSupportPricingReply("de"),unanswered:false};}else{
+   if(isPublicSupportPricingQuestion(body.question)){response={answer:publicSupportPricingReply(language),unanswered:false};}else{
     const {POST:answerQuestion}=await import("../../public-support/route");
     const forwarded=new Headers(request.headers);forwarded.delete("content-length");forwarded.set("Content-Type","application/json");
     const generated=await answerQuestion(new NextRequest(new URL("/api/public-support",request.url),{
      method:"POST",headers:forwarded,signal:request.signal,
-     body:JSON.stringify({question:body.question,history:retained.filter(turn=>!isRetiredCreatorSupportTurn(turn.question)).slice(-2).flatMap(turn=>[{role:"user",text:turn.question},{role:"assistant",text:turn.answer}]),consent:true,language:"de"}),
+     body:JSON.stringify({question:body.question,history:retained.filter(turn=>!isRetiredCreatorSupportTurn(turn.question)).slice(-2).flatMap(turn=>[{role:"user",text:turn.question},{role:"assistant",text:turn.answer}]),consent:true,language}),
     }));
     if(consent){const latest=await readSupportAIConsent(identity.actor);if(!latest.granted||latest.revision!==consent.revision)return fail(409);}
     if(!generated.ok)return fail(generated.status===429?429:503);

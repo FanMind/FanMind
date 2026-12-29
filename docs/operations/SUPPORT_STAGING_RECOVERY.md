@@ -89,14 +89,9 @@ No second alarm or customer-warning mutation occurred.
 
 Production attempt43464044155 stopped in hosted validation; its server job was
 skipped and live Production remained a798d793. All required source checks were
-green. The unrelated manually dispatched Staging media host inspection43463963961
-was incorrectly counted as Production source CI. The narrow correction excludes
-only check `inspect-staging-application-context` from the exact manual
-`.github/workflows/chat-admin-media-host-readiness.yml` run, independently bound
-through GitHub's suite-filtered Actions API to the same repository, Main and SHA.
-Missing/ambiguous metadata, same-named source checks, foreign workflow/event,
-other failed operations and every required Main/PR source/security check still
-block. This does not change the Staging diagnostic or its actual video findings.
+green. An unrelated manually dispatched Staging inspection was counted as Production
+source CI. Its narrow exception was removed together with that workflow on
+29 December 2026; every operation on the candidate commit counts again.
 No feature, target permission, schema, bucket, provider or Billing change.
 This correction requires its regular exact-head CI/merge and fresh rollout;
 Production and its existing10-Nov test alert remain pending live acceptance.

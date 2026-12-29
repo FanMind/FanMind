@@ -1,13 +1,15 @@
 import { CapacityPackageSelection } from "@/components/CapacityPackageSelection";
-import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BillingCheckoutButton } from "@/components/BillingCheckoutButton";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { getWorkspaceNavigationForUser } from "@/lib/workspaceNavigation";
-import { getWorkspaceKpiStatsFromContacts } from "@/lib/workspaceKpiStats";
 import {
-  getOpenFollowupCount,
+  getWorkspaceFollowupKpis,
+  getWorkspaceKpiStatsFromContacts,
+  type FollowupCompletionRate,
+} from "@/lib/workspaceKpiStats";
+import {
   getSupabaseServerUser,
   getUserWorkspaceDashboard,
   getWorkspaceContacts,
@@ -16,13 +18,14 @@ import {
   type WorkspaceDashboardRow,
 } from "@/lib/supabase/server";
 import { getBillingCheckoutActionLabel, shouldShowBillingCheckoutAction } from "@/lib/billing";
-import { getCommercialOptionLabel, getWorkspacePlanLabel, getWorkspacePlanStatus } from "@/lib/dashboardFeatures";
+import { getCustomerOptionLabel, getWorkspacePlanLabel, getWorkspacePlanStatus } from "@/lib/dashboardFeatures";
 import styles from "../dashboard/dashboard.module.css";
+import type { FanMindLanguage } from "@/lib/fanmindCopy";
+import { wt, wtError } from "@/lib/workspaceCopy";
+import { resolveWorkspaceLocale } from "@/lib/workspaceLocale";
+import { st } from "@/lib/settingsCopy";
 
-export const metadata: Metadata = {
-  title: "FanMind | Onboarding",
-  description: "Geschützter Onboarding-Grundablauf für den FanMind Produkt.",
-};
+export { generateAccountMetadata as generateMetadata } from "../settings/accountMetadata";
 
 type OnboardingAction = {
   label: string;
@@ -42,8 +45,10 @@ type OnboardingWorkspaceProps = {
   contacts: ContactRow[];
   contactsError?: string;
   openFollowupCount: number;
+  followupCompletionRate: FollowupCompletionRate | null;
   userDisplayName: string;
   userEmail: string | null | undefined;
+  locale: FanMindLanguage;
 };
 
 async function logout() {
@@ -80,73 +85,76 @@ function getUserDisplayName(
 function getOnboardingSteps({
   workspace,
   contacts,
+  locale,
 }: {
   workspace: WorkspaceDashboardRow;
   contacts: ContactRow[];
+  locale: FanMindLanguage;
 }): OnboardingStep[] {
+  const t = (text: string) => wt(locale, text);
   const workspaceDone = Boolean(workspace.id);
   const packageDone = Boolean(workspace.plan_id || workspace.commercial_option);
   const hasContact = contacts.length > 0;
   return [
     {
-      title: "Workspace eingerichtet",
+      title: t("Workspace eingerichtet"),
       description:
-        "Dein geschützter FanMind-Workspace ist geladen und kann im begleiteten Setup genutzt werden.",
+        t("Dein geschützter FanMind-Workspace ist eingerichtet und kann genutzt werden."),
       status: workspaceDone ? "done" : "next",
-      statusLabel: workspaceDone ? "Erledigt" : "Nächster Schritt",
+      statusLabel: workspaceDone ? t("Erledigt") : t("Nächster Schritt"),
     },
     {
-      title: "Paket bestätigt",
+      title: t("Paket bestätigt"),
       description:
-        "Das bestätigte Paket steuert den begleiteten Setup-Rahmen. Es gibt keine Online-Zahlung aktuell.",
+        t("Dein bestätigtes Paket legt den Rahmen für die Einrichtung fest."),
       status: packageDone ? "done" : "next",
-      statusLabel: packageDone ? "Erledigt" : "Nächster Schritt",
-      actions: packageDone ? [] : [{ label: "Pakete ansehen", href: "#onboarding-pakete" }],
+      statusLabel: packageDone ? t("Erledigt") : t("Nächster Schritt"),
+      actions: packageDone ? [] : [{ label: t("Pakete ansehen"), href: "#onboarding-pakete" }],
     },
     {
-      title: "Ersten Fan anlegen",
+      title: t("Ersten Fan anlegen"),
       description:
-        "Lege mindestens einen echten Kontakt an, damit Fanliste und Kontaktdetails mit Workspace-Daten arbeiten.",
+        t("Lege mindestens einen Kontakt an, damit Fanliste und Kontaktdetails mit Workspace-Daten arbeiten. Im Test nur erfundene Angaben."),
       status: hasContact ? "done" : "next",
-      statusLabel: hasContact ? "Erledigt" : "Nächster Schritt",
+      statusLabel: hasContact ? t("Erledigt") : t("Nächster Schritt"),
       actions: [
-        { label: "Zur Fanliste", href: "/fans#fans-list" },
-        { label: "Neuen Fan anlegen", href: "/fans#new-fan-modal" },
+        { label: (locale === "en" ? "Go to fan list" : "Zur Fanliste"), href: "/fans#fans-list" },
+        { label: t("Neuen Fan anlegen"), href: "/fans#new-fan-modal" },
       ],
     },
     {
-      title: "Chatverlauf manuell einfügen",
+      title: t("Chatverlauf manuell einfügen"),
       description:
-        "Füge manuell einen WhatsApp- oder Chatverlauf auf der Kontaktdetailseite ein. FanMind synchronisiert aktuell keine externen Plattformen.",
+        t("Trage auf der Kontaktseite eine Nachricht ein. Im Test nur erfundene Nachrichten. Von Hand eingetragene Nachrichten werden nicht mit externen Plattformen abgeglichen."),
       status: hasContact ? "next" : "recommended",
-      statusLabel: hasContact ? "Nächster Schritt" : "Nach erstem Fan",
+      statusLabel: hasContact ? t("Nächster Schritt") : t("Nach erstem Fan"),
       actions: [
         {
-          label: hasContact ? "Fan öffnen" : "Zur Fanliste",
+          label: hasContact ? t("Fan öffnen") : (locale === "en" ? "Go to fan list" : "Zur Fanliste"),
           href: hasContact ? `/fans/${contacts[0].id}` : "/fans#fans-list",
         },
       ],
     },
     {
-      title: "KI-Vorschläge testen",
+      title: t("KI-Vorschläge testen"),
       description:
-        "FanMind erzeugt Antwortvorschläge. Der Mensch prüft und sendet final selbst.",
+        t("FanMind erzeugt Antwortvorschläge. Der Mensch prüft und sendet final selbst."),
       status: "recommended",
-      statusLabel: hasContact ? "Empfohlen" : "Nach erstem Fan",
+      statusLabel: hasContact ? t("Empfohlen") : t("Nach erstem Fan"),
       actions: [
         {
-          label: hasContact ? "KI im Fan testen" : "Zur Fanliste",
+          label: hasContact ? t("KI im Fan testen") : (locale === "en" ? "Go to fan list" : "Zur Fanliste"),
           href: hasContact ? `/fans/${contacts[0].id}` : "/fans#fans-list",
         },
       ],
     },
     {
-      title: "Dashboard prüfen",
+      title: t("Dashboard prüfen"),
       description:
-        "Dashboard zeigt echte Workspace-Daten, offene Follow-ups und keine Fake-Kampagnen.",
+        t("Das Dashboard zeigt die Daten deines Workspace und offene Follow-ups."),
       status: "recommended",
-      statusLabel: "Empfohlen",
-      actions: [{ label: "Zum Dashboard", href: "/dashboard" }],
+      statusLabel: t("Empfohlen"),
+      actions: [{ label: t("Zum Dashboard"), href: "/dashboard" }],
     },
   ];
 }
@@ -156,20 +164,24 @@ function OnboardingWorkspace({
   contacts,
   contactsError,
   openFollowupCount,
+  followupCompletionRate,
   userDisplayName,
   userEmail,
+  locale,
 }: OnboardingWorkspaceProps) {
+  const t = (text: string) => wt(locale, text);
   const { mainNavigation, settingsNavigation, savedViews } =
     getWorkspaceNavigationForUser(
       "onboarding",
       userEmail,
-      "de",
+      locale,
       0,
       workspace.role,
     );
   const planLabel = getWorkspacePlanLabel(workspace);
   const planStatus = getWorkspacePlanStatus(workspace);
-  const steps = getOnboardingSteps({ workspace, contacts });
+  const optionLabel = getCustomerOptionLabel(workspace.commercial_option);
+  const steps = getOnboardingSteps({ workspace, contacts, locale });
   const completedCount = steps.filter((step) => step.status === "done").length;
 
   const nextStep = steps.find((step) => step.status === "next");
@@ -181,66 +193,68 @@ function OnboardingWorkspace({
     <WorkspaceShell
       workspaceName={workspace.name}
       userLabel={userDisplayName}
-      planLabel={planLabel}
-      planMeta={getCommercialOptionLabel(workspace.commercial_option)}
-      planStatus={planStatus}
+      planLabel={t(planLabel)}
+      planMeta={st(locale, t(optionLabel))}
+      planStatus={t(planStatus)}
       mainNavigation={mainNavigation}
       settingsNavigation={settingsNavigation}
       savedViews={savedViews}
       header={{
-        title: "Onboarding",
-        subtitle: "Richte deinen FanMind-Workspace Schritt für Schritt ein.",
+        title: t("Onboarding"),
+        subtitle: t("Richte deinen FanMind-Workspace Schritt für Schritt ein."),
         searchPlaceholder:
-          "Onboarding-Schritte, Fans oder Workspace suchen ...",
-        primaryActionLabel: "Zum Dashboard",
+          t("Onboarding-Schritte, Fans oder Workspace suchen ..."),
+        primaryActionLabel: t("Zum Dashboard"),
         primaryActionHref: "/dashboard",
       }}
       contactCount={getWorkspaceKpiStatsFromContacts(contacts).totalFans}
       openFollowupCount={openFollowupCount}
+      followupCompletionRate={followupCompletionRate}
       logoutAction={logout}
+      locale={locale}
     >
       <section
         className={styles.onboardingHero}
         aria-labelledby="onboarding-title"
       >
         <div>
-          <p className={styles.eyebrow}>Begleitetes Setup</p>
+          <p className={styles.eyebrow}>{t("Begleitete Einrichtung")}</p>
           <h2 id="onboarding-title">
-            {allDone ? "Onboarding abgeschlossen" : "Dein Onboarding"}
+            {allDone ? t("Onboarding abgeschlossen") : t("Dein Onboarding")}
           </h2>
           <p>
             {allDone
-              ? "Alle Schritte sind erledigt."
-              : "Die Checkliste zeigt den Fortschritt deines Workspaces."}
+              ? t("Alle Schritte sind erledigt.")
+              : t("Die Checkliste zeigt den Fortschritt deines Workspaces.")}
           </p>
         </div>
         <div
           className={styles.onboardingProgress}
-          aria-label="Onboarding Fortschritt"
+          aria-label={t("Onboarding Fortschritt")}
         >
           <strong>
             {completedCount}/{steps.length}
           </strong>
-          <span>aus Workspace-Daten erledigt</span>
+          <span>{t("aus Workspace-Daten erledigt")}</span>
         </div>
       </section>
 
       <section
         className={styles.onboardingGrid}
-        aria-label="Onboarding Checkliste"
+        aria-label={t("Onboarding Checkliste")}
       >
         <article className={styles.moduleCard}>
           <div className={styles.moduleHeader}>
             <div>
-              <p className={styles.eyebrow}>Checkliste</p>
-              <h2>Produkt-Schritte</h2>
+              <p className={styles.eyebrow}>{t("Checkliste")}</p>
+              <h2>{t("Produkt-Schritte")}</h2>
             </div>
-            <span>{contacts.length ? "Echte Daten" : "Kontakt fehlt"}</span>
+            <span>{contacts.length ? t("Kontakt vorhanden") : t("Kontakt fehlt")}</span>
           </div>
           {contactsError ? (
             <p className={styles.error}>
-              <strong>Kontakte konnten nicht geladen werden.</strong>
-              <span>{contactsError}</span>
+              <strong>{t("Kontakte konnten nicht geladen werden.")}</strong>
+              <span>{wtError(locale, contactsError, "Kontakte konnten nicht geladen werden.")}</span>
             </p>
           ) : null}
           <ol className={styles.onboardingChecklist}>
@@ -254,10 +268,10 @@ function OnboardingWorkspace({
                 <div>
                   <div className={styles.onboardingStepHeader}>
                     <h3>{step.title}</h3>
-                    <span>{step.status === "next" && step !== nextStep ? "Offen" : step.statusLabel}</span>
+                    <span>{step.status === "next" && step !== nextStep ? t("Offen") : step.statusLabel}</span>
                   </div>
                   <p>{step.description}</p>
-                  {!allDone && step.statusLabel !== "Nach erstem Fan" && step.actions?.length ? (
+                  {!allDone && step.statusLabel !== t("Nach erstem Fan") && step.actions?.length ? (
                     <div className={styles.emptyActions}>
                       {step === nextStep && nextAction?.href === "/fans#new-fan-modal" ? (
                         <a className={styles.primaryButton} href={nextAction.href}>
@@ -280,65 +294,71 @@ function OnboardingWorkspace({
           </ol>
         </article>
 
-        <aside className={styles.moduleCard} aria-label="Workspace Status">
+        <aside className={styles.moduleCard} aria-label={t("Workspace Status")}>
           <div className={styles.moduleHeader}>
             <div>
-              <p className={styles.eyebrow}>Workspace</p>
-              <h2>Status</h2>
+              <p className={styles.eyebrow}>{t("Workspace")}</p>
+              <h2>{t("Status")}</h2>
             </div>
-            <span>{planStatus}</span>
+            <span>{t(planStatus)}</span>
           </div>
           <dl className={styles.onboardingFacts}>
             <div>
-              <dt>Workspace</dt>
+              <dt>{t("Workspace")}</dt>
               <dd>{workspace.name}</dd>
             </div>
             <div>
-              <dt>Paket</dt>
-              <dd>{planLabel}</dd>
+              <dt>{t("Paket")}</dt>
+              <dd>{t(planLabel)}</dd>
             </div>
+            {optionLabel === planLabel ? null : (
+              <div>
+                <dt>{t("Zahlungsmodell")}</dt>
+                <dd>{st(locale, t(optionLabel))}</dd>
+              </div>
+            )}
             <div>
-              <dt>Commercial Option</dt>
-              <dd>{getCommercialOptionLabel(workspace.commercial_option)}</dd>
-            </div>
-            <div>
-              <dt>Gespeicherte Fans</dt>
-              <dd>{contacts.length.toLocaleString("de-DE")}</dd>
+              <dt>{t("Gespeicherte Fans")}</dt>
+              <dd>{contacts.length.toLocaleString(locale === "en" ? "en-GB" : "de-DE")}</dd>
             </div>
           </dl>
           {shouldShowBillingCheckoutAction(workspace) ? (
             <div className={styles.emptyState}>
-              <strong>Dein Zugang wurde erstellt. Starte jetzt die Zahlung, um FanMind freizuschalten.</strong>
-              <p>Öffne die sichere Zahlungsseite, damit FanMind deinen Zugang nach bestätigter Zahlung aktualisieren kann.</p>
-              <BillingCheckoutButton planId={workspace.plan_id} commercialOption={workspace.commercial_option} label={getBillingCheckoutActionLabel(workspace.billing_status)} />
-              <Link className={styles.secondaryButton} href="/billing/start">Paket & Zahlung ansehen</Link>
+              <strong>{t("Dein Zugang wurde erstellt. Starte jetzt die Zahlung, um FanMind freizuschalten.")}</strong>
+              <p>{t("Öffne die sichere Zahlungsseite, damit FanMind deinen Zugang nach bestätigter Zahlung aktualisieren kann.")}</p>
+              <BillingCheckoutButton planId={workspace.plan_id} commercialOption={workspace.commercial_option} label={t(getBillingCheckoutActionLabel(workspace.billing_status))} locale={locale} />
+              <Link className={styles.secondaryButton} href="/billing/start">{t("Paket & Zahlung ansehen")}</Link>
             </div>
           ) : null}
-          <div className={styles.emptyState} id="onboarding-pakete">
-            <CapacityPackageSelection />
+          <div id="onboarding-pakete">
+            <CapacityPackageSelection language={locale} />
           </div>
           <div className={styles.emptyActions}>
             <Link className={styles.primaryButton} href="/fans#fans-list">
-              Zur Fanliste
+              {(locale === "en" ? "Go to fan list" : "Zur Fanliste")}
             </Link>
             <Link className={styles.secondaryButton} href="/dashboard">
-              Zum Dashboard
+              {t("Zum Dashboard")}
             </Link>
           </div>
         </aside>
       </section>
 
       <div className={styles.safetyNote} role="note">
-        <strong>Sichere Zahlung</strong>
+        <strong>{t("Sichere Zahlung")}</strong>
         <span>
-          FanMind speichert keine Bankdaten. Automatisches Senden bleibt deaktiviert; der Mensch prüft und sendet final selbst.
+          {t("FanMind speichert keine Bankdaten. Automatisches Senden bleibt deaktiviert; der Mensch prüft und sendet final selbst.")}
         </span>
       </div>
     </WorkspaceShell>
   );
 }
 
-export default async function OnboardingPage() {
+export default async function OnboardingPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ lang?: string | string[] }>;
+} = {}) {
   const { data } = await getSupabaseServerUser();
 
   if (!data.user) {
@@ -350,12 +370,14 @@ export default async function OnboardingPage() {
     redirect("/login?demo_deleted=1");
   }
 
+  const locale = await resolveWorkspaceLocale({ user: data.user, lang: (await searchParams)?.lang });
+  const t = (text: string) => wt(locale, text);
   const workspace = workspaceResult.workspace;
   const contactsResult = workspace
     ? await getWorkspaceContacts(workspace.id)
     : null;
-  const openFollowupCountResult = workspace
-    ? await getOpenFollowupCount(workspace.id)
+  const followupKpis = workspace
+    ? await getWorkspaceFollowupKpis(workspace.id)
     : null;
 
   return (
@@ -365,35 +387,36 @@ export default async function OnboardingPage() {
           workspace={workspace}
           contacts={contactsResult?.contacts ?? []}
           contactsError={contactsResult?.error?.message}
-          openFollowupCount={openFollowupCountResult?.count ?? 0}
+          openFollowupCount={followupKpis?.openFollowupCount ?? 0}
+          followupCompletionRate={followupKpis?.followupCompletionRate ?? null}
           userDisplayName={getUserDisplayName(
             data.user.user_metadata,
             workspace.name,
           )}
           userEmail={data.user.email}
+          locale={locale}
         />
       ) : (
         <section
           className={styles.fallbackCard}
-          aria-label="FanMind Onboarding"
+          aria-label={t("FanMind Onboarding")}
         >
           <div>
-            <p className={styles.eyebrow}>FanMind Onboarding</p>
-            <h1>Workspace-Status</h1>
+            <p className={styles.eyebrow}>{t("FanMind Onboarding")}</p>
+            <h1>{t("Workspace-Status")}</h1>
             <p>
-              Onboarding ist geschützt. Für deinen Account wurde noch kein
-              Workspace gefunden.
+              {t("Du bist angemeldet, aber zu deinem Konto gibt es noch keinen Workspace.")}
             </p>
           </div>
           {workspaceResult.error ? (
             <p className={styles.error}>
-              <strong>Workspace-Daten konnten nicht geladen werden.</strong>
-              <span>{workspaceResult.error.message}</span>
+              <strong>{t("Workspace-Daten konnten nicht geladen werden.")}</strong>
+              <span>{wtError(locale, workspaceResult.error.message, "Workspace-Daten konnten nicht geladen werden.")}</span>
             </p>
           ) : null}
           <form action={logout}>
             <button type="submit" className={styles.secondaryButton}>
-              Abmelden
+              {t("Abmelden")}
             </button>
           </form>
         </section>
