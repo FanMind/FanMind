@@ -44,7 +44,10 @@ export async function observeProductionBase(fetchImpl = fetch, clock = Date.now)
 
 export function sourcePlan(root, base, candidate) {
   requireValue(SHA.test(base) && SHA.test(candidate) && base !== candidate);
-  requireValue(git(root, "rev-parse", `${base}^{commit}`).toString().trim() === base);
+  // The package records the commit ID read from the local repository, not the
+  // network-observed input it has to match.
+  const verifiedBase = git(root, "rev-parse", `${base}^{commit}`).toString().trim();
+  requireValue(verifiedBase === base);
   requireValue(git(root, "rev-parse", `${candidate}^{commit}`).toString().trim() === candidate);
   git(root, "merge-base", "--is-ancestor", base, candidate);
   const fields = git(root, "diff", "--no-renames", "--name-status", "-z", base, candidate).toString().split("\0");
@@ -64,7 +67,7 @@ export function sourcePlan(root, base, candidate) {
     }
   }
   return {
-    schemaVersion: 1, repository: REPO, base, candidate,
+    schemaVersion: 1, repository: REPO, base: verifiedBase, candidate,
     tree: git(root, "rev-parse", `${candidate}^{tree}`).toString().trim(),
     sourceArchiveSha256: hash(git(root, "archive", "--format=tar", candidate)),
     changes, sql,
