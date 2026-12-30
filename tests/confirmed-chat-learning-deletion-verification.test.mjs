@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { isBuiltin } from "node:module";
+import { posix, resolve } from "node:path";
 import test from "node:test";
+
+import ts from "typescript";
 
 import {
   CONFIRMED_CHAT_LEARNING_STAGING_SCHEMA_STATE,
@@ -284,6 +287,40 @@ test("production deploy installs the account-deletion verifier at the processor'
     workflow,
     /sudo install -o root -g root -m 0644 src\/lib\/confirmedChatLearningDeletionVerification\.mjs \/usr\/local\/src\/lib\/confirmedChatLearningDeletionVerification\.mjs/u,
   );
+});
+
+test("production deploy installs every module in the account-deletion processor import chain", async () => {
+  const workflow = await readFile(".github/workflows/deploy-fanmind.yml", "utf8");
+  const installed = new Map(
+    [...workflow.matchAll(
+      /^ *monthly_host_boundary\r?\n *sudo install -o root -g root -m (\d{4}) (\S+) (\/\S+)\r?$/gmu,
+    )].map(([, mode, source, target]) => [target, { mode, source }]),
+  );
+  const processorTarget = "/usr/local/lib/fanmind-ops/process-account-deletion.mjs";
+  const queue = [["scripts/operations/process-account-deletion.mjs", processorTarget]];
+  const visited = new Set();
+
+  while (queue.length > 0) {
+    const [source, target] = queue.shift();
+    if (visited.has(target)) continue;
+    visited.add(target);
+    assert.deepEqual(
+      installed.get(target),
+      { mode: target === processorTarget ? "0750" : "0644", source },
+      `deploy-fanmind.yml must install ${source} to ${target}`,
+    );
+    const { importedFiles } = ts.preProcessFile(await readFile(source, "utf8"), true, true);
+    for (const { fileName } of importedFiles) {
+      if (isBuiltin(fileName)) continue;
+      assert.match(fileName, /^\.{1,2}\//u, `${source} imports a package that is not installed: ${fileName}`);
+      queue.push([
+        posix.join(posix.dirname(source), fileName),
+        posix.join(posix.dirname(target), fileName),
+      ]);
+    }
+  }
+
+  assert.ok(visited.has("/usr/local/src/lib/chatAdminMediaDeletion.mjs"));
 });
 
 test("contact delete wires verification after both RPC and legacy success paths to the disclosure rollout state", async () => {

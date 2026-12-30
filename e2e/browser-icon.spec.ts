@@ -1,37 +1,41 @@
 import { expect, test } from "@playwright/test";
 
-test("serves the exact cache-busted sidebar social avatar as browser icon", async ({
+const revision = "fanmind-zeichen-a-20261229";
+
+test("serves the cache-busted Zeichen A files as browser and Apple icons", async ({
   page,
   request,
 }) => {
   await page.goto("/", { waitUntil: "domcontentloaded" });
 
-  const iconHrefs = await page.locator('link[rel~="icon"]').evaluateAll((links) =>
-    links
-      .map((link) => link.getAttribute("href"))
-      .filter((href): href is string => Boolean(href)),
+  const iconHrefs = await page
+    .locator('link[rel~="icon"], link[rel="apple-touch-icon"]')
+    .evaluateAll((links) =>
+      links
+        .map((link) => link.getAttribute("href"))
+        .filter((href): href is string => Boolean(href)),
+    );
+
+  for (const [file, type] of [
+    ["favicon.ico", "image/"],
+    ["favicon.svg", "image/svg+xml"],
+    ["favicon-32.png", "image/png"],
+    ["apple-touch-icon.png", "image/png"],
+  ]) {
+    const href = iconHrefs.find((value) => value === `/${file}?v=${revision}`);
+    expect(href, file).toBeDefined();
+    const response = await request.get(new URL(href!, page.url()).toString());
+    expect(response.ok()).toBe(true);
+    expect(response.headers()["content-type"]).toContain(type);
+  }
+
+  const response = await request.get(
+    new URL(`/favicon-32.png?v=${revision}`, page.url()).toString(),
   );
-
-  expect(iconHrefs.some((href) => href.includes("/favicon.ico"))).toBe(false);
-  expect(iconHrefs.some((href) => /\/icon(?:\?|$)/u.test(href))).toBe(false);
-  expect(iconHrefs.some((href) => /\/apple-icon(?:\?|$)/u.test(href))).toBe(false);
-
-  const expectedIconHref = iconHrefs.find((href) =>
-    href.includes(
-      "/assets/fanmind-social-avatar.png?v=fanmind-social-avatar-exact-20260725",
-    ),
-  );
-  expect(expectedIconHref).toBeDefined();
-
-  const iconUrl = new URL(expectedIconHref!, page.url()).toString();
-  const response = await request.get(iconUrl);
-  expect(response.ok()).toBe(true);
-  expect(response.headers()["content-type"]).toContain("image/png");
-
   const png = await response.body();
   expect([...png.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10]);
-  expect(png.readUInt32BE(16)).toBe(96);
-  expect(png.readUInt32BE(20)).toBe(96);
+  expect(png.readUInt32BE(16)).toBe(32);
+  expect(png.readUInt32BE(20)).toBe(32);
 
   const samples = await page.evaluate(async (source) => {
     const image = new Image();
@@ -55,7 +59,7 @@ test("serves the exact cache-busted sidebar social avatar as browser icon", asyn
       bottomLeft: alphaAt(0, canvas.height - 1),
       bottomRight: alphaAt(canvas.width - 1, canvas.height - 1),
       center: alphaAt(Math.floor(canvas.width / 2), Math.floor(canvas.height / 2)),
-      upperRing: alphaAt(Math.floor(canvas.width / 2), 6),
+      upperRing: alphaAt(Math.floor(canvas.width / 2), 2),
     };
   }, `data:image/png;base64,${png.toString("base64")}`);
 

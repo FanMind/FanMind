@@ -1497,17 +1497,19 @@ case "\${0##*/}" in
   systemctl)
     if [[ "$1" == list-unit-files ]]; then echo 'fanmind-monitor.service enabled'; else echo active; fi ;;
   journalctl) exit 1 ;;
+  df) printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\n/dev/mock 100 0 100 %s%% /\\n' "$AUDIT_TEST_DISK" ;;
 esac
 `;
-  for (const command of ["npm", "git", "pm2", "curl", "sudo", "nginx", "systemctl", "journalctl"]) {
+  for (const command of ["npm", "git", "pm2", "curl", "sudo", "nginx", "systemctl", "journalctl", "df"]) {
     await writeFile(join(bin, command), mock, { mode: 0o700 });
   }
   const envPath = join(root, "production.env");
   await writeFile(envPath, "FANMIND_SERVER_ERROR_TRACKING_ENABLED=true\nFANMIND_SERVER_ERROR_EMAIL_ENABLED=false\nOTHER_SECRET=RAW_SECRET_CANARY\n", { mode: 0o600 });
-  for (const [mode, stage] of [["early", "release"], ["later", "backup_inventory"]]) {
+  // The disk value is mocked: the host filling up must not decide this test.
+  for (const [mode, stage, disk, verified] of [["early", "release", "41", false], ["later", "backup_inventory", "89", true], ["later", "backup_inventory", "90", false]]) {
     const result = await runWithResult("bash", [auditScriptPath], {
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TMPDIR: root,
-        AUDIT_TEST_MODE: mode, AUDIT_TEST_COMMIT: expectedCommit,
+        AUDIT_TEST_MODE: mode, AUDIT_TEST_COMMIT: expectedCommit, AUDIT_TEST_DISK: disk,
         FANMIND_AUDIT_BACKUP_ROOT: join(root, "absent"), FANMIND_AUDIT_PRODUCTION_ENV_PATH: envPath },
     });
     assert.notEqual(result.code, 0);
@@ -1518,8 +1520,19 @@ esac
     const published = await runAuditWorkflow(t, result.stdout, result.code);
     assert.equal(published.code, 1);
     assert.match(published.stdout, new RegExp(`^PRODUCTION_AUDIT_FAILED_STAGE=${stage}$`, "mu"));
-    if (mode === "later") assert.match(published.stdout, /^PRODUCTION_RUNTIME_VERIFIED=true$/mu);
+    if (mode === "later") {
+      assert.match(result.stdout, new RegExp(`^ROOT_DISK_USED_PERCENT=${disk}$`, "mu"));
+      assert.match(published.stdout, new RegExp(`^PRODUCTION_RUNTIME_VERIFIED=${verified}$`, "mu"));
+    }
   }
+});
+
+test("root disk usage of 89 percent passes and 90 percent stays rejected", () => {
+  assert.doesNotThrow(() => verifyProductionRuntimeOutput(validAuditOutput({ ROOT_DISK_USED_PERCENT: "89" }), expectedCommit));
+  assert.throws(
+    () => verifyProductionRuntimeOutput(validAuditOutput({ ROOT_DISK_USED_PERCENT: "90" }), expectedCommit),
+    /production_audit_root_disk_used_percent_invalid/u,
+  );
 });
 
 test("production audit is valid bash", async () => {
@@ -1658,7 +1671,7 @@ test("monthly dispatch uses one bound token and fails closed before approval out
   const output = join(directory, "output");
   const base = "b".repeat(40), candidate = "a".repeat(40), source = "c".repeat(64), admission = "d".repeat(64);
   const token = `monthly:${base}:${candidate}:${source}:${admission}`;
-  await writeFile(join(directory,"node"), `#!/bin/bash\n[[ "$1" == scripts/operations/production-release-preflight.mjs && "$REVIEWED_MAIN_COMMIT" == "$GITHUB_SHA" && "$CONFIRMATION" == deploy-reviewed-chatadmin ]]\n`, {mode:0o700});
+  await writeFile(join(directory,"node"), `#!/bin/bash\n[[ "$1" == scripts/operations/production-release-preflight.mjs && "$REVIEWED_MAIN_COMMIT" == "$GITHUB_SHA" && "$CONFIRMATION" == deploy-reviewed-fanmind ]]\n`, {mode:0o700});
   const run = async env => {
     await writeFile(output, "");
     await execFileAsync("/bin/bash", ["-c", validate], { env: {
@@ -1668,7 +1681,7 @@ test("monthly dispatch uses one bound token and fails closed before approval out
     return readFile(output, "utf8");
   };
   assert.equal(await run({}), `mode=monthly\ncandidate=${candidate}\nbase=${base}\npackage=${source}\nadmission=${admission}\n`);
-  assert.equal(await run({ CONFIRMATION: "deploy-reviewed-chatadmin", EXPECTED_CURRENT_RELEASE: base, REVIEWED_MAIN_COMMIT: candidate }),
+  assert.equal(await run({ CONFIRMATION: "deploy-reviewed-fanmind", EXPECTED_CURRENT_RELEASE: base, REVIEWED_MAIN_COMMIT: candidate }),
     `mode=legacy\ncandidate=${candidate}\nbase=${base}\npackage=\nadmission=\n`);
   for (const invalid of [{ CONFIRMATION:token.slice(0,-1), EXPECTED_CURRENT_RELEASE:base, REVIEWED_MAIN_COMMIT:candidate },
     { GITHUB_SHA:base }, { GITHUB_RUN_ATTEMPT:"2" }, { EXPECTED_CURRENT_RELEASE:base }, { REVIEWED_MAIN_COMMIT:candidate },

@@ -15,6 +15,7 @@ import {
 } from "@/lib/supabase/server";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
 import { requireActiveAuthorizedWorkspace } from "@/lib/workspaceAuthorization";
+import { showUnfinished } from "@/lib/unfinishedFeatures";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,8 @@ export async function GET(request: Request) {
       : "facebook_messages";
   const { data } = await getSupabaseServerUser();
   if (!data.user) redirect("/login");
+  if (connectionType === "facebook_insights" && !showUnfinished.insightsPermissions)
+    redirect("/channels");
 
   let activeContext;
   try {

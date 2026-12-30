@@ -23,11 +23,6 @@ export const landingEnglishCopySupplement: Record<string, string> = {
   "Daily": "Daily plan",
   "Täglich kündbar": "Cancel daily",
   "Für einen flexiblen Einstieg mit täglicher Abrechnung.": "For a flexible start with daily billing.",
-  "0 € Setup + 1 €/Tag": "€0 setup + €1/day",
-  "tägliche Abrechnung · täglich kündbar": "daily billing · cancel daily",
-  "Registrierung offen": "Registration open",
-  "Keine Einrichtungsgebühr": "No setup fee",
-  "Kein Referral-Rabatt": "No referral discount",
   "Zahlung separat nach Kontoerstellung": "Payment separately after account creation",
   NEU: "NEW",
   "Kontrolle & Sicherheit": "Control & security",
@@ -86,14 +81,20 @@ export const landingEnglishCopySupplement: Record<string, string> = {
   "Produktions- & Billing-Basis": "Production & billing foundation",
   "Technisch abgeschlossen": "Technically complete",
   "Finaler Smoke-Test": "Final smoke test",
-  "Stripe-Live-Schritte": "Stripe live steps",
+  "Stripe-Grundeinrichtung": "Basic Stripe setup",
+  "Preise und Statusmeldungen eingerichtet · Zahlungsabnahme offen": "Prices and status notifications set up · payment acceptance pending",
   Erledigt: "Done",
-  "Abrechnung & Admin-Basis": "Billing & admin foundation",
+  "Admin-Bereich für Abrechnung": "Admin area for billing",
+  "Ansichten vorhanden": "Views available",
   "Erledigt / Feinschliff": "Done / fine-tuning",
-  "Profil/Paket/Rechnungen": "Profile/package/invoices",
+  "Seiten für Profil, Paket und Rechnungen": "Profile, plan and invoice pages",
+  "Im Konto vorhanden": "Available in the account",
   "Sales-Unterlagen": "Sales materials",
-  Produktionsfreigabe: "Production approval",
-  "Finaler Go-Live-Smoke-Test": "Final go-live smoke test",
+  "Veröffentlichung auf fanmind.ch": "Release on fanmind.ch",
+  "Seite ist online": "Site is online",
+  "Öffentlicher Go-Live-Smoke-Test": "Public go-live smoke test",
+  "18 Lese-Prüfungen bestanden (06.12.2026)": "18 read-only checks passed (6 Dec 2026)",
+  "Versand nur durch dich": "Only you send",
   "Produktion & Testumgebung": "Production & test environment",
   Gestartet: "Started",
   "Technisch abgesichert": "Technically safeguarded",
@@ -261,4 +262,71 @@ export const landingEnglishCopySupplement: Record<string, string> = {
   "Referral-Bedingungen": "Referral terms",
   "Alle Rechte vorbehalten.": "All rights reserved.",
   [combinedAiPriceGerman]: combinedAiPriceEnglish,
+  "Neue Kontakte aus Formularen, E-Mails oder Chats selbst erfassen und zentral ablegen.":
+    "Add new contacts from forms, emails or chats yourself and keep them in one place.",
+  "Quelle: Website-Formular, manuell erfasst": "Source: website form, added manually",
+  "Anfragen und Gesprächsnotizen erfasst du selbst und hast sie zentral im Blick.":
+    "You add inquiries and conversation notes yourself and see them all in one place.",
+  "Sandra zeigt Interesse am Sommer-Event. Du erfasst ihre Nachricht in FanMind.":
+    "Sandra is interested in the summer event. You add her message to FanMind.",
+  "Formularanfragen vorerst selbst erfassen; Anbindung geplant.":
+    "Add form inquiries yourself for now; a connection is planned.",
+  "Kanal": "Channel",
+  "Chat": "Chat",
+  "Relevantes Kontaktwissen auf einen Blick.": "Relevant contact knowledge at a glance.",
+  "Follow-up": "Follow-up",
+  "Geplant": "Planned",
+  "Antwort": "Reply",
+  "Geprüft": "Reviewed",
+  "Versand": "Sending",
+  "Durch dich": "By you",
+  "Auswertungen für später geplant": "Insights planned for later",
+  "Alles im Blick": "Everything in view",
+  "Kontakte und Follow-ups helfen dir, nichts zu übersehen.":
+    "Contacts and follow-ups help you not to miss anything.",
+  "Mehr Überblick, weniger Aufwand": "More clarity, less effort",
+  "schwer nachzuverfolgen.": "hard to keep track of.",
+  "Die KI liefert passende Antwortvorschläge zum Kontext – du prüfst und gibst frei.":
+    "The AI provides suitable reply suggestions for the context – you review and approve.",
+  "Derselbe Stand auf allen Geräten – vom großen Screen bis zum Smartphone.":
+    "The same state on every device – from the big screen to the smartphone.",
+  "Einwilligungen und Opt-outs sollen transparent dokumentiert und für dich nachvollziehbar bleiben.":
+    "Consents and opt-outs should be documented transparently and remain traceable for you.",
+  "KI-Vorschläge bleiben Vorschläge. Du prüfst bewusst, bevor etwas an Fans geht.":
+    "AI suggestions remain suggestions. You review them deliberately before anything is sent to contacts.",
+  "Sichere Workflows": "Secure workflows",
+  "Klare Prozesse, definierte Regeln und bewusste Freigaben.":
+    "Clear processes, defined rules and deliberate approvals.",
+  "FanMind bereitet passende Vorschläge vor – du prüfst und entscheidest.":
+    "FanMind prepares suitable suggestions – you review and decide.",
+  "FanMind ist für Creator, Clubs, Agenturen und Brands gedacht, die Fan-Kommunikation professionell verwalten und strukturieren wollen – vom produktiven Start bis zur wachsenden Community.":
+    "FanMind is for creators, clubs, agencies and brands that want to manage and structure fan communication professionally – from the first productive start to a growing community.",
+  "Nein. FanMind bereitet KI-Vorschläge vor, aber du prüfst Inhalte bewusst und gibst Kommunikation selbst frei. Es gibt keinen ungeprüften automatischen Versand.":
+    "No. FanMind prepares AI suggestions, but you review the content deliberately and release messages yourself. There is no unreviewed automatic sending.",
+  "Mehrere Profile und Kunden sind vor allem für Growth- und Agency-Workflows vorgesehen. In einer Beratung klären wir gemeinsam, welche Struktur für dich sinnvoll ist.":
+    "Multiple profiles and clients are mainly intended for Growth and Agency workflows. In a consultation, we work out together which structure makes sense for you.",
+  "Ja. Du kannst kostenlos eine Demo mit Beispieldaten starten. Sie läuft eine Stunde und braucht keine Kreditkarte. Wenn du FanMind für deinen konkreten Use Case einordnen möchtest, kannst du zusätzlich eine Beratung anfragen.":
+    "Yes. You can start a free demo with sample data. It runs for one hour and needs no credit card. If you want to assess FanMind for your specific use case, you can also request a consultation.",
+  "Anmeldung für bestehende Nutzer": "Log in for existing users",
+  "Anmelden": "Log in",
+  "FanMind ist für alle Bildschirmgrößen gestaltet: volle Übersicht am Desktop, schnelle Aktionen unterwegs und auf jedem Gerät derselbe Stand.":
+    "FanMind is designed for every screen size: full overview on the desktop, quick actions on the go and the same state on every device.",
+  "FanMind unterstützt dich mit KI – während du die Kontrolle über Versand, Berechtigungen und Compliance jederzeit bewusst behältst.":
+    "FanMind supports you with AI – while you deliberately keep control of sending, permissions and compliance at all times.",
+  "FanMind ist ein KI-gestützter Antwort- und Kontaktwissen-Assistent für Creator, Clubs und Agenturen. Dieses Produkt konzentriert sich auf Kontakte, KI-Antwortvorschläge, Kontaktwissen und Follow-ups.":
+    "FanMind is an AI-assisted reply and contact knowledge assistant for creators, clubs and agencies. It focuses on contacts, AI reply suggestions, contact knowledge and follow-ups.",
+  "Antworten rund um wachsende Communities.": "Answers about growing communities.",
+  "Antworten auf die häufigsten Fragen von Creators, Clubs, Agenturen und Brands – klar, ehrlich und auf den Punkt.":
+    "Answers to the most common questions from creators, clubs, agencies and brands – clear, honest and to the point.",
+  "Schreib uns an fanmind@fanmind.ch.": "Write to us at fanmind@fanmind.ch.",
+  "Noch nicht buchbar": "Not yet bookable",
+  "Keine erfundenen Live-Kennzahlen": "No invented live metrics",
+  "Die intelligente Fan-Management-Plattform": "The intelligent fan management platform",
+  "kürzer": "shorter",
+  "Ja, als Mitglied bekommst du Early-Bird-Zugang und 10 % Rabatt. Wenn du möchtest, sende ich dir gleich alle Details zum Start.":
+    "Yes, as a member you get early-bird access and a 10% discount. If you like, I can send you all the launch details.",
+  "Schutz aktiv": "Protection active",
+  "Abgeglichen": "Synchronized",
+  "Aktivierung in Vorbereitung": "Activation in preparation",
+  "Qualitätsstufen – Schnell / Ausgewogen / Premium": "Quality levels – Fast / Balanced / Premium",
 };

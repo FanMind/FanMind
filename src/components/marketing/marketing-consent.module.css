@@ -129,20 +129,21 @@
   transform: translateY(-1px);
 }
 
+/* Last line of every public page, in the normal flow: always there, never on top of content.
+   Left-aligned, because the help button floats at the bottom right. */
+.preferencesBar {
+  flex: none;
+  padding: 12px max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  background: #020711;
+}
+
 .preferencesButton {
-  position: fixed;
-  left: max(12px, env(safe-area-inset-left));
-  bottom: max(12px, env(safe-area-inset-bottom));
-  z-index: 2147483645;
-  min-height: 38px;
+  min-height: 44px;
   padding: 8px 14px;
   color: #f8fbff;
   background: rgba(7, 26, 53, 0.94);
   border: 1px solid rgba(100, 230, 255, 0.38);
-  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.32);
-  font-size: 0.78rem;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  font-size: 0.82rem;
 }
 
 @media (max-width: 720px) {
@@ -156,11 +157,6 @@
 
   .actions {
     grid-template-columns: 1fr;
-  }
-
-  .preferencesButton {
-    max-width: calc(100vw - 24px);
-    font-size: 0.74rem;
   }
 }
 
@@ -180,7 +176,7 @@
 
 @media print {
   .banner,
-  .preferencesButton {
+  .preferencesBar {
     display: none;
   }
 }

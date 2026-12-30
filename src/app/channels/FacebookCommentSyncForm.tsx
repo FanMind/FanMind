@@ -1,11 +1,14 @@
 "use client";
 
 import { useActionState } from "react";
+import type { FanMindLanguage } from "@/lib/fanmindCopy";
+import { wt } from "@/lib/workspaceCopy";
 import { syncFacebookCommentsFromChannelPage } from "./metaSyncActions";
 
-export function FacebookCommentSyncForm({ disabled, authorized }: {
+export function FacebookCommentSyncForm({ disabled, authorized, locale }: {
   disabled: boolean;
   authorized: boolean;
+  locale: FanMindLanguage;
 }) {
   const [state, action, pending] = useActionState(
     syncFacebookCommentsFromChannelPage,
@@ -17,20 +20,20 @@ export function FacebookCommentSyncForm({ disabled, authorized }: {
       <button
         type="submit"
         disabled={disabled || !authorized || pending}
-        title={authorized ? undefined : "Zuerst die Kommentar-Berechtigung bei Meta freigeben"}
+        title={authorized ? undefined : wt(locale, "Zuerst die Kommentar-Berechtigung bei Meta freigeben")}
       >
-        {pending ? "Facebook-Kommentare werden abgerufen …" : "Facebook-Kommentare jetzt synchronisieren"}
+        {pending ? wt(locale, "Facebook-Kommentare werden abgerufen …") : wt(locale, "Facebook-Kommentare jetzt synchronisieren")}
       </button>
       <p role="status" aria-live="polite">
-        {pending ? "Kommentarabruf läuft …" : state ? (
+        {pending ? wt(locale, "Kommentarabruf läuft …") : state ? (
           state.ok ? (
             <>
-              {state.continuationPending ? "Teilabgleich abgeschlossen. Weitere Kommentare warten auf Fortsetzung." : "Kommentarabruf abgeschlossen."}
-              {" "}{state.postsChecked} Beiträge geprüft · {state.commentsChecked} Kommentare gefunden · {state.importedCount} neu importiert.
-              {state.commentsChecked === 0 ? " In den geprüften Beiträgen wurden keine Kommentare gefunden." : null}
-              {" "}Abruf: {new Date(state.fetchedAt).toLocaleString("de-AT")}.
+              {state.continuationPending ? wt(locale, "Teilabgleich abgeschlossen. Weitere Kommentare warten auf Fortsetzung.") : wt(locale, "Kommentarabruf abgeschlossen.")}
+              {" "}{state.postsChecked} {wt(locale, "Beiträge geprüft")} · {state.commentsChecked} {wt(locale, "Kommentare gefunden")} · {state.importedCount} {wt(locale, "neu importiert.")}
+              {state.commentsChecked === 0 ? ` ${wt(locale, "In den geprüften Beiträgen wurden keine Kommentare gefunden.")}` : null}
+              {" "}{wt(locale, "Abruf:")} {new Date(state.fetchedAt).toLocaleString(locale === "en" ? "en-US" : "de-AT")}.
             </>
-          ) : "Kommentarabruf fehlgeschlagen. Verbindung und Kommentar-Berechtigung prüfen."
+          ) : wt(locale, "Kommentarabruf fehlgeschlagen. Verbindung und Kommentar-Berechtigung prüfen.")
         ) : null}
       </p>
     </form>

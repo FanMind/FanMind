@@ -1,22 +1,34 @@
 import type { SVGProps } from "react";
 
+/**
+ * One term, one icon. The app names the term directly and never guesses by
+ * text, so the same term looks the same on every page and no icon stands for
+ * two terms. `tests/app-icons.test.mjs` keeps it that way.
+ */
 export type FanMindFunctionIconKey =
   | "dashboard"
   | "contacts"
+  | "inbox"
   | "channels"
   | "followups"
+  | "notes"
   | "knowledge"
   | "ai"
+  | "creatorChat"
   | "roadmap"
   | "security"
   | "settings"
   | "profile"
   | "referral"
+  | "package"
   | "invoices"
   | "usage"
   | "topFans"
   | "reactivation"
   | "admin"
+  | "logout"
+  | "completionRate"
+  | "activity"
   | "campaigns"
   | "analytics"
   | "segments"
@@ -40,6 +52,7 @@ function normalized(value: string | null | undefined): string {
     .replace(/ß/g, "ss");
 }
 
+/** Only for the public landing page, whose cards carry free texts. */
 export function resolveFanMindFunctionIcon(
   iconOrKey?: string | null,
   labelOrHref?: string | null,
@@ -139,6 +152,13 @@ export function FanMindFunctionIcon({
           <path d="M15.5 5.5a3 3 0 0 1 0 5.7M16 14a5.2 5.2 0 0 1 4.5 5.2V20" />
         </IconBase>
       );
+    case "inbox":
+      return (
+        <IconBase className={className} size={size} title={title}>
+          <path d="M4 13.5 6.4 5.5h11.2L20 13.5V19H4v-5.5Z" />
+          <path d="M4 13.5h4.5l1.3 2.4h4.4l1.3-2.4H20" />
+        </IconBase>
+      );
     case "channels":
       return (
         <IconBase className={className} size={size} title={title}>
@@ -155,6 +175,13 @@ export function FanMindFunctionIcon({
           <path d="M12 7.5V12l3.2 2M7.5 3.5 5 6M16.5 3.5 19 6" />
         </IconBase>
       );
+    case "notes":
+      return (
+        <IconBase className={className} size={size} title={title}>
+          <path d="M13 4.5H5.5v15h13V12" />
+          <path d="M18.7 3.8 11 11.5V14h2.5l7.7-7.7-2.5-2.5Z" />
+        </IconBase>
+      );
     case "knowledge":
       return (
         <IconBase className={className} size={size} title={title}>
@@ -167,6 +194,13 @@ export function FanMindFunctionIcon({
         <IconBase className={className} size={size} title={title}>
           <path d="m12 2 1.4 4.6L18 8l-4.6 1.4L12 14l-1.4-4.6L6 8l4.6-1.4L12 2Z" />
           <path d="m18.5 14 .8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2ZM5.5 14l.6 1.6 1.6.6-1.6.6-.6 1.7-.6-1.7-1.6-.6 1.6-.6.6-1.6Z" />
+        </IconBase>
+      );
+    case "creatorChat":
+      return (
+        <IconBase className={className} size={size} title={title}>
+          <path d="M4.5 5h15v10.5H12L8 19.5v-4H4.5V5Z" />
+          <path d="M8.5 10.3h.01M12 10.3h.01M15.5 10.3h.01" />
         </IconBase>
       );
     case "roadmap":
@@ -204,6 +238,13 @@ export function FanMindFunctionIcon({
           <path d="M9.5 9.5 14.5 14.5M14 7h5v5M10 17H5v-5" />
         </IconBase>
       );
+    case "package":
+      return (
+        <IconBase className={className} size={size} title={title}>
+          <path d="M12 3 4.5 7v10l7.5 4 7.5-4V7L12 3Z" />
+          <path d="M4.5 7 12 11l7.5-4M12 11v10" />
+        </IconBase>
+      );
     case "invoices":
       return (
         <IconBase className={className} size={size} title={title}>
@@ -214,8 +255,8 @@ export function FanMindFunctionIcon({
     case "usage":
       return (
         <IconBase className={className} size={size} title={title}>
-          <path d="M4 19V9M9.3 19V5M14.7 19v-7M20 19V3" />
-          <path d="M2.5 19.5h19" />
+          <path d="M5 18.5a8.5 8.5 0 1 1 14 0" />
+          <path d="M12 14.5l3.6-5M12 14.5h.01" />
         </IconBase>
       );
     case "topFans":
@@ -227,15 +268,35 @@ export function FanMindFunctionIcon({
     case "reactivation":
       return (
         <IconBase className={className} size={size} title={title}>
-          <path d="M20 7v5h-5M19.2 12a7.5 7.5 0 1 0 .3 4" />
-          <path d="M12 7v5l3 2" />
+          <path d="M5.5 8.5A7 7 0 0 1 17.8 6L20 8.3M20 4v4.3h-4.3" />
+          <path d="M18.5 15.5A7 7 0 0 1 6.2 18L4 15.7M4 20v-4.3h4.3" />
         </IconBase>
       );
     case "admin":
       return (
         <IconBase className={className} size={size} title={title}>
-          <path d="M12 3 5 6v5.5c0 4.2 2.8 8 7 9.5 4.2-1.5 7-5.3 7-9.5V6l-7-3Z" />
-          <path d="M9 15.5v-1a3 3 0 0 1 6 0v1M12 11a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z" />
+          <rect height="11" rx="2" width="17" x="3.5" y="8" />
+          <path d="M9 8V5h6v3M3.5 13h6M14.5 13h6M9.5 11.5h5v3h-5z" />
+        </IconBase>
+      );
+    case "logout":
+      return (
+        <IconBase className={className} size={size} title={title}>
+          <path d="M10 5H6.8A2.8 2.8 0 0 0 4 7.8v8.4A2.8 2.8 0 0 0 6.8 19H10" />
+          <path d="m14 8 4 4-4 4M18 12H9" />
+        </IconBase>
+      );
+    case "completionRate":
+      return (
+        <IconBase className={className} size={size} title={title}>
+          <path d="M6.75 17.25 17.25 6.75" />
+          <path d="M7.75 9.25a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5ZM16.25 18.25a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5Z" />
+        </IconBase>
+      );
+    case "activity":
+      return (
+        <IconBase className={className} size={size} title={title}>
+          <path d="M3 12h4l2.5-6.5 5 13L17 12h4" />
         </IconBase>
       );
     case "campaigns":

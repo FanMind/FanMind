@@ -18,6 +18,24 @@ import { consentState, persistentSupportConsentEnabled, SUPPORT_AI_CONSENT_VERSI
 
 const PAGE_SIZE = 500;
 const MAX_ROWS = 50_000;
+const CONSENT_STATE_RPC = "support_ai_consent_state";
+
+// The consent SQL is a controlled, separately applied installation. Only
+// PostgREST's answer for exactly this absent function counts as "not installed".
+function isMissingConsentStateRpc(status: number, body: unknown): boolean {
+  if (status !== 404 || !body || typeof body !== "object") return false;
+  const { code, message, hint } = body as { code?: unknown; message?: unknown; hint?: unknown };
+  // PostgREST often hints at another, similarly named function. A hint naming
+  // this function itself means it exists in a different shape: drift.
+  const ownName = new RegExp(`\\bpublic\\.${CONSENT_STATE_RPC}\\b`, "u");
+  return code === "PGRST202" && typeof message === "string" && ownName.test(message) &&
+    (hint === null || (typeof hint === "string" && !ownName.test(hint)));
+}
+
+export type PrivateDisclosureDataset = DisclosureMetaDataset & {
+  // No rows because this environment has no storage for them.
+  recordingUnavailable?: true;
+};
 
 type PrivateDefinition = {
   key: Extract<
@@ -32,6 +50,8 @@ type PrivateDefinition = {
   >;
   table: string;
   select: string;
+  // Added by a migration that an environment may not have applied yet.
+  columnsMayBeAbsent?: readonly string[];
   order: string;
   filters: (input: PrivateDisclosureIdentity) => Array<[string, string]>;
   validate: (row: DisclosureMetaRow, input: PrivateDisclosureIdentity) => boolean;
@@ -86,6 +106,7 @@ const CONNECTION_FIELDS = "id,workspace_id,platform,provider,status,external_acc
 const DEFINITIONS: PrivateDefinition[] = [
   {
     key: "connections", table: "social_connections", select: CONNECTION_FIELDS,
+    columnsMayBeAbsent: ["oauth_login_type", "external_account_type", "token_expires_at", "permissions_verified_at", "analytics_enabled"],
     order: "created_at.asc.nullsfirst,id.asc",
     filters: ({ workspaceId }) => [["workspace_id", `eq.${workspaceId}`]],
     validate: (row, { workspaceId }) => row.workspace_id === workspaceId,
@@ -158,6 +179,16 @@ const DEFINITIONS: PrivateDefinition[] = [
   },
 ];
 
+// Postgres names one missing column per response (undefined_column, HTTP 400).
+function absentColumn(status: number, body: unknown, definition: PrivateDefinition): string | undefined {
+  if (status !== 400 || !body || typeof body !== "object") return undefined;
+  const { code, message } = body as { code?: unknown; message?: unknown };
+  if (code !== "42703") return undefined;
+  return definition.columnsMayBeAbsent?.find(
+    (column) => message === `column ${definition.table}.${column} does not exist`,
+  );
+}
+
 async function readDefinition(input: {
   definition: PrivateDefinition;
   identity: PrivateDisclosureIdentity;
@@ -165,6 +196,7 @@ async function readDefinition(input: {
   fetchImpl: typeof fetch;
 }): Promise<DisclosureMetaDataset> {
   const rows: DisclosureMetaRow[] = [];
+  let columns = input.definition.select.split(",");
   for (;;) {
     if (rows.length >= MAX_ROWS) {
       throw new DataDisclosureExportError(
@@ -172,7 +204,7 @@ async function readDefinition(input: {
       );
     }
     const url = new URL(getSupabaseRestUrl(input.definition.table));
-    url.searchParams.set("select", input.definition.select);
+    url.searchParams.set("select", columns.join(","));
     for (const [key, value] of input.definition.filters(input.identity)) {
       url.searchParams.set(key, value);
     }
@@ -187,6 +219,14 @@ async function readDefinition(input: {
       signal: AbortSignal.timeout(15_000),
     }).catch(() => null);
     if (!response || !response.ok) {
+      const absent = response && rows.length === 0
+        ? absentColumn(response.status, await response.json().catch(() => null), input.definition)
+        : undefined;
+      // Each column can be dropped once, so the retries are bounded.
+      if (absent && columns.includes(absent)) {
+        columns = columns.filter((column) => column !== absent);
+        continue;
+      }
       throw new DataDisclosureExportError(
         `${input.definition.table} konnte für die vollständige Datenauskunft nicht geladen werden.`,
       );
@@ -213,7 +253,7 @@ async function readDefinition(input: {
     }
     rows.push(
       ...page.map((row) => {
-        const projected = Object.fromEntries(input.definition.select.split(",")
+        const projected = Object.fromEntries(columns
           .filter(key => Object.hasOwn(row, key)).map(key => [key, row[key]]));
         return input.definition.transform ? input.definition.transform(projected) : projected;
       }),
@@ -228,7 +268,7 @@ export async function getPrivateAccountDataForDisclosure(
   userId: string,
   email: string,
   fetchImpl: typeof fetch = fetch,
-): Promise<DisclosureMetaDataset[]> {
+): Promise<PrivateDisclosureDataset[]> {
   const identity = {
     workspaceId: workspaceId.trim(),
     userId: userId.trim(),
@@ -257,20 +297,25 @@ export async function getPrivateAccountDataForDisclosure(
   };
 
   await assertOwner();
-  const datasets = await Promise.all(
+  const datasets: PrivateDisclosureDataset[] = await Promise.all(
     DEFINITIONS.map((definition) =>
       readDefinition({ definition, identity, serviceKey, fetchImpl }),
     ),
   );
   // Read the existing own-actor/workspace RPCs, independent of the Help UI flag.
   // Turning Help off must never hide retained personal data from disclosure.
-  const rpc = async (name: string, body: Record<string, unknown>) => {
+  const rpc = async (
+    name: string,
+    body: Record<string, unknown>,
+    isAbsent?: (status: number, value: unknown) => boolean,
+  ) => {
     const response = await fetchImpl(new URL(getSupabaseRestUrl(`rpc/${name}`)), {
       method: "POST", headers: { ...getSupabaseApiKeyHeaders(serviceKey), "Content-Type": "application/json" },
       body: JSON.stringify(body), cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15_000),
     });
     const value: unknown = await response.json().catch(() => null);
     if (!response.ok) {
+      if (isAbsent?.(response.status, value)) return undefined;
       throw new DataDisclosureExportError("Eigene Supportdaten konnten nicht vollständig geladen werden.");
     }
     if (value === null) throw new DataDisclosureExportError("Ungültige Support-Datenauskunft.");
@@ -280,10 +325,20 @@ export async function getPrivateAccountDataForDisclosure(
     before ? "support_chat_page" : "support_chat_read",
     { p_actor: identity.userId, p_workspace: identity.workspaceId, ...(before ? { p_before: before } : {}) },
   )));
-  const consent = await rpc("support_ai_consent_state", { p_actor: identity.userId, p_version: SUPPORT_AI_CONSENT_VERSION });
+  // With persistent consent switched on, missing storage stays an error.
+  const persistentActivation = persistentSupportConsentEnabled();
+  const consent = await rpc(
+    CONSENT_STATE_RPC,
+    { p_actor: identity.userId, p_version: SUPPORT_AI_CONSENT_VERSION },
+    persistentActivation ? undefined : isMissingConsentStateRpc,
+  );
+  // undefined only for the absent function; never invent a grant or revocation.
+  const consentDataset: PrivateDisclosureDataset = consent === undefined
+    ? { key: "support_ai_consent", rows: [], recordingUnavailable: true }
+    : { key: "support_ai_consent", rows: [{ ...consentState(consent), persistent_activation: persistentActivation }] };
   datasets.push(
     { key: "support_conversations", rows: turns.map(turn => ({ ...turn })) },
-    { key: "support_ai_consent", rows: [{ ...consentState(consent), persistent_activation: persistentSupportConsentEnabled() }] },
+    consentDataset,
   );
   await assertOwner();
   return datasets;

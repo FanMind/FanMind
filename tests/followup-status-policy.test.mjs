@@ -65,7 +65,7 @@ test("counters are refreshed after status changes", async () => {
   const followupsPage = await readFile(followupsPagePath, "utf8");
   assert.match(actions, /revalidatePath\("\/dashboard"\)/u);
   assert.match(actions, /revalidatePath\("\/followups"\)/u);
-  assert.match(followupsPage, /getOpenFollowupCount\(workspace\.id\)/u);
+  assert.match(followupsPage, /getWorkspaceFollowupKpis\(workspace\.id\)/u);
 });
 
 test("open and completed lists render the correct status entries", async () => {

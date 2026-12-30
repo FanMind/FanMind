@@ -24,7 +24,7 @@ test("Creator editor and confirmed fan purchase stay human controlled", async ({
   await page.goto("/login");
   await page.getByRole("textbox", { name: "E-Mail", exact: true }).fill("gerhard-core-flow@synthetic.invalid");
   await page.locator('input[name="password"]').fill("FanMind-Local-Core-Flow-2026!");
-  await page.getByRole("button", { name: /Einloggen/u }).click();
+  await page.getByRole("button", { name: /^Anmelden/u }).click();
   await page.waitForURL("**/dashboard");
   await page.goto("/settings/ai-usage");
   const profile = page.getByRole("region", { name: "Dein Creator-Profil und dein Schreibstil" });

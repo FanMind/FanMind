@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
+import ts from "typescript";
 
 const nextConfigPath = "next.config.ts";
 
@@ -29,4 +30,25 @@ test("existing browser and transport security headers remain configured", async 
   assert.match(config, /Cross-Origin-Opener-Policy[^\n]*same-origin/u);
   assert.match(config, /Strict-Transport-Security[^\n]*max-age=31536000; includeSubDomains/u);
   assert.match(config, /source:\s*"\/:path\*"/u);
+});
+
+test("the in-app help flag is fixed at build time so server and client agree", async () => {
+  const name = "NEXT_PUBLIC_FANMIND_INAPP_HELP_ENABLED";
+  const previous = process.env[name];
+  const { outputText } = ts.transpileModule(await source(), {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  });
+  const moduleUrl = `data:text/javascript,${encodeURIComponent(outputText)}`;
+
+  try {
+    for (const [input, expected] of [[undefined, "false"], ["", "false"], ["true", "true"]]) {
+      if (input === undefined) delete process.env[name];
+      else process.env[name] = input;
+      const { default: config } = await import(`${moduleUrl}#${expected}-${input}`);
+      assert.equal(config.env?.[name], expected);
+    }
+  } finally {
+    if (previous === undefined) delete process.env[name];
+    else process.env[name] = previous;
+  }
 });

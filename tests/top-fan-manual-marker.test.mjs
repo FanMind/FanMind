@@ -54,7 +54,7 @@ test("top-fans page filters to marked contacts and shows honest empty state", ()
   assert.match(page, /topFanContacts = \(contactsResult\?\.contacts \?\? \[\]\)\.filter/u);
   assert.match(page, /Boolean\(contact\.is_top_fan\)/u);
   assert.match(page, /contacts=\{topFanContacts\}/u);
-  assert.match(page, /Noch keine Top Fans markiert\./u);
+  assert.match(page, /Noch keine Top-Fans markiert\./u);
   assert.match(page, /kein\s+automatisches Scoring und kein Ranking/u);
 });
 

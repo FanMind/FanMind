@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getCommercialOptionLabel } from "@/lib/dashboardFeatures";
+import { getCustomerOptionLabel } from "@/lib/dashboardFeatures";
 import {
   DataDisclosureExportError,
   getAllWorkspaceContactsForDisclosure,
@@ -9,7 +9,10 @@ import {
   type DisclosureMetaDataset,
   type DisclosureMetaRow,
 } from "@/lib/dataDisclosureMetaExport";
-import { getPrivateAccountDataForDisclosure } from "@/lib/dataDisclosurePrivateExport";
+import {
+  getPrivateAccountDataForDisclosure,
+  type PrivateDisclosureDataset,
+} from "@/lib/dataDisclosurePrivateExport";
 import {
   getSupabaseServerUser,
   getUserWorkspaceDashboard,
@@ -109,7 +112,7 @@ export async function GET(request: Request) {
         id: workspace.id,
         name: workspace.name,
         planId: workspace.plan_id,
-        commercialOption: getCommercialOptionLabel(workspace.commercial_option),
+        commercialOption: getCustomerOptionLabel(workspace.commercial_option),
         billingStatus: workspace.billing_status,
         setupFeeCents: workspace.setup_fee_cents,
         monthlyFeeCents: workspace.monthly_fee_cents,
@@ -273,14 +276,14 @@ const SECTION_LABELS: Record<
   creator_playbooks: { de: "Creator Sales Playbook", en: "Creator sales playbook" },
   creator_commercial_events: { de: "Bestätigte Angebots- und Kaufbelege", en: "Confirmed offer and purchase evidence" },
   creator_confirmed_chat_learning: { de: "Bestätigte Chat-Lernevidenz", en: "Confirmed chat learning evidence" },
-  chat_admin_capability: { de: "ChatAdmin-Workspace-Capability", en: "ChatAdmin Workspace capability" },
+  chat_admin_capability: { de: "Freischaltung des früheren Creator-Chats", en: "Former Creator chat access" },
   chat_character_media: { de: "Private Character-Bildangaben", en: "Private Character image metadata" },
   chat_character_media_policies: { de: "Character-Anfertigungsregeln", en: "Character custom creation rules" },
   chat_character_media_folders: { de: "Private Character-Medienordner und Preisbindungen", en: "Private Character media folders and price bindings" },
-  chat_characters: { de: "ChatAdmin-Charaktere", en: "ChatAdmin characters" },
-  chat_character_fans: { de: "ChatAdmin-Fans und Fanwissen", en: "ChatAdmin fans and fan knowledge" },
+  chat_characters: { de: "Charaktere aus dem früheren Creator-Chat", en: "Characters from the former Creator chat" },
+  chat_character_fans: { de: "Fans und Fanwissen aus dem früheren Creator-Chat", en: "Fans and fan knowledge from the former Creator chat" },
   chat_character_conversations: { de: "Character-gebundene manuelle Chats", en: "Character-bound manual chats" },
-  chat_character_current_facts: { de: "Aktuell gültiges ChatAdmin-Fanwissen", en: "Current ChatAdmin fan knowledge" },
+  chat_character_current_facts: { de: "Zuletzt gültiges Fanwissen aus dem früheren Creator-Chat", en: "Latest fan knowledge from the former Creator chat" },
   chat_character_messages: { de: "Character-gebundene Nachrichten und Entwürfe", en: "Character-bound messages and drafts" },
   pilot_inquiries: { de: "Eigene frühere Pilot-/Kontaktanfragen", en: "Own earlier pilot/contact inquiries" },
   referral_membership: { de: "Eigenes Referral-Programmprofil", en: "Own referral program profile" },
@@ -291,14 +294,17 @@ const SECTION_LABELS: Record<
 };
 
 function buildStoredDataSections(
-  datasets: DisclosureMetaDataset[],
+  datasets: PrivateDisclosureDataset[],
   locale: "de" | "en",
 ) {
   return datasets.map((dataset) => ({
     title: SECTION_LABELS[dataset.key][locale],
     countLabel: locale === "en" ? "Stored records" : "Gespeicherte Datensätze",
-    emptyMessage:
-      locale === "en"
+    emptyMessage: dataset.recordingUnavailable
+      ? locale === "en"
+        ? "Consent records cannot be stored in this environment."
+        : "In dieser Umgebung können keine Einwilligungsnachweise gespeichert werden."
+      : locale === "en"
         ? "No records are stored in this category."
         : "In diesem Bereich sind keine Datensätze gespeichert.",
     entries: dataset.rows.map((row, index) => ({

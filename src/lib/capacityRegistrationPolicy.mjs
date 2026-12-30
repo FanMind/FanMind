@@ -55,11 +55,11 @@ export function capacityLandingPlans(language = "de") {
 export function capacityDataPackages(language = "de") {
   return Object.entries(STRIPE_AI_TOPUP_OPTIONS).map(([id, option]) => ({
     id, name: language === "en" ? `FanMind data package ${id.slice(6)}` : `FanMind Datenpaket ${id.slice(6)}`,
-    price: new Intl.NumberFormat(language === "en" ? "en-IE" : "de-AT", {style: "currency", currency: "EUR"}).format(option.saleAmountCents / 100),
+    price: new Intl.NumberFormat(language === "en" ? "en-IE" : "de-DE", {style: "currency", currency: "EUR"}).format(option.saleAmountCents / 100),
     type: "one_time",
   }));
 }
 
 export function capacityPricingKnowledge() {
-  return `${capacityRegistrationPackages().map(p => `${p.name}: ${p.price}`).join("; ")}. Alle drei Monatspakete ohne Einrichtungsgebühr. Nettopreise; anwendbare Steuern werden vor Zahlung ausgewiesen. ${capacityDataPackages().map(p => `${p.name}: ${p.price} einmalig`).join("; ")}. Registrierung kostenlos, kein Abo. Kostenpflichtige Aktivierung und Datenpaketverkauf werden vorbereitet und benötigen gesonderte Bestätigung. Bestehende Verträge bleiben unverändert. Keine zugesagten Nachrichtenmengen oder neuen Mindestlaufzeiten.`;
+  return `${capacityRegistrationPackages().map(p => `${p.name}: ${p.price}`).join("; ")}. Alle drei Monatspakete ohne Einrichtungsgebühr und monatlich zum Ende des bezahlten Monats kündbar. Zahlung nur mit Kreditkarte. Nettopreise; anwendbare Steuern werden vor Zahlung ausgewiesen. ${capacityDataPackages().map(p => `${p.name}: ${p.price} einmalig`).join("; ")}. Registrierung kostenlos, kein Abo. Kostenpflichtige Aktivierung und Datenpaketverkauf werden vorbereitet und benötigen gesonderte Bestätigung. Bestehende Verträge bleiben unverändert. Keine zugesagten Nachrichtenmengen, keine Mindestlaufzeit.`;
 }

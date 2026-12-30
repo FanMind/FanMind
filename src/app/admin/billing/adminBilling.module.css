@@ -529,6 +529,10 @@
 .notificationBell { position:relative; display:inline-flex; }
 .notificationBell button strong { margin-left:6px; color:#fff; }
 .notificationMenu { position:absolute; right:0; top:calc(100% + 8px); z-index:30; width:min(380px, calc(100vw - 28px)); border:1px solid rgba(148,163,184,.2); border-radius:18px; padding:12px; background:rgba(2,6,23,.96); box-shadow:0 24px 70px rgba(0,0,0,.42); }
+/* On narrow screens the bell sits at the left edge, so the menu spans the header instead. */
+@media (max-width: 960px) { .notificationBell { position:static; } .notificationMenu { left:0; width:auto; max-height:50dvh; overflow-y:auto; } }
+/* The bell is still left of the menu's width here, so the menu starts at the edge of the header. */
+@media (min-width: 961px) and (max-width: 1180px) { .notificationBell { position:static; } .notificationMenu { right:auto; left:0; max-height:calc(100dvh - 180px); overflow-y:auto; } }
 .notificationItem { display:grid; gap:5px; border:1px solid rgba(148,163,184,.13); border-radius:14px; padding:10px; background:rgba(15,23,42,.72); }
 .notificationItem + .notificationItem { margin-top:8px; }
 .notificationItem strong { color:#fff; }

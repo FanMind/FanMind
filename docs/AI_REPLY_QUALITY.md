@@ -11,9 +11,8 @@ Stil des Creators bzw. Workspaces. Kein einheitlicher Ton für alle Accounts.
 | Fan-/Kundendetail, Creator-CRM, angebundene Gesprächskontexte | `/api/ai/reply-suggestions` |
 | Copilot | re-exportiert denselben Handler über `/api/copilot/reply` |
 | Mobile | verwendet denselben allgemeinen Backend-Handler |
-| ChatAdmin mit bzw. ohne persistente Fans | `/api/chatadmin/reply-suggestions` |
 
-Das sind die beiden produktiven Antwort-Providerpfade des geprüften Standes.
+Das ist der produktive Antwort-Providerpfad des geprüften Standes.
 Analyseberichte, Kampagnenvorschauen und reine Website-Chat-Ingestion sind keine
 zusätzlichen Antwortgeneratoren. Diese Änderung aktiviert keine Roadmap-Kanäle,
 Website-AI, Mobile-Veröffentlichung oder anderen Creator-Rollout.
@@ -21,8 +20,7 @@ Website-AI, Mobile-Veröffentlichung oder anderen Creator-Rollout.
 ## Gemeinsame Grundlage
 
 `src/lib/replyQualityPolicy.mjs` enthält dieselben Schreibregeln und acht
-originale synthetische Miniaturen für beide Pfade. Die bisherige
-`chatAdminDialogueGuidance.mjs` exportiert nur noch den Kompatibilitätsalias.
+originale synthetische Miniaturen.
 Beispiele sind Orientierung je Anfrage, kein dauerhaftes Modelltraining,
 keine private ChatGPT-Konfiguration und keine neuen Fan-/Artikel-Fakten.
 
@@ -63,15 +61,13 @@ die aktuelle eingehende Nachricht bleibt separat im Kontext.
    gleich. Das zusätzliche Feedback muss mit dem Grundkontext unter dem
    bestehenden 80.000-Zeichen-Limit bleiben; Systemanweisungen sind separat.
 7. Vor einem zweiten Aufruf erneut Autorität und Creator-Kontext prüfen;
-   ChatAdmin prüft auch aktuellen Verlauf, letzte bestätigte Antwort und Pause.
    Ein zweiter Slot im bestehenden Ratenlimit ist nötig. Beide Aufrufe teilen
    dasselbe AbortSignal und dasselbe ursprüngliche Provider-Zeitbudget.
 8. Provider-, Transport-, Preis- oder Validierungsfehler werden nicht automatisch
    wiederholt. Ein zweiter Qualitätsbefund wird mit verständlicher Fehlermeldung
    verworfen. Keine Wiederholungsschleife, kein schwächeres Ersatzmodell und kein
    ungeprüfter Ersatztext.
-9. Erst akzeptierte Vorschläge dürfen die bestehende ChatAdmin-Persistenz und
-   das Lernen aus der aktuellen eingehenden Nachricht erreichen. Die erneuten
+9. Erst akzeptierte Vorschläge dürfen zurückgegeben oder gespeichert werden. Die erneuten
    Autoritäts-/Kontextprüfungen vor Rückgabe bzw. Persistenz bleiben wirksam.
 
 ## Kosten und Datenschutz
@@ -133,48 +129,6 @@ werden nicht rückgängig gemacht. Technische CI, Quellprüfung und Merge ersetz
 weder ein Deployment noch die manuelle Modellbewertung.
 
 
-## Fanpräferenzen unter Speicherdruck — 17. Oktober 2026
-
-Die vorhandene ChatAdmin-Wissensretention hält jetzt nach den Schutzgrenzen die
-quellbelegte Kommunikationspräferenzen vor zusätzlichen Interessen fest.
-Das verhindert deren Verlust bei Themenwechseln vor der bereits bestehenden
-Kontextkürzung. Unabhängige Länge-/Stil-/Emoji-Aussagen werden im bestehenden Wissenspfad
-zusammengeführt; bei Teilkonflikten bleiben nur wörtlich belegte Restklauseln.
-Struktur, Limits, Quellenordnung, Character-Stimme und die gemeinsame
-Qualitäts-/Wiederholungsprüfung bleiben unverändert; kein zweiter Outputwächter,
-keine neue Memory und kein zusätzlicher Provideraufruf. Vertrag und Grenzen:
-[ChatAdmin Reply Style](CHAT_ADMIN_REPLY_STYLE.md#bestätigte-kommunikationspräferenzen-bei-themenwechseln--17-oktober-2026).
-Synthetische Tests beweisen Kontextübergabe und Schutzregeln, keine semantische
-Befolgung durch ein reales Modell. Echte Mehrturn-Qualitätsabnahme bleibt offen.
-
-## Bekannte Fanangaben: begrenzter Current-Facts-Guard — 30. Oktober 2026
-
-Der ChatAdmin-Fanpfad kann dem gemeinsamen Qualitätswächter optional bereits
-validierte Current-Interest-Fakten übergeben. Das geschieht nur bei aktiviertem
-bestehendem Current-Facts-Flag und nach der vorhandenen Workspace-/Character-/Fan-/
-Conversation-Bindung. Legacy- oder manuelle Notizen und bloße Vorschläge erhalten
-dadurch keine höhere Autorität.
-
-Der Wächter lehnt ausschließlich eine endliche DE/EN-Liste breiter Grundsatzfragen
-zu einem passend validierten positiven oder negativen Interesse ab, etwa „Magst du
-Musik?“ oder „Do you like music?“. Das gilt auch, wenn die gesamte normalisierte
-Antwort exakt aus höchstens einem erlaubten neutralen Präfix, der exakten Frage
-und höchstens einem erlaubten neutralen Suffix besteht. Erlaubte Präfixe sind
-leer, „Danke!“, „Alles klar.“, „Thanks!“ und „All right.“; erlaubte Suffixe sind
-leer, „Danke!“ und „Thanks!“. Zusätzliche Sätze, Detailfragen, ausdrückliche
-Änderungs- oder Rekonfirmationsfragen, Zitate, Hypothesen und unbekannte Themen
-bleiben zulässig; es gibt kein Substring-, Satzsplit- oder NLP-Matching.
-Der Befund ist terminal: Ein frischer Modelloutput erzeugt genau ein Usage-Ereignis,
-keinen Quality-Rewrite und keine Persistenz oder Memory-Aktualisierung. Ein Cache-
-Replay wendet dieselbe Sperre vor Memory/Persistenz an und erzeugt keinen neuen
-Provider- oder Usage-Schritt.
-
-Bei deaktivierten Current Facts, im Character-only-Pfad und bei allgemeinen
-Reply-Quality-Aufrufen ohne Faktenargument bleibt das bisherige Verhalten unverändert.
-Die Duplicate-Rewrite-Grenze bleibt separat bestehen. Current Facts bleiben
-default-off; die synthetischen Tests sind keine reale Modell-, Provider- oder
-Produktionsabnahme.
-
 ## Relationale Manipulation und Kaufbedingungen — 31. Oktober 2026
 
 Der gemeinsame Qualitätswächter lehnt eine enge DE/EN-Matrix direkter Besitz-,
@@ -193,7 +147,7 @@ Manipulationserkennung oder reale Modellqualität.
 ## Kontextbezogenes Stub-Dreierset — 2. November 2026
 
 Für genau die Inputs „Na servas, bist du heimlich auf Turbo?“ und „Are you
-secretly on turbo?“ lehnt der ChatAdmin-Wächter ausschließlich das jeweils
+secretly on turbo?“ lehnt der Wächter ausschließlich das jeweils
 sprachgleiche exakte Dreierset `Danke` / `Freut mich` / `Schön zu hören`
 beziehungsweise `Thanks` / `Glad to hear it` / `Good to hear` ab. Die begrenzte
 Normalisierung umfasst NFKC, Kleinschreibung, Rand-Trim, Whitespace-Kollaps und
@@ -208,5 +162,3 @@ Mixed-Language-Sets, abweichende Satzschlüsse am Input und Dreiersets mit
 mindestens einer kontextbezogenen Antwort bleiben von dieser Regel unberührt.
 Sie ist ausdrücklich kein allgemeiner Humor-, Natürlichkeits-, Dialekt-,
 Keyword-, NLP- oder Modellqualitätswächter.
-
-

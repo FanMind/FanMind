@@ -489,7 +489,7 @@ test("Mobile fan analysis reuses the authorized server action and remains RLS-bo
     report,
     /generationEnabled \? \([\s\S]*analysisForm[\s\S]*In Vorbereitung/u,
   );
-  assert.match(report, /menschlich abgelehnt[\s\S]*Schlussfolgerungen werden nicht angezeigt/u);
+  assert.match(report, /bei der Prüfung abgelehnt[\s\S]*Schlussfolgerungen werden nicht angezeigt/u);
   assert.match(detail, /hasRejectedAnalysisProvenance/u);
   assert.match(detail, /menschlich verworfen[\s\S]*Schlussfolgerungen werden nicht angezeigt/u);
   assert.match(report, /Herkunftszeitraum, Konfidenz und Prüfstatus nicht angezeigt/u);

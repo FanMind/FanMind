@@ -29,7 +29,10 @@ export function FollowupStatusForm({ followup, contactId, locale, returnTo }: Pr
       action={updateManualFollowupStatus}
       onSubmit={(event: FormEvent<HTMLFormElement>) => {
         if (nextStatus !== "completed") return;
-        const confirmed = window.confirm("Dieses Follow-up als erledigt markieren?");
+        const confirmed =
+          locale === "en"
+            ? window.confirm("Mark this follow-up as completed?")
+            : window.confirm("Dieses Follow-up als erledigt markieren?");
         if (!confirmed) event.preventDefault();
       }}
     >

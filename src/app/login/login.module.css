@@ -123,91 +123,6 @@
   gap: clamp(10px, 1.2vw, 14px);
 }
 
-.orbit {
-  position: relative;
-  width: min(198px, 52vw);
-  aspect-ratio: 1;
-  margin-inline: auto;
-}
-
-.orbitRing,
-.orbitRingInner {
-  position: absolute;
-  inset: 9%;
-  border: 1px solid rgba(0, 139, 255, 0.56);
-  border-radius: 50%;
-  box-shadow: 0 0 50px rgba(0, 85, 255, 0.18);
-}
-
-.orbitRingInner {
-  inset: 18%;
-  border-color: rgba(154, 62, 255, 0.56);
-}
-
-.orbit::before,
-.orbit::after {
-  content: "";
-  position: absolute;
-  border: 1px solid rgba(66, 156, 255, 0.26);
-  border-radius: 50%;
-}
-
-.orbit::before {
-  inset: 27% 9%;
-  transform: rotate(3deg);
-}
-
-.orbit::after {
-  inset: 34% 4%;
-  transform: rotate(-8deg);
-}
-
-.planetOne,
-.planetTwo,
-.planetThree {
-  position: absolute;
-  width: 14px;
-  height: 14px;
-  border-radius: 999px;
-  box-shadow: 0 0 18px currentColor;
-}
-
-.planetOne {
-  top: 12%;
-  left: 49%;
-  color: #00c8ff;
-  background: currentColor;
-}
-
-.planetTwo {
-  top: 29%;
-  right: 11%;
-  color: #b864ff;
-  background: currentColor;
-}
-
-.planetThree {
-  bottom: 17%;
-  left: 22%;
-  color: #ff5cff;
-  background: currentColor;
-}
-
-.lockShield {
-  position: absolute;
-  inset: 27%;
-  display: grid;
-  place-items: center;
-  color: #00dfff;
-  font-size: clamp(58px, 8vw, 92px);
-  border: 6px solid transparent;
-  border-radius: 35% 35% 44% 44%;
-  background: linear-gradient(#06142e, #06142e) padding-box,
-    linear-gradient(135deg, #00d9ff, #176cff 45%, #bf39ff) border-box;
-  box-shadow: 0 0 42px rgba(27, 108, 255, 0.5), inset 0 0 44px rgba(166, 45, 255, 0.24);
-  text-shadow: 0 0 22px rgba(0, 223, 255, 0.8);
-}
-
 .benefitList {
   display: grid;
   gap: 10px;
@@ -556,11 +471,6 @@
   .secondaryButton {
     min-height: 62px;
     font-size: 19px;
-  }
-
-  .benefitList article,
-  .safetyCard {
-    grid-template-columns: 1fr;
   }
 }
 

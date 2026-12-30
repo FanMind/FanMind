@@ -1262,3 +1262,31 @@ Fresh exact-head CI and a separate exact-head merge/Staging decision required.
 - Risk R3. Source review in [#1542](https://github.com/FanMind/FanMind/pull/1542) continues the existing #1512 release. GitHub's original job identifies runner ID 21, `fanmind-prod-01-exoscale`, version 2.338.2. Runtime verification passed and boot runner binding failed in both [44819650277](https://github.com/FanMind/FanMind/actions/runs/44819650277) and [44905313337](https://github.com/FanMind/FanMind/actions/runs/44905313337).
 - The collector pins the official v2.338.2 launcher and paired Node 24 sibling layout. Existing v2.337.0 support and the registration, cgroup, loaded executable and stable-file checks remain. Two local audit suites in an isolated Linux Node 24 container passed 67 tests. The separate privileged ownership regression passed under the container's root identity.
 - Status: source review and exact-head CI pending. The authorized host observation and the installed collector still require an exact Production runner binding and protected verification. Existing installer, running release and Restore evidence retain their original scope.
+
+## FM-STAGING-WEBHOOK-LOG-BOUNDARY-20261230
+- Risk R3. Source only: manual, main-, commit- and protected-Staging-bound workflow that inserts the three reviewed webhook locations into the existing Staging TLS file, keeps a run-bound backup and restores it on any failure after the install. Branch `fix/staging-webhook-log-boundary` from `607babde`.
+- Status: STAGING_EXECUTED (run 52770944857); PR 1659. Installed once on the shared host with the Owner approval; result in the receipt. Existing webhook directives that fail the verifier make the workflow stop unchanged.
+- Shared-host effect: the only nginx file written is `fanmind-staging`, but the reload applies to the whole nginx service, including Production. Execution needs a separate Owner approval. Recovery: [runbook](../docs/operations/STAGING_PROVISIONING.md).
+
+## FM-STAGING-WHATSAPP-SUBSCRIPTION-20261230
+- Risk: R3 source preparation. Status: IMPLEMENTED_AWAITING_EXACT_HEAD_CI; not published, not executed.
+- Scope: `subscribe-whatsapp-webhook` on the existing Staging Meta controller for test app 1547928503809961, field `messages` only; page and Instagram actions accept an existing WhatsApp subscription. Details in `docs/integrations/WHATSAPP_CLOUD_INBOUND.md` and the [receipt](receipts/staging-whatsapp-subscription-20261230.md).
+- Open: CI, independent review, merge, Staging deploy, installed nginx log boundary, the run itself, WABA `subscribed_apps` and a genuine inbound message.
+
+## FM-OPS-STAGING-DISK-20261230
+
+- Risk: R3 source preparation. Status: IMPLEMENTED_AWAITING_EXACT_HEAD_CI; not published, not executed.
+- Scope: mock `df` in the audit shell test; read-only Staging disk report; manual `plan`/`apply` cleanup of finished recovery copies.
+- Open: review, merge, report run, `plan`, then `apply`; automatic cleanup before a new copy is a separate later change.
+
+## FM-OPS-STAGING-AUTO-CLEANUP-20261230
+
+- Risk: R3 source preparation. Status: DRAFT_PR_1662_IN_REVIEW; not merged, not executed.
+- Scope: cleanup and free-space limit before a Staging deployment; follow-up findings on report and manual cleanup.
+- Open: review of the reworked draft PR 1662 and merge after the channel test; `main` stays unchanged until then.
+
+## FM-PRODUCTION-META-RUNTIME-IMPORTS-20261230
+
+- Risk: R3 source preparation. Status: SOURCE_PREPARED_NOT_EXECUTED; not merged.
+- Scope: complete the module list of the Production Meta controller, test the import chain of partial runtime archives, add `subscribe-whatsapp-webhook` for Production app 2214477125984114.
+- Open: CI, independent review, merge, separately approved runs, WABA `subscribed_apps` and a genuine inbound message.

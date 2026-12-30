@@ -44,6 +44,7 @@ const compiledRoute = compile("src/app/api/register/workspace/route.ts");
 const compiledCapacityWorkspace = compile("src/lib/capacitySandboxWorkspace.ts");
 const compiledCapacityPackageAction = compile("src/app/settings/package/actions.ts");
 const compiledLegacyAccountActions = compile("src/app/settings/actions.ts");
+const compiledConsent = compile("src/components/PaidOrderConsent.tsx");
 // Expose the actual private action only in the test VM; production exports stay unchanged.
 const compiledPage = compile("src/app/workspace/setup/page.tsx", "\nexport { provisionWorkspace, prepareCapacityWorkspace };\n");
 
@@ -119,8 +120,8 @@ test("Legacy cancellation actions cannot bypass a Capacity Sandbox intent", asyn
       return {};
     },
   });
-  await assert.rejects(exports.requestSubscriptionCancellation(), /Capacity-Sandbox-Abo/u);
-  await assert.rejects(exports.revokeSubscriptionCancellation(), /Capacity-Sandbox-Abo/u);
+  await assert.rejects(exports.requestSubscriptionCancellation(), /cancel_error=sandbox_subscription/u);
+  await assert.rejects(exports.revokeSubscriptionCancellation(), /cancel_error=sandbox_subscription/u);
   assert.equal(stripeWrites, 0);
 });
 
@@ -150,6 +151,9 @@ function harness({
 } = {}) {
   const calls = [];
   const capacityCalls = [];
+  const acceptances = [];
+  // Function components are expanded so their real inputs and links are visible.
+  const element = (type, props) => typeof type === "function" ? type(props) : { type, props };
   const user = {
     id: "synthetic-owner",
     email: "synthetic@example.invalid",
@@ -174,11 +178,15 @@ function harness({
       },
     },
     "@/components/CapacityPackageSelection": { CapacityPackageSelection: "capacity-selection" },
+    "@/components/DocumentLanguage": { DocumentLanguage: "document-language" },
     "server-only": {},
     "next/server": { NextResponse: { json: (body, init) => Response.json(body, init) } },
     "next/navigation": { redirect(location) { throw new Redirect(location); } },
     "next/link": { default: "a" },
-    "react/jsx-runtime": { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
+    "react/jsx-runtime": { jsx: element, jsxs: element },
+    "@/lib/paymentTermsAcceptanceRecord": {
+      recordWorkspacePaymentTermsAcceptance: async (...args) => { acceptances.push(args); return true; },
+    },
     "../../dashboard/dashboard.module.css": { default: {} },
     "@/lib/paymentTermsActivationPolicy.mjs": policy,
     "@/lib/httpMutationPolicy.mjs": {
@@ -189,6 +197,7 @@ function harness({
     "@/lib/workspaceLocale": { resolveWorkspaceLocale: async () => locale },
     "@/lib/workspaceAuthorization": { getUserAuthorizedWorkspaceDashboard: async () => existingWorkspaceResult },
     "@/lib/internalDailyTestReadinessPolicy.mjs": { ...dailyReadinessPolicy, isInternalDailyTestBillingRuntimeReady: () => true },
+    "@/lib/dailyAccess": { canBookDaily: () => true },
     "@/lib/runtimeProductSettings": { getPublicDailyTestPlanEnabled: async () => dailyEnabled },
     "@/lib/stripeBilling": { getStripeConfigStatus: () => stripeConfig },
     "@/lib/supabase/server": {
@@ -209,11 +218,12 @@ function harness({
     });
     return exports;
   }
+  dependencies["@/components/PaidOrderConsent"] = load(compiledConsent);
   const trusted = load(compiledTrusted);
   dependencies["@/lib/trustedWorkspaceProvisioning"] = trusted;
   const route = load(compiledRoute);
   const page = load(compiledPage);
-  return { calls, capacityCalls, user, trusted, route, page, Redirect };
+  return { calls, capacityCalls, acceptances, user, trusted, route, page, Redirect };
 }
 
 function request(payload, origin = "https://fanmind.invalid") {
@@ -282,6 +292,7 @@ for (const selection of selections) {
         (error) => error instanceof h.Redirect && error.location === "/workspace/setup?error=payment_terms_changed");
     }
     assert.equal(h.calls.length, 0);
+    assert.equal(h.acceptances.length, 0);
     // A persisted metadata claim cannot replace the missing submitted revision.
     assert.equal(h.trusted.buildTrustedProvisioningUser(h.user, selection, true, undefined), null);
   });
@@ -292,6 +303,8 @@ for (const selection of selections) {
     await assert.rejects(h.page.provisionWorkspace(form(selection)),
       (error) => error instanceof h.Redirect && error.location === "/billing/synthetic");
     assert.equal(h.calls.length, 2);
+    assert.deepEqual(JSON.parse(JSON.stringify(h.acceptances)),
+      [["synthetic-workspace", h.user.id], ["synthetic-workspace", h.user.id]]);
     for (const forwarded of h.calls) {
       assert.equal(forwarded.id, h.user.id);
       assert.equal(forwarded.user_metadata.plan, selection.planId);
@@ -382,7 +395,7 @@ test("Daily stays visible in DE and EN while each existing activation prerequisi
     for (const [label, options] of unavailable) {
       const h = harness({ ...options, locale });
       const { tree, daily, consent, button } = await renderedSetup(h);
-      assert.equal(textContent(button), locale === "en" ? "Daily · €0 setup + €1/day" : "Daily · 0 € Setup + 1 €/Tag", label);
+      assert.equal(textContent(button), locale === "en" ? "Daily · €1/day" : "Daily · 1 €/Tag", label);
       assert.equal(consent.props.disabled, true, label);
       assert.equal(button.props.disabled, true, label);
       const [status] = nodesMatching(daily, (node) => node.props.role === "status");
@@ -510,6 +523,7 @@ test("Checkout denies an incomplete Starter without server consent before any St
     },
     "@/lib/stripeBillingWriteFreeze.mjs": { isStripeBillingWriteFrozen: () => false },
     "@/lib/internalDailyTestReadinessPolicy.mjs": {},
+    "@/lib/dailyAccess": { canBookDaily: () => true },
     "@/lib/runtimeProductSettings": {},
     "@/lib/supabase/server": {
       getSupabaseServerUser: async () => ({ data: { user } }),
@@ -691,6 +705,7 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
     "@/lib/workspaceProvisioning": {},
     "@/lib/stripeBillingWriteFreeze.mjs": { isStripeBillingWriteFrozen: () => false },
     "@/lib/internalDailyTestReadinessPolicy.mjs": {},
+    "@/lib/dailyAccess": { canBookDaily: () => true },
     "@/lib/runtimeProductSettings": {},
     "@/lib/stripeWorkspacePolicy.mjs": {},
     "@/lib/stripeTaxPolicy.mjs": { evaluateStripeTaxConfiguration: () => ({ ready: true }) },
@@ -707,6 +722,7 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
     "@/lib/stagingStripeCatalogPolicy.mjs": catalog,
     "@/lib/stripeIntegrationIdentifierPolicy.mjs": await import("../src/lib/stripeIntegrationIdentifierPolicy.mjs"),
     "@/lib/stripeWebhookSignaturePolicy.mjs": {},
+    "@/lib/stripePaymentMethodPolicy.mjs": await import("../src/lib/stripePaymentMethodPolicy.mjs"),
   };
   const exports = {};
   runInNewContext(compile("src/lib/stripeBilling.ts"), {
@@ -738,6 +754,8 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
   assert.equal((await start(plan, "second@example.invalid")).id, "cs_test_Example");
   assert.deepEqual(created[0], created[1]);
   const { params, key } = created[0];
+  assert.deepEqual(params.payment_method_types, ["card"]);
+  assert.deepEqual(params.wallet_options, { link: { display: "never" } });
   assert.equal(key, `fanmind:capacity-v2:initial:${workspaceId}`);
   assert.match(params.integration_identifier, /^fanmind_checkout_[A-Za-z]{8}$/u);
   assert.equal(params.client_reference_id, workspaceId);

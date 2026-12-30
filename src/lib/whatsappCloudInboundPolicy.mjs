@@ -118,6 +118,13 @@ export function evaluateWhatsAppCloudInboundRuntime(environment = {}) {
   const runtime = clean(
     environment.FANMIND_RUNTIME_ENVIRONMENT ?? environment.NODE_ENV,
   ).toLowerCase();
+  // The master switch also opens production. It is off unless set to "true".
+  if (
+    clean(environment.FANMIND_WHATSAPP_ENABLED) === "true" &&
+    (runtime === "production" || NON_PRODUCTION_RUNTIMES.has(runtime))
+  ) {
+    return { enabled: true, reason: "enabled_whatsapp_switch" };
+  }
   if (!NON_PRODUCTION_RUNTIMES.has(runtime)) {
     return {
       enabled: false,
@@ -130,15 +137,31 @@ export function evaluateWhatsAppCloudInboundRuntime(environment = {}) {
   return { enabled: true, reason: "enabled_non_production" };
 }
 
+/** Production refuses a short verify token or app secret. */
+export function whatsappCloudMinimumSecretLength(environment = {}) {
+  const runtime = clean(
+    environment.FANMIND_RUNTIME_ENVIRONMENT ?? environment.NODE_ENV,
+  ).toLowerCase();
+  return runtime === "production" ? 24 : 1;
+}
+
+/** FANMIND_WHATSAPP_WORKSPACE_ID, if set, is the only workspace that receives. */
+export function isWhatsAppCloudWorkspaceAllowed(environment = {}, workspaceId) {
+  const only = clean(environment.FANMIND_WHATSAPP_WORKSPACE_ID);
+  return !only || only === workspaceId;
+}
+
 export function validateWhatsAppCloudVerifyToken({
   configuredToken,
   receivedToken,
+  minimumLength = 1,
 }) {
   const configured =
     typeof configuredToken === "string" ? configuredToken : "";
   if (
     !configured ||
     configured !== configured.trim() ||
+    configured.length < minimumLength ||
     configured.length > MAX_SECRET_LENGTH
   ) {
     return { ok: false, errorCode: "verify_token_not_configured" };
@@ -156,12 +179,14 @@ export function validateWhatsAppCloudSignature({
   rawBody,
   signatureHeader,
   configuredAppSecret,
+  minimumLength = 1,
 }) {
   const secret =
     typeof configuredAppSecret === "string" ? configuredAppSecret : "";
   if (
     !secret ||
     secret !== secret.trim() ||
+    secret.length < minimumLength ||
     secret.length > MAX_SECRET_LENGTH
   ) {
     return { ok: false, errorCode: "app_secret_not_configured" };
@@ -289,6 +314,8 @@ export function parseWhatsAppCloudInboundPayload(payload, options = {}) {
       const contactNames = new Map();
       for (const contact of contacts) {
         if (!isRecord(contact)) return invalidPayload("contact_invalid");
+        // Username accounts may arrive without a phone number (only user_id).
+        if (contact.wa_id === undefined && boundedIdentifier(contact.user_id)) continue;
         const contactId = whatsappUserId(contact.wa_id);
         if (!contactId) return invalidPayload("contact_id_invalid");
         const profile = contact.profile;
@@ -345,6 +372,11 @@ export function parseWhatsAppCloudInboundPayload(payload, options = {}) {
 
       for (const message of messages) {
         if (!isRecord(message)) return invalidPayload("message_invalid");
+        // Without a phone number there is no thread yet. Count it, keep the rest.
+        if (message.from === undefined && boundedIdentifier(message.from_user_id)) {
+          unsupportedCount += 1;
+          continue;
+        }
         const senderId = whatsappUserId(message.from);
         const externalMessageId = whatsappMessageId(message.id);
         const timestamp = receivedAt(message.timestamp, nowMilliseconds);

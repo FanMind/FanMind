@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { renderMetaConfiguration, validMetaKey } from './staging-meta-runtime.mjs';
 import { changeStagingRuntime, waitForStagingRelease } from './staging-support-media-runtime.mjs';
+import { CHANNEL_ACTIONS, channelInput, channelPlan, instagramReadiness, nginxWhatsappLogBoundary, renderChannelConfiguration, whatsappReadiness } from './channel-runtime-policy.mjs';
 import { buildSupabaseApiKeyHeaders } from '../../src/lib/supabase/apiKeyPolicy.mjs';
 import { META_GRAPH_API_VERSION } from '../../src/lib/metaIntegrationPolicy.mjs';
 export const APP = '2214477125984114';
@@ -15,11 +16,12 @@ const ROOT = '/var/www/fanmind', ENV = ROOT + '/.env.production', CURRENT = '/va
 const ORIGIN = 'https://fanmind.ch', CALLBACK = ORIGIN + '/api/integrations/facebook/callback';
 const PROJECT = 'drqkpdvtbbrrdwmtrodz';
 const FIELDS = ['FACEBOOK_APP_ID','FACEBOOK_APP_SECRET','FACEBOOK_REDIRECT_URI','FANMIND_TOKEN_ENCRYPTION_KEY','FACEBOOK_WEBHOOK_VERIFY_TOKEN'];
-const PM2_OWNED_FLAGS = ['FANMIND_SUPPORT_CENTRE_ENABLED','FANMIND_CHAT_ADMIN_CHARACTER_FANS_ENABLED'];
+const PM2_OWNED_FLAGS = ['FANMIND_SUPPORT_CENTRE_ENABLED'];
 const SHA = /^[a-f0-9]{40}$/u;
+const ACTIONS = ['inspect','configure','subscribe-webhook','subscribe-instagram-webhook','subscribe-whatsapp-webhook',...CHANNEL_ACTIONS];
 const fail = code => { throw new Error(code); };
 export function assertProductionMetaTarget(values, control, action) {
-  if (!['inspect','configure','subscribe-webhook'].includes(action) || control.GITHUB_REPOSITORY !== 'FanMind/FanMind' ||
+  if (!ACTIONS.includes(action) || control.GITHUB_REPOSITORY !== 'FanMind/FanMind' ||
       control.GITHUB_REF !== 'refs/heads/main' || control.GITHUB_EVENT_NAME !== 'workflow_dispatch' ||
       control.GITHUB_ACTOR_ID !== '270165082' || !SHA.test(control.GITHUB_SHA ?? '') ||
       control.REVIEWED_COMMIT !== control.GITHUB_SHA || !SHA.test(control.LIVE_COMMIT ?? '') ||
@@ -79,8 +81,8 @@ export function assertProductionRuntimeConsistency(values, running, liveCommit, 
     }
   }
 }
-export function assertProductionManagedPreserved(before, after, fileKeys) {
-  for(const name of new Set([...fileKeys.filter(name=>!FIELDS.includes(name)),...PM2_OWNED_FLAGS])) {
+export function assertProductionManagedPreserved(before, after, fileKeys, managedNames = FIELDS) {
+  for(const name of new Set([...fileKeys.filter(name=>!managedNames.includes(name)),...PM2_OWNED_FLAGS])) {
     if((before[name]!==undefined||PM2_OWNED_FLAGS.includes(name)) && after[name]!==before[name])fail('unrelated_process_drift');
   }
 }
@@ -89,27 +91,54 @@ export async function verifyProductionAppSecret(secret,request=fetch) {
   const app=await json(`https://graph.facebook.com/${META_GRAPH_API_VERSION}/${APP}?fields=id`,{Authorization:`Bearer ${APP}|${secret}`},{},request);
   if(app?.id!==APP)fail('app_secret_identity_invalid');
 }
-export async function productionAppSubscription(values,write=false,request=fetch,{saveSnapshot}={}) {
-  if(!Object.values(productionMetaReadiness(values)).every(Boolean)) fail('configuration_incomplete');
+// Sets one app subscription of the pinned Production app. A subscription with
+// another callback or extra fields is a conflict and is never overwritten.
+async function ensureProductionSubscription({object,path,wanted,secret,verifyToken,write,request,saveSnapshot,keepOthers=false}) {
   const url=`https://graph.facebook.com/${META_GRAPH_API_VERSION}/${APP}/subscriptions`;
-  const headers={Authorization:`Bearer ${APP}|${values.FACEBOOK_APP_SECRET}`};
+  const headers={Authorization:`Bearer ${APP}|${secret}`};
+  const callback=ORIGIN+path;
   const validate=data=>{
     if(!Array.isArray(data?.data)||data.data.length>20||data.paging?.next)fail('subscription_inventory_invalid');
-    const pages=data.data.filter(x=>x.object==='page');
-    if(pages.length>1)fail('subscription_inventory_invalid');
-    const p=pages[0];
-    if(p && (p.callback_url!==ORIGIN+'/api/webhooks/meta'||!Array.isArray(p.fields)||p.fields.some(f=>!['messages','feed'].includes(f.name))))fail('subscription_conflict');
-    return p?.active===true && new Set(p.fields.map(f=>f.name)).size===2;
+    const found=data.data.filter(x=>x.object===object);
+    if(found.length>1)fail('subscription_inventory_invalid');
+    const p=found[0];
+    if(p && (p.callback_url!==callback||!Array.isArray(p.fields)||p.fields.some(f=>!wanted.includes(f.name))))fail('subscription_conflict');
+    return p?.active===true && new Set(p.fields.map(f=>f.name)).size===wanted.length;
   };
+  // Meta does not promise an order, so compare the other subscriptions sorted.
+  const others=data=>JSON.stringify(data.data.filter(x=>x.object!==object)
+    .map(x=>JSON.stringify({...x,fields:Array.isArray(x.fields)?x.fields.map(f=>JSON.stringify(f)).sort():x.fields})).sort());
   const original=await json(url,headers,{},request);
   if(validate(original))return true;
   if(!write)return false;
   if(typeof saveSnapshot!=='function')fail('subscription_snapshot_required');
   await saveSnapshot(original);
-  const body=new URLSearchParams({object:'page',callback_url:ORIGIN+'/api/webhooks/meta',verify_token:values.FACEBOOK_WEBHOOK_VERIFY_TOKEN,fields:'messages,feed'});
+  const body=new URLSearchParams({object,callback_url:callback,verify_token:verifyToken,fields:wanted.join(',')});
   if((await json(url,{...headers,'Content-Type':'application/x-www-form-urlencoded'},{method:'POST',body},request))?.success!==true)fail('subscription_unconfirmed');
-  if(!validate(await json(url,headers,{},request)))fail('subscription_readback_failed');
+  const after=await json(url,headers,{},request);
+  if(!validate(after)||(keepOthers&&others(after)!==others(original)))fail('subscription_readback_failed');
   return true;
+}
+export async function productionAppSubscription(values,write=false,request=fetch,{saveSnapshot,object='page'}={}) {
+  const wanted={page:['messages','feed'],instagram:['messages','comments']}[object];
+  if(!wanted)fail('subscription_inventory_invalid');
+  if(object==='instagram'&&!Object.values(instagramReadiness(values,ORIGIN)).every(Boolean))fail('configuration_incomplete');
+  if(!Object.values(productionMetaReadiness(values)).every(Boolean)) fail('configuration_incomplete');
+  return ensureProductionSubscription({object,path:'/api/webhooks/meta',wanted,secret:values.FACEBOOK_APP_SECRET,
+    verifyToken:values.FACEBOOK_WEBHOOK_VERIFY_TOKEN,write,request,saveSnapshot});
+}
+// Meta verifies the callback with a GET that carries the verify token in the
+// query string, so nginx must already keep that route out of its logs. All
+// checks run before the first provider call. The verify token comes only from
+// the server environment file, never from the workflow.
+export async function subscribeProductionWhatsAppWebhook(values,nginxConfiguration,request=fetch,{saveSnapshot}={}) {
+  if(values.FACEBOOK_APP_ID!==APP||!/^[a-f0-9]{32}$/iu.test(values.FACEBOOK_APP_SECRET??''))fail('subscription_identity_invalid');
+  if(!Object.values(whatsappReadiness(values)).every(Boolean))fail('whatsapp_readiness_incomplete');
+  if(values.WHATSAPP_CLOUD_APP_SECRET!==values.FACEBOOK_APP_SECRET)fail('whatsapp_identity_invalid');
+  if(!nginxWhatsappLogBoundary(nginxConfiguration,new URL(ORIGIN).hostname))fail('nginx_log_boundary_missing');
+  await verifyProductionAppSecret(values.FACEBOOK_APP_SECRET,request);
+  await ensureProductionSubscription({object:'whatsapp_business_account',path:'/api/webhooks/whatsapp',wanted:['messages'],
+    secret:values.WHATSAPP_CLOUD_APP_SECRET,verifyToken:values.WHATSAPP_CLOUD_WEBHOOK_VERIFY_TOKEN,write:true,request,saveSnapshot,keepOthers:true});
 }
 export async function productionMetaTransaction({before,after,saveSnapshot,...operations}) {
   await saveSnapshot(before);
@@ -137,11 +166,32 @@ export async function runProductionMeta(action,control=process.env) {
   const initial=processes(), baseline=processEnv(initial);
   assertProductionRuntimeConsistency(values,baseline,control.LIVE_COMMIT,initial.pm2_env);
   // Next loads .env after process creation; inherited values must never override it.
+  const channel=CHANNEL_ACTIONS.includes(action);
   for(const name of FIELDS)if(baseline[name]!==undefined && baseline[name]!==values[name])fail('inherited_configuration_conflict');
   const live=async()=>{let v;try{v=await json(ORIGIN+'/api/version');}catch{fail('target_read_failed');}if(v.application!=='fanmind'||v.runtimeEnvironment!=='production'||v.releaseCommit!==control.LIVE_COMMIT)fail('live_release_mismatch');};
   await live();
-  if(action==='inspect') {console.log(`PRODUCTION_META_READINESS=${JSON.stringify(productionMetaReadiness(values))}`);return;}
+  const nginxConfiguration=()=>execute('/usr/sbin/nginx',['-T']);
+  const logBoundary=()=>nginxWhatsappLogBoundary(nginxConfiguration(),'fanmind.ch');
+  if(action==='inspect') {
+    console.log(`PRODUCTION_META_READINESS=${JSON.stringify(productionMetaReadiness(values))}`);
+    console.log(`PRODUCTION_INSTAGRAM_LOGIN_READINESS=${JSON.stringify(instagramReadiness(values,ORIGIN))}`);
+    console.log(`PRODUCTION_WHATSAPP_READINESS=${JSON.stringify({...whatsappReadiness(values),nginxLogBoundary:logBoundary()})}`);
+    return;
+  }
   if(action==='subscribe-webhook'){await verifyProductionAppSecret(values.FACEBOOK_APP_SECRET);await productionAppSubscription(values,true,fetch,{saveSnapshot:inventory=>durableSnapshot(ENV+'.meta-subscription-before-'+control.GITHUB_RUN_ID,JSON.stringify({appId:APP,inventory}))});console.log('PRODUCTION_META_APP_SUBSCRIPTION=PASS');return;}
+  if(action==='subscribe-instagram-webhook'){await verifyProductionAppSecret(values.FACEBOOK_APP_SECRET);await productionAppSubscription(values,true,fetch,{object:'instagram',saveSnapshot:inventory=>durableSnapshot(ENV+'.meta-subscription-before-'+control.GITHUB_RUN_ID,JSON.stringify({appId:APP,inventory}))});console.log('PRODUCTION_INSTAGRAM_SUBSCRIPTION=PASS');return;}
+  if(action==='subscribe-whatsapp-webhook'){await subscribeProductionWhatsAppWebhook(values,nginxConfiguration(),fetch,{saveSnapshot:inventory=>durableSnapshot(ENV+'.meta-subscription-before-'+control.GITHUB_RUN_ID,JSON.stringify({appId:APP,inventory}))});console.log('PRODUCTION_WHATSAPP_APP_SUBSCRIPTION=PASS');return;}
+  let after, managedNames=FIELDS;
+  if(channel){
+    const plan=channelPlan(action,values,channelInput(control),{origin:ORIGIN,encryptionValid:validMetaKey(values.FANMIND_TOKEN_ENCRYPTION_KEY)});
+    if(action==='configure-whatsapp'){
+      if(values.FACEBOOK_APP_ID!==APP)fail('app_conflict');
+      if(!logBoundary())fail('nginx_log_boundary_missing');
+      await verifyProductionAppSecret(values.FACEBOOK_APP_SECRET);
+    }
+    managedNames=Object.keys(plan);
+    after=renderChannelConfiguration(before,[],plan);
+  } else {
   const secret=[values.FACEBOOK_APP_SECRET,values.META_APP_SECRET,control.META_SETUP_APP_SECRET].find(v=>/^[a-f0-9]{32}$/iu.test(v??''));
   // Existing shared aliases must agree with this app; never overwrite them.
   for(const name of ['META_APP_SECRET','META_WEBHOOK_APP_SECRET'])if(values[name] && !/replace_with_|^your_/iu.test(values[name]) && values[name]!==secret)fail('secret_alias_conflict');
@@ -153,9 +203,10 @@ export async function runProductionMeta(action,control=process.env) {
     const rows=await json(u,buildSupabaseApiKeyHeaders(values.SUPABASE_SERVICE_ROLE_KEY));
     if(!Array.isArray(rows)||rows.length>1)fail('token_inventory_invalid');tokensPresent=rows.length>0;
   }
-  const after=renderMetaConfiguration(before,[],{appId:APP,appSecret:secret,webhookToken:randomBytes(32).toString('base64url')},{tokensPresent,callback:CALLBACK});
+  after=renderMetaConfiguration(before,[],{appId:APP,appSecret:secret,webhookToken:randomBytes(32).toString('base64url')},{tokensPresent,callback:CALLBACK});
+  }
   const desired=parseEnv(after);
-  for(const source of [baseline,initial.pm2_env])for(const name of FIELDS)if(source[name]!==undefined && source[name]!==desired[name])fail('inherited_configuration_conflict');
+  for(const source of [baseline,initial.pm2_env])for(const name of managedNames)if(source[name]!==undefined && source[name]!==desired[name])fail('inherited_configuration_conflict');
   const saveSnapshot=text=>durableSnapshot(ENV+'.meta-before-'+control.GITHUB_RUN_ID,text);
   const write=text=>{
     if(privateFile(ENV,owner).text!==(text===after?before:after))fail('configuration_changed');
@@ -167,19 +218,25 @@ export async function runProductionMeta(action,control=process.env) {
   const verify=async(expected)=>{
     await waitForStagingRelease(live);const p=processes(),running=processEnv(p);
     assertProductionRuntimeConsistency(expected,running,control.LIVE_COMMIT,p.pm2_env);
-    for(const name of Object.keys(values))if(!FIELDS.includes(name)&&baseline[name]!==undefined&&running[name]!==baseline[name])fail('unrelated_process_drift');
-    assertProductionManagedPreserved(initial.pm2_env,p.pm2_env,Object.keys(values));
+    for(const name of Object.keys(values))if(!managedNames.includes(name)&&baseline[name]!==undefined&&running[name]!==baseline[name])fail('unrelated_process_drift');
+    assertProductionManagedPreserved(initial.pm2_env,p.pm2_env,Object.keys(values),managedNames);
     if(p.pm2_env.FANMIND_SUPPORT_CENTRE_ENABLED!==initial.pm2_env.FANMIND_SUPPORT_CENTRE_ENABLED)fail('support_drift');
     const health=await json(ORIGIN+'/api/health');if(health.status!=='ok'&&health.status!=='healthy')fail('health_failed');
   };
   await productionMetaTransaction({before,after,saveSnapshot,read:()=>privateFile(ENV,owner).text,write,restart,verify:()=>verify(desired),verifyRollback:()=>verify(values)});
   console.log('PRODUCTION_META_CONFIGURATION=PASS');
   console.log(`PRODUCTION_META_READINESS=${JSON.stringify(productionMetaReadiness(desired))}`);
+  if(channel){
+    console.log(`PRODUCTION_INSTAGRAM_LOGIN_READINESS=${JSON.stringify(instagramReadiness(desired,ORIGIN))}`);
+    console.log(`PRODUCTION_WHATSAPP_READINESS=${JSON.stringify(whatsappReadiness(desired))}`);
+  }
 }
 function lstatExists(p){try{return Boolean(lstatSync(p));}catch{return false;}}
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
   try{await runProductionMeta(process.argv[2]);}catch(error){
-    const allowed=['control_binding','target_binding','app_origin_mismatch','database_target_mismatch','environment_target_mismatch','process_environment_mismatch','process_release_mismatch','startup_environment_conflict','startup_release_conflict','app_conflict','private_file_invalid','private_file_changed','release_link_mismatch','unmanaged_env_override','environment_link_mismatch','pm2_missing','process_contract','inherited_configuration_conflict','live_release_mismatch','secret_alias_conflict','token_inventory_invalid','input_invalid','existing_tokens_require_key_recovery','configuration_incomplete','subscription_conflict','provider_request_failed','host_command_failed','unrelated_process_drift','support_drift','health_failed','app_secret_identity_invalid'];
+    const allowed=['control_binding','target_binding','app_origin_mismatch','database_target_mismatch','environment_target_mismatch','process_environment_mismatch','process_release_mismatch','startup_environment_conflict','startup_release_conflict','app_conflict','private_file_invalid','private_file_changed','release_link_mismatch','unmanaged_env_override','environment_link_mismatch','pm2_missing','process_contract','inherited_configuration_conflict','live_release_mismatch','secret_alias_conflict','token_inventory_invalid','input_invalid','existing_tokens_require_key_recovery','configuration_incomplete','subscription_conflict','provider_request_failed','host_command_failed','unrelated_process_drift','support_drift','health_failed','app_secret_identity_invalid',
+      'instagram_unified_active','channel_action_invalid','encryption_key_missing','service_key_missing','channel_input_invalid','instagram_existing_configuration_conflict','facebook_app_secret_missing','whatsapp_existing_configuration_conflict','ambiguous_configuration','override_conflict','nginx_log_boundary_missing',
+      'subscription_identity_invalid','whatsapp_readiness_incomplete','whatsapp_identity_invalid','subscription_inventory_invalid','subscription_snapshot_required','subscription_unconfirmed','subscription_readback_failed','response_too_large'];
     console.error('PRODUCTION_META_CONFIGURATION=FAIL');console.error('PRODUCTION_META_CODE='+ (allowed.includes(error.message)?error.message:'operation_failed'));process.exitCode=1;
   }
 }

@@ -435,3 +435,27 @@
     --legal-header-height: 178px;
   }
 }
+
+/* Long German compounds must fit narrow screens instead of being clipped. */
+@media (max-width: 760px) {
+  .hero h1 {
+    max-width: 100%;
+    font-size: min(5.9vw, 2rem);
+    letter-spacing: 0;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Long words must not widen the text column beyond narrow screens. */
+@media (max-width: 420px) {
+  .section {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sectionBody {
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    overflow-wrap: anywhere;
+    hyphens: auto;
+  }
+}

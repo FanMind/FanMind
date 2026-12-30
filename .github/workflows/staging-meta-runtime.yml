@@ -4,7 +4,7 @@ on:
     inputs:
       action:
         type: choice
-        options: [inspect, configure, rebind, subscribe-webhook, configure-instagram, subscribe-instagram-webhook]
+        options: [inspect, configure, rebind, subscribe-webhook, configure-instagram, subscribe-instagram-webhook, subscribe-whatsapp-webhook, configure-instagram-login, remove-instagram-login, configure-whatsapp, disable-whatsapp]
         required: true
       reviewed_commit:
         description: Exact main commit already deployed to Staging
@@ -54,6 +54,10 @@ jobs:
           META_SETUP_WEBHOOK_TOKEN: ${{ secrets.FANMIND_STAGING_META_WEBHOOK_VERIFY_TOKEN }}
           TARGET_PROJECT: ${{ vars.FANMIND_STAGING_SUPABASE_PROJECT_REF }}
           PRODUCTION_PROJECT: ${{ vars.FANMIND_PRODUCTION_SUPABASE_PROJECT_REF }}
+          CHANNEL_INSTAGRAM_APP_ID: ${{ vars.FANMIND_STAGING_INSTAGRAM_APP_ID }}
+          CHANNEL_INSTAGRAM_APP_SECRET: ${{ secrets.FANMIND_STAGING_INSTAGRAM_APP_SECRET }}
+          CHANNEL_WHATSAPP_VERIFY_TOKEN: ${{ secrets.FANMIND_STAGING_WHATSAPP_VERIFY_TOKEN }}
+          CHANNEL_WHATSAPP_WORKSPACE_ID: ${{ vars.FANMIND_STAGING_WHATSAPP_WORKSPACE_ID }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"

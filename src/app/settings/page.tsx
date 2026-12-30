@@ -1,10 +1,10 @@
+import { FanMindFunctionIcon } from "@/components/FanMindFunctionIcon";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { isWorkspaceBillingSuspended } from "@/lib/billing";
 import { getPreActivationRedirect } from "@/lib/preActivation";
 import { isPlatformAdminEmail } from "@/lib/admin";
 import {
-  getOpenFollowupCount,
   getSupabaseServerUser,
   getUserWorkspaceDashboard,
   getWorkspaceContacts,
@@ -13,7 +13,7 @@ import {
 } from "@/lib/supabase/server";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { UserPreferenceFallback } from "@/components/UserPreferenceFallback";
-import { getCommercialOptionLabel, getWorkspacePlanLabel, getWorkspacePlanStatus } from "@/lib/dashboardFeatures";
+import { getCustomerOptionLabel, getWorkspacePlanLabel, getWorkspacePlanStatus } from "@/lib/dashboardFeatures";
 import { getWorkspaceNavigation } from "@/lib/workspaceNavigation";
 import { resolveWorkspaceLocale } from "@/lib/workspaceLocale";
 import { wt } from "@/lib/workspaceCopy";
@@ -24,18 +24,29 @@ import {
   type FanMindBrightness,
 } from "@/lib/userPreferences";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
+import { settingsError } from "@/lib/settingsNotices";
+import { showUnfinished } from "@/lib/unfinishedFeatures";
 import { getWorkspaceReferralSummary, type WorkspaceReferralSummary } from "@/lib/referrals";
-import { getWorkspaceKpiStatsFromContacts } from "@/lib/workspaceKpiStats";
+import {
+  getWorkspaceFollowupKpis,
+  getWorkspaceKpiStatsFromContacts,
+  type FollowupCompletionRate,
+} from "@/lib/workspaceKpiStats";
 import dashboardStyles from "../dashboard/dashboard.module.css";
+import { st } from "@/lib/settingsCopy";
+import { DocumentLanguage } from "@/components/DocumentLanguage";
 import { ReferralCopyButton } from "./ReferralCopyButton";
 import { SettingsPreferenceForm } from "./SettingsPreferenceForm";
 import { saveAppearancePreferences } from "./actions";
+
+export { generateAccountMetadata as generateMetadata } from "./accountMetadata";
 
 type SettingsWorkspaceProps = {
   workspace: WorkspaceDashboardRow;
   userDisplayName: string;
   contactCount: number;
   openFollowupCount: number;
+  followupCompletionRate: FollowupCompletionRate | null;
   showAdminArea: boolean;
   referralSummary: WorkspaceReferralSummary | null;
   locale: FanMindLanguage;
@@ -67,6 +78,7 @@ function SettingsWorkspace({
   userDisplayName,
   contactCount,
   openFollowupCount,
+  followupCompletionRate,
   showAdminArea,
   referralSummary,
   locale,
@@ -75,8 +87,9 @@ function SettingsWorkspace({
 }: SettingsWorkspaceProps) {
   const { mainNavigation, settingsNavigation, savedViews } =
     getWorkspaceNavigation("settings", locale, 0, showAdminArea);
-  const userLabel = userDisplayName || workspace.name || "Nutzer";
-  const planLabel = getWorkspacePlanLabel(workspace);
+  const t = (text: string) => st(locale, text);
+  const userLabel = userDisplayName || workspace.name || t("Nutzer");
+  const planLabel = t(getWorkspacePlanLabel(workspace));
 
   return (
     <>
@@ -85,20 +98,25 @@ function SettingsWorkspace({
       workspaceName={workspace.name}
       userLabel={userLabel}
       planLabel={planLabel}
-      planMeta={getCommercialOptionLabel(workspace.commercial_option)}
+      planMeta={t(getCustomerOptionLabel(workspace.commercial_option))}
       planStatus={wt(locale, getWorkspacePlanStatus(workspace))}
       mainNavigation={mainNavigation}
       settingsNavigation={settingsNavigation}
       savedViews={savedViews}
       header={{
         title: wt(locale, "Einstellungen"),
-        subtitle: wt(locale, "Willkommen zurück, Pilot Test 👋"),
+        subtitle: wt(locale, "Willkommen zurück 👋"),
         searchPlaceholder: wt(locale, "Suche nach Workspace, Profil, Paket ..."),
-        primaryActionLabel: wt(locale, "Einstellungen speichern"),
-        primaryActionHref: "#workspace-settings",
+        ...(showUnfinished.workspaceSettingsPreview
+          ? {
+              primaryActionLabel: wt(locale, "Einstellungen speichern"),
+              primaryActionHref: "#workspace-settings",
+            }
+          : {}),
       }}
       contactCount={contactCount}
       openFollowupCount={openFollowupCount}
+      followupCompletionRate={followupCompletionRate}
       logoutAction={logout}
       locale={locale}
     >
@@ -113,12 +131,13 @@ function SettingsWorkspace({
             <p className={dashboardStyles.eyebrow}>{wt(locale, "Nutzerpräferenzen")}</p>
             <h2 id="appearance-language-title">{wt(locale, "Darstellung & Sprache")}</h2>
           </div>
-          <span>{wt(locale, "Profil · Cookie · LocalStorage-Fallback")}</span>
+          <span>{wt(locale, "Gespeichert pro Nutzer")}</span>
         </div>
-        {preferencesError ? <p className={dashboardStyles.error}>{preferencesError}</p> : null}
+        {preferencesError ? <p className={dashboardStyles.error}>{t(preferencesError)}</p> : null}
         <SettingsPreferenceForm action={saveAppearancePreferences} locale={locale} brightness={brightness} returnTo="/settings" />
       </section>
 
+      {showUnfinished.referralProgram ? (
       <section
         className={`${dashboardStyles.moduleCard} ${dashboardStyles.referralPanel}`}
         id="referral-growth-window"
@@ -127,42 +146,44 @@ function SettingsWorkspace({
         <div className={dashboardStyles.referralHeader}>
           <div>
             <p className={dashboardStyles.eyebrow}>Referral Growth Window</p>
-            <h2 id="referral-growth-window-title">Referral-Link &amp; Status</h2>
-            <p>Link teilen, Attribution erfassen, Billing-Verrechnung bleibt geprüft und manuell.</p>
+            <h2 id="referral-growth-window-title">{t("Referral-Link & Status")}</h2>
+            <p>{t("Link teilen, Attribution erfassen, Billing-Verrechnung bleibt geprüft und manuell.")}</p>
           </div>
-          <span className={dashboardStyles.referralBadge}>{referralSummary?.state?.status ?? "Vorbereitet"}</span>
+          <span className={dashboardStyles.referralBadge}>{referralSummary?.state?.status ?? t("Vorbereitet")}</span>
         </div>
-        {referralSummary?.error ? <p className={dashboardStyles.error}>{referralSummary.error}</p> : null}
+        {referralSummary?.error ? <p className={dashboardStyles.error}>{t(referralSummary.error)}</p> : null}
         <div className={dashboardStyles.referralGrid}>
           <article className={`${dashboardStyles.referralCard} ${dashboardStyles.referralPrimaryCard}`}>
-            <span>Referral-Code</span>
-            <strong>{referralSummary?.member?.referral_code ?? "Noch nicht verfügbar"}</strong>
+            <span>{t("Referral-Code")}</span>
+            <strong>{referralSummary?.member?.referral_code ?? t("Noch nicht verfügbar")}</strong>
             <div className={dashboardStyles.referralMetaRow}>
-              <span className={dashboardStyles.referralBadge}>{referralSummary?.member?.status ?? "wird vorbereitet"}</span>
-              <ReferralCopyButton value={referralSummary?.member?.referral_code} label="Code kopieren" />
+              <span className={dashboardStyles.referralBadge}>{referralSummary?.member?.status ?? t("wird vorbereitet")}</span>
+              <ReferralCopyButton value={referralSummary?.member?.referral_code} label={t("Code kopieren")} locale={locale} />
             </div>
           </article>
           <article className={`${dashboardStyles.referralCard} ${dashboardStyles.referralLinkCard}`}>
-            <span>Persönlicher Link</span>
-            <strong>{referralSummary?.referralUrl ?? "Migration/Service Role prüfen"}</strong>
+            <span>{t("Persönlicher Link")}</span>
+            <strong>{referralSummary?.referralUrl ?? t("Derzeit nicht verfügbar")}</strong>
             <div className={dashboardStyles.referralMetaRow}>
-              <small>Füllt den Code bei der Registrierung vor.</small>
-              <ReferralCopyButton value={referralSummary?.referralUrl} label="Link kopieren" />
+              <small>{t("Füllt den Code bei der Registrierung vor.")}</small>
+              <ReferralCopyButton value={referralSummary?.referralUrl} label={t("Link kopieren")} locale={locale} />
             </div>
           </article>
           <article className={dashboardStyles.referralCard}>
-            <span>Aktive Referrals</span>
+            <span>{t("Aktive Referrals")}</span>
             <strong>{referralSummary?.activeReferralCount ?? 0} / 20</strong>
-            <small>{referralSummary?.discountPercent ?? 0} % Rabatt vorbereitet · nicht automatisch verrechnet.</small>
+            <small>{referralSummary?.discountPercent ?? 0} {t("% Rabatt vorbereitet · nicht automatisch verrechnet.")}</small>
           </article>
           <article className={dashboardStyles.referralCard}>
-            <span>Growth-Window-Cap</span>
+            <span>{t("Growth-Window-Cap")}</span>
             <strong>{referralSummary?.state?.active_paid_workspace_count ?? 0} / {referralSummary?.state?.active_paid_workspace_cap ?? 2000}</strong>
-            <small>Neue rabattwirksame Referrals nur solange das Window offen ist.</small>
+            <small>{t("Neue rabattwirksame Referrals nur solange das Window offen ist.")}</small>
           </article>
         </div>
       </section>
+      ) : null}
 
+      {showUnfinished.workspaceSettingsPreview ? (
       <section
         className={dashboardStyles.moduleCard}
         id="workspace-settings"
@@ -170,15 +191,16 @@ function SettingsWorkspace({
       >
         <div className={dashboardStyles.moduleHeader}>
           <div>
-            <p className={dashboardStyles.eyebrow}>MVP-Vorschau</p>
-            <h2 id="workspace-settings-title">Workspace-Einstellungen</h2>
+            <p className={dashboardStyles.eyebrow}>{t("MVP-Vorschau")}</p>
+            <h2 id="workspace-settings-title"><FanMindFunctionIcon className={dashboardStyles.titleIcon} name="settings" />{t("Workspace-Einstellungen")}</h2>
           </div>
-          <span>MVP-Vorschau</span>
+          <span>{t("MVP-Vorschau")}</span>
         </div>
         <p className={dashboardStyles.compactInfoLine}>
-          MVP-Hinweis: Workspace-, Rollen- und Zahlungslogik bleibt vorbereitet, aber hier noch nicht bearbeitbar.
+          {t("MVP-Hinweis: Workspace-, Rollen- und Zahlungslogik bleibt vorbereitet, aber hier noch nicht bearbeitbar.")}
         </p>
       </section>
+      ) : null}
     </WorkspaceShell>
     </>
   );
@@ -187,7 +209,7 @@ function SettingsWorkspace({
 export default async function SettingsPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ preferences_error?: string }>;
+  searchParams?: Promise<{ lang?: string | string[]; preferences_error?: string }>;
 }) {
   const { data, error: userError } = await getSupabaseServerUser();
 
@@ -195,11 +217,12 @@ export default async function SettingsPage({
     redirect("/login");
   }
 
-  const locale = await resolveWorkspaceLocale({ user: data.user });
   const cookieStore = await cookies();
   const brightness = getUserMetadataBrightness(data.user) ?? normalizeFanMindBrightness(cookieStore.get(FANMIND_BRIGHTNESS_COOKIE)?.value);
   const resolvedSearchParams = await searchParams;
-  const preferencesError = resolvedSearchParams?.preferences_error ?? null;
+  const locale = await resolveWorkspaceLocale({ user: data.user, lang: resolvedSearchParams?.lang });
+  const t = (text: string) => st(locale, text);
+  const preferencesError = settingsError(resolvedSearchParams?.preferences_error);
 
   const workspaceResult = await getUserWorkspaceDashboard(data.user);
   if (workspaceResult.error?.message === "TEMPORARY_DEMO_DELETED") {
@@ -213,15 +236,16 @@ export default async function SettingsPage({
   const contactsResult = workspace
     ? await getWorkspaceContacts(workspace.id)
     : null;
-  const openFollowupCountResult = workspace
-    ? await getOpenFollowupCount(workspace.id)
+  const followupKpis = workspace
+    ? await getWorkspaceFollowupKpis(workspace.id)
     : null;
-  const referralSummary = workspace
+  const referralSummary = workspace && showUnfinished.referralProgram
     ? await getWorkspaceReferralSummary(workspace.id, data.user.id)
     : null;
 
   return (
     <main className={dashboardStyles.page}>
+      {workspace ? null : <DocumentLanguage language={locale} />}
       {workspace ? (
         <SettingsWorkspace
           workspace={workspace}
@@ -230,7 +254,8 @@ export default async function SettingsPage({
             workspace.name,
           )}
           contactCount={getWorkspaceKpiStatsFromContacts(contactsResult?.contacts ?? []).totalFans}
-          openFollowupCount={openFollowupCountResult?.count ?? 0}
+          openFollowupCount={followupKpis?.openFollowupCount ?? 0}
+          followupCompletionRate={followupKpis?.followupCompletionRate ?? null}
           showAdminArea={isPlatformAdminEmail(data.user.email)}
           referralSummary={referralSummary}
           locale={locale}
@@ -240,33 +265,32 @@ export default async function SettingsPage({
       ) : (
         <section
           className={dashboardStyles.fallbackCard}
-          aria-label="FanMind Einstellungen"
+          aria-label={t("FanMind Einstellungen")}
         >
           <div>
-            <p className={dashboardStyles.eyebrow}>FanMind Einstellungen</p>
-            <h1>Workspace-Status</h1>
+            <p className={dashboardStyles.eyebrow}>{t("FanMind Einstellungen")}</p>
+            <h1>{t("Workspace-Status")}</h1>
             <p>
-              Einstellungen ist geschützt: Supabase Auth ist aktiv. Für deinen
-              Account wurde noch kein Workspace gefunden.
+              {t("Du bist angemeldet, aber zu deinem Konto gibt es noch keinen Workspace.")}
             </p>
           </div>
           {userError ? (
             <p className={dashboardStyles.error}>
               <strong>
-                Supabase-Session konnte nicht vollständig geprüft werden.
+                {t("Deine Anmeldung konnte nicht geprüft werden. Bitte melde dich erneut an.")}
               </strong>
               <span>{userError.message}</span>
             </p>
           ) : null}
           {workspaceResult.error ? (
             <p className={dashboardStyles.error}>
-              <strong>Workspace-Daten konnten nicht geladen werden.</strong>
+              <strong>{t("Workspace-Daten konnten nicht geladen werden.")}</strong>
               <span>{workspaceResult.error.message}</span>
             </p>
           ) : null}
           <form action={logout}>
             <button type="submit" className={dashboardStyles.secondaryButton}>
-              Abmelden
+              {t("Abmelden")}
             </button>
           </form>
         </section>

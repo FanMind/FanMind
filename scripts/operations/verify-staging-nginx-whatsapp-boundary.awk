@@ -182,11 +182,19 @@ function finish_location() {
       location_header_forwarded_proto == 1 &&
       location_header_upgrade == 1 && location_header_connection == 1 &&
       location_unknown_directives == 0) {
-    valid_whatsapp_locations += 1
+    if (location_route == "meta") valid_meta_locations += 1
+    else if (location_route == "variant") valid_variant_locations += 1
+    else valid_whatsapp_locations += 1
   } else {
-    invalid_whatsapp_locations += 1
+    count_invalid_location()
   }
-  in_whatsapp_location = 0
+  in_protected_location = 0
+}
+
+function count_invalid_location() {
+  if (location_route == "meta") invalid_meta_locations += 1
+  else if (location_route == "variant") invalid_variant_locations += 1
+  else invalid_whatsapp_locations += 1
 }
 
 function reset_server() {
@@ -204,20 +212,49 @@ function reset_server() {
   whatsapp_locations = 0
   valid_whatsapp_locations = 0
   invalid_whatsapp_locations = 0
+  meta_locations = 0
+  valid_meta_locations = 0
+  invalid_meta_locations = 0
+  variant_locations = 0
+  valid_variant_locations = 0
+  invalid_variant_locations = 0
+  foreign_matching_locations = 0
   server_request_flow_directives = 0
-  in_whatsapp_location = 0
+  server_port_80_listens = 0
+  server_access_log_lines = 0
+  server_access_log_off = 0
+  server_error_log_lines = 0
+  server_error_log_sink = 0
+  server_include_lines = 0
+  in_protected_location = 0
   reset_location()
 }
 
 function finish_server() {
-  if (in_whatsapp_location) {
-    invalid_whatsapp_locations += 1
-    in_whatsapp_location = 0
+  if (in_protected_location) {
+    count_invalid_location()
+    in_protected_location = 0
+  }
+
+  # A plain HTTP server redirects before any location is selected, so only a
+  # silent server level keeps webhook query strings out of its logs.
+  if (server_443_listens == 0) {
+    if (server_access_log_lines == 1 && server_access_log_off == 1 &&
+        server_error_log_lines == 1 && server_error_log_sink == 1 &&
+        server_include_lines == 0) {
+      if (server_port_80_listens > 0 && server_name_directives == 1 &&
+          exact_server_names == 1) {
+        quiet_http_servers += 1
+      }
+    } else {
+      logged_http_servers += 1
+    }
   }
 
   if (server_443_listens > 0) {
     port_443_servers += 1
-    media_diagnostic = sprintf("tls_listens=%d,insecure=%d,ipv_six=%d,noncanonical=%d,names=%d,exact_names=%d,certificates=%d,exact_certificates=%d,keys=%d,exact_keys=%d,whatsapp=%d,valid_whatsapp=%d,invalid_whatsapp=%d,request_flow=%d", exact_tls_listens, server_insecure_443_listens, server_ipv6_443_listens, server_noncanonical_non_ipv6_443_listens, server_name_directives, exact_server_names, certificate_directives, exact_certificates, certificate_key_directives, exact_certificate_keys, whatsapp_locations, valid_whatsapp_locations, invalid_whatsapp_locations, server_request_flow_directives)
+    if (server_port_80_listens > 0) tls_servers_with_http += 1
+    media_diagnostic = sprintf("tls_listens=%d,insecure=%d,ipv_six=%d,noncanonical=%d,names=%d,exact_names=%d,certificates=%d,exact_certificates=%d,keys=%d,exact_keys=%d,whatsapp=%d,valid_whatsapp=%d,invalid_whatsapp=%d,request_flow=%d,meta=%d,valid_meta=%d,invalid_meta=%d,variant=%d,valid_variant=%d,invalid_variant=%d,foreign_matching=%d", exact_tls_listens, server_insecure_443_listens, server_ipv6_443_listens, server_noncanonical_non_ipv6_443_listens, server_name_directives, exact_server_names, certificate_directives, exact_certificates, certificate_key_directives, exact_certificate_keys, whatsapp_locations, valid_whatsapp_locations, invalid_whatsapp_locations, server_request_flow_directives, meta_locations, valid_meta_locations, invalid_meta_locations, variant_locations, valid_variant_locations, invalid_variant_locations, foreign_matching_locations)
     if (exact_tls_listens == 1 && server_insecure_443_listens == 0 &&
         server_ipv6_443_listens <= 1 &&
         server_noncanonical_non_ipv6_443_listens == 0 &&
@@ -228,9 +265,19 @@ function finish_server() {
           invalid_whatsapp_locations == 0) ||
          (media_route_mode && whatsapp_locations == 0 &&
           valid_whatsapp_locations == 0 && invalid_whatsapp_locations == 0)) &&
+        ((meta_locations == 1 && valid_meta_locations == 1 &&
+          invalid_meta_locations == 0) ||
+         (media_route_mode && meta_locations == 0 &&
+          valid_meta_locations == 0 && invalid_meta_locations == 0)) &&
+        ((variant_locations == 1 && valid_variant_locations == 1 &&
+          invalid_variant_locations == 0) ||
+         (media_route_mode && variant_locations == 0 &&
+          whatsapp_locations == 0 && meta_locations == 0)) &&
+        foreign_matching_locations == 0 &&
         server_request_flow_directives == 0) {
       valid_tls_servers += 1
       if (media_route_mode && whatsapp_locations == 0) media_tls_without_whatsapp += 1
+      if (media_route_mode && meta_locations == 0) media_tls_without_meta += 1
       valid_tls_server_end = NR
     }
   }
@@ -240,9 +287,10 @@ function finish_server() {
 }
 
 BEGIN {
-  # The media-only controller preserves a genuinely absent WhatsApp route.
-  # Default verification still requires it; a present/aliased route stays strict.
+  # The media-only controller preserves a genuinely absent WhatsApp or Meta route.
+  # Default verification still requires both; a present/aliased route stays strict.
   media_route_mode = (output_mode == "media_end_line" || output_mode == "media_diagnostic")
+  variant_location = "location ~* ^/api/webhooks/(whatsapp|meta)(/|$) {"
   if (expected_certificate == "" || expected_certificate_key == "") {
     fatal = 1
     exit
@@ -271,7 +319,7 @@ BEGIN {
   opened = brace_count(line, "{")
   closed = brace_count(line, "}")
   semicolons = brace_count(line, ";")
-  starts_whatsapp_location = 0
+  starts_protected_location = 0
 
   if (!is_complete_config_line(normalized, opened, closed, semicolons)) {
     malformed = 1
@@ -281,8 +329,30 @@ BEGIN {
       normalized ~ /(^|[;}][[:space:]]*)location /) {
     global_whatsapp_path_locations += 1
   }
+  if (index(normalized, "/api/webhooks/meta") > 0 &&
+      normalized ~ /(^|[;}][[:space:]]*)location /) {
+    global_meta_path_locations += 1
+  }
+
+  if (normalized ~ /^access_log /) server_access_log_lines += 1
+  if (normalized ~ /^error_log /) server_error_log_lines += 1
+  if (normalized ~ /^include /) server_include_lines += 1
+
+  # nginx prefers the first matching regex location, and "^~" suppresses regex
+  # matching. Any such location other than the reviewed one could capture a
+  # webhook variant and log its query string.
+  if (normalized ~ /(^|[;{}][[:space:]]*)location ["']?(~|\^~)/ &&
+      normalized != variant_location) {
+    foreign_matching_locations += 1
+  }
 
   if (current_depth == 1) {
+    if (normalized == "access_log off;") server_access_log_off += 1
+    if (normalized == "error_log /dev/null crit;") server_error_log_sink += 1
+    if (normalized ~ /^listen / && listen_port(normalized) == "80" &&
+        !is_ipv6_listen(normalized)) {
+      server_port_80_listens += 1
+    }
     if (normalized ~ /^listen / &&
         (index(normalized, "\"") > 0 || index(normalized, "'") > 0 ||
          index(normalized, "\\") > 0)) {
@@ -326,14 +396,33 @@ BEGIN {
     if (normalized == "location = /api/webhooks/whatsapp {") {
       global_whatsapp_locations += 1
       whatsapp_locations += 1
-      in_whatsapp_location = 1
-      whatsapp_location_depth = current_depth + 1
-      starts_whatsapp_location = 1
+      in_protected_location = 1
+      location_route = "whatsapp"
+      protected_location_depth = current_depth + 1
+      starts_protected_location = 1
+      reset_location()
+    }
+    if (normalized == variant_location) {
+      global_variant_locations += 1
+      variant_locations += 1
+      in_protected_location = 1
+      location_route = "variant"
+      protected_location_depth = current_depth + 1
+      starts_protected_location = 1
+      reset_location()
+    }
+    if (normalized == "location = /api/webhooks/meta {") {
+      global_meta_locations += 1
+      meta_locations += 1
+      in_protected_location = 1
+      location_route = "meta"
+      protected_location_depth = current_depth + 1
+      starts_protected_location = 1
       reset_location()
     }
   }
 
-  if (in_whatsapp_location && current_depth == whatsapp_location_depth) {
+  if (in_protected_location && current_depth == protected_location_depth) {
     known_location_directive = 0
     if (normalized == "}") {
       known_location_directive = 1
@@ -390,7 +479,7 @@ BEGIN {
     if (normalized ~ /^include /) {
       location_includes += 1
     }
-    if (!starts_whatsapp_location && opened > 0) {
+    if (!starts_protected_location && opened > 0) {
       location_nested_blocks += opened
     }
     if (semicolons > 1) {
@@ -403,7 +492,7 @@ BEGIN {
 
   server_depth += opened - closed
 
-  if (in_whatsapp_location && server_depth < whatsapp_location_depth) {
+  if (in_protected_location && server_depth < protected_location_depth) {
     finish_location()
   }
   if (server_depth == 0) {
@@ -423,11 +512,32 @@ END {
       (global_whatsapp_locations != 0 || global_whatsapp_path_locations != 0)) {
     whatsapp_boundary_invalid = 1
   }
+  meta_boundary_invalid = (global_meta_locations != 1 || global_meta_path_locations != 1)
+  if (media_route_mode && global_meta_locations == 0 && global_meta_path_locations == 0) {
+    meta_boundary_invalid = 0
+  }
+  if (media_route_mode && media_tls_without_meta > 0 &&
+      (global_meta_locations != 0 || global_meta_path_locations != 0)) {
+    meta_boundary_invalid = 1
+  }
+  variant_boundary_invalid = (global_variant_locations != 1)
+  if (media_route_mode && global_variant_locations == 0 &&
+      global_whatsapp_path_locations == 0 && global_meta_path_locations == 0) {
+    variant_boundary_invalid = 0
+  }
+  http_boundary_invalid = (logged_http_servers > 0 ||
+    (quiet_http_servers == 0 && tls_servers_with_http == 0))
+  if (media_route_mode && global_whatsapp_path_locations == 0 &&
+      global_meta_path_locations == 0) {
+    http_boundary_invalid = 0
+  }
   if (output_mode == "media_diagnostic") {
-    printf "fatal=%d,unclosed=%d,malformed=%d,tls_servers=%d,valid_tls_servers=%d,global_whatsapp=%d,global_whatsapp_paths=%d;%s\n", fatal, in_server, malformed, port_443_servers, valid_tls_servers, global_whatsapp_locations, global_whatsapp_path_locations, media_diagnostic
+    printf "fatal=%d,unclosed=%d,malformed=%d,tls_servers=%d,valid_tls_servers=%d,global_whatsapp=%d,global_whatsapp_paths=%d,global_meta=%d,global_meta_paths=%d,quiet_http=%d,logged_http=%d;%s\n", fatal, in_server, malformed, port_443_servers, valid_tls_servers, global_whatsapp_locations, global_whatsapp_path_locations, global_meta_locations, global_meta_path_locations, quiet_http_servers, logged_http_servers, media_diagnostic
   }
   if (fatal || in_server || malformed || port_443_servers != 1 ||
-      valid_tls_servers != 1 || whatsapp_boundary_invalid) {
+      valid_tls_servers != 1 || whatsapp_boundary_invalid ||
+      meta_boundary_invalid || variant_boundary_invalid ||
+      http_boundary_invalid) {
     print "invalid"
   } else {
     if (output_mode == "media_end_line") print valid_tls_server_end

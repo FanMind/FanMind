@@ -13,7 +13,7 @@ const mainNavigation: WorkspaceNavLink[] = [
   { label: "Dashboard", href: previewPath, icon: "dashboard", active: true },
   { label: "Fans", href: `${previewPath}#fans`, icon: "contacts" },
   { label: "Follow-ups", href: `${previewPath}#followups`, icon: "followups", badge: "3" },
-  { label: "Kanäle", href: `${previewPath}#channels`, icon: "channels", badge: "Sync" },
+  { label: "Kanäle", href: `${previewPath}#channels`, icon: "channels" },
 ];
 
 const settingsNavigation: WorkspaceNavLink[] = [
@@ -22,8 +22,8 @@ const settingsNavigation: WorkspaceNavLink[] = [
 ];
 
 const savedViews: WorkspaceNavLink[] = [
-  { label: "Top Fans", href: `${previewPath}#top-fans`, icon: "topFans" },
-  { label: "Reaktivierung", href: `${previewPath}#reactivation`, icon: "reactivation" },
+  { label: "Top-Fans", href: `${previewPath}#top-fans`, icon: "topFans" },
+  { label: "Reaktivierung", href: `${previewPath}#reactivation`, icon: "reactivation", badge: "Neu" },
 ];
 
 export default function SidebarPreviewPage() {
@@ -45,6 +45,7 @@ export default function SidebarPreviewPage() {
         title: "Sidebar-Vorschau",
         subtitle: "Temporärer no-write Browser-Abnahmescreen",
         searchPlaceholder: "Suche",
+        searchAction: previewPath,
         primaryActionLabel: "Vorschau",
         primaryActionHref: previewPath,
       }}

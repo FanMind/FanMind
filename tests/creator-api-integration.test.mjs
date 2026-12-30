@@ -166,7 +166,7 @@ test("Creator and ordinary FanMind both share quality guidance and repair with o
   const response=await h.reply.POST(post("/api/ai/reply-suggestions",{contactId})); const body=await response.json();
   assert.equal(response.status,200); assert.deepEqual(body.reply_options.map(o=>o.text),variedQualityReplies);
   assert.equal(h.calls.ai.length,2); assert.equal(h.calls.signals[0],h.calls.signals[1]);
-  assert.ok(h.calls.ai[0].input[0].content.includes(replyQualityPolicy.FANMIND_REPLY_QUALITY_INSTRUCTIONS));
+  assert.ok(h.calls.ai[0].input[0].content.includes(replyQualityPolicy.FANMIND_REPLY_SUGGESTION_INSTRUCTIONS));
   assert.deepEqual(h.calls.ai[0].input,h.calls.ai[1].input.slice(0,2));
   assert.deepEqual(h.calls.usage.map(e=>e.status),["error","ok"]);
   assert.equal(h.calls.usage[0].providerUsage.input_tokens,1000); assert.equal(h.calls.usage[1].providerUsage.output_tokens,100);

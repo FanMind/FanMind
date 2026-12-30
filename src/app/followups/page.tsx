@@ -2,7 +2,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getPreActivationRedirect } from "@/lib/preActivation";
 import {
-  getOpenFollowupCount,
   getSupabaseServerUser,
   getWorkspaceContacts,
   getWorkspaceFollowups,
@@ -18,9 +17,15 @@ import { getWorkspaceNavigationForUser } from "@/lib/workspaceNavigation";
 import { resolveWorkspaceLocale } from "@/lib/workspaceLocale";
 import { wt } from "@/lib/workspaceCopy";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
-import { getWorkspaceKpiStatsFromContacts } from "@/lib/workspaceKpiStats";
+import {
+  getWorkspaceFollowupKpis,
+  getWorkspaceKpiStatsFromContacts,
+  type FollowupCompletionRate,
+} from "@/lib/workspaceKpiStats";
 import dashboardStyles from "../dashboard/dashboard.module.css";
 import { FollowupStatusForm } from "./FollowupStatusForm";
+
+export { generateAccountMetadata as generateMetadata } from "../settings/accountMetadata";
 
 type FollowupsPageProps = {
   searchParams?: Promise<{ status?: string | string[]; notice?: string | string[]; lang?: string | string[] }>;
@@ -55,12 +60,12 @@ export default async function FollowupsPage({ searchParams }: FollowupsPageProps
     contactsResult,
     followupsResult,
     openFollowupsResult,
-    openFollowupCountResult,
+    followupKpis,
   ] = await Promise.all([
     getWorkspaceContacts(workspace.id),
     getWorkspaceFollowups(workspace.id, status),
     getWorkspaceOpenFollowups(workspace.id),
-    getOpenFollowupCount(workspace.id),
+    getWorkspaceFollowupKpis(workspace.id),
   ]);
 
   return (
@@ -73,7 +78,8 @@ export default async function FollowupsPage({ searchParams }: FollowupsPageProps
         contactsError={contactsResult.error?.message}
         followups={followupsResult.followups}
         followupsError={followupsResult.error?.message}
-        openFollowupCount={openFollowupCountResult.count}
+        openFollowupCount={followupKpis.openFollowupCount}
+        followupCompletionRate={followupKpis.followupCompletionRate}
         dueFollowupCount={countDueOrOverdueOpenFollowups(openFollowupsResult.followups)}
         activeStatus={status}
         notice={getSingleParam(params?.notice)}
@@ -100,6 +106,7 @@ function FollowupsWorkspace({
   followups,
   followupsError,
   openFollowupCount,
+  followupCompletionRate,
   dueFollowupCount,
   activeStatus,
   notice,
@@ -113,6 +120,7 @@ function FollowupsWorkspace({
   followups: FollowupRow[];
   followupsError?: string;
   openFollowupCount: number;
+  followupCompletionRate: FollowupCompletionRate | null;
   dueFollowupCount: number;
   activeStatus: "open" | "completed";
   notice?: string;
@@ -128,6 +136,7 @@ function FollowupsWorkspace({
       workspace.role,
     );
   const contactsById = new Map(contacts.map((contact) => [contact.id, contact]));
+  const noticeText = notice ? formatFollowupNotice(notice, locale) : "";
 
   return (
     <WorkspaceShell
@@ -148,6 +157,7 @@ function FollowupsWorkspace({
       }}
       contactCount={getWorkspaceKpiStatsFromContacts(contacts).totalFans}
       openFollowupCount={openFollowupCount}
+      followupCompletionRate={followupCompletionRate}
       logoutAction={logout}
       locale={locale}
     >
@@ -162,15 +172,15 @@ function FollowupsWorkspace({
             <Link className={dashboardStyles.secondaryButton} href="/followups?status=done">{locale === "en" ? "Done" : "Erledigt"}</Link>
           </div>
         </div>
-        {contactsError ? <p className={dashboardStyles.error}><strong>{contactsError}</strong></p> : null}
+        {contactsError ? <p className={dashboardStyles.error}><strong>{locale === "en" ? wt(locale, "Kontakte konnten nicht geladen werden.") : contactsError}</strong></p> : null}
         {memberReadOnly ? (
           <p style={{ border: "1px solid #bae6fd", borderRadius: 12, padding: "10px 12px", color: "#075985", background: "#f0f9ff" }} role="status">
             <strong>{locale === "en" ? "Read-only team access." : "Teamzugang im Nur-Lese-Modus."}</strong>{" "}
-            {locale === "en" ? "Only the workspace owner can complete or reopen follow-ups." : "Nur der Workspace-Owner kann Follow-ups erledigen oder wieder öffnen."}
+            {locale === "en" ? "Only the workspace owner can complete or reopen follow-ups." : "Nur der Workspace-Inhaber kann Follow-ups erledigen oder wieder öffnen."}
           </p>
         ) : null}
-        {notice ? <p style={{ border: "1px solid #86efac", borderRadius: 12, padding: "10px 12px", color: "#166534", background: "#f0fdf4" }}><strong>{formatFollowupNotice(notice, locale)}</strong></p> : null}
-        {followupsError ? <p className={dashboardStyles.error}><strong>{followupsError}</strong></p> : null}
+        {noticeText ? <p style={{ border: "1px solid #86efac", borderRadius: 12, padding: "10px 12px", color: "#166534", background: "#f0fdf4" }}><strong>{noticeText}</strong></p> : null}
+        {followupsError ? <p className={dashboardStyles.error}><strong>{locale === "en" ? wt(locale, "Follow-ups konnten nicht geladen werden.") : followupsError}</strong></p> : null}
         {followups.length ? (
           <div style={{ overflowX: "auto" }}>
             <table className={dashboardStyles.simpleTable}>
@@ -182,7 +192,7 @@ function FollowupsWorkspace({
                   <th>{locale === "en" ? "Priority" : "Priorität"}</th>
                   <th>Status</th>
                   <th>Link</th>
-                  <th>Aktion</th>
+                  <th>{wt(locale, "Aktion")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -234,5 +244,6 @@ function formatFollowupNotice(value: string, locale: FanMindLanguage): string {
   if (value === "followup_reopened") return locale === "en" ? "Follow-up was reopened." : "Follow-up wurde wieder geöffnet.";
   if (value === "followup_status_invalid") return locale === "en" ? "Follow-up could not be identified." : "Follow-up konnte nicht eindeutig erkannt werden.";
   if (value === "followup_status_failed") return locale === "en" ? "Follow-up could not be changed. It may have already been deleted or belongs to another workspace." : "Follow-up konnte nicht geändert werden. Es wurde möglicherweise bereits gelöscht oder gehört zu einem anderen Workspace.";
-  return value;
+  // Anything else comes from the address only and is not shown.
+  return "";
 }

@@ -2,9 +2,14 @@
 import { useCallback,useEffect,useRef,useState,type ReactNode } from "react";
 import {SupportAIConsentControl} from "./SupportAIConsentControl";
 import {supportTurnQuestion} from "../lib/supportHistoryPolicy";
+import type {FanMindLanguage} from "@/lib/fanmindCopy";
+import {wt} from "@/lib/workspaceCopy";
 type Turn={request_id:string;question:string;answer:string;unanswered:boolean};
-type Pending={requestId:string;question:string;context:string;scope:string;aiConsent:boolean};
-export function SupportConversation({children}:{children?:ReactNode}={}){
+type Pending={requestId:string;question:string;context:string;scope:string;aiConsent:boolean;language?:FanMindLanguage};
+export function SupportConversation({children,locale="de"}:{children?:ReactNode;locale?:FanMindLanguage}={}){
+ const t=(text:string)=>wt(locale,text);
+ // What the user typed stays as it is; only the fixed replacement text is translated.
+ const shownQuestion=(question:string)=>{const shown=supportTurnQuestion(question);return shown===question?question:t(shown);};
  const [turns,setTurns]=useState<Turn[]>([]),[scope,setScope]=useState(""),[text,setText]=useState(""),[status,setStatus]=useState("loading"),[handoff,setHandoff]=useState(false);
  const [aiConsent,setAiConsent]=useState(false),[answerMode,setAnswerMode]=useState("");
  const sending=useRef<AbortController|null>(null);
@@ -34,7 +39,7 @@ export function SupportConversation({children}:{children?:ReactNode}={}){
  },[load]);
  async function send(){
   if(!scope)return;const controller=new AbortController();sending.current=controller;setAnswerMode("");browsingOlder.current=false;const version=++generation.current;setStatus("sending");
-  if(!pending.current){const section=window.location.pathname.split("/")[1];pending.current={requestId:crypto.randomUUID(),question:text,context:["channels","billing","dashboard"].includes(section)?section:"support",scope,aiConsent};}
+  if(!pending.current){const section=window.location.pathname.split("/")[1];pending.current={requestId:crypto.randomUUID(),question:text,context:["channels","billing","dashboard"].includes(section)?section:"support",scope,aiConsent,...(locale==="en"?{language:locale}:{})};}
   try{
    const response=await fetch("/api/support/conversation",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(pending.current),signal:controller.signal});
    if(version!==generation.current)return;
@@ -57,40 +62,41 @@ export function SupportConversation({children}:{children?:ReactNode}={}){
   try{
    const preview=await fetch(`/api/support/privacy?scope=${selected}&preview=erase`,{cache:"no-store"});if(!preview.ok)throw new Error("unavailable");const data=await preview.json();
    if(version!==generation.current||selected!==boundScope.current||data.scope!==selected)return;
-   if(!window.confirm("Deinen gespeicherten Supportverlauf und seine Übergabefreigabe löschen?"))return;
+   if(!window.confirm(t("Deinen gespeicherten Supportverlauf und seine Übergabefreigabe löschen?")))return;
    pending.current=null;setText("");setTurns([]);setHandoff(false);browsingOlder.current=false;
    if(data.state){const r=await fetch("/api/support/privacy",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action:"erase",confirmed:true,scope:selected,thread:data.state.thread,sequence:data.state.sequence})});if(!r.ok)throw new Error("unavailable");}
   }catch{if(version===generation.current)setPrivacyError(true);}
   finally{privacyBusy.current=false;await load();}
  }
  async function share(){const version=++generation.current;const selectedScope=scope;setHandoff(false);try{const r=await fetch("/api/support/conversation",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({scope,handoff:true})});if(!r.ok)throw new Error("unavailable");const data=await r.json();if(version===generation.current&&selectedScope===boundScope.current&&data.scope===selectedScope)setHandoff(true);}catch{if(version===generation.current)setStatus("unavailable");}}
- return <section aria-label="Dein Supportgespräch" className="fm-support-conversation">
+ return <section aria-label={t("Dein Supportgespräch")} className="fm-support-conversation">
   <div className="fm-support-body">
   {children}
-  <h3>Dein Supportgespräch</h3>
-  <p className="fm-help-muted">Verlauf für dein Konto und deinen Workspace, bis zu 30 Tage gespeichert. Keine Passwörter oder sensiblen Daten eingeben. Antworten basieren auf freigegebenen Produktinformationen.</p>
-  {privacyError&&<p role="alert">Löschung nicht bestätigt. Bitte erneut prüfen und bestätigen.</p>}
-  {status==="loading"&&<p role="status">Supportgespräch wird geladen …</p>}
-  {status==="unavailable"?<p role="alert">Gespräch nicht verfügbar. <button onClick={()=>void load()}>Erneut laden</button></p>:<>
-   {more&&<button disabled={status!=="ready"} onClick={()=>void older()}>Ältere Nachrichten laden</button>}
-   <div className="fm-support-turns" role="log" aria-label="Gesprächsverlauf" tabIndex={0} aria-live="polite">
-    {!turns.length&&status==="ready"&&<p className="fm-help-muted">Stelle uns eine Frage zu FanMind. Deine Antworten bleiben hier gespeichert.</p>}
-    {turns.map(t=><article key={t.request_id}><p className="fm-support-question"><strong>Du</strong>{supportTurnQuestion(t.question)}</p><p className="fm-support-answer"><strong>Support</strong>{t.answer}</p></article>)}
+  <h3>{t("Dein Supportgespräch")}</h3>
+  <p className="fm-help-muted">{t("Verlauf für dein Konto und deinen Workspace, bis zu 30 Tage gespeichert. Keine Passwörter oder sensiblen Daten eingeben. Antworten basieren auf freigegebenen Produktinformationen.")}</p>
+  {privacyError&&<p role="alert">{t("Löschung nicht bestätigt. Bitte erneut prüfen und bestätigen.")}</p>}
+  {status==="loading"&&<p role="status">{t("Supportgespräch wird geladen …")}</p>}
+  {status==="unavailable"?<p role="alert">{t("Gespräch nicht verfügbar.")} <button onClick={()=>void load()}>{t("Erneut laden")}</button></p>:<>
+   {more&&<button disabled={status!=="ready"} onClick={()=>void older()}>{t("Ältere Nachrichten laden")}</button>}
+   <div className="fm-support-turns" role="log" aria-label={t("Gesprächsverlauf")} tabIndex={0} aria-live="polite">
+    {!turns.length&&status==="ready"&&<p className="fm-help-muted">{t("Stelle uns eine Frage zu FanMind. Deine Antworten bleiben hier gespeichert.")}</p>}
+    {turns.map(turn=><article key={turn.request_id}><p className="fm-support-question"><strong>{t("Du")}</strong>{shownQuestion(turn.question)}</p><p className="fm-support-answer"><strong>Support</strong>{turn.answer}</p></article>)}
    </div>
-   {status==="retry"&&<p role="alert">Antwort nicht bestätigt. Die Wiederholung verwendet dieselbe Anfragekennung.</p>}
+   {status==="retry"&&<p role="alert">{t("Antwort nicht bestätigt. Die Wiederholung verwendet dieselbe Anfragekennung.")}</p>}
   </>}
+  {locale==="en"&&<p className="fm-help-muted">The settings and the consent text below are currently available in German only.</p>}
   <SupportAIConsentControl scope={scope} legacyValue={aiConsent} onValue={consent} beforeRevoke={()=>{sending.current?.abort();generation.current++;pending.current=null;}}/>
-  {answerMode==="ai"&&<p role="status">KI-Antwort gespeichert. KI kann Fehler machen.</p>}
-  <details className="fm-help-privacy"><summary>Datenschutz und Support-Übergabe</summary>
-   <div className="fm-help-actions"><span>Deine Datenauskunft findest du unter Profil &amp; Konto → DSGVO.</span><a href="/settings/profile#gdpr-profile-title">Zum Datenschutzbereich im Profil</a><button disabled={!scope||status==="sending"} onClick={()=>void erase()}>Eigenen Supportverlauf löschen</button><a href="/datenschutz">Datenschutzinformationen</a>
-   <button disabled={!scope||!turns.length||status==="sending"||status==="retry"} onClick={()=>void share()}>Aktuellen Verlauf mit meiner Zustimmung an Support übergeben</button></div>
-   {handoff&&<p role="status">Support-Übergabe erfasst. Spätere Nachrichten benötigen eine neue Freigabe.</p>}
+  {answerMode==="ai"&&<p role="status">{t("KI-Antwort gespeichert. KI kann Fehler machen.")}</p>}
+  <details className="fm-help-privacy"><summary>{t("Datenschutz und Support-Übergabe")}</summary>
+   <div className="fm-help-actions"><span>{t("Deine Datenauskunft findest du unter Profil & Konto → DSGVO.")}</span><a href="/settings/profile#gdpr-profile-title">{t("Zum Datenschutzbereich im Profil")}</a><button disabled={!scope||status==="sending"} onClick={()=>void erase()}>{t("Eigenen Supportverlauf löschen")}</button><a href="/datenschutz">{t("Datenschutzinformationen")}</a>
+   <button disabled={!scope||!turns.length||status==="sending"||status==="retry"} onClick={()=>void share()}>{t("Aktuellen Verlauf mit meiner Zustimmung an Support übergeben")}</button></div>
+   {handoff&&<p role="status">{t("Support-Übergabe erfasst. Spätere Nachrichten benötigen eine neue Freigabe.")}</p>}
   </details>
   </div>
   {status!=="unavailable"&&<>
    <form className="fm-support-composer" onSubmit={event=>{event.preventDefault();if(scope&&status!=="sending"&&(status==="retry"||text.trim()))void send();}}>
-    <label>Deine Frage<textarea rows={3} maxLength={1000} value={text} disabled={!scope||status==="sending"||status==="retry"} onChange={e=>setText(e.target.value)}/></label>
-    <button className="fm-help-primary" type="submit" disabled={!scope||(status!=="retry"&&!text.trim())||status==="sending"}>{status==="retry"?"Mit gleicher Anfrage erneut versuchen":status==="sending"?"Antwort wird gespeichert …":"Senden"}</button>
+    <label>{t("Deine Frage")}<textarea rows={3} maxLength={1000} value={text} disabled={!scope||status==="sending"||status==="retry"} onChange={e=>setText(e.target.value)}/></label>
+    <button className="fm-help-primary" type="submit" disabled={!scope||(status!=="retry"&&!text.trim())||status==="sending"}>{status==="retry"?t("Mit gleicher Anfrage erneut versuchen"):status==="sending"?t("Antwort wird gespeichert …"):t("Senden")}</button>
    </form>
   </>}
  </section>;

@@ -44,7 +44,10 @@ export async function observeProductionBase(fetchImpl = fetch, clock = Date.now)
 
 export function sourcePlan(root, base, candidate) {
   requireValue(SHA.test(base) && SHA.test(candidate) && base !== candidate);
-  requireValue(git(root, "rev-parse", `${base}^{commit}`).toString().trim() === base);
+  // The package records the commit ID read from the local repository, not the
+  // network-observed input it has to match.
+  const verifiedBase = git(root, "rev-parse", `${base}^{commit}`).toString().trim();
+  requireValue(verifiedBase === base);
   requireValue(git(root, "rev-parse", `${candidate}^{commit}`).toString().trim() === candidate);
   git(root, "merge-base", "--is-ancestor", base, candidate);
   const fields = git(root, "diff", "--no-renames", "--name-status", "-z", base, candidate).toString().split("\0");
@@ -64,7 +67,7 @@ export function sourcePlan(root, base, candidate) {
     }
   }
   return {
-    schemaVersion: 1, repository: REPO, base, candidate,
+    schemaVersion: 1, repository: REPO, base: verifiedBase, candidate,
     tree: git(root, "rev-parse", `${candidate}^{tree}`).toString().trim(),
     sourceArchiveSha256: hash(git(root, "archive", "--format=tar", candidate)),
     changes, sql,
@@ -154,27 +157,14 @@ const ACCEPTANCE_JOBS = Object.freeze({
   ".github/workflows/browser-e2e-staging.yml": "Synthetic login and contact read-only flow",
   ".github/workflows/browser-e2e-staging-write.yml": "Synthetic owner and member core flow with cleanup",
   ".github/workflows/admin-e2e-staging.yml": "Prove positive and negative Staging admin boundaries without writes",
-  ".github/workflows/chat-admin-manual-flow-staging.yml": "acceptance",
 });
 
 // Workflows with verify/probe modes need explicit run selection. A green
 // preflight or schema-only job cannot replace application exercise and cleanup.
-const REQUIRED_ACCEPTANCE_STEPS = Object.freeze({
-  ".github/workflows/chat-admin-manual-flow-staging.yml": [
-    "Execute actual UI and API acceptance with guaranteed cleanup",
-    "Recover an interrupted exact receipt and independently prove absence",
-  ],
-});
-
 const EXPLICIT_ACCEPTANCE_JOBS = Object.freeze({
   ".github/workflows/support-customer-staging-acceptance.yml": {
     name: "acceptance",
     steps: ["Test only synthetic customer sessions and prove cleanup"],
-  },
-  ".github/workflows/chat-admin-manual-flow-staging.yml": {
-    name: "media",
-    steps: ["Exercise real synthetic media through application paths",
-      "Recover only this run and independently prove cleanup"],
   },
 });
 
@@ -278,7 +268,7 @@ export async function collectEvidence(candidate, deploymentId, acceptanceIds, ge
     requireValue(run.id === id);
     const alternatives = [];
     if (Object.hasOwn(ACCEPTANCE_JOBS, run.path)) {
-      alternatives.push({ name: ACCEPTANCE_JOBS[run.path], steps: REQUIRED_ACCEPTANCE_STEPS[run.path] });
+      alternatives.push({ name: ACCEPTANCE_JOBS[run.path] });
     }
     if (Object.hasOwn(EXPLICIT_ACCEPTANCE_JOBS, run.path)) alternatives.push(EXPLICIT_ACCEPTANCE_JOBS[run.path]);
     requireValue(await executedJob(run, get, alternatives));

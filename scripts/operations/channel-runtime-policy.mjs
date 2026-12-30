@@ -1,0 +1,104 @@
+// Pure rules for the Instagram Login and WhatsApp server settings.
+// No file, network or process access. Errors are fixed codes, never values.
+import { parseEnv } from 'node:util';
+
+export const INSTAGRAM_LOGIN_FIELDS = ['INSTAGRAM_APP_ID','INSTAGRAM_APP_SECRET','INSTAGRAM_REDIRECT_URI'];
+const UNIFIED_FIELDS = ['INSTAGRAM_LOGIN_MODE','INSTAGRAM_UNIFIED_CONFIG_ID'];
+export const WHATSAPP_FIELDS = ['FANMIND_WHATSAPP_ENABLED','FANMIND_WHATSAPP_WORKSPACE_ID','WHATSAPP_CLOUD_APP_SECRET','WHATSAPP_CLOUD_WEBHOOK_VERIFY_TOKEN'];
+export const CHANNEL_ACTIONS = ['configure-instagram-login','remove-instagram-login','configure-whatsapp','disable-whatsapp'];
+const STAGING_UNIFIED_APP = '1547928503809961';
+const APP_ID = /^\d{5,32}$/u, SECRET = /^[a-f0-9]{32}$/iu, TOKEN = /^[A-Za-z0-9_-]{32,128}$/u;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+const fail = code => { throw new Error(code); };
+const callbackFor = origin => origin + '/api/integrations/instagram/callback';
+
+export function instagramReadiness(values, origin) {
+  return { appId: APP_ID.test(values.INSTAGRAM_APP_ID ?? ''),
+    appSecret: SECRET.test(values.INSTAGRAM_APP_SECRET ?? ''),
+    callback: values.INSTAGRAM_REDIRECT_URI === callbackFor(origin),
+    loginMode: !values.INSTAGRAM_LOGIN_MODE };
+}
+export function whatsappReadiness(values) {
+  return { enabled: values.FANMIND_WHATSAPP_ENABLED === 'true',
+    workspace: UUID.test(values.FANMIND_WHATSAPP_WORKSPACE_ID ?? ''),
+    appSecret: SECRET.test(values.WHATSAPP_CLOUD_APP_SECRET ?? ''),
+    webhook: TOKEN.test(values.WHATSAPP_CLOUD_WEBHOOK_VERIFY_TOKEN ?? '') };
+}
+
+// Returns the managed names and their target values (undefined means "remove").
+export function channelPlan(action, values, input, { origin, replaceUnified = false, encryptionValid }) {
+  if (action === 'disable-whatsapp') return Object.fromEntries(WHATSAPP_FIELDS.map(n => [n, undefined]));
+  if (action === 'remove-instagram-login') {
+    // The reviewed Unified setup is not touched by this action.
+    if (values.INSTAGRAM_LOGIN_MODE) fail('instagram_unified_active');
+    return Object.fromEntries(INSTAGRAM_LOGIN_FIELDS.map(n => [n, undefined]));
+  }
+  if (!CHANNEL_ACTIONS.includes(action)) fail('channel_action_invalid');
+  // Both channels store encrypted tokens. Never generate or replace the key here.
+  if (encryptionValid !== true) fail('encryption_key_missing');
+  if (!values.SUPABASE_SERVICE_ROLE_KEY) fail('service_key_missing');
+  let desired;
+  if (action === 'configure-instagram-login') {
+    if (!APP_ID.test(input.instagramAppId ?? '') || !SECRET.test(input.instagramAppSecret ?? '')) fail('channel_input_invalid');
+    desired = { INSTAGRAM_APP_ID: input.instagramAppId, INSTAGRAM_APP_SECRET: input.instagramAppSecret,
+      INSTAGRAM_REDIRECT_URI: callbackFor(origin), INSTAGRAM_LOGIN_MODE: undefined, INSTAGRAM_UNIFIED_CONFIG_ID: undefined };
+    const unified = replaceUnified && values.INSTAGRAM_LOGIN_MODE === 'unified' && values.INSTAGRAM_APP_ID === STAGING_UNIFIED_APP;
+    if (!unified) {
+      if (UNIFIED_FIELDS.some(n => values[n])) fail('instagram_existing_configuration_conflict');
+      if (INSTAGRAM_LOGIN_FIELDS.some(n => values[n] && values[n] !== desired[n])) fail('instagram_existing_configuration_conflict');
+    }
+  } else {
+    // The WhatsApp use case belongs to the same Meta app as Facebook.
+    if (!SECRET.test(values.FACEBOOK_APP_SECRET ?? '')) fail('facebook_app_secret_missing');
+    if (!TOKEN.test(input.whatsappVerifyToken ?? '') || !UUID.test(input.whatsappWorkspaceId ?? '')) fail('channel_input_invalid');
+    desired = { FANMIND_WHATSAPP_ENABLED: 'true', FANMIND_WHATSAPP_WORKSPACE_ID: input.whatsappWorkspaceId,
+      WHATSAPP_CLOUD_APP_SECRET: values.FACEBOOK_APP_SECRET, WHATSAPP_CLOUD_WEBHOOK_VERIFY_TOKEN: input.whatsappVerifyToken };
+    if (WHATSAPP_FIELDS.some(n => n !== 'FANMIND_WHATSAPP_ENABLED' && values[n] && values[n] !== desired[n])) fail('whatsapp_existing_configuration_conflict');
+  }
+  return desired;
+}
+
+export function renderChannelConfiguration(original, overrides, plan) {
+  let after = original;
+  for (const [name, value] of Object.entries(plan)) {
+    const pattern = new RegExp(`^[ \\t]*(?:export[ \\t]+)?${name}[ \\t]*=.*(?:\\n|$)`, 'gm');
+    const found = [...after.matchAll(pattern)].length;
+    if (found > 1) fail('ambiguous_configuration');
+    for (const override of overrides) {
+      const inherited = parseEnv(override)[name];
+      if (inherited !== undefined && inherited !== value) fail('override_conflict');
+    }
+    if (value === undefined) after = after.replace(pattern, '');
+    else {
+      const line = `${name}=${JSON.stringify(value)}\n`;
+      after = found ? after.replace(pattern, () => line) : after + (after === '' || after.endsWith('\n') ? '' : '\n') + line;
+    }
+  }
+  return after;
+}
+
+export function channelInput(control) {
+  return { instagramAppId: control.CHANNEL_INSTAGRAM_APP_ID, instagramAppSecret: control.CHANNEL_INSTAGRAM_APP_SECRET,
+    whatsappVerifyToken: control.CHANNEL_WHATSAPP_VERIFY_TOKEN, whatsappWorkspaceId: control.CHANNEL_WHATSAPP_WORKSPACE_ID };
+}
+
+// Meta sends the verify token in the query string. Every HTTPS server block of
+// the host must keep this one route out of the nginx logs.
+export function nginxWhatsappLogBoundary(configuration, host) {
+  const text = configuration.replace(/#[^\n]*/gu, '');
+  const block = start => {
+    let depth = 0;
+    for (let i = text.indexOf('{', start); i >= 0 && i < text.length; i++) {
+      if (text[i] === '{') depth++;
+      else if (text[i] === '}' && --depth === 0) return text.slice(start, i + 1);
+    }
+    return '';
+  };
+  const servers = [...text.matchAll(/(?<![\w$])server\s*\{/gu)].map(m => block(m.index)).filter(server =>
+    /\blisten\s+[^;]*\b443\b/u.test(server) &&
+    [...server.matchAll(/\bserver_name\s+([^;]+);/gu)].some(m => m[1].trim().split(/\s+/u).includes(host)));
+  return servers.length > 0 && servers.every(server => {
+    const location = server.match(/location\s*=\s*\/api\/webhooks\/whatsapp\s*\{[^{}]*\}/u)?.[0] ?? '';
+    return /\baccess_log\s+off\s*;/u.test(location) && /\berror_log\s+\/dev\/null\s+crit\s*;/u.test(location);
+  });
+}

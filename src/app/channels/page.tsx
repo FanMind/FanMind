@@ -4,7 +4,6 @@ import { redirect } from "next/navigation";
 import { getPreActivationRedirect } from "@/lib/preActivation";
 import {
   checkMetaWebhookStorageHealth,
-  getOpenFollowupCount,
   getSupabaseServerUser,
   getUserWorkspaceDashboard,
   getWorkspaceContacts,
@@ -20,11 +19,18 @@ import {
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { getWorkspaceNavigationForUser } from "@/lib/workspaceNavigation";
 import { resolveWorkspaceLocale } from "@/lib/workspaceLocale";
+import { showUnfinished } from "@/lib/unfinishedFeatures";
 import { wt } from "@/lib/workspaceCopy";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
-import { getWorkspaceKpiStatsFromContacts } from "@/lib/workspaceKpiStats";
+import {
+  getWorkspaceFollowupKpis,
+  getWorkspaceKpiStatsFromContacts,
+  type FollowupCompletionRate,
+} from "@/lib/workspaceKpiStats";
 import dashboardStyles from "../dashboard/dashboard.module.css";
+import { knownChannelError } from "./channelNotices";
 import { ChannelsGrid } from "./ChannelsGrid";
+import { getConnectedSocialChannels } from "./connectedSocialChannels";
 import { getTelegramWebhookStatus, type TelegramWebhookStatus } from "@/lib/telegramStatus";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
 import { isInstagramOAuthConfigured } from "@/lib/instagramIntegration";
@@ -32,6 +38,10 @@ import {
   getFacebookRuntimeConfigurationStatus,
   isTokenEncryptionConfigured,
 } from "@/lib/facebookIntegration";
+import { isWhatsAppEnabledForWorkspace } from "@/lib/whatsappCloudSendPolicy.mjs";
+import type { WhatsAppConnection } from "./WhatsAppConnectionBox";
+
+export { generateAccountMetadata as generateMetadata } from "../settings/accountMetadata";
 
 type SafeFacebookConnection = Pick<
   SocialConnectionRow,
@@ -71,6 +81,7 @@ type ChannelsWorkspaceProps = {
   userDisplayName: string;
   contactCount: number;
   openFollowupCount: number;
+  followupCompletionRate: FollowupCompletionRate | null;
   facebookConnection: SafeFacebookConnection | null;
   facebookError?: string | null;
   instagramConnection: SafeInstagramConnection | null;
@@ -87,10 +98,14 @@ type ChannelsWorkspaceProps = {
   telegramMessages: ConversationMessageRow[];
   telegramMessagesError?: string | null;
   telegramSetupStatus: TelegramWebhookStatus;
+  connectedSocialChannels: string[];
   telegramCheckRequested: boolean;
   demoConnectionsDisabled: boolean;
   locale: FanMindLanguage;
   userEmail: string | null | undefined;
+  whatsappEnabled: boolean;
+  whatsappConnection: WhatsAppConnection | null;
+  whatsappError: string | null;
 };
 
 async function logout() {
@@ -105,6 +120,7 @@ function ChannelsWorkspace({
   userDisplayName,
   contactCount,
   openFollowupCount,
+  followupCompletionRate,
   facebookConnection,
   facebookError,
   instagramConnection,
@@ -117,10 +133,14 @@ function ChannelsWorkspace({
   telegramMessages,
   telegramMessagesError,
   telegramSetupStatus,
+  connectedSocialChannels,
   telegramCheckRequested,
   demoConnectionsDisabled,
   locale,
   userEmail,
+  whatsappEnabled,
+  whatsappConnection,
+  whatsappError,
 }: ChannelsWorkspaceProps) {
   const { mainNavigation, settingsNavigation, savedViews } =
     getWorkspaceNavigationForUser(
@@ -145,13 +165,19 @@ function ChannelsWorkspace({
       header={{
         title: wt(locale, "Kanäle"),
         subtitle:
-          "Verbinde Quellen für Nachrichten, Kommentare, Leads und Support-Anfragen.",
-        searchPlaceholder: "Suche nach Plattform, Status oder Anschlussart ...",
-        primaryActionLabel: "Sync vorbereiten",
-        primaryActionHref: "#channel-grid-title",
+          wt(locale, "Verbinde Quellen für Nachrichten, Kommentare, Leads und Support-Anfragen."),
+        searchPlaceholder: wt(locale, "Suche nach Plattform, Status oder Anschlussart ..."),
+        // This target does not exist on the page, so the button would do nothing.
+        ...(showUnfinished.plannedChannels
+          ? {
+              primaryActionLabel: wt(locale, "Sync vorbereiten"),
+              primaryActionHref: "#channel-grid-title",
+            }
+          : {}),
       }}
       contactCount={contactCount}
       openFollowupCount={openFollowupCount}
+      followupCompletionRate={followupCompletionRate}
       logoutAction={logout}
       locale={locale}
     >
@@ -168,8 +194,13 @@ function ChannelsWorkspace({
         telegramMessages={telegramMessages}
         telegramMessagesError={telegramMessagesError}
         telegramSetupStatus={telegramSetupStatus}
+        connectedSocialChannels={connectedSocialChannels}
         telegramCheckRequested={telegramCheckRequested}
         demoConnectionsDisabled={demoConnectionsDisabled}
+        locale={locale}
+        whatsappEnabled={whatsappEnabled}
+        whatsappConnection={whatsappConnection}
+        whatsappError={whatsappError}
       />
     </WorkspaceShell>
   );
@@ -231,9 +262,12 @@ export default async function ChannelsPage({
   const telegramMessagesResult = workspace
     ? await getWorkspaceTelegramMessages(workspace.id, 5)
     : null;
-  const openFollowupCountResult = workspace
-    ? await getOpenFollowupCount(workspace.id)
+  const followupKpis = workspace
+    ? await getWorkspaceFollowupKpis(workspace.id)
     : null;
+  const connectedSocialChannels = workspace
+    ? await getConnectedSocialChannels(data.user, workspace, areDemoConnectionsDisabled(data.user, workspace))
+    : [];
   const telegramSetupStatus = await getTelegramWebhookStatus();
   const telegramCheckRequested = params.check === "telegram";
   const facebookConnection =
@@ -245,6 +279,12 @@ export default async function ChannelsPage({
     socialConnectionsResult?.connections.find(
       (connection) =>
         connection.platform === "instagram" && connection.status === "connected",
+    ) ?? null;
+
+  const whatsappConnection =
+    socialConnectionsResult?.connections.find(
+      (connection) =>
+        connection.platform === "whatsapp" && connection.status === "connected",
     ) ?? null;
 
   return (
@@ -264,7 +304,8 @@ export default async function ChannelsPage({
             workspace.name,
           )}
           contactCount={getWorkspaceKpiStatsFromContacts(contactsResult?.contacts ?? []).totalFans}
-          openFollowupCount={openFollowupCountResult?.count ?? 0}
+          openFollowupCount={followupKpis?.openFollowupCount ?? 0}
+          followupCompletionRate={followupKpis?.followupCompletionRate ?? null}
           facebookConnection={facebookConnection ? {
             page_name: facebookConnection.page_name,
             page_id: facebookConnection.page_id,
@@ -284,7 +325,7 @@ export default async function ChannelsPage({
             last_messenger_sync_error: facebookConnection.last_messenger_sync_error,
             last_messenger_sync_outbound_at: facebookConnection.last_messenger_sync_outbound_at,
           } : null}
-          facebookError={singleSearchParam(params.facebook_error)}
+          facebookError={knownChannelError("facebook", singleSearchParam(params.facebook_error))}
           instagramConnection={instagramConnection ? {
             unified: stagingInstagramIngressEnabled(process.env, data.user.id, workspace.id, instagramConnection.external_account_name),
             account_name: instagramConnection.external_account_name ?? instagramConnection.page_name,
@@ -300,7 +341,7 @@ export default async function ChannelsPage({
             last_messenger_sync_skipped_count: instagramConnection.last_messenger_sync_skipped_count,
             last_messenger_sync_error: instagramConnection.last_messenger_sync_error,
           } : null}
-          instagramError={singleSearchParam(params.instagram_error)}
+          instagramError={knownChannelError("instagram", singleSearchParam(params.instagram_error))}
           instagramOAuthConfigured={isInstagramOAuthConfigured() && isTokenEncryptionConfigured()}
           metaWebhookEvents={metaWebhookEventsResult?.events ?? []}
           metaWebhookError={metaWebhookEventsResult?.error?.message ?? null}
@@ -314,42 +355,42 @@ export default async function ChannelsPage({
           telegramMessages={telegramMessagesResult?.messages ?? []}
           telegramMessagesError={telegramMessagesResult?.error?.message ?? null}
           telegramSetupStatus={telegramSetupStatus}
+          connectedSocialChannels={connectedSocialChannels}
           telegramCheckRequested={telegramCheckRequested}
           demoConnectionsDisabled={areDemoConnectionsDisabled(data.user, workspace)}
           locale={locale}
           userEmail={data.user.email}
+          whatsappEnabled={isWhatsAppEnabledForWorkspace(process.env, workspace.id)}
+          whatsappConnection={whatsappConnection ? {
+            display_name: whatsappConnection.page_name,
+            has_access_token: Boolean(whatsappConnection.token_last_four),
+          } : null}
+          whatsappError={singleSearchParam(params.whatsapp_error)}
         />
       ) : (
         <section
           className={dashboardStyles.fallbackCard}
-          aria-label="FanMind Kanäle"
+          aria-label={wt(locale, "FanMind Kanäle")}
         >
           <div>
-            <p className={dashboardStyles.eyebrow}>FanMind Kanäle</p>
-            <h1>Workspace-Status</h1>
-            <p>
-              Kanäle ist geschützt: Supabase Auth ist aktiv. Für deinen Account
-              wurde noch kein Workspace gefunden.
-            </p>
+            <p className={dashboardStyles.eyebrow}>{wt(locale, "FanMind Kanäle")}</p>
+            <h1>{wt(locale, "Workspace-Status")}</h1>
+            <p>{wt(locale, "Du bist angemeldet, aber zu deinem Konto gibt es noch keinen Workspace.")}</p>
           </div>
           {userError ? (
             <p className={dashboardStyles.error}>
-              <strong>
-                Supabase-Session konnte nicht vollständig geprüft werden.
-              </strong>
+              <strong>{wt(locale, "Deine Anmeldung konnte nicht geprüft werden. Bitte melde dich erneut an.")}</strong>
               <span>{userError.message}</span>
             </p>
           ) : null}
           {workspaceResult.error ? (
             <p className={dashboardStyles.error}>
-              <strong>Workspace-Daten konnten nicht geladen werden.</strong>
+              <strong>{wt(locale, "Workspace-Daten konnten nicht geladen werden.")}</strong>
               <span>{workspaceResult.error.message}</span>
             </p>
           ) : null}
           <form action={logout}>
-            <button type="submit" className={dashboardStyles.secondaryButton}>
-              Abmelden
-            </button>
+            <button type="submit" className={dashboardStyles.secondaryButton}>{wt(locale, "Abmelden")}</button>
           </form>
         </section>
       )}

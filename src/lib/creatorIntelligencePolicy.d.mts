@@ -6,7 +6,10 @@ export type CreatorVoice = {
 };
 export type MediaTerms = {scope:"folder"|"file"|"model";target_id:string|null;kind:"image"|"video";quantity:number;inherit:boolean;upper_unlimited:boolean;negotiation_allowed:boolean;special_discounts_allowed:boolean;tax_mode:"unconfirmed"|"vat_included"|"vat_exempt";vat_basis_points:number|null;unit_seconds:number|null};
 export type CreatorOffer = { mediaTerms?:MediaTerms; id: string; name: string; category: string; description: string; currency: string; minimumPriceMinor: number; recommendedPriceMinor: number; maximumPriceMinor: number; maximumDiscountPercent: number; delivery: string; exclusivity: string; requiresConfirmation: boolean; active: boolean };
-export type CreatorPlaybook = { characterMixer?: import("./chatAdminMixer.mjs").CharacterMixer; positioning: string; offers: CreatorOffer[]; minimumHoursBetweenOffers: number; aftercareHours: number; contentBoundaries: string[]; confirmationRequired: string[]; noGos: string[] };
+// Historical CreatorPlaybook JSON compatibility.
+export type CreatorMixerControl = {enabled:boolean;intensity:number};
+export type CreatorCharacterMixer = {version:1;proposed?:boolean;personality:Record<string,CreatorMixerControl>;initiative:Record<string,CreatorMixerControl>;style:Record<string,CreatorMixerControl>;sales:Record<string,CreatorMixerControl>;custom:Array<CreatorMixerControl&{name:string}>};
+export type CreatorPlaybook = { characterMixer?: CreatorCharacterMixer; positioning: string; offers: CreatorOffer[]; minimumHoursBetweenOffers: number; aftercareHours: number; contentBoundaries: string[]; confirmationRequired: string[]; noGos: string[] };
 export type CreatorPersona = { displayName: string; bio: string; publicAge: number | null; location: string; languages: string[]; platforms: string[]; internalNotes?: string; status: "draft" | "active" | "paused" | "archived" };
 export type CreatorBundle = { id: string | null; revision: number; persona: CreatorPersona; voice: CreatorVoice; playbook: CreatorPlaybook; approve: boolean };
 export type CreatorStrategy = { state: CreatorState; reason: string; temperature: number | null; purchaseIntent: number | null; offerFatigue: number | null; sellNow: boolean; offer: { id: string; name: string; priceMinor: number; currency: string } | null };

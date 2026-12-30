@@ -24,7 +24,7 @@ export function OriginalChannelButton({
   const demoMessage =
     locale === "en"
       ? "You are not redirected because you are in the demo version. In a real workspace, FanMind would open the matching original channel here."
-      : "Sie werden nicht weitergeleitet, da Sie sich in der Demoversion befinden. In einem echten Workspace würde FanMind hier den passenden Originalkanal öffnen.";
+      : "Du wirst nicht weitergeleitet, weil du in der Demo bist. In einem echten Workspace würde FanMind hier den passenden Originalkanal öffnen.";
   const unavailableMessage =
     locale === "en"
       ? "Original channel link is not available yet."

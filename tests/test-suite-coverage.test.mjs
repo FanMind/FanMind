@@ -49,7 +49,7 @@ function collectReachableTests(scripts, scriptName, visited = new Set()) {
 test("every tracked Node policy test is owned by the required FanMind CI", async () => {
   const [packageText, workflow, entries] = await Promise.all([
     readFile(packagePath, "utf8"),
-    readFile(workflowPath, "utf8"),
+    readFile(workflowPath, "utf8").then(source => source.replace(/\r\n/gu, "\n")),
     readdir(testsDirectory, { withFileTypes: true }),
   ]);
   const scripts = JSON.parse(packageText).scripts;
@@ -106,4 +106,25 @@ test("every tracked Node policy test is owned by the required FanMind CI", async
     /^\s*import\s+["']\.\/[^"']+\.test\.mjs["']/mu.test(sources[index]),
   );
   assert.deepEqual(duplicateEntries, [], "CI test entry files must not re-register another tracked entry's tests");
+});
+
+test("every shared cases file is still loaded by a CI-owned test or workflow", async () => {
+  const [packageText, workflow, entries] = await Promise.all([
+    readFile(packagePath, "utf8"),
+    readFile(workflowPath, "utf8"),
+    readdir(testsDirectory, { withFileTypes: true }),
+  ]);
+  // Local browser check without a CI entry point since its introduction.
+  const localOnly = new Set(["referral-copy-access-local.cases.mjs"]);
+  const names = entries.filter((entry) => entry.isFile() && /\.(?:test|cases)\.mjs$/u.test(entry.name)).map((entry) => entry.name);
+  const sources = new Map(await Promise.all(names.map(async (name) => [name, await readFile(path.join(testsDirectory, name), "utf8")])));
+  const cases = names.filter((name) => name.endsWith(".cases.mjs"));
+  const loaded = new Set(cases.filter((name) => `${packageText}\n${workflow}`.includes(`tests/${name}`)));
+  const queue = [...names.filter((name) => name.endsWith(".test.mjs")), ...loaded];
+  while (queue.length) {
+    for (const [, name] of sources.get(queue.pop()).matchAll(/(?:import|from)\s*\(?\s*["']\.\/([^"']+\.cases\.mjs)["']/gu)) {
+      if (!loaded.has(name)) { loaded.add(name); queue.push(name); }
+    }
+  }
+  assert.deepEqual(cases.filter((name) => !loaded.has(name) && !localOnly.has(name)), []);
 });

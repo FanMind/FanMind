@@ -183,10 +183,8 @@ test("hosted browser installation retains native dependencies and uses the locke
     read("playwright.core-flow.config.mts"),
   ]);
   const mirror = await read("scripts/testing/prefer-hosted-ubuntu-archive.sh");
-  const mediaWorkflow = await read(".github/workflows/chat-admin-media-tests.yml");
   assert.match(mirror, /RUNNER_ENVIRONMENT:[^\n]+github-hosted/u);
   assert.match(script, /bash scripts\/testing\/prefer-hosted-ubuntu-archive\.sh/u);
-  assert.match(mediaWorkflow, /bash scripts\/testing\/prefer-hosted-ubuntu-archive\.sh[\s\S]*apt-get install --no-install-recommends -y ffmpeg/u);
   assert.match(script, /exec \.\/node_modules\/\.bin\/playwright install --with-deps --only-shell chromium/u);
   for (const config of configs) {
     assert.doesNotMatch(config, /\b(?:channel|executablePath)\s*:|headless\s*:\s*false/u);
@@ -331,7 +329,7 @@ test("staging login arms its response waiter only after the form is ready", asyn
   const emailReady = loginSource.indexOf("await expect(emailField).toBeVisible()");
   const responseWait = loginSource.indexOf("page.waitForResponse(");
   const submit = loginSource.indexOf(
-    'page.getByRole("button", { name: /Einloggen/u }).click()',
+    'page.getByRole("button", { name: /^Anmelden/u }).click()',
   );
 
   assert.ok(loginStart >= 0 && loginEnd > loginStart);

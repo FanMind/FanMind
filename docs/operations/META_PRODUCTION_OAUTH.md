@@ -128,6 +128,15 @@ secret against the pinned app and rejects inherited runtime target conflicts.
 Provider subscription changes also save a private durable prechange inventory.
 
 
+`subscribe-whatsapp-webhook` requests only the `messages` field of
+`whatsapp_business_account` for `https://fanmind.ch/api/webhooks/whatsapp`. It
+requires configured WhatsApp and the nginx log boundary; see
+`docs/integrations/WHATSAPP_CLOUD_INBOUND.md`.
+
+The controller runs from a partial `git archive`. Every module it imports,
+directly or indirectly, must be listed in the workflow;
+`tests/runtime-archive-imports.cases.mjs` checks this.
+
 ## Workflow registration continuation — 14 November 2026
 
 On Main8db6c86 the source file exists, but GitHub Actions returns “This workflow

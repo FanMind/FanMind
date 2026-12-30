@@ -89,7 +89,7 @@ export default async function AdminRoadmapPage() {
             </p>
             <p>
               Aktueller Fokus: unabhängige Roadmap-Produktentwicklung im bestehenden
-              Creator-/ChatAdmin-Umfang (insbesondere Playbooks, manuelle KI-Vorschläge
+              Creator-Umfang (insbesondere Playbooks, manuelle KI-Vorschläge
               und Qualität), mit lokalen Fixtures, Isolationstests und reviewbaren PRs.
               Keine automatische Sendung und keine Nutzung realer Kunden- oder Providerdaten.
             </p>
@@ -102,7 +102,7 @@ export default async function AdminRoadmapPage() {
             <h2>Creator-Antworten: gemeinsamer Preisschutz integriert</h2>
             <p>
               PR #1335 ist auf main gemergt: Creator-Antwortvorschläge nutzen denselben
-              Preisvalidator wie ChatAdmin. Synthetische und Chromium-Tests wurden
+              gemeinsamen Preisvalidator. Synthetische und Chromium-Tests wurden
               für den geprüften PR-Head bestanden. Das ist eine abgeschlossene
               Codeverbesserung, keine abgeschlossene Creator-/Staging-Abnahme.
             </p>

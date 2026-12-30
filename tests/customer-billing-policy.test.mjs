@@ -47,7 +47,7 @@ test("Stripe Tax readiness is fail-closed until mode and registration are confir
   assert.equal(AUSTRIAN_STANDARD_VAT_PERCENT, 20);
 });
 
-test("all Checkout sessions delegate eligible payment methods to Stripe", () => {
+test("subscription Checkout takes its payment methods from the shared card-only policy", () => {
   const stripeBillingSource = fs.readFileSync("src/lib/stripeBilling.ts", "utf8");
   const identifierPolicySource = fs.readFileSync(
     "src/lib/stripeIntegrationIdentifierPolicy.mjs",
@@ -55,6 +55,7 @@ test("all Checkout sessions delegate eligible payment methods to Stripe", () => 
   );
   const billingSource = fs.readFileSync("src/lib/billing.ts", "utf8");
 
+  assert.match(stripeBillingSource, /\.\.\.stripeCheckoutPaymentMethodParams\(\)/u);
   assert.doesNotMatch(stripeBillingSource, /payment_method_types/u);
   assert.match(stripeBillingSource, /billing_address_collection: "required"/u);
   assert.match(stripeBillingSource, /tax_id_collection: \{ enabled: true \}/u);
@@ -527,7 +528,7 @@ test("internal 1 EUR daily Stripe subscription plan remains available", () => {
   assert.match(billingStartSource, /workspace\?\.commercial_option === "internal_daily_test"/u);
   assert.match(
     billingStartSource,
-    /const checkoutPaymentMethodText =\s*"Stripe zeigt die für diese Zahlung verfügbaren Zahlarten"/u,
+    /const checkoutPaymentMethodText =\s*"Zahlung per Kreditkarte"/u,
   );
   assert.match(
     billingStartSource,

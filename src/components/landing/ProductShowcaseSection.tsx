@@ -1,114 +1,108 @@
 import Image from "next/image";
-import FeatureStatusLabel from "@/components/FeatureStatusLabel";
+import { FanMindFunctionIcon, type FanMindFunctionIconKey } from "@/components/FanMindFunctionIcon";
+import { StatusPill } from "@/components/StatusPill";
+import { publicPhaseStatus } from "@/config/publicRoadmap";
+import { roadmapPhases } from "@/config/roadmap";
 import {
   createFanMindTranslator,
   type FanMindLanguage,
 } from "@/lib/fanmindCopy";
 import styles from "./ProductShowcaseSection.module.css";
 
-const benefits = [
+type ShowcaseCard = [icon: FanMindFunctionIconKey, title: string, text: string];
+
+const benefits: ShowcaseCard[] = [
   [
-    "♙",
+    "knowledge",
     "Persönlicher Kontaktkontext",
-    "Interaktionen, Tags und Notizen bleiben sichtbar, bevor dein Team antwortet.",
+    "Interaktionen, Tags und Notizen bleiben sichtbar, bevor du antwortest.",
   ],
   [
-    "☆",
+    "followups",
     "Geprüfte Aufgaben",
     "Priorisierte Aufgaben zeigen, welcher manuelle Schritt als Nächstes geprüft werden sollte.",
   ],
   [
-    "▤",
+    "notes",
     "Notizen",
     "Bestehende Kontakte können in den aktuellen Workflow übernommen und ergänzt werden.",
   ],
   [
-    "↗",
+    "followups",
     "Geprüfte nächste Schritte",
     "Follow-ups und vorbereitete Entwürfe bleiben transparent nachvollziehbar.",
   ],
 ];
 
-const benefitsEn = [
+const benefitsEn: ShowcaseCard[] = [
   [
-    "♙",
+    "knowledge",
     "Personal contact context",
-    "Interactions, tags and notes stay visible before your team replies.",
+    "Interactions, tags and notes stay visible before you reply.",
   ],
   [
-    "☆",
+    "followups",
     "Reviewed tasks",
     "Prioritized tasks show which manual step should be reviewed next.",
   ],
   [
-    "▤",
     "notes",
+    "Notes",
     "Existing contacts can be imported into the current workflow and supplemented.",
   ],
   [
-    "↗",
+    "followups",
     "Reviewed next steps",
     "Follow-ups and prepared drafts remain transparently traceable.",
   ],
 ];
 
-const featureCards = [
+const featureCards: ShowcaseCard[] = [
   [
-    "🧠",
+    "knowledge",
     "Kontaktwissen",
     "Speichert Kaufhistorie, Interessen, Notizen und Interaktionsverlauf pro Kontakt.",
   ],
   [
-    "✦",
+    "ai",
     "KI-Antwortvorschläge",
     "Liefert passende Entwürfe – Mensch prüft, editiert und gibt frei.",
   ],
   [
-    "▣",
+    "roadmap",
     "Roadmap sauber markiert",
-    "Kampagnen, Analytics und externe Kanäle bleiben als Roadmap/Beta getrennt.",
+    "Kampagnen, Analytics und externe Kanäle sind als geplant oder in Arbeit gekennzeichnet.",
   ],
   [
-    "☑",
-    "Follow-up Queue",
-    "Bündelt fällige Aktionen nach Priorität, Owner und nächstem Schritt.",
+    "followups",
+    "Follow-up-Warteschlange",
+    "Bündelt fällige Aktionen nach Priorität und nächstem Schritt.",
   ],
 ];
 
-const featureCardsEn = [
+const featureCardsEn: ShowcaseCard[] = [
   [
-    "🧠",
+    "knowledge",
     "Contact knowledge",
     "Stores purchase history, interests, notes and interaction history for each contact.",
   ],
   [
-    "✦",
+    "ai",
     "AI reply suggestions",
     "Provides suitable drafts – a human reviews, edits and approves them.",
   ],
   [
-    "▣",
+    "roadmap",
     "Clearly marked roadmap",
-    "Campaigns, analytics and external channels remain separated as roadmap or beta items.",
+    "Campaigns, analytics and external channels are marked as planned or in progress.",
   ],
   [
-    "☑",
+    "followups",
     "Follow-up queue",
-    "Groups due actions by priority, owner and next step.",
+    "Groups due actions by priority and next step.",
   ],
 ];
 
-function ComingSoonImage({ size = "medium" }: { size?: "small" | "medium" }) {
-  return (
-    <Image
-      src="/assets/coming-soon-badge.png"
-      alt="Coming Soon"
-      width={1536}
-      height={1024}
-      className={`${styles.comingSoonImage} ${styles[`comingSoon-${size}`]}`}
-    />
-  );
-}
 function SparkLine({ tone = "blue" }: { tone?: "blue" | "green" | "purple" }) {
   return (
     <svg
@@ -152,8 +146,8 @@ export default function ProductShowcaseSection({
           </h2>
           <p>
             {language === "en"
-              ? "FanMind brings contacts, contact knowledge, AI suggestions, follow-ups together in a controlled workspace. Campaigns and analytics are currently marked as previews."
-              : "FanMind verbindet Kontakte, Kontaktwissen, KI-Vorschläge, Follow-ups in einer kontrollierten Arbeitsfläche. Kampagnen und Analytics sind aktuell als Vorschau markiert."}
+              ? "FanMind brings contacts, contact knowledge, AI suggestions, follow-ups together in a controlled workspace. Campaigns and analytics are planned."
+              : "FanMind verbindet Kontakte, Kontaktwissen, KI-Vorschläge, Follow-ups in einer kontrollierten Arbeitsfläche. Kampagnen und Analytics sind geplant."}
           </p>
         </header>
 
@@ -171,9 +165,9 @@ export default function ProductShowcaseSection({
               className={`${styles.card} ${styles.memoryCard}`}
             >
               <div className={styles.cardTop}>
-                <span className={styles.iconBubble}>🧠</span>
+                <span className={styles.iconBubble}><FanMindFunctionIcon name="knowledge" size={20} /></span>
                 <strong>{language === "en" ? "Contact knowledge" : "Kontaktwissen"}</strong>
-                <em>{t("Buyer")}</em>
+                <em>{t("Käuferin")}</em>
               </div>
               <div className={styles.profileRow}>
                 <span className={styles.avatar}>SM</span>
@@ -192,8 +186,8 @@ export default function ProductShowcaseSection({
                 <span>{t("Notizen")}</span>
               </div>
               <div className={styles.tagCloud}>
-                <span>buyer</span>
-                <span>{t("premium_interessiert")}</span>
+                <span>{t("Käuferin")}</span>
+                <span>{t("Premium-Interesse")}</span>
                 <span>event</span>
                 <span>Mia Active Club</span>
               </div>
@@ -201,7 +195,7 @@ export default function ProductShowcaseSection({
 
             <article id="ki" className={`${styles.card} ${styles.aiCard}`}>
               <div className={styles.cardTop}>
-                <span className={styles.iconBubble}>✦</span>
+                <span className={styles.iconBubble}><FanMindFunctionIcon name="ai" size={20} /></span>
                 <strong>{t("KI-Antwortvorschläge")}</strong>
                 <em>{t("Entwurf")}</em>
               </div>
@@ -220,23 +214,21 @@ export default function ProductShowcaseSection({
             </article>
 
             <article
-              className={`${styles.card} ${styles.campaignCard} ${styles.cardWithComingSoon}`}
+              className={`${styles.card} ${styles.campaignCard}`}
             >
               <div className={styles.cardTop}>
-                <span className={styles.iconBubble}>📣</span>
+                <span className={styles.iconBubble}><FanMindFunctionIcon name="campaigns" size={20} /></span>
                 <strong>{t("Sommer-Event Early Bird")}</strong>
-                <FeatureStatusLabel variant="roadmap">
-                  {t("Roadmap")}
-                </FeatureStatusLabel>
+                <StatusPill status={publicPhaseStatus(roadmapPhases, "09")} language={language} />
               </div>
               <div className={styles.campaignStatus}>
-                <span>{t("Geplant: VIP + Buyer")}</span>
+                <span>{t("Zielgruppe: VIP + Käufer")}</span>
                 <b>{t("Beispieldaten")}</b>
               </div>
               <div className={styles.rateGrid}>
                 <span>
-                  {t("Roadmap")}
-                  <b>{t("In Kürze")}</b>
+                  {t("Stand")}
+                  <b>{t("Geplant")}</b>
                 </span>
                 <span>
                   {t("Freigabe")}
@@ -248,7 +240,6 @@ export default function ProductShowcaseSection({
                 </span>
               </div>
               <SparkLine tone="green" />
-              <ComingSoonImage size="medium" />
             </article>
           </aside>
 
@@ -258,12 +249,14 @@ export default function ProductShowcaseSection({
               aria-label={t("FanMind Fan-Dashboard mit Beispieldaten")}
             >
               <Image
-                src="/assets/Landingpage-Fans.png"
-                alt={t(
-                  "FanMind Fan-Management Vorschau mit Fans, Kanälen und Follow-ups",
-                )}
-                width={2400}
-                height={1350}
+                src={`/landing/fans-desktop-${language}.webp`}
+                alt={
+                  language === "en"
+                    ? "FanMind fan list with sample data: channels, tags and next follow-ups"
+                    : "FanMind-Fanliste mit Beispieldaten: Kanäle, Tags und nächste Follow-ups"
+                }
+                width={2250}
+                height={1233}
                 sizes="(max-width: 768px) calc(100vw - 64px), (max-width: 1180px) calc(100vw - 64px), 880px"
                 className={styles.dashboardImage}
               />
@@ -272,7 +265,7 @@ export default function ProductShowcaseSection({
             <div className={styles.benefitGrid}>
               {localizedBenefits.map(([icon, title, text]) => (
                 <article key={title}>
-                  <span>{icon}</span>
+                  <span><FanMindFunctionIcon name={icon} size={20} /></span>
                   <div>
                     <h3>{title}</h3>
                     <p>{text}</p>
@@ -285,20 +278,11 @@ export default function ProductShowcaseSection({
 
         <div className={styles.featureStrip}>
           {localizedFeatureCards.map(([icon, title, text]) => {
-            const hasComingSoon =
-              title.includes("Kampagnen") || title.includes("Analytics");
-
             return (
-              <article
-                className={
-                  hasComingSoon ? styles.cardWithComingSoon : undefined
-                }
-                key={title}
-              >
-                <span>{icon}</span>
+              <article key={title}>
+                <span><FanMindFunctionIcon name={icon} size={20} /></span>
                 <h3>{title}</h3>
                 <p>{text}</p>
-                {hasComingSoon ? <ComingSoonImage size="small" /> : null}
               </article>
             );
           })}

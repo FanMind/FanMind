@@ -1,5 +1,6 @@
 import { countUniqueFans } from "@/lib/fanIdentity";
 import {
+  getFollowupCompletionCounts,
   getWorkspaceContacts,
   getWorkspaceOpenFollowups,
   type ContactRow,
@@ -37,6 +38,27 @@ export function calculateFollowupCompletionRate(
     completed,
     total,
     percentage: Math.round((completed / total) * 100),
+  };
+}
+
+export type WorkspaceFollowupKpis = {
+  openFollowupCount: number;
+  followupCompletionRate: FollowupCompletionRate | null;
+};
+
+/** Both follow-up cards of the KPI strip, so that every page shows the same values. */
+export async function getWorkspaceFollowupKpis(
+  workspaceId: string,
+): Promise<WorkspaceFollowupKpis> {
+  const counts = await getFollowupCompletionCounts(workspaceId);
+  if (counts.error) return { openFollowupCount: 0, followupCompletionRate: null };
+
+  return {
+    openFollowupCount: counts.open,
+    followupCompletionRate: calculateFollowupCompletionRate(
+      counts.open,
+      counts.completed,
+    ),
   };
 }
 

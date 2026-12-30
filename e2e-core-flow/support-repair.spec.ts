@@ -14,7 +14,7 @@ async function login(page: Page) {
   await page.locator('input[name="password"]').fill(PASSWORD);
   await Promise.all([
     page.waitForURL(`${APP_ORIGIN}/dashboard`),
-    page.getByRole("button", { name: /Einloggen/u }).click(),
+    page.getByRole("button", { name: /^Anmelden/u }).click(),
   ]);
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
 }
