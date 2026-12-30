@@ -1265,5 +1265,5 @@ Fresh exact-head CI and a separate exact-head merge/Staging decision required.
 
 ## FM-STAGING-WEBHOOK-LOG-BOUNDARY-20261230
 - Risk R3. Source only: manual, main-, commit- and protected-Staging-bound workflow that inserts the three reviewed webhook locations into the existing Staging TLS file, keeps a run-bound backup and restores it on any failure after the install. Branch `fix/staging-webhook-log-boundary` from `607babde`.
-- Status: SOURCE_PREPARED_NOT_EXECUTED. No push, dispatch, host read or nginx change. The real host file is unread; existing webhook directives that fail the verifier make the workflow stop unchanged.
+- Status: SOURCE_PREPARED_NOT_EXECUTED; PR 1659. No dispatch, host read or nginx change. The real host file is unread; existing webhook directives that fail the verifier make the workflow stop unchanged.
 - Shared-host effect: the only nginx file written is `fanmind-staging`, but the reload applies to the whole nginx service, including Production. Execution needs a separate Owner approval. Recovery: [runbook](../docs/operations/STAGING_PROVISIONING.md).
