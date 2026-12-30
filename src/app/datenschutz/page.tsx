@@ -4,7 +4,7 @@ import LegalTopHeader from "@/components/LegalTopHeader";
 import styles from "./datenschutz.module.css";
 
 export const metadata: Metadata = {
-  title: "Datenschutzerklärung | FanMind",
+  title: "Datenschutzerklärung",
   description:
     "Transparenz zur Verarbeitung personenbezogener Daten bei FanMind.",
 };

@@ -133,7 +133,7 @@ export const landingEnglishCopy: Record<string, string> = {
   "Antwortvorschläge sind Hilfen, keine Pflichtantworten und kein Autopilot.": "Reply suggestions are aids, not mandatory replies and not an autopilot.",
   "Starter-Nettopreise, Laufzeiten sowie Steuer- oder Reverse-Charge-Behandlung werden transparent dargestellt.": "Starter net prices, terms, and the applicable tax or reverse-charge treatment are shown transparently.",
   "Einwilligungen und Opt-outs sollen transparent dokumentiert und für dein Team nachvollziehbar bleiben.": "Consents and opt-outs should be documented transparently and remain traceable for your team.",
-  "Team-Zugriffe werden bewusst geplant – mit klaren Zuständigkeiten statt ungeprüfter Vollzugriffe.": "Team access is deliberately planned – with clear responsibilities instead of unchecked full access.",
+  "Team-Zugriffe werden bewusst geplant – ohne ungeprüfte Vollzugriffe.": "Team access is deliberately planned – without unchecked full access.",
   "Änderungen, Freigaben und sensible Aktionen sind als nachvollziehbare Protokollierung vorgesehen.": "Changes, approvals and sensitive actions are intended to be logged transparently.",
   "Präferenzen und Sperrlisten werden respektiert – für vertrauensvolle, bewusste Kommunikation.": "Preferences and blocklists are respected – for trustworthy, deliberate communication.",
   "KI-Vorschläge bleiben Vorschläge. Dein Team prüft bewusst, bevor etwas an Fans geht.": "AI suggestions remain suggestions. Your team reviews them deliberately before anything is sent to contacts.",

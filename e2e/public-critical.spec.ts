@@ -476,7 +476,7 @@ test.describe("öffentliche kritische FanMind-Flows", () => {
 
     expect(response?.ok()).toBe(true);
     await expect(
-      page.getByRole("heading", { name: "FanMind-Account vollständig löschen" }),
+      page.getByRole("heading", { name: "FanMind-Konto vollständig löschen" }),
     ).toBeVisible();
     await expect(page.getByText(/bloße Deaktivierung ist nicht/iu)).toBeVisible();
     await expect(page.getByText(/maximale Bearbeitungsfrist.*30 Tage/iu)).toBeVisible();

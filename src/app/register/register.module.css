@@ -1185,3 +1185,10 @@
   color: transparent;
   background: transparent;
 }
+
+@media (max-width: 360px) {
+  /* Taller, so the placeholder of the message field stays readable. */
+  .textareaWrap textarea {
+    min-height: 4.6em;
+  }
+}

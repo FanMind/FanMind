@@ -1,6 +1,8 @@
 "use client";
 
+import { useEnglishDocumentTitle } from "@/components/EnglishDocumentTitle";
 import { FormEvent, use, useEffect, useMemo, useRef, useState } from "react";
+import { PasswordEyeIcon } from "@/components/PasswordEyeIcon";
 import { DocumentLanguage } from "@/components/DocumentLanguage";
 import { FanMindFunctionIcon } from "@/components/FanMindFunctionIcon";
 import { FanMindLogo } from "@/components/FanMindLogo";
@@ -32,6 +34,7 @@ function getPasswordUpdateErrorMessage(updateError: Error, language: "de" | "en"
 export default function ResetPasswordPage({ searchParams }: ResetPasswordPageProps) {
   const params = use(searchParams);
   const language = getFanMindLanguage(params.lang);
+  useEnglishDocumentTitle(language === "en", "Set new password | FanMind");
   const copy = fanmindCopy[language].login;
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const initialRecoveryToken = useRef<string | null | undefined>(undefined);
@@ -162,8 +165,8 @@ export default function ResetPasswordPage({ searchParams }: ResetPasswordPagePro
             {isCheckingSession ? <p role="status">{language === "en" ? "Checking your reset link…" : "Dein Link wird geprüft…"}</p> : null}
             {invalidLink ? <p className={styles.error} role="alert">{language === "en" ? "The link is invalid or expired. Please request a new link." : "Der Link ist ungültig oder abgelaufen. Bitte fordere einen neuen Link an."} <a href={localizedPath("/forgot-password", language)}>{language === "en" ? "Request new link" : "Neuen Link anfordern"}</a></p> : null}
             {isValidRecoverySession && !success ? <>
-              <label className={styles.field}><span>{language === "en" ? "New password" : "Neues Passwort"}</span><div className={styles.inputWrap}><span aria-hidden="true"><FanMindFunctionIcon name="security" /></span><input type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" minLength={8} required /><button className={styles.passwordToggle} type="button" aria-label={showPassword ? "Passwort verbergen" : "Passwort anzeigen"} onClick={() => setShowPassword((current) => !current)}>{showPassword ? "◉" : "◌"}</button></div></label>
-              <label className={styles.field}><span>{language === "en" ? "Repeat password" : "Passwort wiederholen"}</span><div className={styles.inputWrap}><span aria-hidden="true"><FanMindFunctionIcon name="security" /></span><input type={showPasswordRepeat ? "text" : "password"} value={passwordRepeat} onChange={(event) => setPasswordRepeat(event.target.value)} autoComplete="new-password" minLength={8} required /><button className={styles.passwordToggle} type="button" aria-label={showPasswordRepeat ? "Passwort verbergen" : "Passwort anzeigen"} onClick={() => setShowPasswordRepeat((current) => !current)}>{showPasswordRepeat ? "◉" : "◌"}</button></div></label>
+              <label className={styles.field}><span>{language === "en" ? "New password" : "Neues Passwort"}</span><div className={styles.inputWrap}><span aria-hidden="true"><FanMindFunctionIcon name="security" /></span><input type={showPassword ? "text" : "password"} value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" minLength={8} required /><button className={styles.passwordToggle} type="button" aria-label={language === "en" ? (showPassword ? "Hide password" : "Show password") : showPassword ? "Passwort verbergen" : "Passwort anzeigen"} onClick={() => setShowPassword((current) => !current)}><PasswordEyeIcon crossed={showPassword} /></button></div></label>
+              <label className={styles.field}><span>{language === "en" ? "Repeat password" : "Passwort wiederholen"}</span><div className={styles.inputWrap}><span aria-hidden="true"><FanMindFunctionIcon name="security" /></span><input type={showPasswordRepeat ? "text" : "password"} value={passwordRepeat} onChange={(event) => setPasswordRepeat(event.target.value)} autoComplete="new-password" minLength={8} required /><button className={styles.passwordToggle} type="button" aria-label={language === "en" ? (showPasswordRepeat ? "Hide password" : "Show password") : showPasswordRepeat ? "Passwort verbergen" : "Passwort anzeigen"} onClick={() => setShowPasswordRepeat((current) => !current)}><PasswordEyeIcon crossed={showPasswordRepeat} /></button></div></label>
               <button className={styles.primaryButton} type="submit" disabled={isSubmitting}>{isSubmitting ? (language === "en" ? "Saving…" : "Passwort wird gespeichert…") : (language === "en" ? "Save password" : "Passwort speichern")} <span>→</span></button>
             </> : null}
             {success && <p className={styles.success} role="status">{language === "en" ? "Your password has been changed. Please sign in again." : "Dein Passwort wurde geändert. Bitte melde dich erneut an."} <a href={localizedPath("/login", language)}>{language === "en" ? "Go to log in" : "Zur Anmeldung"}</a></p>}

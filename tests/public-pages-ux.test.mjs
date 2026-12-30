@@ -37,8 +37,8 @@ test("the six steps are real text, not images of text", async () => {
 for (const language of ["de", "en"]) {
   test(`the public roadmap shows only customer texts (${language})`, async () => {
     const status = {
-      de: { done: "Verfügbar", upcoming: "In Arbeit", later: "Später geplant" },
-      en: { done: "Available", upcoming: "In progress", later: "Planned for later" },
+      de: { done: "Verfügbar", upcoming: "In Arbeit", later: "Geplant" },
+      en: { done: "Available", upcoming: "In progress", later: "Planned" },
     }[language];
     const phases = await publicPhases(language);
     assert.equal(phases.length, 15);
@@ -61,8 +61,8 @@ test("both public roadmaps use the customer texts and offer both languages", asy
     read("src/app/landing-v2/RoadmapShowcase.tsx"),
     read("src/app/roadmap/page.tsx"),
   ]);
-  assert.match(landing, /roadmapPhases\.map\(\(phase\) => toPublicRoadmapPhase\(phase, language\)\)/u);
-  assert.match(page, /toPublicRoadmapPhase\(entry, language\)/u);
+  assert.match(landing, /toPublicRoadmap\(roadmapPhases, language\)/u);
+  assert.match(page, /toPublicRoadmap\(roadmapPhases, language\)/u);
   assert.match(page, /<DocumentLanguage language=\{language\} \/>/u);
   assert.doesNotMatch(showcase + page, /phase\.items/u);
   assert.doesNotMatch(page, /Adminbereich|Phase-8|zentrale Roadmap/u);
@@ -77,7 +77,7 @@ test("packages are a fixed grid, only unavailable ones are marked Coming Soon", 
   assert.doesNotMatch(css, /pricingMarquee/u);
   assert.match(pricing, /\{localizedPricingPlans\.map\(\(plan\) =>/u);
   assert.doesNotMatch(pricing, /\[\.\.\.localizedPricingPlans/u, "no duplicated cards");
-  assert.match(page, /capacityLandingPlans\(language\)\.map\(\(plan\) => \(\{\s*\.\.\.plan,[^}]*?status: "",/u);
+  assert.match(page, /capacityLandingPlans\(language\)\.map\(\(plan\) => \(\{\s*\.\.\.plan,[^}]*?state: undefined as PublicStatus \| undefined,/u);
   // The activation note itself must stay visible as text.
   const { capacityLandingPlans } = await import("../src/lib/capacityRegistrationPolicy.mjs");
   for (const plan of capacityLandingPlans("de")) {
@@ -138,7 +138,22 @@ test("the privacy settings button never floats over content and speaks the page 
 test("channel cards use customer language without phase numbers", async () => {
   const landing = await read("src/app/landing-v2/page.tsx");
   assert.doesNotMatch(landing, /["'`][^"'`\n]*(?:Phase[ -]\d|assigned to Phase|zugeordnet)/u);
-  assert.match(landing, /status: language === "en" \? "Planned for later" : "Später geplant"/u);
+  assert.match(landing, /publicChannelStatus\(roadmapPhases, channel\.platform\)/u);
+});
+
+test("no public page shows more than the roadmap data: three words, channels never early", async () => {
+  const [{ roadmapPhases }, roadmap] = await Promise.all([
+    loadTypeScript("src/config/roadmap.ts"),
+    loadTypeScript("src/config/publicRoadmap.ts"),
+  ]);
+  assert.deepEqual(Object.values(roadmap.PUBLIC_STATUS).map(({ de, en }) => [de, en]), [
+    ["Verfügbar", "Available"], ["In Arbeit", "In progress"], ["Geplant", "Planned"],
+  ]);
+  const available = ["manual", "facebook", "instagram", "whatsapp", "tiktok", "x", "youtube", "discord", "onlyfans", "linkedin", "telegram", "webform", "email", "reddit", "snapchat"]
+    .filter((platform) => roadmap.publicChannelStatus(roadmapPhases, platform) === "available");
+  assert.deepEqual(available, ["manual"]);
+  assert.deepEqual(roadmap.toPublicRoadmap(roadmapPhases, "de").map(({ phase }) => phase),
+    roadmapPhases.map((_, index) => `Phase ${index + 1}`));
 });
 
 test("sample contacts on the start page use reserved, undialable data", async () => {
@@ -201,7 +216,7 @@ test("the start page uses the app icon of each term", async () => {
     analytics: ["6. Analytics", "Analytics"],
     segments: ["Segmente"],
     channels: ["Zu viele Kanäle"],
-    roadmap: ["Coming Soon", "Roadmap klar gekennzeichnet"],
+    roadmap: ["Geplant", "Roadmap klar gekennzeichnet"],
     dashboard: ["Alles im Blick"],
     security: ["Volle Kontrolle", "Manueller Workflow", "DSGVO-orientierte Einwilligungen", "Do-not-push-Regeln", "EU-Datenfokus", "Sichere Workflows", "Sicher & DSGVO-orientiert", "Sicherer Zahlungsprozess"],
   })) for (const title of titles) assert.equal(signs.get(title), icon, title);
@@ -228,4 +243,16 @@ test("the start page uses the app icon of each term", async () => {
   assert.doesNotMatch(landing + showcase, /[♙🧠✦✧☑📣⌁⌬♢🛡🔒◇▥☆★⌘⬟▱🚀]/u);
   assert.doesNotMatch(await read("src/app/landing-v2/landing-v2.module.css"), /content:\s*"[☆★]"/u);
   assert.equal((landing.match(/resolveFanMindFunctionIcon\(/gu) ?? []).length, 1);
+});
+
+test("preview plans and the campaign card use the roadmap status words", async () => {
+  const [register, landing, copy] = await Promise.all([
+    read("src/app/register/RegisterClient.tsx"),
+    read("src/app/landing-v2/page.tsx"),
+    read("src/lib/fanmindCopy.ts"),
+  ]);
+  assert.doesNotMatch(register, /Coming Soon|ComingSoonMark/u);
+  assert.match(register, /<StatusPill status="planned" language=\{language\} \/>/u);
+  assert.match(landing, /"Segmente in Arbeit, Kampagnen geplant"/u);
+  assert.match(copy, /"Segmente in Arbeit, Kampagnen geplant": "Segments in progress, campaigns planned"/u);
 });

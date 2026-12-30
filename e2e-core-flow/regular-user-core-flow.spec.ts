@@ -288,7 +288,7 @@ test("regular Gerhard journey stays workspace-scoped and human controlled", asyn
   await page.goto("/roadmap");
   await expect(
     page.getByRole("heading", {
-      name: "Was ist verfügbar, was kommt später?",
+      name: "Was ist verfügbar, was ist geplant?",
     }),
   ).toBeVisible();
   const integrationNotice = page
@@ -303,7 +303,7 @@ test("regular Gerhard journey stays workspace-scoped and human controlled", asyn
     integrationNotice.getByText(/keine Nachrichten automatisch gesendet/u),
   ).toBeVisible();
   const laterColumn = page
-    .getByRole("heading", { name: "Später geplant", exact: true })
+    .getByRole("heading", { name: "Geplant", exact: true })
     .locator("..");
   for (const [title, benefit] of [
     [
@@ -317,7 +317,7 @@ test("regular Gerhard journey stays workspace-scoped and human controlled", asyn
     });
     await expect(entry).toBeVisible();
     await expect(entry.getByText(benefit)).toBeVisible();
-    await expect(entry.getByText(/^◇ Später geplant$/u)).toBeVisible();
+    await expect(entry.getByText(/^◇ Geplant$/u)).toBeVisible();
   }
   await expect(
     page.getByRole("heading", { name: "In Arbeit", exact: true })

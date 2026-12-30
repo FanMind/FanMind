@@ -36,12 +36,6 @@
   padding-bottom: 28px;
 }
 
-.header > a {
-  color: #ffffff;
-  font-size: 1.35rem;
-  font-weight: 900;
-}
-
 .header nav {
   display: flex;
   gap: 0.8rem;

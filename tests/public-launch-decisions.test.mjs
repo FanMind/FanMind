@@ -50,5 +50,7 @@ test("the landing page does not claim metrics, scores or automatic intake", asyn
   assert.doesNotMatch(landing, /Öffnungsrate|Antwortquote|Fan Score|Sandra M\. 92/u);
   assert.doesNotMatch(landing, /E-Mail-Postfach, WhatsApp Chat|werden zentral gebündelt|landet im zentralen Posteingang/u);
   assert.doesNotMatch(landing, /dein Team|Dein Team/u);
-  assert.match(landing, /platform: "webform"[^\n]*status: "Coming Soon"/u);
+  assert.match(landing, /platform: "webform"[^\n]*Anbindung geplant/u);
+  // Channel status comes from the roadmap data, never from the page.
+  assert.match(landing, /publicChannelStatus\(roadmapPhases, channel\.platform\)/u);
 });

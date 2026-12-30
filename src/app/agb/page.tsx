@@ -5,7 +5,7 @@ import LegalTopHeader from "@/components/LegalTopHeader";
 import styles from "./agb.module.css";
 
 export const metadata: Metadata = {
-  title: "AGB / Vertragsbedingungen | FanMind",
+  title: "AGB / Vertragsbedingungen",
   description:
     "Professionelle Vertragsbedingungen für die Nutzung von FanMind als KI-gestützter Antwort- und Memory-Assistent.",
 };
@@ -114,7 +114,7 @@ const sections: TermsSection[] = [
           <li>automatische Nachrichtenversendung, Scraping oder autonome Kommunikation</li>
           <li>vollständige Social-Media-Synchronisierung oder Kampagnenversand</li>
           <li>vollständige Analytics-Suite oder Enterprise-Rollen/Rechte</li>
-          <li>produktive Integrationen, die nur als Coming Soon oder Roadmap gekennzeichnet sind</li>
+          <li>Integrationen und Funktionen, die als „In Arbeit“, „Geplant“, „Coming Soon“ oder „Roadmap“ gekennzeichnet sind</li>
         </ul>
       </>
     ),
@@ -233,7 +233,7 @@ const sections: TermsSection[] = [
           <li><strong>KI Standard:</strong> in der Starter-Grundgebühr enthalten.</li>
           <li><strong>KI Plus:</strong> zusätzlich 100 €/Monat.</li>
           <li><strong>KI Ultra:</strong> zusätzlich 200 €/Monat.</li>
-          <li><strong>Growth / Agency:</strong> Coming Soon, auf Anfrage oder individuelles Angebot.</li>
+          <li><strong>Growth / Agency:</strong> Geplant und noch nicht buchbar; auf Anfrage oder als individuelles Angebot.</li>
         </ul>
         <p>
           Zahlungen erfolgen nur, soweit der Zahlungsprozess produktiv aktiviert ist oder eine
@@ -272,8 +272,8 @@ const sections: TermsSection[] = [
           Sicherheit, Stabilität, Produktentwicklung oder rechtliche Anforderungen erforderlich ist.
         </p>
         <p>
-          Coming-Soon-Funktionen begründen keinen Anspruch auf bestimmte Umsetzung oder einen
-          bestimmten Zeitpunkt.
+          Als „In Arbeit“, „Geplant“, „Coming Soon“ oder „Roadmap“ gekennzeichnete Funktionen
+          begründen keinen Anspruch auf bestimmte Umsetzung oder einen bestimmten Zeitpunkt.
         </p>
       </>
     ),
@@ -420,7 +420,7 @@ export default function AgbPage() {
         <header className={styles.hero}>
           <h1>AGB / VERTRAGSBEDINGUNGEN</h1>
           <p className={styles.subtitle}>für die Nutzung von FanMind</p>
-          <p className={styles.stand}>Stand: 29. Dezember 2026</p>
+          <p className={styles.stand}>Stand: 30. Dezember 2026</p>
           <p className={styles.intro}>
             Diese Vertragsbedingungen regeln das Vertragsverhältnis zwischen FanMind und Kundinnen
             und Kunden sowie registrierten Nutzerinnen und Nutzern, soweit keine

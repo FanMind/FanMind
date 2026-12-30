@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile } from "node:fs/promises";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
+import ts from "typescript";
 
 const pagePath = "src/app/landing-v2/page.tsx";
 const roadmapShowcasePath = "src/app/landing-v2/RoadmapShowcase.tsx";
@@ -152,14 +156,14 @@ test("remaining static landing copy is passed through the translator", async () 
   assert.match(page, /t\("ein nächster Schritt\."\)/);
   assert.match(
     page,
-    /`\$\{localizedChannel\.title\} is planned for later\. There is no connection yet\.`/,
+    /`\$\{localizedChannel\.title\} is planned\. There is no connection yet\.`/,
   );
   assert.doesNotMatch(
     page,
-    /`\$\{channel\.title\} is planned for later\. There is no connection yet\.`/,
+    /`\$\{channel\.title\} is planned\. There is no connection yet\.`/,
   );
-  assert.match(page, /preparedPhase8IntegrationPlatforms = new Set\(\["telegram"\]\)/u);
-  assert.match(page, /Vorbereitet, noch nicht aktiv/u);
+  // Prepared channels carry no status word of their own.
+  assert.doesNotMatch(page, /Vorbereitet, noch nicht aktiv/u);
   assert.match(
     page,
     /t\("Beispieldaten zeigen den manuellen Workflow: Antwort vorbereiten, Follow-up planen und final selbst senden\."\)/,
@@ -168,11 +172,11 @@ test("remaining static landing copy is passed through the translator", async () 
   assert.doesNotMatch(page, /<FooterInquiryForm \/>/);
   assert.match(
     roadmapShowcase,
-    /const contentFitPhase = \["03", "04", "05", "06", "07", "08", "10"\]\.includes\(phase\.number\)/u,
+    /const contentFitPhase = \["03", "04", "05", "06", "07", "08", "10"\]\.includes\(phase\.sourceNumber\)/u,
   );
   assert.match(
     roadmapShowcase,
-    /phase\.availability === "upcoming" \? <ComingSoonMark/u,
+    /<StatusPill status=\{phase\.state\} language=\{language\} \/>/u,
   );
   assert.doesNotMatch(
     roadmapShowcase,
@@ -226,3 +230,57 @@ test("landing describes reply suggestions as based on the conversation history",
   }
 });
 
+
+// Renders the real start page. Child components and styles are stubbed; the
+// copy, the config and every link built by the page itself are the real code.
+async function renderLandingLinks(language) {
+  const require = createRequire(import.meta.url);
+  const capacity = await import("../src/lib/capacityRegistrationPolicy.mjs");
+  const cache = new Map();
+  const load = (file) => {
+    if (cache.has(file)) return cache.get(file).exports;
+    const compiled = { exports: {} };
+    cache.set(file, compiled);
+    const { outputText } = ts.transpileModule(readFileSync(file, "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
+    });
+    const resolve = (name) => {
+      if (name.endsWith(".css")) return { __esModule: true, default: {} };
+      if (name.endsWith("capacityRegistrationPolicy.mjs")) return capacity;
+      if (name.startsWith("react")) return require(name);
+      if (name === "next/image") return { __esModule: true, default: () => null };
+      if (name.startsWith("@/components/") || /^\.\/[A-Z]/u.test(name)) {
+        return new Proxy({ __esModule: true }, { get: (target, key) => target[key] ?? (key === "resolveFanMindFunctionIcon" ? () => "ai" : () => null) });
+      }
+      const base = name === "@/lib/fanmindCopy" ? "src/lib/fanmindCopyComplete"
+        : name.startsWith("@/") ? `src/${name.slice(2)}`
+        : join(dirname(file), name);
+      const found = [base, `${base}.ts`, `${base}.tsx`].find((path) => existsSync(path) && statSync(path).isFile());
+      assert.ok(found, `unresolved import ${name} in ${file}`);
+      return found.endsWith(".mjs") ? require(`../${found.replaceAll("\\", "/")}`) : load(found);
+    };
+    new Function("require", "module", "exports", outputText)(resolve, compiled, compiled.exports);
+    return compiled.exports;
+  };
+  const page = load(pagePath).default;
+  const html = require("react-dom/server").renderToStaticMarkup(await page({ searchParams: Promise.resolve({ lang: language }) }));
+  return [...html.matchAll(/href="([^"]*)"/gu)].map(([, href]) => href.replaceAll("&amp;", "&"));
+}
+
+test("start page links keep the chosen language", async () => {
+  const [german, english] = await Promise.all([renderLandingLinks("de"), renderLandingLinks("en")]);
+  const registrations = (links) => links.filter((href) => href.startsWith("/register?plan="));
+  const { capacityRegistrationPackages } = await import("../src/lib/capacityRegistrationPolicy.mjs");
+  const plans = capacityRegistrationPackages().map(({ id }) => id);
+
+  assert.ok(english.includes("/support?lang=en"));
+  assert.ok(!english.includes("/support"));
+  assert.ok(german.includes("/support"));
+
+  assert.deepEqual([...new Set(registrations(german))], plans.map((plan) => `/register?plan=${plan}`));
+  assert.deepEqual([...new Set(registrations(english))], plans.map((plan) => `/register?plan=${plan}&lang=en`));
+
+  const mails = (links) => [...new Set(links.filter((href) => href.startsWith("mailto:") && href.includes("subject=")))];
+  assert.deepEqual(mails(german), ["mailto:fanmind@fanmind.ch?subject=Beratung%20anfragen"]);
+  assert.deepEqual(mails(english), ["mailto:fanmind@fanmind.ch?subject=Request%20consultation"]);
+});

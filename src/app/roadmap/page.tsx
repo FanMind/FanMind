@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { DocumentLanguage } from "@/components/DocumentLanguage";
-import { toPublicRoadmapPhase } from "@/config/publicRoadmap";
-import { roadmapPhases, type RoadmapPhase } from "@/config/roadmap";
+import { FanMindLogo } from "@/components/FanMindLogo";
+import { StatusPill } from "@/components/StatusPill";
+import { PUBLIC_STATUS, toPublicRoadmap, type PublicRoadmapPhase } from "@/config/publicRoadmap";
+import { roadmapPhases } from "@/config/roadmap";
+import { getSupabaseServerUser } from "@/lib/supabase/server";
 import { getFanMindLanguage, landingPath, localizedPath, type FanMindLanguage } from "@/lib/fanmindCopy";
 import styles from "./roadmap.module.css";
 
@@ -12,12 +15,9 @@ type RoadmapPageProps = {
 
 const pageCopy = {
   de: {
-    description: "Was FanMind heute kann, woran wir arbeiten und was später geplant ist.",
-    heading: "Was ist verfügbar, was kommt später?",
-    intro: "Hier siehst du, was du heute schon nutzen kannst, woran wir gerade arbeiten und was später geplant ist.",
-    available: "Verfügbar",
-    upcoming: "In Arbeit",
-    later: "Später geplant",
+    description: "Was FanMind heute kann, woran wir arbeiten und was geplant ist.",
+    heading: "Was ist verfügbar, was ist geplant?",
+    intro: "Hier siehst du, was du heute schon nutzen kannst, woran wir gerade arbeiten und was geplant ist.",
     integrations: "Integrationen",
     integrationsText: "Direkte Verbindungen zu Plattformen schalten wir erst nach technischer und rechtlicher Prüfung frei. Es werden keine Nachrichten automatisch gesendet.",
     footer: "KI-gestütztes Fan-CRM. Du prüfst und sendest selbst · fanmind@fanmind.ch",
@@ -27,12 +27,9 @@ const pageCopy = {
     register: "Registrieren",
   },
   en: {
-    description: "What FanMind can do today, what we are working on and what is planned for later.",
-    heading: "What is available, what comes later?",
-    intro: "See what you can already use today, what we are working on and what is planned for later.",
-    available: "Available",
-    upcoming: "In progress",
-    later: "Planned for later",
+    description: "What FanMind can do today, what we are working on and what is planned.",
+    heading: "What is available, what is planned?",
+    intro: "See what you can already use today, what we are working on and what is planned.",
     integrations: "Integrations",
     integrationsText: "We only activate direct platform connections after technical and legal review. No messages are sent automatically.",
     footer: "AI-powered fan CRM. You review and send yourself · fanmind@fanmind.ch",
@@ -56,26 +53,23 @@ function RoadmapColumn({
   language,
 }: {
   title: string;
-  phases: RoadmapPhase[];
+  phases: PublicRoadmapPhase[];
   language: FanMindLanguage;
 }) {
   return (
     <section className={styles.column}>
       <h2>{title}</h2>
       <div className={styles.items}>
-        {phases.map((entry) => {
-          const phase = toPublicRoadmapPhase(entry, language);
-          return (
-            <article className={styles.item} data-availability={phase.availability} key={phase.number}>
-              <p className={styles.phaseLabel}>{phase.phase}</p>
-              <h3>{phase.title}</h3>
-              <p>{phase.benefit}</p>
-              <p className={styles.phaseStatus}>
-                <span aria-hidden="true">{phase.statusIcon}</span> {phase.status}
-              </p>
-            </article>
-          );
-        })}
+        {phases.map((phase) => (
+          <article className={styles.item} data-availability={phase.availability} key={phase.number}>
+            <p className={styles.phaseLabel}>{phase.phase}</p>
+            <h3>{phase.title}</h3>
+            <p>{phase.benefit}</p>
+            <p className={styles.phaseStatus}>
+              <StatusPill status={phase.state} language={language} />
+            </p>
+          </article>
+        ))}
       </div>
     </section>
   );
@@ -85,17 +79,20 @@ export default async function RoadmapPage({ searchParams }: RoadmapPageProps) {
   const language = getFanMindLanguage((await searchParams).lang);
   const copy = pageCopy[language];
   const roadmapHref = language === "en" ? "/roadmap?lang=en" : "/roadmap";
-  const available = roadmapPhases.filter((phase) => phase.availability === "done");
-  const upcoming = roadmapPhases.filter((phase) => phase.availability === "upcoming");
-  const later = roadmapPhases.filter((phase) => phase.availability === "later");
+  const phases = toPublicRoadmap(roadmapPhases, language);
+  const available = phases.filter((phase) => phase.availability === "done");
+  const upcoming = phases.filter((phase) => phase.availability === "upcoming");
+  const later = phases.filter((phase) => phase.availability === "later");
+  // The onboarding guide belongs to a workspace; guests do not get the link.
+  const signedIn = Boolean((await getSupabaseServerUser()).data.user);
 
   return (
     <main className={styles.page}>
       <DocumentLanguage language={language} />
       <header className={styles.header}>
-        <Link href={landingPath(language)}>FanMind</Link>
+        <FanMindLogo compact href={landingPath(language)} ariaLabel={language === "en" ? "Open FanMind homepage" : "FanMind Startseite öffnen"} />
         <nav aria-label={language === "en" ? "Roadmap navigation" : "Roadmap Navigation"}>
-          <Link href="/onboarding">Onboarding</Link>
+          {signedIn ? <Link href="/onboarding">Onboarding</Link> : null}
           <Link href={roadmapHref}>Roadmap</Link>
           <span className={styles.languages} role="group" aria-label={copy.language}>
             <a href="/roadmap" lang="de" aria-current={language === "de" ? "true" : undefined}>DE</a>
@@ -112,9 +109,9 @@ export default async function RoadmapPage({ searchParams }: RoadmapPageProps) {
         </section>
 
         <div className={styles.grid}>
-          <RoadmapColumn title={copy.available} phases={available} language={language} />
-          <RoadmapColumn title={copy.upcoming} phases={upcoming} language={language} />
-          <RoadmapColumn title={copy.later} phases={later} language={language} />
+          <RoadmapColumn title={PUBLIC_STATUS.available[language]} phases={available} language={language} />
+          <RoadmapColumn title={PUBLIC_STATUS.progress[language]} phases={upcoming} language={language} />
+          <RoadmapColumn title={PUBLIC_STATUS.planned[language]} phases={later} language={language} />
         </div>
 
         <section className={styles.integrationNotice}>

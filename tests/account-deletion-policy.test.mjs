@@ -68,6 +68,12 @@ function makeProcessorFetch({ completionMailOk = true } = {}) {
         headers: { "Content-Type": "application/json" },
       });
     }
+    if (value.endsWith("/storage/v1/bucket/chat-characters")) {
+      return new Response(JSON.stringify({ statusCode: "404", error: "Bucket not found", message: "Bucket not found" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
     if (value.includes(`/auth/v1/admin/users/${USER_ID}`)) {
       if (method === "DELETE") {
         return new Response(JSON.stringify({}), {
@@ -673,7 +679,7 @@ test("public Web resource links directly into the authenticated deletion flow", 
     readFile("src/app/settings/account-deletion/page.tsx", "utf8"),
     readFile("src/app/settings/AccountSections.tsx", "utf8"),
   ]);
-  assert.match(publicPage, /FanMind-Account vollständig löschen/u);
+  assert.match(publicPage, /FanMind-Konto vollständig löschen/u);
   assert.match(publicPage, /returnTo=%2Fsettings%2Faccount-deletion/u);
   assert.match(publicPage, /30 Tagen/u);
   assert.match(protectedPage, /getSupabaseServerUser/u);
@@ -1159,4 +1165,290 @@ test("a send log row that still names the deleted account fails the proof", asyn
   const { run, calls } = await runDeletionWithReads(byAuthor({ status: 200, body: [] }));
   assert.equal((await run()).finalStatus, "completed");
   assert.ok(calls.some((call) => call.url.includes(`created_by=eq.${USER_ID}`)));
+});
+
+function withDependencyState({ released = false, rows = [], absent = false, broken = false, status = "pending" } = {}) {
+  const mock = makeProcessorFetch();
+  const calls = [];
+  const reply = (body, code = 200) => new Response(JSON.stringify(body), {
+    status: code,
+    headers: { "Content-Type": "application/json" },
+  });
+  const tables = [
+    "chat_characters",
+    "workspace_chat_admin_capabilities",
+    "ai_capacity_workspace_entitlements",
+    "workspace_analysis_settings",
+  ];
+  const fetchImpl = async (url, init = {}) => {
+    const value = String(url);
+    calls.push({ url: value, method: String(init.method ?? "GET").toUpperCase() });
+    if (value.endsWith("/rest/v1/rpc/account_deletion_dependencies_released")) {
+      return released ? reply(true) : reply({ code: "PGRST202" }, 404);
+    }
+    const table = tables.find((name) => value.includes(`/rest/v1/${name}?`));
+    if (table && !calls.some((call) => call.method === "DELETE" && call.url.includes("/auth/v1/admin/users/"))) {
+      if (broken) return reply({ code: "XX000" }, 500);
+      if (absent) return reply({ code: "PGRST205" }, 404);
+      return reply(rows.includes(table) ? [{}] : []);
+    }
+    const response = await mock.fetchImpl(url, init);
+    if (status === "processing" && value.includes("/rest/v1/account_deletion_requests?") && (init.method ?? "GET") === "GET") {
+      const body = await response.json();
+      if (body[0]?.status === "pending") body[0].status = "processing";
+      return reply(body);
+    }
+    return response;
+  };
+  const run = (options = {}) => processAccountDeletion({
+    env: EXECUTION_ENV,
+    requestId: REQUEST_ID,
+    execute: true,
+    confirmation: REQUEST_ID,
+    fetchImpl,
+    log: () => undefined,
+    now: new Date("2026-07-24T12:00:00.000Z"),
+    ...options,
+  });
+  return { calls, run };
+}
+
+// Nothing may have been changed: no status transition, no media, no Auth user.
+function assertUntouched(calls) {
+  for (const call of calls) {
+    assert.notEqual(call.method, "DELETE");
+    assert.notEqual(call.method, "PATCH");
+    assert.equal(call.url.includes("begin_account_deletion_processing"), false);
+  }
+}
+
+for (const table of [
+  "chat_characters",
+  "workspace_chat_admin_capabilities",
+  "ai_capacity_workspace_entitlements",
+  "workspace_analysis_settings",
+]) {
+  test(`unreleased ${table} rows stop the deletion before anything is destroyed`, async () => {
+    const { calls, run } = withDependencyState({ rows: [table] });
+    await assert.rejects(run(), { code: "database_dependency_release_required" });
+    assertUntouched(calls);
+  });
+}
+
+test("only analysis settings with an enabled analysis block the deletion", async () => {
+  const { calls, run } = withDependencyState();
+  await run();
+  const lookup = new URL(calls.find((call) => call.url.includes("/rest/v1/workspace_analysis_settings?")).url);
+  assert.equal(lookup.searchParams.get("confirmed_by"), `eq.${USER_ID}`);
+  assert.equal(
+    lookup.searchParams.get("or"),
+    "(fan_analysis_enabled.is.true,conversation_analysis_enabled.is.true,user_voice_analysis_enabled.is.true,content_insights_enabled.is.true)",
+  );
+});
+
+test("a resumed deletion also stops before private media is removed", async () => {
+  const { calls, run } = withDependencyState({ rows: ["chat_characters"], status: "processing" });
+  await assert.rejects(run({ resume: true }), { code: "database_dependency_release_required" });
+  assertUntouched(calls);
+});
+
+test("an unreadable dependency table fails closed before anything is destroyed", async () => {
+  const { calls, run } = withDependencyState({ broken: true });
+  await assert.rejects(run(), { code: "dependency_check_failed" });
+  assertUntouched(calls);
+});
+
+test("released keys let the deletion continue although legacy rows exist", async () => {
+  const { calls, run } = withDependencyState({
+    released: true,
+    rows: ["chat_characters", "workspace_chat_admin_capabilities"],
+  });
+  assert.equal((await run()).executed, true);
+  assert.ok(calls.some((call) => call.method === "DELETE" && call.url.includes("/auth/v1/admin/users/")));
+});
+
+for (const [name, state] of [["absent", { absent: true }], ["empty", {}]]) {
+  test(`${name} legacy tables do not require the release SQL`, async () => {
+    const { run } = withDependencyState(state);
+    assert.equal((await run()).executed, true);
+  });
+}
+
+const FOREIGN_WORKSPACE_ID = "99999999-9999-4999-8999-999999999999";
+const CHARACTER_ID = "88888888-8888-4888-8888-888888888888";
+
+// In-memory stand-in for the Storage API; nothing leaves the test process.
+function withImages({ keys = [], bucket = true, fail = null, status = "pending", authAbsent = false, workspaceLeft = false, lateUpload = null } = {}) {
+  const mock = makeProcessorFetch();
+  const objects = new Set(keys);
+  const calls = [];
+  const lines = [];
+  const reply = (body, code = 200) => new Response(JSON.stringify(body), {
+    status: code,
+    headers: { "Content-Type": "application/json" },
+  });
+  const fetchImpl = async (url, init = {}) => {
+    const value = String(url);
+    const method = String(init.method ?? "GET").toUpperCase();
+    calls.push({ url: value, method, body: init.body });
+    if (value.includes("/storage/v1/")) {
+      if (fail === "bucket" && value.includes("/storage/v1/bucket/")) return reply({ message: "boom" }, 500);
+      if (!bucket) return reply({ statusCode: "404", error: "Bucket not found", message: "Bucket not found" }, 400);
+      if (value.endsWith("/storage/v1/bucket/chat-characters")) return reply({ id: "chat-characters" });
+      if (value.endsWith("/storage/v1/object/list/chat-characters")) {
+        if (fail === "list") return reply({ message: "boom" }, 500);
+        const { prefix, limit, offset } = JSON.parse(init.body);
+        const entries = new Map();
+        for (const key of [...objects].sort()) {
+          if (!key.startsWith(prefix)) continue;
+          const [name, ...rest] = key.slice(prefix.length).split("/");
+          entries.set(name, { name, id: rest.length ? null : key });
+        }
+        return reply([...entries.values()].slice(offset, offset + limit));
+      }
+      if (value.endsWith("/storage/v1/object/chat-characters") && method === "DELETE") {
+        if (fail === "delete") return reply({ message: "boom" }, 500);
+        const { prefixes } = JSON.parse(init.body);
+        if (fail !== "silent") prefixes.forEach((key) => objects.delete(key));
+        return reply(prefixes.map((name) => ({ name })));
+      }
+      throw new Error(`unexpected_storage:${method}:${value}`);
+    }
+    if (authAbsent && method === "GET" && value.includes("/auth/v1/admin/users/")) return reply({}, 404);
+    if (lateUpload && method === "DELETE" && value.includes("/auth/v1/admin/users/")) objects.add(lateUpload);
+    if (value.includes("/rest/v1/account_deletion_requests?") && method === "GET") {
+      const body = await (await mock.fetchImpl(url, init)).json();
+      if (status === "processing" && body[0]?.status === "pending") body[0].status = "processing";
+      if (value.includes("owned_workspace_ids")) body[0].owned_workspace_ids = [WORKSPACE_ID];
+      return reply(body);
+    }
+    if (authAbsent && value.includes("/rest/v1/workspaces?")) {
+      return reply(workspaceLeft && value.includes(`id=eq.${WORKSPACE_ID}`) ? [{ id: WORKSPACE_ID }] : []);
+    }
+    return mock.fetchImpl(url, init);
+  };
+  const run = (options = {}) => processAccountDeletion({
+    env: EXECUTION_ENV,
+    requestId: REQUEST_ID,
+    execute: true,
+    confirmation: REQUEST_ID,
+    fetchImpl,
+    log: (line) => lines.push(String(line)),
+    now: new Date("2026-07-24T12:00:00.000Z"),
+    ...options,
+  });
+  const authDeleted = () => calls.some((call) => call.method === "DELETE" && call.url.includes("/auth/v1/admin/users/"));
+  return { calls, lines, objects, run, authDeleted };
+}
+
+const owned = (name) => `${WORKSPACE_ID}/${CHARACTER_ID}/${name}`;
+const foreign = `${FOREIGN_WORKSPACE_ID}/${CHARACTER_ID}/keep.webp`;
+
+test("current and replaced character images are removed, a foreign prefix stays", async () => {
+  const state = withImages({ keys: [owned("current.webp"), owned("replaced-without-row.png"), `${WORKSPACE_ID}/loose.jpg`, foreign] });
+  await state.run();
+  assert.deepEqual([...state.objects], [foreign]);
+  assert.ok(state.lines.includes("ACCOUNT_DELETION_CHARACTER_IMAGES_REMOVED=3"));
+  for (const call of state.calls.filter((entry) => entry.url.includes("/storage/v1/object/"))) {
+    assert.equal(call.body.includes(FOREIGN_WORKSPACE_ID), false);
+  }
+});
+
+test("character images are removed across several pages before the Auth user", async () => {
+  const keys = Array.from({ length: 250 }, (_, index) => owned(`${index}.webp`));
+  for (let index = 0; index < 120; index += 1) keys.push(`${WORKSPACE_ID}/folder-${index}/a.webp`);
+  const state = withImages({ keys: [...keys, foreign] });
+  await state.run();
+  assert.deepEqual([...state.objects], [foreign]);
+  const lastRemoval = state.calls.findLastIndex((call) => call.url.endsWith("/storage/v1/object/chat-characters"));
+  const authRemoval = state.calls.findIndex((call) => call.method === "DELETE" && call.url.includes("/auth/v1/admin/users/"));
+  assert.ok(lastRemoval >= 0 && lastRemoval < authRemoval);
+});
+
+test("a missing character image bucket means nothing to remove", async () => {
+  const state = withImages({ bucket: false });
+  assert.equal((await state.run()).finalStatus, "completed");
+  assert.equal(state.calls.some((call) => call.url.includes("/storage/v1/object/")), false);
+});
+
+for (const fail of ["bucket", "list", "delete", "silent"]) {
+  test(`character image storage failure (${fail}) stops before the Auth deletion`, async () => {
+    const state = withImages({ keys: [owned("a.webp")], fail });
+    const code = { bucket: "storage", list: "inventory", delete: "delete", silent: "absence" }[fail];
+    await assert.rejects(state.run(), {
+      name: "AccountDeletionProcessorError",
+      code: `character_image_${code}_failed`,
+    });
+    assert.equal(state.authDeleted(), false);
+    assert.equal(state.objects.size, 1);
+  });
+}
+
+test("a resumed deletion removes images left behind after the Auth user is gone", async () => {
+  const state = withImages({ keys: [owned("left.webp"), foreign], status: "processing", authAbsent: true });
+  assert.equal((await state.run({ resume: true })).finalStatus, "completed");
+  assert.deepEqual([...state.objects], [foreign]);
+});
+
+test("a resume never removes images of a Workspace that still exists", async () => {
+  const state = withImages({ keys: [owned("a.webp")], status: "processing", authAbsent: true, workspaceLeft: true });
+  await assert.rejects(state.run({ resume: true }), { code: "deletion_verification_failed" });
+  assert.equal(state.objects.size, 1);
+});
+
+test("a resume dry run reports remaining images and deletes nothing", async () => {
+  const state = withImages({ keys: [owned("a.webp")], status: "processing", authAbsent: true });
+  await state.run({ execute: false, confirmation: null });
+  assert.ok(state.lines.includes("ACCOUNT_DELETION_CHARACTER_IMAGE_COUNT=1"));
+  assert.equal(state.objects.size, 1);
+});
+
+test("an image that appears after the removal fails the post-delete verification", async () => {
+  const state = withImages({ keys: [owned("a.webp")], lateUpload: owned("late.webp") });
+  await assert.rejects(state.run(), { code: "deletion_verification_failed" });
+  assert.equal(state.authDeleted(), true);
+  assert.deepEqual([...state.objects], [owned("late.webp")]);
+  assert.equal(state.lines.some((line) => line.startsWith("ACCOUNT_DELETION_RESULT=")), false);
+});
+
+test("the normal dry run reports the number of images and removes nothing", async () => {
+  const state = withImages({ keys: [owned("a.webp"), owned("b.png"), foreign] });
+  await state.run({ execute: false, confirmation: null });
+  assert.ok(state.lines.includes("ACCOUNT_DELETION_CHARACTER_IMAGE_COUNT=2"));
+  assert.equal(state.objects.size, 3);
+  assert.equal(state.calls.some((call) => ["DELETE", "PATCH"].includes(call.method)), false);
+});
+
+test("a dry run passes the fixed image error code through", async () => {
+  const state = withImages({ keys: [owned("a.webp")], fail: "list" });
+  await assert.rejects(state.run({ execute: false, confirmation: null }), {
+    code: "character_image_inventory_failed",
+  });
+});
+
+test("the dry run reports blocking rows and the number of foreign Workspaces without ids", async () => {
+  const lines = [];
+  const mock = makeProcessorFetch();
+  const fetchImpl = async (url, init = {}) => {
+    const value = String(url);
+    if (value.includes("/rest/v1/chat_characters?")) {
+      return new Response(JSON.stringify([{ id: CHARACTER_ID, workspace_id: FOREIGN_WORKSPACE_ID }, { workspace_id: WORKSPACE_ID }]), { status: 200 });
+    }
+    if (value.endsWith("/rest/v1/rpc/account_deletion_dependencies_released")) {
+      return new Response(JSON.stringify({ code: "PGRST202" }), { status: 404 });
+    }
+    return mock.fetchImpl(url, init);
+  };
+  const result = await processAccountDeletion({
+    env: EXECUTION_ENV,
+    requestId: REQUEST_ID,
+    fetchImpl,
+    log: (line) => lines.push(String(line)),
+    now: new Date("2026-07-24T12:00:00.000Z"),
+  });
+  assert.equal(result.dependencies, "release_required");
+  assert.ok(lines.includes("ACCOUNT_DELETION_DATABASE_DEPENDENCIES=release_required"));
+  assert.ok(lines.includes("ACCOUNT_DELETION_FOREIGN_WORKSPACE_AFFECTED_COUNT=1"));
+  assert.doesNotMatch(lines.join("\n"), new RegExp(`${FOREIGN_WORKSPACE_ID}|${USER_ID}`, "u"));
+  assert.equal(mock.calls.some((call) => ["DELETE", "PATCH"].includes(call.method)), false);
 });

@@ -2,18 +2,17 @@ import { capacityDataPackages, capacityLandingPlans } from "@/lib/capacityRegist
 import type { Metadata } from "next";
 import Image from "next/image";
 import { roadmapNotes, roadmapPhases } from "@/config/roadmap";
-import { toPublicRoadmapPhase } from "@/config/publicRoadmap";
+import { publicChannelStatus, publicPhaseStatus, toPublicRoadmap, type PublicStatus } from "@/config/publicRoadmap";
+import { StatusPill } from "@/components/StatusPill";
 import { createFanMindTranslator, getFanMindLanguage, landingPath, localizedPath, localizeFanMindValue, type FanMindLanguage } from "@/lib/fanmindCopy";
 import { DocumentLanguage } from "@/components/DocumentLanguage";
 import { FanMindLogo } from "@/components/FanMindLogo";
-import { ComingSoonMark } from "@/components/ComingSoonMark";
 import { PlatformLogo } from "@/components/PlatformLogo";
 import { FanMindFunctionIcon, resolveFanMindFunctionIcon, type FanMindFunctionIconKey } from "@/components/FanMindFunctionIcon";
 import ProductShowcaseSection from "@/components/landing/ProductShowcaseSection";
 import LandingLanguageSwitch from "./LandingLanguageSwitch";
 import RoadmapShowcase from "./RoadmapShowcase";
 import FaqAccordion from "./FaqAccordion";
-import FeatureStatusLabel, { type FeatureStatusLabelVariant } from "@/components/FeatureStatusLabel";
 import { FooterInquiryForm } from "@/components/landing/FooterInquiryForm";
 import styles from "./landing-v2.module.css";
 import stepStyles from "./six-steps.module.css";
@@ -24,10 +23,14 @@ import visualStyles from "./landing-visuals.module.css";
 export const metadata: Metadata = {
   title: "FanMind | KI-CRM für Creator, Clubs und Events",
   description:
-    "FanMind bündelt Kontakte, Gespräche, Kontaktwissen und Follow-ups für smarte Fan-Beziehungen; externe Integrationen bleiben bis zur technischen und rechtlichen Freigabe klar als Coming Soon markiert.",
+    "FanMind bündelt Kontakte, Gespräche, Kontaktwissen und Follow-ups für smarte Fan-Beziehungen; externe Integrationen bleiben bis zur technischen und rechtlichen Freigabe klar als geplant oder in Arbeit markiert.",
 };
 
 const LANDING_ROADMAP_HREF = "#roadmap";
+/** Opens the login page with the demo confirmation; nothing starts without it. */
+const DEMO_START_HREF = "/login?demo=start";
+/** Channels with a real brand mark; all others show their name only. */
+const BRAND_LOGO_PLATFORMS = new Set(["email", "facebook", "instagram", "linkedin", "telegram", "tiktok", "whatsapp", "x", "youtube", "youtube-live-chat"]);
 
 /** A card names its app icon directly. `glyph` is only for signs without an app term. */
 type SymbolCard = { icon: FanMindFunctionIconKey } & Record<string, unknown>;
@@ -36,18 +39,6 @@ type SignedCard = ({ icon: FanMindFunctionIconKey; glyph?: undefined } | { icon?
 function LandingSign({ icon, glyph, size }: { icon?: FanMindFunctionIconKey; glyph?: string; size?: number }) {
   return icon ? <FanMindFunctionIcon className={visualStyles.sign} name={icon} size={size} /> : <span aria-hidden="true" className={visualStyles.sign}>{glyph}</span>;
 }
-
-function statusVariantFromLabel(status?: string): FeatureStatusLabelVariant | undefined {
-  if (!status) return undefined;
-  if (["Roadmap", "In Kürze", "Coming Soon"].includes(status)) return "roadmap";
-  if (["Beta / in Vorbereitung", "Pilot-Upgrade", "Auf Anfrage"].includes(status)) return "preview";
-  if (["Vorschau", "Preview", "BETA"].includes(status)) return "preview";
-  if (["Geplant", "Planned"].includes(status)) return "planned";
-  if (["Aktiv", "Bereit", "Verfügbar", "Aktiv", "Active"].includes(status)) return "active";
-  return undefined;
-}
-
-const comingSoonIntegrationPlatforms = new Set(["email", "discord", "whatsapp", "tiktok", "instagram", "x", "facebook", "webform"]);
 
 const navItems = [
   { label: "Produkt", href: "#produkt-showcase" },
@@ -86,8 +77,7 @@ const features = [
   {
     icon: "roadmap",
     title: "Roadmap",
-    status: "Roadmap",
-    text: "Kampagnen, Reichweiten-Analytics und Rollen/Rechte sind klar als spätere Ausbaustufen markiert.",
+    text: "Kampagnen, Reichweiten-Analytics und Rollen/Rechte sind klar als geplant markiert.",
     tone: "cyan",
   },
   {
@@ -140,7 +130,7 @@ const functionCards = [
     icon: "knowledge",
     title: "2. Kontaktwissen",
     text: "Wichtige Details, Interessen und Historie übersichtlich festhalten.",
-    body: "VIP · premium_interessiert · Letzter Kontakt: Heute, 09:42",
+    body: "VIP · Premium-Interesse · Letzter Kontakt: Heute, 09:42",
     cta: "Details ansehen",
     href: "#fan-gedaechtnis",
     tone: "green",
@@ -166,8 +156,7 @@ const functionCards = [
   {
     icon: "campaigns",
     title: "5. Kampagnen",
-    status: "Roadmap",
-    hideStatusLabel: true,
+    state: publicPhaseStatus(roadmapPhases, "09"),
     text: "Kampagnen als geprüfte Entwürfe vorbereiten – Versand bleibt aktuell inaktiv und manuell abgegrenzt.",
     body: "Sommer-Event Early Bird · Vorschau · manuelle Freigabe",
     cta: "Roadmap ansehen",
@@ -177,10 +166,9 @@ const functionCards = [
   {
     icon: "analytics",
     title: "6. Analytics",
-    status: "Roadmap",
-    hideStatusLabel: true,
+    state: publicPhaseStatus(roadmapPhases, "10"),
     text: "Roadmap-Ausblick für spätere Auswertungen und Wachstumssignale.",
-    body: "Roadmap-Auswertung · In Kürze",
+    body: "Auswertungen · noch nicht nutzbar",
     cta: "Roadmap öffnen",
     href: LANDING_ROADMAP_HREF,
     tone: "green",
@@ -229,7 +217,7 @@ const sixStepCards = [
     cardTitle: "KI-Antwortvorschläge",
     icon: "ai",
     tone: "purple",
-    badge: "BETA",
+    state: "available" as PublicStatus,
     rows: [
       "Hi Sandra! Der Vorverkauf startet am 18. Mai um 10:00 Uhr.",
       "Als Member erhältst du 10 % Rabatt in den ersten 48 Stunden.",
@@ -249,7 +237,7 @@ const sixStepCards = [
     rows: [
       "Nächster Schritt: VIP-Infos + Friend-Ticket",
       "Manuelle Erinnerung: Heute, 10:00",
-      "Kanäle notieren: E-Mail-Kontext vorbereiten, weitere Kanäle Roadmap",
+      "Kanäle notieren: E-Mail-Kontext vorbereiten, weitere Kanäle geplant",
       "Priorität: Hoch",
     ],
     cta: "Alle Follow-ups anzeigen",
@@ -262,12 +250,12 @@ const sixStepCards = [
     cardTitle: "Sommer-Event Early Bird",
     icon: "campaigns",
     tone: "green",
-    showComingSoonMark: true,
+    state: publicPhaseStatus(roadmapPhases, "09"),
     rows: [
       "Zielgruppe: 1.260",
-      "Roadmap: Segment- und Kampagnenplanung",
+      "Segmente in Arbeit, Kampagnen geplant",
       "Versand: inaktiv / manuell abgegrenzt",
-      "Kanäle: E-Mail-Kontext vorbereitet, weitere Kanäle Roadmap",
+      "Kanäle: E-Mail-Kontext vorbereitet, weitere Kanäle geplant",
       "Status: Vorschau geprüft",
     ],
     cta: "Roadmap ansehen",
@@ -281,13 +269,13 @@ const sixStepCards = [
     icon: "analytics",
     tone: "green",
     rows: [
-      "Roadmap-Auswertung: In Kürze",
+      "Auswertung: noch nicht nutzbar",
       "Wachstumssignale: Vorschau",
       "Auswertungen für später geplant",
     ],
     cta: "Roadmap öffnen",
     href: LANDING_ROADMAP_HREF,
-    showComingSoonMark: true,
+    state: publicPhaseStatus(roadmapPhases, "10"),
   },
 ] satisfies SymbolCard[];
 
@@ -320,78 +308,64 @@ const sixStepBenefits = [
 
 
 const baseIntegrationChannels = [
-  { platform: "instagram", title: "Instagram", text: "DM- und Profilkontext vorbereitet, noch keine Live-Anbindung.", status: "Beta / in Vorbereitung", tone: "pink" },
-  { platform: "tiktok", title: "TikTok", text: "Kommentare und Handles als geprüfter Roadmap-Kanal.", status: "Coming Soon", tone: "purple" },
-  { platform: "youtube", title: "YouTube", text: "Community- und Kommentar-Kontext für spätere Workflows.", status: "Roadmap", tone: "pink" },
-  { platform: "facebook", title: "Facebook", text: "Für Facebook-Seiten vorgesehen. Persönliche Profile und private Messenger-Postfächer werden nicht unterstützt; allgemeine Freigabe noch offen.", status: "Beta / in Vorbereitung", tone: "blue" },
-  { platform: "whatsapp", title: "WhatsApp", text: "Chat-Kontext für spätere Synchronisation vorbereitet.", status: "Coming Soon", tone: "green" },
-  { platform: "telegram", title: "Telegram", text: "Community-Nachrichten als geplanter Kanal.", status: "Coming Soon", tone: "cyan" },
-  { platform: "snapchat", title: "Snapchat", text: "Creator-Kontakte als späterer Social-Kanal.", status: "Roadmap", tone: "yellow" },
-  { platform: "linkedin", title: "LinkedIn", text: "Business-Kontakte und Nachrichten für spätere Prüfung.", status: "Roadmap", tone: "blue" },
-  { platform: "discord", title: "Discord", text: "Server- und Profilkontext vorbereitet, keine Live-Integration.", status: "Coming Soon", tone: "violet" },
-  { platform: "x", title: "X / Twitter", text: "Handles und Aktivität für spätere Einordnung.", status: "Coming Soon", tone: "white" },
-  { platform: "onlyfans", title: "OnlyFans", text: "Unverbindliche Prüfung ohne Anbindung oder Zusage.", status: "Auf der Roadmap", tone: "blue" },
-  { platform: "threads", title: "Threads", text: "Social-Kontext als Roadmap-Erweiterung.", status: "Roadmap", tone: "white" },
-  { platform: "reddit", title: "Reddit", text: "Communities und Erwähnungen für spätere Pilotphasen.", status: "Roadmap", tone: "orange" },
-  { platform: "email", title: "E-Mail", text: "Anfragen manuell bündeln; Synchronisation bleibt vorbereitet.", status: "Coming Soon", tone: "blue" },
-  { platform: "website-chat", title: "Website-Chat", text: "Chat-Anfragen als vorbereiteter Eingangskanal.", status: "Beta / in Vorbereitung", tone: "cyan" },
-  { platform: "webform", title: "Webformular", text: "Formularanfragen vorerst selbst erfassen; Anbindung geplant.", status: "Coming Soon", tone: "cyan" },
-  { platform: "manual", title: "Manuell", text: "Kontakte manuell pflegen.", status: "Bereit", tone: "green" },
-  { platform: "twitch", title: "Twitch", text: "Streaming-Community als späterer Kanal.", status: "Roadmap", tone: "purple" },
-  { platform: "pinterest", title: "Pinterest", text: "Content-Interaktionen für spätere Auswertung.", status: "Roadmap", tone: "pink" },
-  { platform: "patreon", title: "Patreon / Memberships", text: "Mitgliedschaften als geplanter CRM-Kontext.", status: "Roadmap", tone: "orange" },
-  { platform: "kofi", title: "Ko-fi", text: "Supporter-Kontext für spätere Workflows.", status: "Roadmap", tone: "cyan" },
-  { platform: "buy-me-a-coffee", title: "Buy Me a Coffee", text: "Supporter-Profile als vorbereiteter Eingang.", status: "Roadmap", tone: "orange" },
-  { platform: "substack", title: "Newsletter / Substack", text: "Newsletter-Reaktionen für spätere CRM-Sichten.", status: "Roadmap", tone: "orange" },
-  { platform: "youtube-live-chat", title: "YouTube Live-Chat", text: "Live-Kommentare als späterer Pilot-Kanal.", status: "Roadmap", tone: "pink" },
-  { platform: "discord-server", title: "Discord Server", text: "Server-Kontext bleibt klar vorbereitet.", status: "Coming Soon", tone: "violet" },
-  { platform: "reddit-communities", title: "Reddit Communities", text: "Community-Kontext für spätere Pilotphasen.", status: "Roadmap", tone: "orange" },
-  { platform: "google", title: "Google Business Profile", text: "Profil-Anfragen als geplanter Business-Kanal.", status: "Roadmap", tone: "blue" },
-  { platform: "google-reviews", title: "Google Reviews", text: "Bewertungen für spätere Antwort-Workflows.", status: "Roadmap", tone: "green" },
-  { platform: "review", title: "Reviews / Bewertungen", text: "Feedback-Quellen als ehrlicher Roadmap-Block.", status: "Roadmap", tone: "green" },
-  { platform: "trustpilot", title: "Trustpilot", text: "Review-Kontext für spätere Bearbeitung.", status: "Roadmap", tone: "green" },
-  { platform: "app-store", title: "App Store Reviews", text: "Store-Feedback als geplanter Eingang.", status: "Roadmap", tone: "blue" },
-  { platform: "play-store", title: "Play Store Reviews", text: "App-Feedback als späterer Review-Kanal.", status: "Roadmap", tone: "green" },
-  { platform: "shopify", title: "Shopify", text: "Shop-Kontakte als mögliche Commerce-Erweiterung.", status: "Roadmap", tone: "green" },
-  { platform: "amazon", title: "Amazon", text: "Marketplace-Kontext für spätere Prüfung.", status: "Roadmap", tone: "orange" },
-  { platform: "etsy", title: "Etsy", text: "Shop-Interaktionen als geplanter Kanal.", status: "Roadmap", tone: "orange" },
-  { platform: "mercado-libre", title: "Mercado Libre", text: "Marketplace-Nachrichten für spätere Regionen.", status: "Roadmap", tone: "yellow" },
-  { platform: "wechat", title: "WeChat", text: "Internationaler Messaging-Kanal auf der Roadmap.", status: "Roadmap", tone: "green" },
-  { platform: "douyin", title: "Douyin", text: "Kurzvideo-Kanal für spätere Marktprüfung.", status: "Roadmap", tone: "purple" },
-  { platform: "xiaohongshu-rednote", title: "Xiaohongshu / RedNote", text: "Community-Commerce-Kontext als Roadmap-Thema.", status: "Roadmap", tone: "pink" },
-  { platform: "weibo", title: "Weibo", text: "Social-Profile für spätere internationale Piloten.", status: "Roadmap", tone: "orange" },
-  { platform: "kuaishou", title: "Kuaishou", text: "Kurzvideo-Community für spätere Prüfung.", status: "Roadmap", tone: "purple" },
-  { platform: "bilibili", title: "Bilibili", text: "Video-Community als internationaler Roadmap-Kanal.", status: "Roadmap", tone: "cyan" },
-  { platform: "qq", title: "QQ", text: "Messaging-Kontext für spätere regionale Piloten.", status: "Roadmap", tone: "blue" },
-  { platform: "line", title: "LINE", text: "Messaging-Kanal für spätere Marktprüfung.", status: "Roadmap", tone: "green" },
-  { platform: "kakao", title: "KakaoTalk", text: "Messaging-Kontext als Roadmap-Erweiterung.", status: "Roadmap", tone: "yellow" },
-  { platform: "viber", title: "Viber", text: "Messenger-Kontext für spätere Pilotphasen.", status: "Roadmap", tone: "purple" },
-  { platform: "sharechat", title: "ShareChat", text: "Regionale Communities für spätere Validierung.", status: "Roadmap", tone: "orange" },
-  { platform: "moj", title: "Moj", text: "Kurzvideo-Community als Roadmap-Kanal.", status: "Roadmap", tone: "pink" },
-  { platform: "josh", title: "Josh", text: "Creator-Community für spätere Marktprüfung.", status: "Roadmap", tone: "pink" },
+  { platform: "instagram", title: "Instagram", text: "DM- und Profilkontext vorbereitet, noch keine Live-Anbindung.", tone: "pink" },
+  { platform: "tiktok", title: "TikTok", text: "Kommentare und Handles: Anbindung noch nicht nutzbar.", tone: "purple" },
+  { platform: "youtube", title: "YouTube", text: "Community- und Kommentar-Kontext für spätere Workflows.", tone: "pink" },
+  { platform: "facebook", title: "Facebook", text: "Für Facebook-Seiten vorgesehen. Persönliche Profile und private Messenger-Postfächer werden nicht unterstützt; allgemeine Freigabe noch offen.", tone: "blue" },
+  { platform: "whatsapp", title: "WhatsApp", text: "Chat-Kontext für spätere Synchronisation vorbereitet.", tone: "green" },
+  { platform: "telegram", title: "Telegram", text: "Community-Nachrichten als geplanter Kanal.", tone: "cyan" },
+  { platform: "snapchat", title: "Snapchat", text: "Creator-Kontakte als späterer Social-Kanal.", tone: "yellow" },
+  { platform: "linkedin", title: "LinkedIn", text: "Business-Kontakte und Nachrichten für spätere Prüfung.", tone: "blue" },
+  { platform: "discord", title: "Discord", text: "Server- und Profilkontext vorbereitet, keine Live-Integration.", tone: "violet" },
+  { platform: "x", title: "X / Twitter", text: "Handles und Aktivität: Anbindung noch nicht nutzbar.", tone: "white" },
+  { platform: "onlyfans", title: "OnlyFans", text: "Unverbindliche Prüfung ohne Anbindung oder Zusage.", tone: "blue" },
+  { platform: "threads", title: "Threads", text: "Social-Kontext als Roadmap-Erweiterung.", tone: "white" },
+  { platform: "reddit", title: "Reddit", text: "Communities und Erwähnungen für spätere Pilotphasen.", tone: "orange" },
+  { platform: "email", title: "E-Mail", text: "Anfragen manuell bündeln; Synchronisation bleibt vorbereitet.", tone: "blue" },
+  { platform: "website-chat", title: "Website-Chat", text: "Chat-Anfragen als vorbereiteter Eingangskanal.", tone: "cyan" },
+  { platform: "webform", title: "Webformular", text: "Formularanfragen vorerst selbst erfassen; Anbindung geplant.", tone: "cyan" },
+  { platform: "manual", title: "Manuell", text: "Kontakte manuell pflegen.", tone: "green" },
+  { platform: "twitch", title: "Twitch", text: "Streaming-Community als späterer Kanal.", tone: "purple" },
+  { platform: "pinterest", title: "Pinterest", text: "Content-Interaktionen für spätere Auswertung.", tone: "pink" },
+  { platform: "patreon", title: "Patreon / Memberships", text: "Mitgliedschaften als geplanter CRM-Kontext.", tone: "orange" },
+  { platform: "kofi", title: "Ko-fi", text: "Supporter-Kontext für spätere Workflows.", tone: "cyan" },
+  { platform: "buy-me-a-coffee", title: "Buy Me a Coffee", text: "Supporter-Profile als vorbereiteter Eingang.", tone: "orange" },
+  { platform: "substack", title: "Newsletter / Substack", text: "Newsletter-Reaktionen für spätere CRM-Sichten.", tone: "orange" },
+  { platform: "youtube-live-chat", title: "YouTube Live-Chat", text: "Live-Kommentare als späterer Pilot-Kanal.", tone: "pink" },
+  { platform: "discord-server", title: "Discord Server", text: "Server-Kontext bleibt klar vorbereitet.", tone: "violet" },
+  { platform: "reddit-communities", title: "Reddit Communities", text: "Community-Kontext für spätere Pilotphasen.", tone: "orange" },
+  { platform: "google", title: "Google Business Profile", text: "Profil-Anfragen als geplanter Business-Kanal.", tone: "blue" },
+  { platform: "google-reviews", title: "Google Reviews", text: "Bewertungen für spätere Antwort-Workflows.", tone: "green" },
+  { platform: "review", title: "Reviews / Bewertungen", text: "Feedback-Quellen als ehrlicher Roadmap-Block.", tone: "green" },
+  { platform: "trustpilot", title: "Trustpilot", text: "Review-Kontext für spätere Bearbeitung.", tone: "green" },
+  { platform: "app-store", title: "App Store Reviews", text: "Store-Feedback als geplanter Eingang.", tone: "blue" },
+  { platform: "play-store", title: "Play Store Reviews", text: "App-Feedback als späterer Review-Kanal.", tone: "green" },
+  { platform: "shopify", title: "Shopify", text: "Shop-Kontakte als mögliche Commerce-Erweiterung.", tone: "green" },
+  { platform: "amazon", title: "Amazon", text: "Marketplace-Kontext für spätere Prüfung.", tone: "orange" },
+  { platform: "etsy", title: "Etsy", text: "Shop-Interaktionen als geplanter Kanal.", tone: "orange" },
+  { platform: "mercado-libre", title: "Mercado Libre", text: "Marketplace-Nachrichten für spätere Regionen.", tone: "yellow" },
+  { platform: "wechat", title: "WeChat", text: "Internationaler Messaging-Kanal auf der Roadmap.", tone: "green" },
+  { platform: "douyin", title: "Douyin", text: "Kurzvideo-Kanal für spätere Marktprüfung.", tone: "purple" },
+  { platform: "xiaohongshu-rednote", title: "Xiaohongshu / RedNote", text: "Community-Commerce-Kontext als Roadmap-Thema.", tone: "pink" },
+  { platform: "weibo", title: "Weibo", text: "Social-Profile für spätere internationale Piloten.", tone: "orange" },
+  { platform: "kuaishou", title: "Kuaishou", text: "Kurzvideo-Community für spätere Prüfung.", tone: "purple" },
+  { platform: "bilibili", title: "Bilibili", text: "Video-Community als internationaler Roadmap-Kanal.", tone: "cyan" },
+  { platform: "qq", title: "QQ", text: "Messaging-Kontext für spätere regionale Piloten.", tone: "blue" },
+  { platform: "line", title: "LINE", text: "Messaging-Kanal für spätere Marktprüfung.", tone: "green" },
+  { platform: "kakao", title: "KakaoTalk", text: "Messaging-Kontext als Roadmap-Erweiterung.", tone: "yellow" },
+  { platform: "viber", title: "Viber", text: "Messenger-Kontext für spätere Pilotphasen.", tone: "purple" },
+  { platform: "sharechat", title: "ShareChat", text: "Regionale Communities für spätere Validierung.", tone: "orange" },
+  { platform: "moj", title: "Moj", text: "Kurzvideo-Community als Roadmap-Kanal.", tone: "pink" },
+  { platform: "josh", title: "Josh", text: "Creator-Community für spätere Marktprüfung.", tone: "pink" },
 ];
 
-const phase3IntegrationPlatforms = new Set(["facebook", "instagram", "whatsapp"]);
-const phase7IntegrationPlatforms = new Set(["tiktok", "x", "discord", "discord-server", "onlyfans"]);
-const currentIntegrationPlatforms = new Set(["email", "website-chat", "webform", "manual"]);
-const preparedPhase8IntegrationPlatforms = new Set(["telegram"]);
+/** Channels that keep their own description; all others say "planned". */
+const describedIntegrationPlatforms = new Set([
+  "facebook", "instagram", "whatsapp", "tiktok", "x", "discord", "discord-server", "onlyfans",
+  "email", "website-chat", "webform", "manual", "telegram",
+]);
 
-const integrationChannels = baseIntegrationChannels.map((channel) => {
-  if (phase3IntegrationPlatforms.has(channel.platform) || currentIntegrationPlatforms.has(channel.platform)) {
-    return channel;
-  }
-  if (phase7IntegrationPlatforms.has(channel.platform)) {
-    return { ...channel, status: "Auf der Roadmap" };
-  }
-  if (preparedPhase8IntegrationPlatforms.has(channel.platform)) {
-    return { ...channel, status: "Vorbereitet, noch nicht aktiv" };
-  }
-  return {
-    ...channel,
-    status: "Später geplant",
-    text: `${channel.title} ist für später geplant. Eine Anbindung gibt es noch nicht.`,
-  };
-});
+const integrationChannels = baseIntegrationChannels;
 
 const integrationMarqueeRows = [
   integrationChannels.filter((_, index) => index % 2 === 0),
@@ -413,25 +387,25 @@ const integrationActions = [
   {
     icon: "segments",
     title: "Segmente",
-    status: "Coming Soon",
+    state: publicPhaseStatus(roadmapPhases, "15"),
     text: "Fans sinnvoll gruppieren.",
   },
   {
     icon: "followups",
     title: "Follow-ups",
-    status: "Aktiv",
+    state: publicPhaseStatus(roadmapPhases, "01"),
     text: "Nachfassaktionen vorbereiten.",
   },
   {
     icon: "campaigns",
     title: "Kampagnen",
-    status: "Coming Soon",
+    state: publicPhaseStatus(roadmapPhases, "09"),
     text: "Geprüfte Entwürfe planen.",
   },
   {
     icon: "analytics",
     title: "Analytics",
-    status: "Coming Soon",
+    state: publicPhaseStatus(roadmapPhases, "10"),
     text: "Wachstumssignale einordnen.",
   },
 ] satisfies SymbolCard[];
@@ -439,20 +413,20 @@ const integrationActions = [
 const integrationBenefits = [
   {
     glyph: "✓",
-    title: "Aktiv / verfügbar",
+    title: "Verfügbar",
     text: "Manuelle Kontaktpflege, KI-Antwortvorschläge, Kontaktwissen, Follow-ups und Demo.",
     tone: "blue",
   },
   {
     glyph: "◷",
-    title: "Beta / vorbereitet",
-    text: "Facebook ist für Seiten vorgesehen, nicht für persönliche Profile. Facebook und Instagram werden nur als vorbereitete Beta-Workflows gezeigt; keine produktive Vollintegration.",
+    title: "In Arbeit",
+    text: "Facebook, Instagram, TikTok und X sind noch nicht nutzbar. Facebook ist für Seiten vorgesehen, nicht für persönliche Profile.",
     tone: "purple",
   },
   {
     icon: "roadmap",
-    title: "Coming Soon",
-    text: "WhatsApp, TikTok, X, Discord, Kampagnen, Analytics/Reichweite sowie Rollen/Rechte bleiben Roadmap.",
+    title: "Geplant",
+    text: "WhatsApp, Discord, Kampagnen, Analytics/Reichweite sowie Rollen/Rechte sind geplant.",
     tone: "green",
   },
   {
@@ -468,7 +442,7 @@ const responsiveBenefits = [
   {
     icon: "dashboard",
     title: "Mobil arbeitsfähig",
-    text: "Kontakte, Follow-ups und Insights bleiben auch unterwegs übersichtlich erreichbar.",
+    text: "Kontakte und Follow-ups bleiben auch unterwegs übersichtlich erreichbar.",
     tone: "blue",
   },
   {
@@ -495,16 +469,16 @@ const privacyControlCards = [
     title: "DSGVO-orientierte Einwilligungen",
     text: "Einwilligungen und Opt-outs sollen transparent dokumentiert und für dich nachvollziehbar bleiben.",
     label: "Rechtssicher gedacht",
-    status: "Geplant",
+    state: "planned" as PublicStatus,
     tone: "blue",
   },
   {
     number: "2",
     glyph: "👥",
     title: "Rollen & Rechte",
-    text: "Team-Zugriffe werden bewusst geplant – mit klaren Zuständigkeiten statt ungeprüfter Vollzugriffe.",
-    label: "Roadmap: Team-Rechte",
-    status: "Roadmap",
+    text: "Team-Zugriffe werden bewusst geplant – ohne ungeprüfte Vollzugriffe.",
+    label: "Team-Rechte",
+    state: publicPhaseStatus(roadmapPhases, "11"),
     tone: "purple",
   },
   {
@@ -512,8 +486,8 @@ const privacyControlCards = [
     glyph: "▤",
     title: "Audit-Log",
     text: "Änderungen, Freigaben und sensible Aktionen sind als nachvollziehbare Protokollierung vorgesehen.",
-    label: "Roadmap: Protokolle",
-    status: "Roadmap",
+    label: "Protokolle",
+    state: publicPhaseStatus(roadmapPhases, "14"),
     tone: "green",
   },
   {
@@ -521,8 +495,8 @@ const privacyControlCards = [
     icon: "security",
     title: "Do-not-push-Regeln",
     text: "Präferenzen und Sperrlisten werden respektiert – für vertrauensvolle, bewusste Kommunikation.",
-    label: "Roadmap: Präferenzen",
-    status: "Roadmap",
+    label: "Präferenzen",
+    state: publicPhaseStatus(roadmapPhases, "14"),
     tone: "amber",
   },
   {
@@ -531,7 +505,7 @@ const privacyControlCards = [
     title: "Manuelle Freigabe vor Versand",
     text: "KI-Vorschläge bleiben Vorschläge. Du prüfst bewusst, bevor etwas an Fans geht.",
     label: "Kontrolle vor Versand",
-    status: "Aktiv",
+    state: "available" as PublicStatus,
     tone: "violet",
   },
   {
@@ -540,7 +514,7 @@ const privacyControlCards = [
     title: "EU-Datenfokus",
     text: "Datenschutz, Transparenz und europäische Anforderungen werden als Produktprinzip mitgedacht.",
     label: "Sicherheitsfokus EU",
-    status: "Geplant",
+    state: publicPhaseStatus(roadmapPhases, "14"),
     tone: "blue",
   },
 ] satisfies SignedCard[];
@@ -610,7 +584,7 @@ const faqs = [
     number: "2",
     question: "Kann FanMind E-Mail, WhatsApp und Chat verbinden?",
     answer:
-      "Aktuell pflegst du Kontakte und Gesprächsnotizen zentral in FanMind und übernimmst E-Mail-Anfragen manuell. Eine automatische E-Mail-Synchronisation sowie Kanäle wie WhatsApp, Social DMs und Community-Chats sind als Roadmap gekennzeichnet.",
+      "Aktuell pflegst du Kontakte und Gesprächsnotizen zentral in FanMind und übernimmst E-Mail-Anfragen manuell. Eine automatische E-Mail-Synchronisation sowie Kanäle wie WhatsApp, Social DMs und Community-Chats sind noch nicht nutzbar.",
   },
   {
     number: "3",
@@ -657,7 +631,7 @@ const faqContacts = [
     title: "Kostenlos testen",
     text: "Sieh dir die Produktvorschau an und starte mit einem kostenlosen Demo-Zugang.",
     cta: "Kostenlos testen",
-    href: "/login",
+    href: DEMO_START_HREF,
     tone: "purple",
   },
   {
@@ -696,7 +670,7 @@ const landingFooterColumns = [
     links: [
       { label: "Anmelden", href: "/login" },
       { label: "Registrieren", href: "/register" },
-      { label: "Kostenlos testen", href: "/login" },
+      { label: "Kostenlos testen", href: DEMO_START_HREF },
       { label: "Beratung anfragen", href: "#kontakt" },
       { label: "Hilfe & Support", href: "/support" },
     ],
@@ -707,45 +681,45 @@ const landingFooterColumns = [
 const pricingPlans = [
   {
     name: "Growth",
-    eyebrow: "Coming Soon",
-    audience: "Roadmap-Paket für wachsende Teams, die mehrere Profile und mehr Struktur vorbereiten möchten.",
+    eyebrow: "",
+    audience: "Geplantes Paket für wachsende Teams, die mehrere Profile und mehr Struktur vorbereiten möchten.",
     pricePrefix: "",
-    price: "Coming Soon",
-    cadence: "Coming Soon · noch nicht produktiv buchbar",
+    price: "Noch offen",
+    cadence: "Noch nicht buchbar",
     cta: "Beratung anfragen",
     href: "#kontakt",
     tone: "blue",
     featured: false,
-    status: "Coming Soon",
-    features: ["Mehrere Profile als Ausbaupfad geplant", "Basis-Segmente und Listen als Roadmap", "Reichweiten- und Performance-Signale als Roadmap", "Kein automatischer Versand", "Kundenfeedback bestimmt den Ausbau", "Noch nicht buchbar"],
+    state: "planned" as PublicStatus,
+    features: ["Mehrere Profile als Ausbaupfad geplant", "Basis-Segmente und Listen in Arbeit", "Reichweiten- und Performance-Signale geplant", "Kein automatischer Versand", "Kundenfeedback bestimmt den Ausbau", "Noch nicht buchbar"],
   },
   {
     name: "Agency",
-    eyebrow: "Coming Soon",
-    audience: "Roadmap für Agenturen mit mehreren Kunden-Workspaces und abgestimmten Freigaben.",
+    eyebrow: "",
+    audience: "Geplant für Agenturen mit mehreren Kunden-Workspaces und abgestimmten Freigaben.",
     pricePrefix: "",
     price: "Auf Anfrage",
-    cadence: "Coming Soon · noch nicht produktiv buchbar",
+    cadence: "Noch nicht buchbar",
     cta: "Beratung anfragen",
     href: "#kontakt",
     tone: "purple",
     featured: false,
-    status: "Coming Soon",
-    features: ["Multi-Workspace / Agency-Ansichten geplant", "Team-Rollen und Rechte als Roadmap", "Kampagnen nur mit manueller Freigabe geplant", "Analytics & Reichweite nicht als Live-Suite", "Kundenfeedback bestimmt den Ausbau", "Noch nicht buchbar"],
+    state: publicPhaseStatus(roadmapPhases, "12"),
+    features: ["Multi-Workspace / Agency-Ansichten geplant", "Team-Rollen und Rechte geplant", "Kampagnen nur mit manueller Freigabe geplant", "Analytics & Reichweite nicht als Live-Suite", "Kundenfeedback bestimmt den Ausbau", "Noch nicht buchbar"],
   },
   {
     name: "Enterprise / Custom",
-    eyebrow: "Coming Soon",
+    eyebrow: "",
     audience: "Für spätere individuelle Anforderungen, Governance und größere interne Abstimmungen.",
     pricePrefix: "",
     price: "Auf Anfrage",
-    cadence: "Coming Soon · individuelle Prüfung erforderlich",
+    cadence: "Individuelle Prüfung erforderlich",
     cta: "Kontakt aufnehmen",
     href: "#kontakt",
     tone: "green",
     featured: false,
-    status: "Coming Soon",
-    features: ["Individuelle Workflows später geplant", "Governance und Freigabeprozesse als Roadmap", "Keine Enterprise-Rollen in der aktuellen Version aktiv", "Keine automatische Sendefunktion", "Technische und rechtliche Prüfung vor Zusage", "Keine erfundenen Live-Kennzahlen"],
+    state: "planned" as PublicStatus,
+    features: ["Individuelle Workflows später geplant", "Governance und Freigabeprozesse geplant", "Keine Enterprise-Rollen in der aktuellen Version aktiv", "Keine automatische Sendefunktion", "Technische und rechtliche Prüfung vor Zusage", "Keine erfundenen Live-Kennzahlen"],
   },
 ];
 
@@ -793,13 +767,6 @@ function Logo({ compact = false, language = "de" }: { compact?: boolean; languag
 }
 
 
-function isComingSoonStatus(status?: string) {
-  return Boolean(status && ["Roadmap", "In Kürze", "Coming Soon", "Beta / in Vorbereitung", "Vorschau", "Preview", "Geplant", "Planned"].includes(status));
-}
-
-function isReadyStatus(status?: string) {
-  return Boolean(status && ["Bereit", "Verfügbar", "Aktiv", "Active"].includes(status));
-}
 function LandingHeader({
   language,
   loginHref,
@@ -849,6 +816,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
   const language = getFanMindLanguage(params?.lang);
   const t = createFanMindTranslator(language);
   const loginHref = localizedPath("/login", language);
+  const demoHref = localizedPath("/login", language, "?demo=start");
   const registerHref = localizedPath("/register", language);
   const roadmapHref = landingPath(language, "#roadmap");
   const switchBase = "/";
@@ -862,24 +830,20 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
   const localizedIntegrationMarqueeRows = integrationMarqueeRows.map((row) =>
     row.map((channel) => {
       const localizedChannel = localizeFanMindValue(channel, t);
+      const state = publicChannelStatus(roadmapPhases, channel.platform);
 
-      if (
-        !phase3IntegrationPlatforms.has(channel.platform) &&
-        !phase7IntegrationPlatforms.has(channel.platform) &&
-        !currentIntegrationPlatforms.has(channel.platform) &&
-        !preparedPhase8IntegrationPlatforms.has(channel.platform)
-      ) {
+      if (!describedIntegrationPlatforms.has(channel.platform)) {
         return {
           ...localizedChannel,
-          status: language === "en" ? "Planned for later" : "Später geplant",
+          state,
           text:
             language === "en"
-              ? `${localizedChannel.title} is planned for later. There is no connection yet.`
-              : `${localizedChannel.title} ist für später geplant. Eine Anbindung gibt es noch nicht.`,
+              ? `${localizedChannel.title} is planned. There is no connection yet.`
+              : `${localizedChannel.title} ist geplant. Eine Anbindung gibt es noch nicht.`,
         };
       }
 
-      return localizedChannel;
+      return { ...localizedChannel, state };
     }),
   );
   const localizedIntegrationSources = localizeFanMindValue(integrationSources, t);
@@ -890,25 +854,25 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
   const localizedPrivacyControlBenefits = localizeFanMindValue(privacyControlBenefits, t);
   const localizedFaqHighlights = localizeFanMindValue(faqHighlights, t);
   const localizedFaqs = localizeFanMindValue(faqs, t);
-  const localizedFaqContacts = localizeFanMindValue(faqContacts, t).map((contact) => ({ ...contact, href: contact.href === "/login" ? loginHref : contact.href }));
+  const localizedFaqContacts = localizeFanMindValue(faqContacts, t).map((contact) => ({ ...contact, href: contact.href === "/login" ? loginHref : contact.href === DEMO_START_HREF ? demoHref : contact.href.startsWith("mailto:") ? `mailto:fanmind@fanmind.ch?subject=${encodeURIComponent(t("Beratung anfragen"))}` : contact.href }));
   const localizedLandingFooterColumns = localizeFanMindValue(landingFooterColumns, t).map((column) => ({
     ...column,
     links: column.links.map((link) => ({
       ...link,
-      href: link.href === LANDING_ROADMAP_HREF ? roadmapHref : link.href === "/login" ? loginHref : link.href === "/register" ? registerHref : link.href,
+      href: link.href === LANDING_ROADMAP_HREF ? roadmapHref : link.href === "/login" ? loginHref : link.href === DEMO_START_HREF ? demoHref : link.href === "/register" ? registerHref : link.href === "/support" && language === "en" ? "/support?lang=en" : link.href,
     })),
   }));
   const localizedPricingPlans = localizeFanMindValue(
     [...capacityLandingPlans(language).map((plan) => ({
       ...plan,
       // Bookable packages carry no preview sticker; the activation note stays in the feature list.
-      status: "",
+      state: undefined as PublicStatus | undefined,
       features: [...plan.features, "Monatlich kündbar"],
     })), ...pricingPlans],
     t,
-  ).map((plan) => ({ ...plan, href: plan.href.startsWith("/register") ? localizedPath("/register", language, plan.href.includes("?") ? plan.href.slice(plan.href.indexOf("?")) : "") : plan.href }));
+  );
   const localizedPricingProofs = localizeFanMindValue(pricingProofs, t);
-  const publicRoadmapPhases = roadmapPhases.map((phase) => toPublicRoadmapPhase(phase, language));
+  const publicRoadmapPhases = toPublicRoadmap(roadmapPhases, language);
   const localizedRoadmapNotes = localizeFanMindValue(roadmapNotes, t);
 
   return (
@@ -936,7 +900,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
               <span>{language === "en" ? "follow-ups." : "Follow-ups."}</span>
             </h1>
             <p>{t("FanMind bündelt Kontakte, Gesprächskontext und KI-Antwortvorschläge in einem manuellen Workflow. Du prüfst, kopierst und sendest selbst – ohne automatische Sendefunktion.")}</p>
-            <a className={`${styles.accessButton} ${heroStyles.trial}`} href={loginHref}>
+            <a className={`${styles.accessButton} ${heroStyles.trial}`} href={demoHref}>
               {t("Kostenlos testen")} <span aria-hidden="true">→</span>
             </a>
           </div>
@@ -959,27 +923,13 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
         </section>
 
         <section id="features" className={styles.heroFeatureGrid}>
-          {localizedFeatures.map((feature) => {
-            const showComingSoonMark =
-              isComingSoonStatus(feature.status) ||
-              ("showComingSoonMark" in feature && feature.showComingSoonMark);
-
-            return (
-              <article
-                className={`${styles.heroFeatureCard} ${showComingSoonMark ? styles.cardWithComingSoon : ""}`}
-                key={feature.title}
-                data-tone={feature.tone}
-              >
-                <div><FanMindFunctionIcon className={visualStyles.sign} name={resolveFanMindFunctionIcon(feature.icon, feature.title)} /></div>
-                <h3>{feature.title}</h3>
-                {statusVariantFromLabel(feature.status) ? (
-                  <FeatureStatusLabel className={visualStyles.cardBadge} variant={statusVariantFromLabel(feature.status)!}>{feature.status}</FeatureStatusLabel>
-                ) : null}
-                <p>{feature.text}</p>
-                {showComingSoonMark ? <ComingSoonMark size="small" className={styles.comingSoonImage} /> : null}
-              </article>
-            );
-          })}
+          {localizedFeatures.map((feature) => (
+            <article className={styles.heroFeatureCard} key={feature.title} data-tone={feature.tone}>
+              <div><FanMindFunctionIcon className={visualStyles.sign} name={resolveFanMindFunctionIcon(feature.icon, feature.title)} /></div>
+              <h3>{feature.title}</h3>
+              <p>{feature.text}</p>
+            </article>
+          ))}
         </section>
 
         <section id="early-access" className={styles.heroBottomCta}>
@@ -993,7 +943,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
           </div>
           <a
             className={styles.accessButton}
-            href={loginHref}
+            href={demoHref}
           >
             {t("Kostenlos testen")} <span aria-hidden="true">→</span>
           </a>
@@ -1060,14 +1010,9 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
         </div>
 
         <div className={styles.solutionFlow}>
-          {localizedFunctionCards.map((card) => {
-            const showComingSoonMark =
-    isComingSoonStatus(card.status) ||
-    ("showComingSoonMark" in card && card.showComingSoonMark === true);
-
-            return (
+          {localizedFunctionCards.map((card) => (
               <article
-                className={`${styles.solutionFunctionCard} ${showComingSoonMark ? styles.cardWithComingSoon : ""}`}
+                className={styles.solutionFunctionCard}
                 data-tone={card.tone}
                 key={card.title}
               >
@@ -1075,9 +1020,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
                   <span><LandingSign icon={card.icon} /></span>
                   <div>
                     <h3>{card.title}</h3>
-                    {card.hideStatusLabel ? null : statusVariantFromLabel(card.status) ? (
-                      <FeatureStatusLabel variant={statusVariantFromLabel(card.status)!}>{card.status}</FeatureStatusLabel>
-                    ) : null}
+                    {card.state ? <StatusPill status={card.state} language={language} /> : null}
                     <p>{card.text}</p>
                   </div>
                 </div>
@@ -1085,14 +1028,12 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
                 <a href={card.href}>
                   {card.cta} <span aria-hidden="true">→</span>
                 </a>
-                {showComingSoonMark ? <ComingSoonMark size="medium" className={styles.comingSoonImage} /> : null}
               </article>
-            );
-          })}
+          ))}
         </div>
 
         <div className={styles.problemCtas}>
-          <a className={styles.demoButton} href={loginHref}>
+          <a className={styles.demoButton} href={demoHref}>
             <span aria-hidden="true">▶</span> {t("Kostenlos testen")}
           </a>
           <a className={styles.outlineButton} href="#kontakt">
@@ -1116,7 +1057,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
             <span>{t("FanMind in 6 Schritten")}</span>
           </div>
           <h2 id="six-steps-title">
-            {t("Von der ersten Anfrage bis zum geprüften")} <span>Follow-up.</span>
+            {t("Von der ersten Anfrage bis zum geprüften")} <span>{language === "en" ? "follow-up." : "Follow-up."}</span>
           </h2>
           <p>{t("FanMind verbindet Kontakte, KI und Aktionen in einem System – damit du Beziehungen aufbaust, rechtzeitig reagierst und nächste Schritte nachvollziehbar vorbereitest.")}</p>
         </div>
@@ -1133,11 +1074,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
                 <div className={stepStyles.cardTitle}>
                   <i aria-hidden="true"><LandingSign icon={step.icon} /></i>
                   <strong>{step.cardTitle}</strong>
-                  {step.showComingSoonMark ? (
-                    <FeatureStatusLabel variant="coming-soon" />
-                  ) : step.badge ? (
-                    <FeatureStatusLabel variant={statusVariantFromLabel(step.badge) ?? "preview"}>{step.badge}</FeatureStatusLabel>
-                  ) : null}
+                  {step.state ? <StatusPill status={step.state} language={language} /> : null}
                 </div>
                 <ul>
                   {step.rows.map((row) => (
@@ -1297,7 +1234,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
                 <div className={styles.sandraAiHeader}>
                   <span><LandingSign icon="ai" /></span>
                   <strong>{t("KI-Antwortvorschlag")}</strong>
-                  <em>{t("Beta")}</em>
+                  <StatusPill status="available" language={language} />
                 </div>
                 <p>{t("Ja, als Mitglied bekommst du Early-Bird-Zugang und 10 % Rabatt. Wenn du möchtest, sende ich dir gleich alle Details zum Start.")}</p>
                 <div>
@@ -1413,32 +1350,26 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
           <h2 id="integrations-title">
             {t("Ordne deine wichtigsten")} <span>{t("Kanäle ehrlich ein.")}</span>
           </h2>
-          <p>{t("FanMind macht kontrollierte Multi-Channel-Arbeit transparent: angebundene Kanäle bleiben nutzbar, geplante Kanäle werden vorbereitet und erst nach technischer sowie rechtlicher Prüfung als aktiv gekennzeichnet. Unfertige Plattformen bleiben klar markiert.")}</p>
+          <p>{t("FanMind zeigt den Stand jedes Kanals offen: Noch ist kein externer Kanal direkt angebunden. Anfragen erfasst du selbst; Anbindungen sind in Arbeit oder geplant und werden erst nach technischer und rechtlicher Prüfung freigeschaltet.")}</p>
         </div>
 
-        <div className={styles.integrationMarquee} aria-label={t("Vorbereitete und manuell nutzbare Kanäle")}>
+        <div className={styles.integrationMarquee} aria-label={t("Kanäle und ihr Stand")}>
           {localizedIntegrationMarqueeRows.map((row, rowIndex) => (
             <div className={styles.integrationMarqueeViewport} key={`integration-row-${rowIndex}`}>
               <div className={styles.integrationMarqueeTrack} data-row={rowIndex + 1}>
                 {[...row, ...row].map((channel, channelIndex) => (
                   <article
-                    className={`${styles.integrationChannelCard} ${isComingSoonStatus(channel.status) ? styles.cardWithComingSoon : ""}`}
+                    className={styles.integrationChannelCard}
                     data-tone={channel.tone}
                     key={`${channel.title}-${channelIndex}`}
                     aria-hidden={channelIndex >= row.length ? "true" : undefined}
                   >
-                    <PlatformLogo className={styles.integrationChannelIcon} platform={channel.platform} size="md" />
+                    {BRAND_LOGO_PLATFORMS.has(channel.platform) ? <PlatformLogo className={styles.integrationChannelIcon} platform={channel.platform} label={channel.title} size="md" /> : null}
                     <div>
                       <h3>{channel.title}</h3>
                       <p>{channel.text}</p>
+                      <StatusPill status={channel.state} language={language} />
                     </div>
-                    {isReadyStatus(channel.status) ? (
-                      <span className={styles.integrationStatusBadge}>
-                        <span aria-hidden="true">✓</span>
-                        {t("BEREIT")}
-                      </span>
-                    ) : null}
-                    {isComingSoonStatus(channel.status) ? <ComingSoonMark size="small" className={styles.comingSoonImage} /> : null}
                   </article>
                 ))}
               </div>
@@ -1451,13 +1382,10 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
             <strong>{t("DATENQUELLEN")}</strong>
             <div>
               {localizedIntegrationSources.map((source) => (
-                <span
-                  className={comingSoonIntegrationPlatforms.has(source.platform) ? styles.cardWithComingSoon : undefined}
-                  key={source.label}
-                >
-                  <PlatformLogo platform={source.platform} size="sm" />
+                <span key={source.label}>
+                  <PlatformLogo platform={source.platform} label={source.label} size="sm" />
                   {source.label}
-                  {comingSoonIntegrationPlatforms.has(source.platform) ? <ComingSoonMark size="small" className={styles.comingSoonImage} /> : null}
+                  <StatusPill status={publicChannelStatus(roadmapPhases, source.platform)} language={language} />
                 </span>
               ))}
             </div>
@@ -1543,18 +1471,11 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
             <strong>{t("AKTIONEN & ERGEBNISSE")}</strong>
             <div>
               {localizedIntegrationActions.map((action) => (
-                <article
-                  className={isComingSoonStatus(action.status) ? styles.cardWithComingSoon : undefined}
-                  key={action.title}
-                >
+                <article key={action.title}>
                   <span><LandingSign icon={action.icon} /></span>
                   <h3>{action.title}</h3>
-                  {statusVariantFromLabel(action.status) && !isComingSoonStatus(action.status) ? (
-                    <FeatureStatusLabel variant={statusVariantFromLabel(action.status)!}>{action.status}</FeatureStatusLabel>
-                  ) : null}
+                  <StatusPill status={action.state} language={language} />
                   <p>{action.text}</p>
-                  <i aria-hidden="true">{action.status ? "·" : "✓"}</i>
-                  {isComingSoonStatus(action.status) ? <ComingSoonMark size="small" className={styles.comingSoonImage} /> : null}
                 </article>
               ))}
             </div>
@@ -1575,7 +1496,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
 
         <div className={styles.integrationCtaBox}>
           <div>
-            <a className={styles.demoButton} href={loginHref}>
+            <a className={styles.demoButton} href={demoHref}>
               <span aria-hidden="true">▶</span> {t("Kostenlos testen")}
             </a>
             <a className={styles.outlineButton} href="#kontakt">
@@ -1584,7 +1505,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
           </div>
           <p>
             <span>{t("✓ Keine Kreditkarte erforderlich")}</span>
-            <span>{t("✓ Aktiv, Beta und Coming Soon klar getrennt")}</span>
+            <span>{t("✓ Verfügbar, In Arbeit und Geplant klar getrennt")}</span>
             <span>{t("✓ Kein automatischer Versand")}</span>
           </p>
         </div>
@@ -1609,7 +1530,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
           <p>{t("Was heute verfügbar ist – und was als Nächstes kommt.")}</p>
         </div>
 
-        <RoadmapShowcase phases={publicRoadmapPhases} ariaLabel={t("Roadmap-Phasen")} />
+        <RoadmapShowcase language={language} phases={publicRoadmapPhases} ariaLabel={t("Roadmap-Phasen")} />
 
         <div className={styles.roadmapNotes}>
           {localizedRoadmapNotes.map((note) => (
@@ -1635,7 +1556,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
 
         <div className={styles.responsiveCopy}>
           <div className={styles.responsiveBadge}>
-            <span><LandingSign icon="dashboard" /></span> {t("RESPONSIVE EXPERIENCE")}
+            <span><LandingSign icon="dashboard" /></span> {t("AUF JEDEM GERÄT")}
           </div>
           <h2 id="responsive-title">
             {t("Desktop, Tablet und Mobile –")} <span>{t("überall klar.")}</span>
@@ -1688,7 +1609,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
             </div>
           </div>
           <div className={styles.responsiveCtaActions}>
-            <a className={styles.demoButton} href={loginHref}>
+            <a className={styles.demoButton} href={demoHref}>
               <span aria-hidden="true">▶</span> {t("Kostenlos testen")}
             </a>
             <a className={styles.outlineButton} href="#kontakt">
@@ -1726,12 +1647,13 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
         <div className={priceStyles.grid} role="group" aria-label={language === "en" ? "FanMind packages" : "FanMind-Pakete"}>
           {localizedPricingPlans.map((plan) => (
             <article
-              className={`${styles.pricingPlanCard} ${isComingSoonStatus(plan.status) ? styles.cardWithComingSoon : ""}`}
+              className={styles.pricingPlanCard}
               data-featured={plan.featured ? "true" : undefined}
               data-tone={plan.tone}
               key={plan.name}
             >
               {plan.eyebrow && <div className={styles.pricingPlanPill}>{plan.eyebrow}</div>}
+              {plan.state ? <StatusPill status={plan.state} language={language} /> : null}
               <div className={styles.pricingPlanIcon}><LandingSign icon="package" /></div>
               <h3>{plan.name}</h3>
               <p>{plan.audience}</p>
@@ -1748,7 +1670,6 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
               <a href={plan.href}>
                 {plan.cta} <span aria-hidden="true">→</span>
               </a>
-              {isComingSoonStatus(plan.status) ? <ComingSoonMark size="medium" className={styles.comingSoonImage} /> : null}
             </article>
           ))}
         </div>
@@ -1803,7 +1724,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
             </p>
           </div>
           <div className={styles.pricingCtaActions}>
-            <a className={styles.demoButton} href={loginHref}>
+            <a className={styles.demoButton} href={demoHref}>
               <span aria-hidden="true">▷</span> {t("Kostenlos testen")}
             </a>
             <a className={styles.outlineButton} href="#kontakt">
@@ -1856,15 +1777,14 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
 
           <div className={styles.privacyControlGrid}>
             {localizedPrivacyControlCards.map((card) => (
-              <article className={`${styles.privacyControlCard} ${isComingSoonStatus(card.status) ? styles.cardWithComingSoon : ""}`} data-tone={card.tone} key={card.title}>
+              <article className={styles.privacyControlCard} data-tone={card.tone} key={card.title}>
                 <span className={styles.privacyControlNumber}>{card.number}</span>
                 <div className={styles.privacyControlIcon}><LandingSign icon={card.icon} glyph={card.glyph} /></div>
                 <h3>{card.title}</h3>
                 <p>{card.text}</p>
                 <div className={styles.privacyControlStatus}>
-                  <span>{card.status}</span>
+                  <StatusPill status={card.state} language={language} />
                 </div>
-                {isComingSoonStatus(card.status) ? <ComingSoonMark size="small" className={styles.comingSoonImage} /> : null}
               </article>
             ))}
           </div>
@@ -1894,7 +1814,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
             <a className={styles.demoButton} href="#datenschutz-kontrolle">
               <span><LandingSign icon="security" size={16} /></span> {t("Datenschutz ansehen")}
             </a>
-            <a className={styles.outlineButton} href={loginHref}>
+            <a className={styles.outlineButton} href={demoHref}>
               {t("Kostenlos testen · 1 Stunde Demo-Zugang")} <span aria-hidden="true">→</span>
             </a>
             <p>

@@ -6,15 +6,64 @@ import type { RoadmapAvailability, RoadmapPhase } from "./roadmap";
  * roadmap.ts for the admin area and the checks. The public status is derived
  * from its `availability`, so it can never claim more than that data.
  */
-export type PublicRoadmapPhase = Omit<RoadmapPhase, "items"> & { benefit: string };
+export type PublicRoadmapPhase = Omit<RoadmapPhase, "items"> & {
+  benefit: string;
+  state: PublicStatus;
+  /** Number in roadmap.ts; `number` is the position shown to customers. */
+  sourceNumber: string;
+};
+
+/** The only three status words on the public pages. */
+export type PublicStatus = "available" | "progress" | "planned";
 
 type PublicText = { title: string; benefit: string };
 
-const STATUS: Record<RoadmapAvailability, { icon: string } & Record<FanMindLanguage, string>> = {
-  done: { icon: "✓", de: "Verfügbar", en: "Available" },
-  upcoming: { icon: "◷", de: "In Arbeit", en: "In progress" },
-  later: { icon: "◇", de: "Später geplant", en: "Planned for later" },
+export const PUBLIC_STATUS: Record<PublicStatus, { icon: string } & Record<FanMindLanguage, string>> = {
+  available: { icon: "✓", de: "Verfügbar", en: "Available" },
+  progress: { icon: "◷", de: "In Arbeit", en: "In progress" },
+  planned: { icon: "◇", de: "Geplant", en: "Planned" },
 };
+
+const PHASE_STATE: Record<RoadmapAvailability, PublicStatus> = {
+  done: "available",
+  upcoming: "progress",
+  later: "planned",
+};
+
+/** Item names in roadmap.ts for the channels shown on the homepage. */
+const CHANNEL_ITEMS: Record<string, string> = {
+  manual: "Manuelle Fans",
+  facebook: "Facebook",
+  instagram: "Instagram",
+  whatsapp: "WhatsApp",
+  tiktok: "TikTok",
+  x: "X / Twitter",
+  discord: "Discord",
+  onlyfans: "OnlyFans",
+  linkedin: "LinkedIn",
+  telegram: "Telegram",
+};
+
+/** A channel is only as far as its roadmap item; without one it is planned. */
+export function publicChannelStatus(phases: RoadmapPhase[], platform: string): PublicStatus {
+  const label = CHANNEL_ITEMS[platform];
+  for (const phase of phases) {
+    const item = phase.items.find((entry) => entry.label === label);
+    if (!item) continue;
+    if (item.state === "done" && phase.availability === "done") return "available";
+    if (item.state === "progress" && phase.availability !== "later") return "progress";
+    return "planned";
+  }
+  return "planned";
+}
+
+export function publicPhaseStatus(phases: RoadmapPhase[], number: string): PublicStatus {
+  const phase = phases.find((entry) => entry.number === number);
+  return phase ? PHASE_STATE[phase.availability] : "planned";
+}
+
+/** Phase 02 and 04 share a symbol in roadmap.ts; customers get one per topic. */
+const PUBLIC_ICONS: Record<string, string> = { "04": "invoices" };
 
 const TEXTS: Record<string, Record<FanMindLanguage, PublicText>> = {
   "01": {
@@ -172,12 +221,15 @@ const TEXTS: Record<string, Record<FanMindLanguage, PublicText>> = {
 export function toPublicRoadmapPhase(phase: RoadmapPhase, language: FanMindLanguage): PublicRoadmapPhase {
   const text = TEXTS[phase.number]?.[language];
   if (!text) throw new Error(`Public roadmap text missing for phase ${phase.number}`);
-  const status = STATUS[phase.availability];
+  const state = PHASE_STATE[phase.availability];
+  const status = PUBLIC_STATUS[state];
 
   return {
     number: phase.number,
     phase: phase.phase,
-    icon: phase.icon,
+    icon: PUBLIC_ICONS[phase.number] ?? phase.icon,
+    sourceNumber: phase.number,
+    state,
     tone: phase.tone,
     availability: phase.availability,
     title: text.title,
@@ -185,4 +237,17 @@ export function toPublicRoadmapPhase(phase: RoadmapPhase, language: FanMindLangu
     status: status[language],
     statusIcon: status.icon,
   };
+}
+
+const ORDER: RoadmapAvailability[] = ["done", "upcoming", "later"];
+
+/** Available first, then in progress, then planned, numbered without gaps. */
+export function toPublicRoadmap(phases: RoadmapPhase[], language: FanMindLanguage): PublicRoadmapPhase[] {
+  return [...phases]
+    .sort((a, b) => ORDER.indexOf(a.availability) - ORDER.indexOf(b.availability))
+    .map((phase, index) => ({
+      ...toPublicRoadmapPhase(phase, language),
+      number: String(index + 1).padStart(2, "0"),
+      phase: `Phase ${index + 1}`,
+    }));
 }
