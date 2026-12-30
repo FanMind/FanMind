@@ -36,6 +36,11 @@ real grant. Therefore this installed boundary is real Production truth, but no f
 real Admin-CRM grants are permitted until that synthetic lifecycle acceptance is
 completed and recorded. The existing real 0-EUR/no-Stripe Workspace is preserved.
 
+Staging uses the separate variant
+`supabase/controlled/20261230220000_admin_crm_access_staging.sql`: the same three
+functions, but the boundary only on `workspaces` and 19 browser-readable CRM
+tables. See `docs/operations/ADMIN_CRM_ACCESS_ROLLOUT.md`, section 4b.
+
 ## Creator-Grundlage, 11. September 2026 — auf Staging installiert
 
 `supabase/controlled/creator_intelligence_foundation.sql` ergänzt einen Creator
@@ -188,6 +193,13 @@ RLS-Erwartung:
 - Neue öffentliche Starter-Workspaces und die Owner-Membership entstehen
   atomar über `ensure_current_user_workspace(...)`; Plan, Preis, Billing und
   Zahlungsannahme werden dort serverseitig abgeleitet.
+- Auf Staging am 30. Dezember 2026 angewendet, auf Production nicht
+  (`20261228220000_account_workspace_provisioning.sql`):
+  `ensure_current_user_account_workspace(text)` legt für ein bestätigtes Konto
+  einmalig einen unbezahlten Workspace samt Owner-Membership an (nur
+  `authenticated`, Identität aus dem JWT). `prepare_account_workspace_for_admin_crm(uuid)`
+  (nur `service_role`) überführt einen unberührten unbezahlten Workspace in die
+  gesperrte Form, die der bestehende Admin-CRM-RPC anschließend freigeben kann.
 - Vorbereiteter Daily-Provisioning-Rollout (noch nicht als Production-Stand
   abgenommen): Die manuell gesteuerte interne Daily-Beta (FM-DEC-019) nutzt separat
   `ensure_internal_daily_test_workspace(...)`. Dieser atomare RPC nimmt nur
@@ -237,6 +249,10 @@ RLS-Erwartung:
 
 - Nutzer sieht eigene Memberships.
 - Owner darf Membership für eigenen Workspace vorbereiten, soweit MVP benötigt.
+- Eintragen darf sich nur, wem der Workspace über `workspaces.owner_user_id`
+  gehört. Die zusätzliche Production-Policy `workspace_members_insert_own_owner`
+  prüfte das nicht und wurde am 28. Dezember 2026 entfernt. Ausgeführte
+  Anweisung: `docs/database/workspace_members_self_owner_policy_removal_20261228.sql`.
 - Member-Mutationen sind im App-Vertrag deaktiviert. Die direkte JWT-/RLS-
   Grenze ist bis zum nachgewiesenen Apply noch offen; danach erzwingt der
   vorbereitete Control für zwölf Tabellen aktive Workspace-Ownership, während

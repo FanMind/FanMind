@@ -4,12 +4,15 @@ import { AI_CAPACITY_PUBLIC_PACKAGES } from "@/config/aiCapacityPackages.mjs";
 import { getAiCapacityAdminState } from "@/lib/aiCapacityAdmin";
 import { STAGING_CAPACITY_PRICE_CONTRACTS } from "@/lib/stagingStripeCatalogPolicy.mjs";
 import { isStripeBillingEventLedgerCaptureEnabled, isStripeBillingEventLedgerEnabled } from "@/lib/stripeBillingEventLedger.mjs";
-import { isStripeTestSecretKey } from "@/lib/stripeKeyPolicy.mjs";
+import { resolveCapacityBillingTarget } from "@/lib/capacityBillingTarget.mjs";
+import { CURRENT_PAYMENT_TERMS_VERSION } from "@/lib/paymentTermsActivationPolicy.mjs";
 import { getSupabaseApiKeyHeaders, getSupabaseRestUrl } from "@/lib/supabase/config";
 
 export type CapacityCheckoutPlan = {
   billingContract: "capacity_v2";
   syntheticChain?: true;
+  livemode?: boolean;
+  admittedUntil?: string;
   planId: "capacity_99" | "capacity_199" | "capacity_312";
   commercialOption: "capacity_v2";
   mode: "subscription";
@@ -24,12 +27,12 @@ function isCapacityPackage(value: unknown): value is CapacityCheckoutPlan["planI
   return typeof value === "string" && Object.hasOwn(AI_CAPACITY_PUBLIC_PACKAGES, value);
 }
 
+function capacityBillingTarget() {
+  return resolveCapacityBillingTarget(process.env, { currentTermsVersion: CURRENT_PAYMENT_TERMS_VERSION });
+}
+
 function capacitySandboxTargetConfigured() {
-  return process.env.FANMIND_RUNTIME_ENVIRONMENT === "staging" &&
-    process.env.NEXT_PUBLIC_APP_URL === "https://staging.fanmind.ch" &&
-    process.env.NEXT_PUBLIC_SUPABASE_URL === "https://vshyhvgcmrlagvfnvomc.supabase.co" &&
-    process.env.FANMIND_STAGING_CAPACITY_CHECKOUT_READY === "true" &&
-    isStripeTestSecretKey(process.env.STRIPE_SECRET_KEY);
+  return capacityBillingTarget()?.environment === "staging";
 }
 
 export function capacityCheckoutSandboxEnabled() {
@@ -37,10 +40,17 @@ export function capacityCheckoutSandboxEnabled() {
 }
 
 export function capacitySandboxCustomerChainEnabled() {
-  // The protected Staging deploy keeps generic canonical projection disabled.
-  // The explicit synthetic chain uses its own closed finish transaction.
-  return capacitySandboxTargetConfigured() &&
-    process.env.FANMIND_STAGING_CAPACITY_CUSTOMER_CHAIN_ENABLED === "true" && isStripeBillingEventLedgerCaptureEnabled();
+  // The protected deploys keep generic canonical projection disabled. The
+  // customer chain uses its own closed finish transaction. "Sandbox" is the
+  // historical name; Production additionally needs its own gate, live key and
+  // approved commercial terms (see capacityBillingTarget.mjs).
+  const target = capacityBillingTarget();
+  return Boolean(target) && isStripeBillingEventLedgerCaptureEnabled() &&
+    (target?.environment === "production" || process.env.FANMIND_STAGING_CAPACITY_CUSTOMER_CHAIN_ENABLED === "true");
+}
+
+export function capacityChainLivemode(): boolean {
+  return capacityBillingTarget()?.livemode === true;
 }
 
 type Decision = { kind: "legacy" | "blocked" } | { kind: "capacity"; plan: CapacityCheckoutPlan };
@@ -53,6 +63,14 @@ async function readCheckoutEvidence(key: string, rpc: string, values: object): P
   });
   if (!response.ok) throw Error("capacity_checkout_evidence_unavailable");
   return response.json();
+}
+
+export async function recordCapacityCheckoutSession(userId: string, workspaceId: string, sessionId: string, admittedUntil: string): Promise<unknown> {
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  if (!key || !capacitySandboxCustomerChainEnabled()) throw Error("capacity_checkout_evidence_unavailable");
+  return readCheckoutEvidence(key, "capacity_checkout_session", {
+    p_user: userId, p_workspace: workspaceId, p_session: sessionId, p_admitted_until: admittedUntil,
+  });
 }
 
 export async function readCapacityCheckoutPlan(workspaceId: string, userId: string, syntheticChain = false): Promise<Decision> {
@@ -79,6 +97,7 @@ export async function readCapacityCheckoutPlan(workspaceId: string, userId: stri
       return { kind: "blocked" };
     }
 
+    let admittedUntil: string | undefined;
     if (syntheticChain) {
       // The generic contract verifies the request Owner. This second check
       // proves the same Workspace is admitted to the synthetic finish path.
@@ -90,7 +109,10 @@ export async function readCapacityCheckoutPlan(workspaceId: string, userId: stri
         !("basePriceId" in evidence) || evidence.basePriceId !== priceId ||
         !("bound" in evidence) || evidence.bound !== false ||
         !("customerId" in evidence) || evidence.customerId !== null ||
-        !("subscriptionId" in evidence) || evidence.subscriptionId !== null) return { kind: "blocked" };
+        !("subscriptionId" in evidence) || evidence.subscriptionId !== null ||
+        !("admittedUntil" in evidence) || typeof evidence.admittedUntil !== "string" ||
+        !Number.isFinite(Date.parse(evidence.admittedUntil))) return { kind: "blocked" };
+      admittedUntil = evidence.admittedUntil;
     }
 
     const admin = await getAiCapacityAdminState();
@@ -99,7 +121,7 @@ export async function readCapacityCheckoutPlan(workspaceId: string, userId: stri
 
     return { kind: "capacity", plan: {
       billingContract: "capacity_v2",
-      ...(syntheticChain ? { syntheticChain: true as const } : {}),
+      ...(syntheticChain ? { syntheticChain: true as const, livemode: capacityChainLivemode(), admittedUntil } : {}),
       planId: packageId,
       commercialOption: "capacity_v2",
       mode: "subscription",

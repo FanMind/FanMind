@@ -1,6 +1,7 @@
 "use server";
 
 import { cookies } from "next/headers";
+import { isCapacityCheckoutWorkspace } from "@/lib/capacityBillingTarget.mjs";
 import { redirect } from "next/navigation";
 import {
   getSupabaseServerUser,
@@ -189,7 +190,7 @@ async function getOwnerWorkspaceOrRedirect() {
   const workspace = workspaceResult.workspace;
   if (!workspace) redirectPackageResult("cancel_error", "workspace_unavailable");
   if (workspace.owner_user_id !== data.user.id && workspace.role !== "owner") redirectPackageResult("cancel_error", "owner_only");
-  if (workspace.test_access_flags?.capacity_checkout_synthetic === true) {
+  if (isCapacityCheckoutWorkspace(workspace.test_access_flags)) {
     redirectPackageResult("cancel_error", "sandbox_subscription");
   }
   return { user: data.user, workspace };

@@ -415,6 +415,40 @@ Sandbox configuration, payment, invoice and first-use acceptance separately.
 The legacy terms version is a test marker in the admitted synthetic flow.
 Commercial payment consent requires the approved Capacity terms.
 
+## Production purchase path
+
+Source only, default-off and not activated. The controlled chain now serves two
+scopes, stored immutably on the Workspace as `test_access_flags.capacity_checkout`:
+
+- `synthetic`: Staging owner with the server-owned Auth marker and a well-formed terms revision; the application checks the exact one.
+- `public`: an ordinary confirmed owner, only while `capacity_public_checkout`
+  holds an enabled, approved terms revision. The table is installed empty and has
+  no API access. The June test revision is rejected by a constraint.
+
+`src/lib/capacityBillingTarget.mjs` resolves exactly one environment. Production
+requires the Production app, Supabase project and live Stripe key together with
+`FANMIND_PRODUCTION_CAPACITY_CHECKOUT_READY=true`, and an approved
+`CAPACITY_COMMERCIAL_TERMS_VERSION` equal to the displayed revision. That constant
+is `null`, so no environment change alone can open live sales. Live and test
+events, Prices and sessions are never mixed.
+
+An owner can choose again until payment. Each admission lasts 12 hours and has one
+recorded Stripe session that closes an hour earlier. A new choice first expires the
+recorded session at Stripe; if it was already paid or its state is unknown, the
+choice is refused. An unpaid account Workspace is reused, not duplicated.
+
+Before activation, each step needs its own Owner approval and evidence:
+
+1. approved package terms and tax registration;
+2. protected Staging installation with Restore proof and one accepted test payment;
+3. a reviewed change of the monthly release control, which today requires this
+   chain and its flags to be absent in Production
+   (`sandbox_customer_chain_absent`), and the Production installation;
+4. live Price mapping, webhook, billing unfreeze, admission row and runtime gate.
+
+The included AI allowance is granted by this chain but is not yet consumed by
+productive reply generation. Do not advertise it as enforced before that wiring.
+
 ## Package changes at the next renewal
 
 The Owner-approved package change uses the next regular Stripe billing period
@@ -430,7 +464,7 @@ customer-chain flag and the separately approved
 the restricted Auth and Workspace path, current sandbox consent, existing Billing
 freeze, single pending request and server-owned Price mappings. Request, bound
 Stripe schedule, and effective period are stored in the checkout schema. The
-initial Checkout admission remains immutable. Both schedule-level and future-
+Checkout admission is immutable once paid. Both schedule-level and future-
 phase proration are disabled. The same Customer, Subscription, current-price
 phase, tax basis and regular cycle are retained. The pending switch can be
 withdrawn before cutover, after which a different package can be requested.

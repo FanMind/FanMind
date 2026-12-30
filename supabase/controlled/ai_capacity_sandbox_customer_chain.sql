@@ -1,26 +1,51 @@
 begin;
 
--- Separate protected Staging change. Reuse existing Workspace, admission,
+-- Separate protected change. Reuse existing Workspace, admission,
 -- Stripe event/reconciliation and Capacity tables. No data or flags are seeded.
+-- A synthetic test account carries a server-owned Auth marker. Ordinary accounts
+-- are admitted only after an operator adds the approved terms revision here.
+create table public.capacity_public_checkout (
+  singleton_id smallint primary key default 1 check (singleton_id = 1),
+  terms_version text not null check (terms_version <> '' and terms_version <> '2026-06-v1'),
+  enabled boolean not null default false
+);
+alter table public.capacity_public_checkout enable row level security;
+revoke all on public.capacity_public_checkout from public, anon, authenticated, service_role;
+
+-- The Stripe session handed out for the current admission. A changed selection
+-- must name it after Stripe has confirmed that it can no longer be paid.
+create table public.workspace_capacity_checkout_sessions (
+  workspace_id uuid primary key references public.workspace_capacity_checkout_contracts(workspace_id) on delete cascade,
+  session_id text not null unique check (session_id ~ '^cs_(test|live)_[A-Za-z0-9]+$')
+);
+alter table public.workspace_capacity_checkout_sessions enable row level security;
+revoke all on public.workspace_capacity_checkout_sessions from public, anon, authenticated, service_role;
+
 create function public.prepare_capacity_sandbox_workspace(
-  p_user uuid, p_name text, p_package text, p_price text, p_terms text
+  p_user uuid, p_name text, p_package text, p_price text, p_terms text, p_released_session text
 ) returns uuid language plpgsql security definer set search_path = '' as $fn$
 declare
   owner_email text;
+  scope text;
   w public.workspaces%rowtype;
   admission public.workspace_capacity_checkout_contracts%rowtype;
 begin
-  if auth.role() is distinct from 'service_role' or p_terms is distinct from '2026-06-v1'
+  if auth.role() is distinct from 'service_role' or p_terms is null
      or p_package is null or p_package not in ('capacity_99', 'capacity_199', 'capacity_312')
      or p_name is null or length(btrim(p_name)) not between 1 and 160 then
     raise exception 'capacity_sandbox_admission_denied';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(p_user::text, 0));
-  select email into owner_email from auth.users
-   where id = p_user and email_confirmed_at is not null and deleted_at is null
-     and raw_app_meta_data -> 'capacity_checkout_synthetic' = 'true'::jsonb for share;
-  if not found or owner_email is null or lower(owner_email) = 'sandra.m@fanmind.ch' then
+  select email, case when raw_app_meta_data -> 'capacity_checkout_synthetic' = 'true'::jsonb then 'synthetic' else 'public' end
+    into owner_email, scope from auth.users
+   where id = p_user and email_confirmed_at is not null and deleted_at is null for share;
+  if not found or owner_email is null or lower(owner_email) = 'sandra.m@fanmind.ch'
+     or (scope = 'synthetic' and p_terms !~ '^20[0-9]{2}-(0[1-9]|1[0-2])-v[1-9][0-9]{0,2}$') then
     raise exception 'capacity_sandbox_admission_denied';
+  end if;
+  if scope = 'public' then
+    perform 1 from public.capacity_public_checkout where enabled and terms_version = p_terms for share;
+    if not found then raise exception 'capacity_sandbox_admission_denied'; end if;
   end if;
   perform 1 from fanmind_capacity_private.package_prices
    where price_id = p_price and package_id = p_package and active for share;
@@ -34,53 +59,100 @@ begin
   end if;
   select * into w from public.workspaces where owner_user_id = p_user for update;
   if found then
-    select * into admission from public.workspace_capacity_checkout_contracts where workspace_id = w.id for share;
-    if not found or admission.owner_user_id <> p_user or admission.package_id <> p_package
-       or admission.price_id <> p_price or admission.admitted_until <= statement_timestamp()
-       or w.test_access_flags -> 'capacity_checkout_synthetic' is distinct from 'true'::jsonb
-       or w.payment_terms_version is distinct from p_terms
-       or w.payment_terms_accepted_by_user_id is distinct from p_user
-       or not exists(select 1 from public.workspace_members where workspace_id=w.id and user_id=p_user and role='owner') then
+    -- Only an unpaid, unbound account Workspace of this Owner may be admitted.
+    if w.plan_id is distinct from 'pilot' or w.commercial_option is distinct from 'pilot_only'
+       or w.billing_status is distinct from 'pending_payment_setup' or w.workspace_access_mode is distinct from 'active'
+       or w.billing_manual_override is distinct from false or w.billing_suspended_at is not null
+       or w.stripe_customer_id is not null or w.stripe_subscription_id is not null
+       or w.stripe_checkout_session_id is not null or w.stripe_payment_intent_id is not null
+       or coalesce(w.test_access_flags, '{}') - 'account_workspace' - 'capacity_checkout' <> '{}'
+       or coalesce(w.test_access_flags ->> 'capacity_checkout', scope) <> scope
+       or not exists(select 1 from public.workspace_members where workspace_id=w.id and user_id=p_user and role='owner')
+       or exists(select 1 from public.workspace_stripe_billing_events where workspace_id=w.id or workspace_id_candidate=w.id) then
       raise exception 'capacity_sandbox_admission_conflict';
     end if;
-    return w.id;
+    select * into admission from public.workspace_capacity_checkout_contracts where workspace_id = w.id for update;
+    if found then
+      if admission.owner_user_id <> p_user then raise exception 'capacity_sandbox_admission_conflict'; end if;
+      if p_released_session is null and admission.package_id = p_package and admission.price_id = p_price
+         and admission.admitted_until > statement_timestamp() + interval '100 minutes'
+         and w.payment_terms_version = p_terms and w.payment_terms_accepted_by_user_id = p_user then
+        return w.id;
+      end if;
+      if exists(select 1 from public.workspace_capacity_checkout_sessions
+        where workspace_id = w.id and session_id is distinct from p_released_session) then
+        raise exception 'capacity_checkout_session_open';
+      end if;
+      delete from public.workspace_capacity_checkout_sessions where workspace_id = w.id;
+    end if;
+    update public.workspaces set payment_collection_method = 'card', payment_terms_version = p_terms,
+      payment_terms_accepted_at = statement_timestamp(), payment_terms_accepted_by_user_id = p_user,
+      test_access_flags = coalesce(test_access_flags, '{}') || jsonb_build_object('capacity_checkout', scope),
+      billing_updated_at = statement_timestamp(), billing_updated_by_user_id = p_user
+     where id = w.id;
+  else
+    if exists(select 1 from public.workspace_members where user_id=p_user) then
+      raise exception 'capacity_sandbox_admission_conflict';
+    end if;
+    insert into public.profiles(id, email) values (p_user, owner_email) on conflict (id) do nothing;
+    insert into public.workspaces (
+      name, owner_user_id, plan_id, commercial_option, setup_fee_cents, monthly_fee_cents,
+      commitment_months, billing_status, billing_provider, payment_collection_method,
+      billing_manual_override, payment_terms_version, payment_terms_accepted_at,
+      payment_terms_accepted_by_user_id, test_access_flags, workspace_access_mode,
+      billing_updated_at, billing_updated_by_user_id
+    ) values (
+      btrim(p_name), p_user, 'pilot', 'pilot_only', 0, 0, 0, 'pending_payment_setup', 'stripe', 'card',
+      false, p_terms, statement_timestamp(), p_user, jsonb_build_object('capacity_checkout', scope), 'active',
+      statement_timestamp(), p_user
+    ) returning * into w;
+    insert into public.workspace_members (workspace_id, user_id, role) values (w.id, p_user, 'owner');
   end if;
-  if exists(select 1 from public.workspace_members where user_id=p_user) then
-    raise exception 'capacity_sandbox_admission_conflict';
-  end if;
-
-  insert into public.profiles(id, email) values (p_user, owner_email) on conflict (id) do nothing;
-  insert into public.workspaces (
-    name, owner_user_id, plan_id, commercial_option, setup_fee_cents, monthly_fee_cents,
-    commitment_months, billing_status, billing_provider, payment_collection_method,
-    billing_manual_override, payment_terms_version, payment_terms_accepted_at,
-    payment_terms_accepted_by_user_id, test_access_flags, workspace_access_mode,
-    billing_updated_at, billing_updated_by_user_id
-  ) values (
-    btrim(p_name), p_user, 'pilot', 'pilot_only', 0, 0, 0, 'pending_payment_setup', 'stripe', 'card',
-    false, p_terms, statement_timestamp(), p_user, '{"capacity_checkout_synthetic":true}', 'active',
-    statement_timestamp(), p_user
-  ) returning * into w;
-  insert into public.workspace_members (workspace_id, user_id, role) values (w.id, p_user, 'owner');
   insert into public.workspace_capacity_checkout_contracts
     (workspace_id, owner_user_id, billing_contract_version, package_id, price_id, admitted_until)
-    values (w.id, p_user, 'capacity_v2', p_package, p_price, statement_timestamp() + interval '12 hours');
+    values (w.id, p_user, 'capacity_v2', p_package, p_price, statement_timestamp() + interval '12 hours')
+    on conflict (workspace_id) do update set package_id = excluded.package_id, price_id = excluded.price_id,
+      admitted_at = excluded.admitted_at, admitted_until = excluded.admitted_until;
   return w.id;
 end $fn$;
-revoke all on function public.prepare_capacity_sandbox_workspace(uuid,text,text,text,text) from public, anon, authenticated, service_role;
-grant execute on function public.prepare_capacity_sandbox_workspace(uuid,text,text,text,text) to service_role;
+revoke all on function public.prepare_capacity_sandbox_workspace(uuid,text,text,text,text,text) from public, anon, authenticated, service_role;
+grant execute on function public.prepare_capacity_sandbox_workspace(uuid,text,text,text,text,text) to service_role;
+
+-- Without a session: return the one already handed out. With a session: record
+-- it once for exactly the admission it was created for.
+create function public.capacity_checkout_session(p_user uuid, p_workspace uuid, p_session text, p_admitted_until timestamptz)
+returns text language plpgsql security definer set search_path = '' as $fn$
+declare target uuid; recorded text;
+begin
+  if auth.role() is distinct from 'service_role' or p_user is null then raise exception 'capacity_checkout_session_denied'; end if;
+  select c.workspace_id into target from public.workspace_capacity_checkout_contracts c
+    join public.workspaces ws on ws.id=c.workspace_id and ws.owner_user_id=p_user
+   where c.owner_user_id=p_user and (p_session is null
+     or (c.workspace_id=p_workspace and c.admitted_until=p_admitted_until)) for update of c;
+  if target is null then
+    if p_session is null then return null; end if;
+    raise exception 'capacity_checkout_session_denied';
+  end if;
+  if p_session is not null then
+    insert into public.workspace_capacity_checkout_sessions(workspace_id, session_id) values (target, p_session)
+      on conflict (workspace_id) do nothing;
+  end if;
+  select session_id into recorded from public.workspace_capacity_checkout_sessions where workspace_id=target;
+  return recorded;
+end $fn$;
+revoke all on function public.capacity_checkout_session(uuid,uuid,text,timestamptz) from public, anon, authenticated, service_role;
+grant execute on function public.capacity_checkout_session(uuid,uuid,text,timestamptz) to service_role;
 
 -- Keep a disabled or misdirected application from activating an admitted
 -- Sandbox Workspace through the generic Billing projection.
 create function public.guard_capacity_sandbox_billing()
 returns trigger language plpgsql set search_path = '' as $fn$
 begin
-  if old.test_access_flags->'capacity_checkout_synthetic' = 'true'::jsonb
-    and new.test_access_flags->'capacity_checkout_synthetic' is distinct from 'true'::jsonb then
+  if old.test_access_flags ? 'capacity_checkout'
+    and new.test_access_flags->'capacity_checkout' is distinct from old.test_access_flags->'capacity_checkout' then
     raise exception 'capacity_sandbox_marker_is_immutable';
   end if;
-  if (old.test_access_flags->'capacity_checkout_synthetic' = 'true'::jsonb
-      or new.test_access_flags->'capacity_checkout_synthetic' = 'true'::jsonb)
+  if new.test_access_flags ? 'capacity_checkout'
      and (
        new.stripe_customer_id is distinct from old.stripe_customer_id
        or new.stripe_subscription_id is distinct from old.stripe_subscription_id
@@ -164,17 +236,17 @@ begin
   if p_workspace is null then
     select array_agg(c.workspace_id) into owner_targets from public.workspace_capacity_checkout_contracts c
       join public.workspaces ws on ws.id=c.workspace_id and ws.owner_user_id=p_user
-      where c.owner_user_id=p_user and ws.test_access_flags->'capacity_checkout_synthetic'='true'::jsonb;
+      where c.owner_user_id=p_user and ws.test_access_flags ? 'capacity_checkout';
     if cardinality(owner_targets) is distinct from 1 then raise exception 'capacity_package_change_denied'; end if;
     p_workspace:=owner_targets[1];
   end if;
   perform pg_advisory_xact_lock(hashtextextended(p_workspace::text,41001));
   select * into w from public.workspaces where id=p_workspace and owner_user_id=p_user for share;
-  if not found or w.test_access_flags->'capacity_checkout_synthetic' is distinct from 'true'::jsonb
+  if not found or coalesce(w.test_access_flags->>'capacity_checkout','') not in ('synthetic','public')
     or w.billing_manual_override is distinct from false or w.stripe_customer_id is null or w.stripe_subscription_id is null
     or not exists(select 1 from public.workspace_members where workspace_id=p_workspace and user_id=p_user and role='owner')
     or not exists(select 1 from auth.users where id=p_user and email_confirmed_at is not null and deleted_at is null
-      and raw_app_meta_data->'capacity_checkout_synthetic'='true'::jsonb) then
+      and (w.test_access_flags->>'capacity_checkout'='public' or raw_app_meta_data->'capacity_checkout_synthetic'='true'::jsonb)) then
     raise exception 'capacity_package_change_denied';
   end if;
   select * into strict initial from public.workspace_capacity_checkout_contracts where workspace_id=p_workspace and owner_user_id=p_user;
@@ -281,7 +353,7 @@ begin
   if auth.role() is distinct from 'service_role' then raise exception 'capacity_sandbox_context_denied'; end if;
   select array_agg(distinct ws.id) into ids from public.workspaces ws
    join public.workspace_capacity_checkout_contracts c on c.workspace_id=ws.id
-   where ws.test_access_flags->'capacity_checkout_synthetic'='true'::jsonb
+   where ws.test_access_flags ? 'capacity_checkout'
       and (ws.id=p_workspace or ws.stripe_customer_id=p_customer or ws.stripe_subscription_id=p_subscription
         or exists (select 1 from public.workspace_stripe_billing_streams st where st.workspace_id=ws.id
           and st.event_stream='lifecycle' and (st.stripe_customer_id=p_customer or st.stripe_subscription_id=p_subscription))
@@ -299,7 +371,7 @@ begin
   select * into strict a from public.workspace_capacity_checkout_contracts where workspace_id=w.id;
   if a.owner_user_id<>w.owner_user_id or w.billing_manual_override is distinct from false
      or not exists(select 1 from auth.users u where u.id=w.owner_user_id and u.deleted_at is null
-       and u.raw_app_meta_data->'capacity_checkout_synthetic'='true'::jsonb) then
+       and (w.test_access_flags->>'capacity_checkout'='public' or u.raw_app_meta_data->'capacity_checkout_synthetic'='true'::jsonb)) then
     raise exception 'capacity_sandbox_context_conflict';
   end if;
   select * into s from public.workspace_stripe_billing_streams where workspace_id=w.id and event_stream='lifecycle';
@@ -335,7 +407,7 @@ begin
       'toPrice',change.to_price_id,'effectiveAt',change.effective_at,'scheduleId',change.stripe_schedule_id,
       'toPackage',(select package_id from fanmind_capacity_private.package_prices where price_id=change.to_price_id)) else null end,
     'revision',coalesce(s.projection_revision,0),'lastEventCreatedAt',s.last_event_created_at,
-    'bound',w.stripe_customer_id is not null, 'pendingEvents',pending,'objectBindings',bindings,
+    'admittedUntil',a.admitted_until,'bound',w.stripe_customer_id is not null, 'pendingEvents',pending,'objectBindings',bindings,
     'protectedWorkspace',false);
 end $fn$;
 revoke all on function public.read_capacity_sandbox_billing_context(uuid,text,text,jsonb) from public, anon, authenticated, service_role;
@@ -369,10 +441,10 @@ begin
   applied_change:=current_price is distinct from snapshot->>'basePriceId';
   select package_id into strict expected_package from fanmind_capacity_private.package_prices
     where price_id=snapshot->>'basePriceId' and active for share;
-  if workspace.test_access_flags->'capacity_checkout_synthetic' is distinct from 'true'::jsonb
+  if coalesce(workspace.test_access_flags->>'capacity_checkout','') not in ('synthetic','public')
      or workspace.billing_manual_override is distinct from false or admission.owner_user_id<>workspace.owner_user_id
      or not exists(select 1 from auth.users u where u.id=workspace.owner_user_id and u.deleted_at is null
-       and u.raw_app_meta_data->'capacity_checkout_synthetic'='true'::jsonb)
+       and (workspace.test_access_flags->>'capacity_checkout'='public' or u.raw_app_meta_data->'capacity_checkout_synthetic'='true'::jsonb))
      or command->>'p_event_stream' is distinct from 'lifecycle'
      or cardinality(array(select jsonb_array_elements_text(command->'p_resolved_event_ids')))=0
      or (snapshot->>'status'='active' and (coalesce((snapshot->'latestInvoice'->>'amountPaid')::bigint,0)<=0
@@ -418,11 +490,12 @@ begin
       and a.owner_user_id=admission.owner_user_id and a.package_id=admission.package_id
       and a.price_id=admission.price_id and a.admitted_until=admission.admitted_until for share;
   if not found or workspace.billing_manual_override is distinct from false
-     or workspace.test_access_flags->'capacity_checkout_synthetic' is distinct from 'true'::jsonb then
+     or coalesce(workspace.test_access_flags->>'capacity_checkout','') not in ('synthetic','public') then
     raise exception 'capacity_sandbox_finish_denied';
   end if;
   perform 1 from auth.users u where u.id=workspace.owner_user_id and u.email_confirmed_at is not null
-    and u.deleted_at is null and u.raw_app_meta_data->'capacity_checkout_synthetic'='true'::jsonb for share;
+    and u.deleted_at is null
+    and (workspace.test_access_flags->>'capacity_checkout'='public' or u.raw_app_meta_data->'capacity_checkout_synthetic'='true'::jsonb) for share;
   if not found then raise exception 'capacity_sandbox_finish_denied'; end if;
   select * into entitlement from public.ai_capacity_workspace_entitlements where workspace_id=target for update;
   if receipt.result_status='duplicate_reconciliation' then

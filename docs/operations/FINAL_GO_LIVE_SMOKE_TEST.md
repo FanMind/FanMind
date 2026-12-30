@@ -29,6 +29,19 @@ Android-Build und [Play-Realgerätabnahme](../mobile/DEVICE_ACCEPTANCE.md) mit i
 jeweiligen Release-Belegen erfassen. Der Live-Billing-Ablauf in Gate C gehört zum
 separaten Production-Verfahren und setzt dessen konkrete Freigabe voraus.
 
+## Offene Punkte vor kostenlosen Zugängen in Production
+
+- [ ] Synthetische Admin-CRM-Abnahme in Production: dauerhaft, befristet, gesperrt,
+      jeweils mit Anmeldung und direktem Lesezugriff. Bis dahin keine weiteren echten
+      Freigaben ([Rollout](ADMIN_CRM_ACCESS_ROLLOUT.md), Abschnitt 4a).
+- [ ] `20261228220000_account_workspace_provisioning.sql` in Production anwenden, damit
+      neue Konten einen Workspace erhalten.
+- [ ] Vorher den Authorization-Contract der Production-Sicherung um
+      `ensure_current_user_account_workspace(text)` und
+      `prepare_account_workspace_for_admin_crm(uuid)` erweitern und kontrolliert
+      installieren. Er weist zusätzliche SECURITY-DEFINER-Funktionen ab
+      ([Backup-Worker](BACKUP_WORKER.md)); die nächste Sicherung würde sonst scheitern.
+
 ## Gate A – automatisch und read-only
 
 Ausführen:

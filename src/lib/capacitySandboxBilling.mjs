@@ -6,20 +6,20 @@ import { AI_CAPACITY_PUBLIC_PACKAGES } from '../config/aiCapacityPackages.mjs';
 
 const result = (status) => ({ status });
 
-async function verifyInvoicePaymentIntents(stripe, snapshot, events) {
+async function verifyInvoicePaymentIntents(stripe, snapshot, events, livemode) {
   const invoice = snapshot.latestInvoice;
   if (!invoice) return false;
   const payments = await stripe.invoicePayments.list({ invoice: invoice.id, limit: 100 });
   if (payments?.object !== 'list' || payments.has_more !== false || !Array.isArray(payments.data) || payments.data.length > 100) return false;
-  const attached = new Set(payments.data.filter(item => item.invoice === invoice.id && item.livemode === false && item.payment?.type === 'payment_intent')
+  const attached = new Set(payments.data.filter(item => item.invoice === invoice.id && item.livemode === livemode && item.payment?.type === 'payment_intent')
     .map(item => item.payment.payment_intent));
   return events.every(event => typeof event.paymentIntentId === 'string' && attached.has(event.paymentIntentId));
 }
 
 // Called after Stripe signature verification. Existing Billing owns capture and
 // reconciliation. The protected finish RPC consumes exactly the same receipt.
-export async function processCapacitySandboxBilling(input, { rpc, capture, stripe, testSecretKey, finishAllowed, clock = Date.now }) {
-  if (input.event?.livemode !== false) return result('unhandled');
+export async function processCapacitySandboxBilling(input, { rpc, capture, stripe, testSecretKey, livemode = false, finishAllowed, clock = Date.now }) {
+  if (input.event?.livemode !== livemode) return result('unhandled');
   const prepared = buildStripeBillingLedgerCommand(input);
   if (prepared.status !== 'record') return result('retry');
   const event = prepared.command;
@@ -54,11 +54,11 @@ export async function processCapacitySandboxBilling(input, { rpc, capture, strip
     const observation = await readCanonicalStripeBillingSnapshot({ stripe, target: {
       workspaceId: ledger.workspaceId, customerId: ledger.customerId, subscriptionId: ledger.subscriptionId,
       basePriceId: ledger.basePriceId, aiPriceIds: [], ...(change ? {packageChange:{...change,amount}} : {}),
-    }, testSecretKey, clock });
+    }, testSecretKey, livemode, clock });
     if (observation.status !== 'read') return result('retry');
     if (!ledger.bound && observation.snapshot.status !== 'active') return result('handled');
     const paymentEvents = ledger.pendingEvents.filter(row => row.type.startsWith('payment_intent.'));
-    if (paymentEvents.length && !await verifyInvoicePaymentIntents(stripe, observation.snapshot, paymentEvents)) return result('handled');
+    if (paymentEvents.length && !await verifyInvoicePaymentIntents(stripe, observation.snapshot, paymentEvents, livemode)) return result('handled');
     const supportedEvents = ledger.pendingEvents.filter(row => !row.type.startsWith('payment_intent.'));
     const next = prepareCanonicalStripeBillingCommand({ observation, basePriceId: observation.snapshot.basePriceId, now: clock(), ledger: { ...ledger, pendingEvents: supportedEvents } });
     if (next.status !== 'prepared') return result('retry');

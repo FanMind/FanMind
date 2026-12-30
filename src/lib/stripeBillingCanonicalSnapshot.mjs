@@ -9,14 +9,14 @@ const supported = new Set(["active", "canceled", "past_due", "unpaid", "incomple
 
 function normalize(subscription, target, allowedPrices) {
   if (subscription?.object !== "subscription" || subscription.id !== target.subscriptionId ||
-      subscription.customer !== target.customerId || !Number.isSafeInteger(subscription.created) || subscription.created<0 || subscription.livemode !== false || !supported.has(subscription.status) ||
+      subscription.customer !== target.customerId || !Number.isSafeInteger(subscription.created) || subscription.created<0 || subscription.livemode !== target.livemode || !supported.has(subscription.status) ||
       typeof subscription.metadata?.workspace_id !== "string" || subscription.metadata.workspace_id.toLowerCase() !== target.workspaceId ||
       subscription.pending_update || subscription.pause_collection ||
       subscription.items?.object !== "list" || subscription.items.has_more !== false ||
       !Array.isArray(subscription.items.data) || !subscription.items.data.length || subscription.items.data.length > 2) fail("subscription_unresolved");
   const items = subscription.items.data.map(item => {
     if (!id(item.id,"si") || item.subscription !== target.subscriptionId || item.quantity !== 1 ||
-        item.price?.object !== "price" || item.price.livemode !== false || !allowedPrices.includes(item.price.id) ||
+        item.price?.object !== "price" || item.price.livemode !== target.livemode || !allowedPrices.includes(item.price.id) ||
         !Number.isSafeInteger(item.current_period_start) || !Number.isSafeInteger(item.current_period_end) ||
         item.current_period_start < 0 || item.current_period_end <= item.current_period_start) fail("items_unresolved");
     return {id:item.id, priceId:item.price.id, start:item.current_period_start, end:item.current_period_end};
@@ -31,7 +31,7 @@ function normalize(subscription, target, allowedPrices) {
   const invoice = subscription.latest_invoice;
   let latestInvoice = null;
   if (invoice !== null) {
-    if (invoice?.object !== "invoice" || !id(invoice.id,"in") || invoice.livemode !== false || invoice.customer !== target.customerId ||
+    if (invoice?.object !== "invoice" || !id(invoice.id,"in") || invoice.livemode !== target.livemode || invoice.customer !== target.customerId ||
         invoice.parent?.subscription_details?.subscription !== target.subscriptionId ||
         !["draft","open","paid","uncollectible","void"].includes(invoice.status) ||
         [invoice.amount_remaining,invoice.amount_due,invoice.amount_paid,invoice.created,invoice.attempt_count].some(value=>!Number.isSafeInteger(value) || value<0) ||
@@ -57,14 +57,14 @@ function normalize(subscription, target, allowedPrices) {
     ...(changed ? {transitionId:transition.id} : {})};
 }
 
-async function verifyTransitionInvoice(stripe, subscription, transition) {
+async function verifyTransitionInvoice(stripe, subscription, transition, livemode) {
   const invoice = subscription.latestInvoice;
   const [item] = subscription.items;
   const lines = await stripe.invoices.listLineItems(invoice.id, {limit:2});
   if (lines?.object !== 'list' || lines.has_more !== false || lines.data?.length !== 1) fail('invoice_unresolved');
   const [line] = lines.data;
   const parent = line.parent?.subscription_item_details;
-  if (line.object !== 'line_item' || line.invoice !== invoice.id || line.livemode !== false || line.currency !== 'eur' ||
+  if (line.object !== 'line_item' || line.invoice !== invoice.id || line.livemode !== livemode || line.currency !== 'eur' ||
     line.quantity !== 1 || line.amount !== transition.amount || line.pricing?.type !== 'price_details' ||
     line.pricing.price_details?.price !== item.priceId || line.parent?.type !== 'subscription_item_details' ||
     parent?.subscription !== subscription.subscriptionId || parent.subscription_item !== item.id || parent.proration !== false ||
@@ -74,8 +74,8 @@ async function verifyTransitionInvoice(stripe, subscription, transition) {
 
 // Uses only the existing pinned Stripe SDK's read methods. No checkout,
 // payment, subscription mutation or automatic reconciliation is performed.
-export async function readCanonicalStripeBillingSnapshot({ stripe, target, testSecretKey, clock = Date.now } = {}) {
-  if (!/^(sk|rk)_test_/u.test(testSecretKey ?? "") ||
+export async function readCanonicalStripeBillingSnapshot({ stripe, target, testSecretKey, livemode = false, clock = Date.now } = {}) {
+  if (typeof livemode !== "boolean" || !(livemode ? /^(sk|rk)_live_/u : /^(sk|rk)_test_/u).test(testSecretKey ?? "") ||
       !/^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/iu.test(target?.workspaceId ?? "") ||
       !id(target?.customerId,"cus") || !id(target?.subscriptionId,"sub") || !id(target?.basePriceId,"price") ||
       !Array.isArray(target?.aiPriceIds) || target.aiPriceIds.length > 2 || target.aiPriceIds.some(value=>!id(value,"price"))) return {status:"blocked",reason:"target_invalid"};
@@ -84,13 +84,13 @@ export async function readCanonicalStripeBillingSnapshot({ stripe, target, testS
     !/^[a-f0-9-]{36}$/u.test(transition.id ?? '') || !Number.isSafeInteger(transition.effectiveAt) || transition.effectiveAt<1 ||
     !Number.isSafeInteger(transition.amount) || transition.amount<=0 || target.aiPriceIds.length)) return {status:'blocked',reason:'target_invalid'};
   const allowedPrices=[target.basePriceId,...target.aiPriceIds,...(transition ? [transition.toPrice] : [])];
-  target = Object.freeze({...target,workspaceId:target.workspaceId.toLowerCase(),aiPriceIds:Object.freeze([...target.aiPriceIds])});
+  target = Object.freeze({...target,livemode,workspaceId:target.workspaceId.toLowerCase(),aiPriceIds:Object.freeze([...target.aiPriceIds])});
   if (new Set(allowedPrices).size!==allowedPrices.length) return {status:"blocked",reason:"target_invalid"};
   try {
     const started=clock();
     if (!Number.isSafeInteger(started)) return {status:"blocked",reason:"clock_invalid"};
     const first=normalize(await stripe.subscriptions.retrieve(target.subscriptionId,{expand:["latest_invoice"]}),target,allowedPrices);
-    const transitionInvoice=first.transitionId && first.status==='active' ? await verifyTransitionInvoice(stripe,first,transition) : null;
+    const transitionInvoice=first.transitionId && first.status==='active' ? await verifyTransitionInvoice(stripe,first,transition,livemode) : null;
     // Listing all statuses includes the canceled subscription being reconciled.
     // Paginate explicitly; never interpret a first page as a complete inventory.
     let cursor; const seen=new Set();
@@ -98,7 +98,7 @@ export async function readCanonicalStripeBillingSnapshot({ stripe, target, testS
       const list=await stripe.subscriptions.list({customer:target.customerId,status:"all",limit:100,...(cursor?{starting_after:cursor}:{})});
       if(list?.object!=="list" || typeof list.has_more!=="boolean" || !Array.isArray(list.data) || list.data.length>100) fail("inventory_unresolved");
       for(const item of list.data) {
-        if(!id(item.id,"sub") || item.customer!==target.customerId || item.livemode!==false || seen.has(item.id)) fail("inventory_unresolved");
+        if(!id(item.id,"sub") || item.customer!==target.customerId || item.livemode!==target.livemode || seen.has(item.id)) fail("inventory_unresolved");
         seen.add(item.id);
         if(item.id!==target.subscriptionId) fail("inventory_unresolved");
       }

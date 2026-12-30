@@ -1643,3 +1643,10 @@ All product workstreams remain tracked in `STARTED_WORK.md`; new locks must be a
 - Baseline: 1ca061af666d561f7796ad7264e9d85ad1b9367c
 - Boundary: draft PR 1662 only; no merge, workflow dispatch, host access or Production change.
 - Recovery: revert the branch commits.
+
+## LOCK-FM-PRODUCTION-META-RUNTIME-IMPORTS-20261230
+
+- Task: FM-PRODUCTION-META-RUNTIME-IMPORTS-20261230. Status: RELEASED_FOR_PR; R3 repository source only, no external lock retained.
+- Baseline: 78f125bdf489f0e89fec5150b7b90a5ec48ea779
+- Boundary: Production Meta workflow and controller, their tests and two documents. No workflow dispatch, merge, Meta, Staging, Production, environment, SQL or nginx action.
+- Recovery: revert the branch commits.

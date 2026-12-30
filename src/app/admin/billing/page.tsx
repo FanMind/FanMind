@@ -308,6 +308,11 @@ function PaymentsContent({ workspaces, members, selectedWorkspaceId, error }: { 
   </>;
 }
 
+// An unpaid account Workspace can still receive the free CRM access.
+function isGrantableAccountWorkspace(workspace: AdminBillingWorkspace) {
+  return workspace.test_access_flags?.account_workspace === true && !("capacity_checkout" in workspace.test_access_flags);
+}
+
 function CustomersContent({ workspaces, registeredUserWorkspaces, members, registeredUsers, registeredUsersPage, registeredUsersHasNext, registeredUsersTotal, contactCounts, selectedWorkspaceId, error, memberError, registeredUsersError }: { workspaces: AdminBillingWorkspace[]; registeredUserWorkspaces: AdminBillingWorkspace[]; members: AdminBillingMember[]; registeredUsers: AdminRegisteredUser[]; registeredUsersPage: number; registeredUsersHasNext: boolean; registeredUsersTotal: number | null; contactCounts: Map<string, number>; selectedWorkspaceId?: string; error: string | null; memberError: string | null; registeredUsersError: string | null }) {
   const selectedWorkspace = workspaces.find((workspace) => workspace.id === selectedWorkspaceId) ?? workspaces[0] ?? null;
   const workspaceRows = [...workspaces].sort(sortByDateDesc).slice(0, 10);
@@ -354,7 +359,7 @@ function CustomersContent({ workspaces, registeredUserWorkspaces, members, regis
             <span><span className={controlledAccess ? styles.badgeInternalTest : workspace ? styles.badge : styles.badgeWarn}>{workspace ? adminCrmAccessLabel(workspace) : "Nicht freigeschaltet"}</span></span>
             <span>{date(registeredUser.created_at)}</span>
             <span className={styles.actions}>
-              {!confirmed ? <span className={styles.muted}>Bestätigung erforderlich</span> : !workspace ? <>
+              {!confirmed ? <span className={styles.muted}>Bestätigung erforderlich</span> : !workspace || isGrantableAccountWorkspace(workspace) ? <>
                 <form action={`/api/admin/billing/users/${registeredUser.id}/crm-access`} method="post"><input type="hidden" name="mode" value="permanent" /><button className={styles.buttonPrimary}>Dauerhaft kostenlos freigeben</button></form>
                 <form action={`/api/admin/billing/users/${registeredUser.id}/crm-access`} method="post" className={styles.inlineForm}><input type="hidden" name="mode" value="temporary" /><input className={styles.input} aria-label="Enddatum des ersten befristeten CRM-Zugangs" name="expires_at" type="date" required /><button className={styles.buttonSecondary}>Befristet kostenlos freigeben</button></form>
               </> : controlledAccess ? <>

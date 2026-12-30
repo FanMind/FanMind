@@ -16,7 +16,7 @@ const fail=()=>{throw Error('monthly_sql_verification_blocked');};
 const literal=value=>"'"+JSON.stringify(value).replaceAll("'","''")+"'::jsonb";
 const canonical=value=>JSON.stringify(value,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a.localeCompare(b))):v);
 const SANDBOX_ABSENCE_ADAPTER='sandbox_customer_chain_absent';
-const sandboxRuntimeFlags=['FANMIND_STAGING_CAPACITY_CHECKOUT_READY','FANMIND_STAGING_CAPACITY_CUSTOMER_CHAIN_ENABLED'];
+const sandboxRuntimeFlags=['FANMIND_STAGING_CAPACITY_CHECKOUT_READY','FANMIND_STAGING_CAPACITY_CUSTOMER_CHAIN_ENABLED','FANMIND_PRODUCTION_CAPACITY_CHECKOUT_READY'];
 
 function assertSandboxRuntimeDisabled(env) {
  if (sandboxRuntimeFlags.some(key=>![undefined,'','false'].includes(env[key]))) fail();
@@ -148,11 +148,12 @@ function sandboxCustomerChainAbsenceSql() {
   to_regclass('public.workspaces') IS NOT NULL
   AND NOT EXISTS(SELECT FROM pg_catalog.pg_proc
     WHERE pronamespace='public'::regnamespace AND proname IN(
-      'prepare_capacity_sandbox_workspace','guard_capacity_sandbox_billing','capacity_sandbox_package_change',
+      'prepare_capacity_sandbox_workspace','guard_capacity_sandbox_billing','capacity_sandbox_package_change','capacity_checkout_session',
       'read_capacity_sandbox_billing_context','finish_capacity_sandbox_billing'))
   AND NOT EXISTS(SELECT FROM pg_catalog.pg_class
     WHERE relnamespace='public'::regnamespace AND relname IN(
       'workspace_capacity_package_changes','workspace_capacity_cancellation_requests',
+      'workspace_capacity_checkout_sessions','capacity_public_checkout',
       'capacity_package_change_pending','capacity_package_change_applied',
       'workspace_capacity_package_changes_pkey','workspace_capacity_package_changes_stripe_schedule_id_key',
       'workspace_capacity_cancellation_requests_pkey'))
