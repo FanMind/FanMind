@@ -659,3 +659,11 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: no Production SQL, grant, Stripe or ChatAdmin change. Staging apply is a separate step after merge.
 - Staging evidence: rollback-only synthetic permanent/temporary/blocked database reads and isolation of the four existing owners passed; read-only runs 52850594920 and 52850598269 passed on `ba74d72a`. Browser login, member writes/deletes and expiry are not accepted on Staging.
 - Recovery: `20261230220000_admin_crm_access_staging_rollback.sql`, then revert the merge commit.
+
+## FM-CR-CONTACT-REFERENCE-BINDING-20261230 — Bind contact and conversation references to their Workspace
+- Date: 2026-12-30
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 source (database integrity, controlled SQL); nothing applied.
+- Scope: controlled SQL `20261230140000_contact_reference_workspace_binding.sql` with rollback, not applied: composite foreign keys for `conversations`, `conversation_messages`, `memories`, `followups` and, where present, `website_chat_message_receipts`. PostgreSQL 17 proof `tests/contact-reference-binding-pg17.cases.mjs` added to CI; schema document updated.
+- Boundary: controlled SQL, not applied. No Staging or Production SQL, deployment or data change; RLS policies unchanged. Every apply needs its own exact authorization.
+- Recovery: revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
