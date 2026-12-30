@@ -102,6 +102,30 @@ fail-closed: **keine weiteren realen Admin-CRM-Grants**. Der bereits gewährte A
 darf nach dem separaten FM-CR-043 Routing-Hotfix nur denselben bestehenden Zugang
 erneut einloggen und read-only funktional prüfen.
 
+Gezielte Suche am 30. Dezember 2026: In den Projektunterlagen gibt es keinen Nachweis
+dieser Abnahme, und das Production-Audit enthält read-only gelesen genau einen
+Eintrag, den dauerhaften Grant vom 19. September 2026. Die Abnahme bleibt für
+Production offen und steht in `FINAL_GO_LIVE_SMOKE_TEST.md`.
+
+## 4b. Eigene Fassung für Staging
+
+Die Originaldatei legt ihre Policy auf jede öffentliche Tabelle mit `workspace_id`
+und RLS. Auf Staging würde sie damit Prüfungen brechen, die für spätere Creator-,
+Social-, Stripe- und WhatsApp-Tabellen einen exakten Policy-Stand verlangen, und
+ChatAdmin-Tabellen verändern. Für Staging gilt deshalb ausschließlich
+`supabase/controlled/20261230220000_admin_crm_access_staging.sql`
+(SHA-256 `fba9aa3839978df2e25ca3a0370a0694712c208613c6b9583a335d32efcc8006`):
+
+- dieselben drei Funktionen und Rechte wie im Original, durch einen Test gebunden;
+- die Policy nur auf `workspaces` und 19 im Browser lesbaren CRM-Tabellen;
+- `FOR SELECT` auf den neun Tabellen ohne Browser-Schreibrechte, damit der
+  Meta-Content-Postflight gültig bleibt;
+- Abbruch bei vorhandener oder teilweiser Installation, also auch auf Production.
+
+Rückweg: `20261230220000_admin_crm_access_staging_rollback.sql`. Er bricht ab,
+solange ein Workspace eine solche Freigabe trägt. Nachweis:
+`tests/admin-crm-staging-pg17.cases.mjs`. Kein Deploy wendet diese Dateien an.
+
 ## 5. Production-Nutzerfreigabe
 
 Erst nach grünem Postflight **und** der dokumentierten synthetischen Lifecycle-Abnahme darf der Platform-Admin für weitere reale Nutzer unter

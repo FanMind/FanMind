@@ -640,3 +640,13 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: `src/app/landing-v2/page.tsx` and `tests/english-landing-copy.test.mjs`: English support link and translated advice-request mail subject on the English landing page; redundant register-link remapping removed.
 - Boundary: presentation links only; no SQL, provider, billing or Production action.
 - Recovery: revert the merge commit.
+
+## FM-CR-ADMIN-CRM-STAGING-20261230 — Free Admin CRM access on Staging
+- Date: 2026-12-30
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 source (access boundary, controlled SQL)
+- Related task: FM-REG-003.
+- Scope: Staging-only variant of the Admin-CRM migration with rollback and a PostgreSQL 17 lifecycle and isolation proof; the unchanged original would break exact policy postflights of later Staging tables and touch ChatAdmin tables. Go-live list extended.
+- Evidence search: project memory and docs contain no synthetic lifecycle acceptance; the Production audit (read-only) holds exactly one grant, 2026-09-19. The Production acceptance stays open.
+- Boundary: no Production SQL, grant, Stripe or ChatAdmin change. Staging apply is a separate step after merge.
+- Recovery: `20261230220000_admin_crm_access_staging_rollback.sql`, then revert the merge commit.

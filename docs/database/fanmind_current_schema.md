@@ -36,6 +36,11 @@ real grant. Therefore this installed boundary is real Production truth, but no f
 real Admin-CRM grants are permitted until that synthetic lifecycle acceptance is
 completed and recorded. The existing real 0-EUR/no-Stripe Workspace is preserved.
 
+Staging uses the separate variant
+`supabase/controlled/20261230220000_admin_crm_access_staging.sql`: the same three
+functions, but the boundary only on `workspaces` and 19 browser-readable CRM
+tables. See `docs/operations/ADMIN_CRM_ACCESS_ROLLOUT.md`, section 4b.
+
 ## Creator-Grundlage, 11. September 2026 — auf Staging installiert
 
 `supabase/controlled/creator_intelligence_foundation.sql` ergänzt einen Creator
@@ -188,7 +193,7 @@ RLS-Erwartung:
 - Neue öffentliche Starter-Workspaces und die Owner-Membership entstehen
   atomar über `ensure_current_user_workspace(...)`; Plan, Preis, Billing und
   Zahlungsannahme werden dort serverseitig abgeleitet.
-- Source-vorbereitet, noch nicht angewendet
+- Auf Staging am 30. Dezember 2026 angewendet, auf Production nicht
   (`20261228220000_account_workspace_provisioning.sql`):
   `ensure_current_user_account_workspace(text)` legt für ein bestätigtes Konto
   einmalig einen unbezahlten Workspace samt Owner-Membership an (nur
