@@ -1087,7 +1087,9 @@ export function ChannelsGrid({
                             <li>{wt(locale, "Login erfolgt direkt bei Meta; kein Passwort wird an FanMind übergeben.")}</li>
                             <li>{wt(locale, "Die Verbindung gilt nur für den aktuell angemeldeten FanMind-Workspace.")}</li>
                             <li>{wt(locale, "Mehrere verwaltete Seiten werden nicht automatisch ausgewählt.")}</li>
-                            <li>{wt(locale, "Eigene Posts und Insights werden als Workspace-Cache gespeichert.")}</li>
+                            {showUnfinished.insightsPermissions ? (
+                              <li>{wt(locale, "Eigene Posts und Insights werden als Workspace-Cache gespeichert.")}</li>
+                            ) : null}
                             <li>{wt(locale, "Beim Erstabgleich werden bis zu 150 aktuelle Nachrichten je Thread geladen; danach ergänzt der Webhook nur neue Ereignisse.")}</li>
                             <li>{wt(locale, "Persönliche fremde Profile und Posts werden nicht gespiegelt oder gescrapt.")}</li>
                             <li>
@@ -1136,7 +1138,9 @@ export function ChannelsGrid({
                             <li>{wt(locale, "Verschlüsselter Zugriff serverseitig:")} {instagramConnection.has_access_token ? wt(locale, "ja") : wt(locale, "nein")}</li>
                             <li>{wt(locale, "Berechtigungen:")} {instagramConnection.scopes?.length ?? 0}</li>
                             <li>{wt(locale, "Inkrementeller Webhook:")} {instagramConnection.webhook_subscribed ? wt(locale, "aktiv") : wt(locale, "noch nicht aktiv")}</li>
-                            <li>{wt(locale, "Eigene Posts/Insights: als Workspace-Cache vorgesehen")}</li>
+                            {showUnfinished.insightsPermissions ? (
+                              <li>{wt(locale, "Eigene Posts/Insights: als Workspace-Cache vorgesehen")}</li>
+                            ) : null}
                             <li>{wt(locale, "Chats: Erstabgleich bis 150 je Thread, danach inkrementell; KI-Kontext je Stufe 50/100/150")}</li>
                             <li>{wt(locale, "DM-Abgleich:")} {formatSyncTimestamp(locale, instagramConnection.last_messenger_sync_at)}</li>
                             <li>{wt(locale, "Letzter Lauf:")} {instagramConnection.last_messenger_sync_imported_inbound_count ?? 0} inbound · {instagramConnection.last_messenger_sync_imported_outbound_count ?? 0} outbound · {instagramConnection.last_messenger_sync_skipped_count ?? 0} {wt(locale, "bereits vorhanden")}</li>
@@ -1165,7 +1169,9 @@ export function ChannelsGrid({
                           <ul className={styles.compactStatusList}>
                             <li>{wt(locale, "Login erfolgt direkt bei Instagram; kein Passwort wird an FanMind übergeben.")}</li>
                             <li>{wt(locale, "Unterstützt werden nur Professional-Konten.")}</li>
-                            <li>{wt(locale, "Eigene Posts/Insights werden gecacht; autorisierte Chats werden inkrementell gespeichert.")}</li>
+                            <li>{showUnfinished.insightsPermissions
+                              ? wt(locale, "Eigene Posts/Insights werden gecacht; autorisierte Chats werden inkrementell gespeichert.")
+                              : wt(locale, "Autorisierte Chats werden inkrementell gespeichert.")}</li>
                             <li>{wt(locale, "Persönliche fremde Posts oder Profile werden nicht gespiegelt oder gescrapt.")}</li>
                             <li>{wt(locale, "Vollständige Followerlisten und Consumer-Konten werden nicht unterstützt.")}</li>
                             <li>{wt(locale, "Serverkonfiguration:")} {instagramOAuthConfigured ? wt(locale, "bereit") : wt(locale, "noch unvollständig")}</li>

@@ -587,6 +587,7 @@ const workspaceTranslations: Record<string, string> = {
   "Login erfolgt direkt bei Instagram; kein Passwort wird an FanMind übergeben.": "You log in directly with Instagram; no password is passed to FanMind.",
   "Unterstützt werden nur Professional-Konten.": "Only professional accounts are supported.",
   "Eigene Posts/Insights werden gecacht; autorisierte Chats werden inkrementell gespeichert.": "Own posts/insights are cached; authorized chats are stored incrementally.",
+  "Autorisierte Chats werden inkrementell gespeichert.": "Authorized chats are stored incrementally.",
   "Persönliche fremde Posts oder Profile werden nicht gespiegelt oder gescrapt.": "Personal posts or profiles of others are not mirrored or scraped.",
   "Vollständige Followerlisten und Consumer-Konten werden nicht unterstützt.": "Complete follower lists and consumer accounts are not supported.",
   "Eigenes Instagram-Konto verbinden": "Connect your own Instagram account",

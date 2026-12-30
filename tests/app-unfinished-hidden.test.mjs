@@ -169,6 +169,44 @@ test("no insights permission is offered while nothing reads statistics", async (
   assert.equal(source.match(/beginMetaAuthorization\("(?:facebook|instagram)", "insights"\)/gu)?.length, 2);
 });
 
+test("no channel dialog claims stored insights while the switch is off", async () => {
+  const source = `${await read("src/app/channels/ChannelsGrid.tsx")}\nexport { channelGroups };`;
+  const connected = { facebookConnection: { scopes: [] }, instagramConnection: { scopes: [] } };
+  const steps = run(await read("src/app/channels/ChannelConnectionSteps.tsx"), withFlags(hidden));
+  const dialogs = (showUnfinished, locale) => {
+    let states = [];
+    const { ChannelsGrid, channelGroups } = run(source, {
+      ...withFlags(showUnfinished),
+      react: { ...React, useState: (initial) => [states.length ? states.shift() : initial, () => {}], useEffect() {} },
+      "react-dom": { createPortal: (children) => children },
+      "@/components/PlatformLogo": { PlatformLogo: () => null, getPlatformLogoLabel: () => "" },
+      "next/link": { default: "a" },
+      "./ChannelConnectionSteps": steps,
+      "./FacebookCommentSyncForm": { FacebookCommentSyncForm: () => null },
+    });
+    return ["facebook", "instagram"].flatMap((key) =>
+      [{ facebookConnection: null, instagramConnection: null }, connected].map((connection) => {
+        states = [channelGroups[0].id, channelGroups[0].channels.find((channel) => channel.key === key), ""];
+        return html(ChannelsGrid, { facebookLiveSetupStatus: {}, ...connection, locale });
+      }),
+    );
+  };
+  globalThis.document = { body: {} };
+  try {
+    for (const locale of ["de", "en"]) {
+      for (const dialog of dialogs(hidden, locale)) assert.doesNotMatch(dialog, /insight|auswert|statisti|analytic/iu);
+    }
+    assert.match(dialogs(hidden, "de")[2], />Autorisierte Chats werden inkrementell gespeichert\.</u);
+    // The switch brings the old sentences back: new and connected accounts, except connected Facebook.
+    const [facebookNew, , instagramNew, instagramConnected] = dialogs({ ...hidden, insightsPermissions: true }, "de");
+    assert.match(facebookNew, />Eigene Posts und Insights werden als Workspace-Cache gespeichert\.</u);
+    assert.match(instagramNew, />Eigene Posts\/Insights werden gecacht; autorisierte Chats werden inkrementell gespeichert\.</u);
+    assert.match(instagramConnected, />Eigene Posts\/Insights: als Workspace-Cache vorgesehen</u);
+  } finally {
+    delete globalThis.document;
+  }
+});
+
 test("the contact menu without a function is not rendered", async () => {
   assert.equal(hidden.contactActionMenu, false);
   assert.match(
