@@ -615,6 +615,14 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: ChatAdmin Fan classification only; no automatic tier inference, billing/entitlement change, external-platform send, provider action, Production activation or unrelated customer migration.
 - Acceptance: exact-head CI/security/governance pass, customer tier remains independent from technical active/inactive status, existing Fan behavior stays compatible, and the Project Memory guard recognizes this bounded change.
 
+## FM-CR-WEBSITE-HANDOFF-MERGE-20261230 — Website-chat handoff after a contact merge
+- Date: 2026-12-30
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 source (controlled SQL, contact data); nothing applied.
+- Scope: controlled SQL `20261230160000_website_chat_handoff_after_merge.sql` with rollback replaces only `request_website_chat_handoff`: the conversation's current contact is used and an existing handle stays, the new address going to the internal notes. PostgreSQL 17 proof added to CI; website-chat operations document updated.
+- Boundary: controlled SQL, not applied. No migration, Staging or Production SQL, deployment, data change or message. Every apply needs its own exact authorization.
+- Recovery: revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
+
 ## FM-CR-060 — Website support confirmed message-sync repair
 - Date: 2026-10-22; Updated: 2026-10-25
 - Status: IMPLEMENTED_NOT_VERIFIED; repository preflight complete, protected Staging runtime not executed
@@ -639,6 +647,14 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Risk: R4 source (account deletion, controlled SQL); nothing applied.
 - Scope: PR #1664. The deletion processor reports blocking database rows and removes the own-Workspace Character images before Auth deletion. Controlled, unapplied SQL `20261230120000_account_deletion_restrict_release.sql` and `20261230130000_chat_characters_folder_rule_lowercase.sql`, each with rollback; the latter only after `20260920231000_chat_admin_profile_image_storage.sql`.
 - Boundary: no Staging or Production SQL, deployment, data deletion or message. No protected workflow or runner exists for these files yet; every apply needs its own exact authorization.
+- Recovery: revert the merge commit.
+
+## FM-CR-STAGING-E2E-LOG-REDACTION-20261230 — Keep passwords and tokens out of Staging test failure output
+- Date: 2026-12-30
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R3 (credential exposure in CI logs; test code only)
+- Scope: the Staging write and authenticated read-only specs run with a redacting test fixture that removes call logs, page snapshots, passwords (including the admin password) and session tokens from failure records; token response parse errors no longer quote the body. Contract tests updated.
+- Boundary: test code only; assertions unchanged. No Staging run, workflow dispatch, SQL, deployment or credential change.
 - Recovery: revert the merge commit.
 
 ## FM-CR-FOOTER-EN-20261231 — English footer and contact links on the English landing page
