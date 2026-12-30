@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, use, useEffect, useState } from "react";
+import { PasswordEyeIcon } from "@/components/PasswordEyeIcon";
 import { useRouter } from "next/navigation";
 import { createSupabaseBrowserClient, syncSupabaseSessionForServer } from "@/lib/supabase/client";
 import { isPlanId, resolvePlanId, type CommercialOption } from "@/lib/plans";
@@ -12,7 +13,7 @@ import { DocumentLanguage } from "@/components/DocumentLanguage";
 import { FanMindFunctionIcon } from "@/components/FanMindFunctionIcon";
 import { FanMindLogo } from "@/components/FanMindLogo";
 import { fanmindCopy, getFanMindLanguage, landingPath, localizedPath, type FanMindLanguage } from "@/lib/fanmindCopy";
-import { ComingSoonMark } from "@/components/ComingSoonMark";
+import { StatusPill } from "@/components/StatusPill";
 import { PaidOrderConsent } from "@/components/PaidOrderConsent";
 import {
   buildRegistrationHref,
@@ -129,7 +130,7 @@ function getPlanSelectionCopy(
         label: enablePublicDailyTestPlan ? "5" : "4",
         badge: "Preview",
         title: "Growth",
-        price: "Coming Soon",
+        price: "Planned",
         description: "Roadmap preview.",
         bullets: ["Roadmap"],
         href: buildRegistrationHref({ language, planId: "growth", referralCode }),
@@ -139,7 +140,7 @@ function getPlanSelectionCopy(
         label: enablePublicDailyTestPlan ? "6" : "5",
         badge: "Preview",
         title: "Agency",
-        price: "Coming Soon",
+        price: "Planned",
         description: "Roadmap preview.",
         bullets: ["Roadmap"],
         href: buildRegistrationHref({ language, planId: "agency", referralCode }),
@@ -164,7 +165,7 @@ function getPlanSelectionCopy(
       label: enablePublicDailyTestPlan ? "5" : "4",
       badge: "Vorschau",
       title: "Growth",
-      price: "Coming Soon",
+      price: "Geplant",
       description: "Roadmap-Vorschau.",
       bullets: ["Roadmap"],
       href: buildRegistrationHref({ language, planId: "growth", referralCode }),
@@ -174,7 +175,7 @@ function getPlanSelectionCopy(
       label: enablePublicDailyTestPlan ? "6" : "5",
       badge: "Vorschau",
       title: "Agency",
-      price: "Coming Soon",
+      price: "Geplant",
       description: "Roadmap-Vorschau.",
       bullets: ["Roadmap"],
       href: buildRegistrationHref({ language, planId: "agency", referralCode }),
@@ -424,7 +425,7 @@ export default function RegisterClient({ searchParams, enablePublicDailyTestPlan
                 return (
                   <a
                     key={plan.title}
-                    className={`${styles.planCard} ${isSelected ? styles.planCardSelected : ""} ${isPreviewPlan(planId) ? styles.cardWithComingSoon : ""}`}
+                    className={`${styles.planCard} ${isSelected ? styles.planCardSelected : ""}`}
                     href={plan.href}
                     aria-current={isSelected ? "page" : undefined}
                   >
@@ -441,7 +442,6 @@ export default function RegisterClient({ searchParams, enablePublicDailyTestPlan
                       {plan.bullets.map((bullet) => <li key={bullet}>{bullet}</li>)}
                     </ul>
                     <span className={styles.planCta}>{plan.cta} →</span>
-                    {isPreviewPlan(planId) ? <ComingSoonMark size="small" className={styles.comingSoonImage} /> : null}
                   </a>
                 );
               })}
@@ -489,14 +489,14 @@ export default function RegisterClient({ searchParams, enablePublicDailyTestPlan
                 <span>{copy.password}</span>
                 <div className={styles.inputWrap}>
                   <span aria-hidden="true"><FanMindFunctionIcon name="security" /></span>
-                  <input type={showPassword ? "text" : "password"} name="password" maxLength={128} placeholder={language === "en" ? "Choose a secure password" : "Wähle ein sicheres Passwort"} autoComplete="new-password" minLength={8} required />
+                  <input type={showPassword ? "text" : "password"} name="password" maxLength={128} placeholder={language === "en" ? "Secure password" : "Sicheres Passwort"} autoComplete="new-password" minLength={8} required />
                   <button
                     className={styles.passwordToggle}
                     type="button"
                     aria-label={language === "en" ? (showPassword ? "Hide password" : "Show password") : showPassword ? "Passwort verbergen" : "Passwort anzeigen"}
                     onClick={() => setShowPassword((current) => !current)}
                   >
-                    {showPassword ? "◉" : "◌"}
+                    <PasswordEyeIcon crossed={showPassword} />
                   </button>
                 </div>
               </label>
@@ -506,7 +506,7 @@ export default function RegisterClient({ searchParams, enablePublicDailyTestPlan
                 <span>{copy.organization}</span>
                 <div className={styles.inputWrap}>
                   <span aria-hidden="true">▤</span>
-                  <input type="text" name="organisation" maxLength={160} placeholder={language === "en" ? "e.g. Team Arena, club or creator name" : "z. B. Team Arena, Club oder Creator-Name"} autoComplete="organization" required />
+                  <input type="text" name="organisation" maxLength={160} placeholder={language === "en" ? "e.g. Team Arena" : "z. B. Team Arena"} autoComplete="organization" required />
                 </div>
               </label>
 
@@ -590,15 +590,13 @@ export default function RegisterClient({ searchParams, enablePublicDailyTestPlan
               </div>
             </form>
           ) : (
-            <section className={`${styles.previewCard} ${styles.cardWithComingSoon}`} aria-label={selectedPlanId === "growth" ? "Growth Vorschau" : "Agency Demo"}>
+            <section className={styles.previewCard} aria-label={selectedPlanId === "growth" ? "Growth Vorschau" : "Agency Demo"}>
               <p className={styles.eyebrow}>{selectedPlanId === "growth" ? (language === "en" ? "Growth preview" : "Growth Vorschau") : (language === "en" ? "Agency demo" : "Agency Demo/Erstgespräch")}</p>
               <h1>{selectedPlanId === "growth" ? "Growth" : "Agency"}</h1>
               <p>{selectedPlanId === "growth" ? (language === "en" ? "Growth is visible for planning, but it is not directly available as a productive registration at product launch." : "Growth ist für die Planung sichtbar, aber zum Produktstart noch nicht direkt produktiv registrierbar.") : (language === "en" ? "Agency starts with a demo/intro call. It is not directly available as a productive registration at product launch." : "Agency startet mit Demo/Erstgespräch. Zum Produktstart ist es noch nicht direkt produktiv registrierbar.")}</p>
               <div className={styles.previewNotice}>
-                <FeatureStatusLabel variant={selectedPlanId === "growth" ? "preview" : "roadmap"}>
-                  {selectedPlanId === "growth" ? (language === "en" ? "Preview" : "Vorschau") : "Roadmap"}
-                </FeatureStatusLabel>
-                <span>{language === "en" ? "Growth and Agency remain Coming Soon / roadmap previews and are not productively activated here." : "Growth und Agency bleiben Coming Soon / Roadmap-Vorschau und werden hier nicht produktiv freigeschaltet."}</span>
+                <StatusPill status="planned" language={language} />
+                <span>{language === "en" ? "Growth and Agency are planned and are not productively activated here." : "Growth und Agency sind geplant und werden hier nicht produktiv freigeschaltet."}</span>
               </div>
               <div className={styles.previewActions}>
                 <a className={styles.primaryLink} href={buildRegistrationHref({ language, planId: "starter", capacityPackage, referralCode: referralCodeFromUrl })}>{language === "en" ? "Choose monthly package" : "Monatspaket wählen"}</a>
@@ -606,7 +604,6 @@ export default function RegisterClient({ searchParams, enablePublicDailyTestPlan
               </div>
               {error && <p className={styles.error} role="alert">{error}</p>}
               <p className={styles.notice}>{language === "en" ? "No productive Growth/Agency activation, no payment and no subscription billing are created here." : "Hier wird keine produktive Growth-/Agency-Freischaltung, keine Zahlung und keine Subscription-Abrechnung erstellt."}</p>
-              <ComingSoonMark size="medium" className={styles.comingSoonImage} />
               <div className={styles.footerLinks}>
                 <a href={loginHref}>{copy.loginPrompt} {copy.loginLink}</a>
                 <a href={landingPath(language)}>{copy.landing}</a>

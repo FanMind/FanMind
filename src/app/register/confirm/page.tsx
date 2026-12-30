@@ -1,5 +1,6 @@
 "use client";
 
+import { useEnglishDocumentTitle } from "@/components/EnglishDocumentTitle";
 import { type FormEvent, use, useEffect, useMemo, useRef, useState } from "react";
 import { DocumentLanguage } from "@/components/DocumentLanguage";
 import { FanMindLogo } from "@/components/FanMindLogo";
@@ -12,6 +13,7 @@ export default function ConfirmRegistrationPage({ searchParams }: {
   searchParams: Promise<{ lang?: string | string[] }>;
 }) {
   const language = getFanMindLanguage(use(searchParams).lang);
+  useEnglishDocumentTitle(language === "en", "Confirm registration | FanMind");
   const english = language === "en";
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
   const callback = useRef<ReturnType<typeof readWebRegistrationSession> | undefined>(undefined);

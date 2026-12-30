@@ -231,7 +231,7 @@ test("channel phases stay unique and selected handoff development retains extern
     sourceOfTruth,
     /Issue #1259[\s\S]*spätere read-only KI-Analyse[\s\S]*Tenant-Isolation und AuthZ[\s\S]*Datenminimierung[\s\S]*Auditierbarkeit[\s\S]*Capacity-\/Kostenkontrolle[\s\S]*Providerfreigaben[\s\S]*aktiviert aktuell keine Funktion/u,
   );
-  assert.match(publicRoadmap, /import \{ roadmapPhases, type RoadmapPhase \} from "@\/config\/roadmap"/u);
+  assert.match(publicRoadmap, /import \{ roadmapPhases(?:, type RoadmapPhase)? \} from "@\/config\/roadmap"/u);
   assert.doesNotMatch(publicRoadmap, /const available:|const inProgress:|const comingSoon:/u);
   assert.match(adminRoadmap, /Alle Phasen sind fortlaufend nummeriert/u);
   assert.doesNotMatch(adminRoadmap, /01 bis 13/u);

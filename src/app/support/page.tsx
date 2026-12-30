@@ -6,8 +6,8 @@ import styles from "../account-deletion/account-deletion.module.css";
 
 export async function generateMetadata({ searchParams }: SupportPageProps): Promise<Metadata> {
   return (await resolveWorkspaceLocale({ lang: (await searchParams)?.lang })) === "en"
-    ? { title: "Support", description: "Help, contact and secure support channels for the FanMind web and mobile app." }
-    : { title: "Support", description: "Hilfe, Kontakt und sichere Supportwege für die FanMind Web- und Mobile-App." };
+    ? { title: "Support", description: "Help, contact and secure support channels for the FanMind web app and the mobile app once available." }
+    : { title: "Support", description: "Hilfe, Kontakt und sichere Supportwege für die FanMind Web-App und die Mobile-App, sobald sie verfügbar ist." };
 }
 
 type SupportPageProps = {
@@ -28,9 +28,9 @@ export default async function SupportPage({ searchParams }: SupportPageProps = {
         <header className={styles.header}>
           <FanMindLogo href={language === "en" ? "/?lang=en" : "/"} ariaLabel={text("FanMind Startseite öffnen", "Open FanMind homepage")} />
           <p className={styles.eyebrow}>FanMind Support</p>
-          <h1>{text("Hilfe für Web- und Mobile-App", "Help for the web and mobile app")}</h1>
+          <h1>{text("Hilfe für Web-App und Mobile-App (sobald verfügbar)", "Help for the web app and the mobile app (once available)")}</h1>
           <p>
-            {text("Hier findest du die direkten Wege für technische Fragen, Anmeldeprobleme, Datenschutz und die Löschung deines FanMind-Accounts.", "Direct routes for technical questions, login problems, privacy and deleting your FanMind account.")}
+            {text("Hier findest du die direkten Wege für technische Fragen, Anmeldeprobleme, Datenschutz und die Löschung deines FanMind-Kontos.", "Direct routes for technical questions, login problems, privacy and deleting your FanMind account.")}
           </p>
         </header>
 
@@ -50,16 +50,16 @@ export default async function SupportPage({ searchParams }: SupportPageProps = {
         </section>
 
         <section className={styles.card} aria-labelledby="support-account-title">
-          <h2 id="support-account-title">{text("Account und Datenschutz", "Account and privacy")}</h2>
+          <h2 id="support-account-title">{text("Konto und Datenschutz", "Account and privacy")}</h2>
           <p>
-            {text("Die Passwort-Wiederherstellung beginnt bei der Anmeldung. Die vollständige Account-Löschung kannst du in der App oder im geschützten Webbereich einleiten. Die öffentlichen Informationen sind ohne Anmeldung erreichbar.", "Password recovery starts at the login. You can start the complete account deletion in the app or in the protected web area. The public information is available without logging in.")}
+            {text("Die Passwort-Wiederherstellung beginnt bei der Anmeldung. Die vollständige Löschung deines Kontos kannst du im geschützten Webbereich einleiten, in der Mobile-App sobald verfügbar. Die öffentlichen Informationen sind ohne Anmeldung erreichbar.", "Password recovery starts at the login. You can start the complete account deletion in the protected web area, and in the mobile app once available. The public information is available without logging in.")}
           </p>
           <div className={styles.actions}>
             <a className={styles.secondary} href={link("/forgot-password")}>
               {text("Passwort zurücksetzen", "Reset password")}
             </a>
             <a className={styles.secondary} href={link("/account-deletion")}>
-              {text("Account löschen", "Delete account")}
+              {text("Konto löschen", "Delete account")}
             </a>
             <a className={styles.secondary} href="/datenschutz">
               {text("Datenschutz", "Privacy (German only)")}
@@ -70,7 +70,7 @@ export default async function SupportPage({ searchParams }: SupportPageProps = {
         <section className={styles.card} aria-labelledby="support-details-title">
           <h2 id="support-details-title">{text("Hilfreiche Angaben", "Helpful details")}</h2>
           <ul>
-            <li>{text("App-Version und Betriebssystem;", "app version and operating system;")}</li>
+            <li>{text("App-Version (falls du die Mobile-App nutzt) und Betriebssystem;", "app version (if you use the mobile app) and operating system;")}</li>
             <li>{text("Android oder iPhone beziehungsweise verwendeter Browser;", "Android or iPhone, or the browser you use;")}</li>
             <li>{text("der letzte sichtbare Schritt vor dem Fehler;", "the last visible step before the error;")}</li>
             <li>{text("eine anonymisierte Fehlermeldung ohne sensible Inhalte.", "an anonymised error message without sensitive content.")}</li>

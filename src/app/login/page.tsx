@@ -1,6 +1,8 @@
 "use client";
 
+import { useEnglishDocumentTitle } from "@/components/EnglishDocumentTitle";
 import { FormEvent, use, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { PasswordEyeIcon } from "@/components/PasswordEyeIcon";
 import {
   createSupabaseBrowserClient,
   syncSupabaseSessionForServer,
@@ -106,6 +108,8 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
   const isDemoMode = Array.isArray(params.demo)
     ? params.demo.includes("1")
     : params.demo === "1";
+  // "Try for free" links open the confirmation; the demo starts only there.
+  const isDemoStartRequested = [params.demo].flat().includes("start");
   const isDemoDeleted = Array.isArray(params.demo_deleted)
     ? params.demo_deleted.includes("1")
     : params.demo_deleted === "1";
@@ -113,17 +117,7 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
   // Only a redirect (returnTo) takes the cookie. A login address opened
   // directly stays German unless it asks for English.
   const language = getFanMindLanguage(params.lang ?? (params.returnTo ? storedLanguage : undefined));
-  // A client page cannot export metadata, and Next writes the layout title again
-  // after hydration: keep the English title while this page is shown.
-  useEffect(() => {
-    if (language !== "en") return;
-    const title = "FanMind – AI CRM for fan communication";
-    const apply = () => { if (document.title !== title) document.title = title; };
-    apply();
-    const observer = new MutationObserver(apply);
-    observer.observe(document.head, { subtree: true, childList: true, characterData: true });
-    return () => observer.disconnect();
-  }, [language]);
+  useEnglishDocumentTitle(language === "en", "FanMind – AI CRM for fan communication");
   const returnTo = getSafeReturnTo(params.returnTo);
   const loginTarget = returnTo ?? LOGIN_TARGET;
   const copy = fanmindCopy[language].login;
@@ -138,7 +132,10 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
   const passwordInputRef = useRef<HTMLInputElement>(null);
   const demoConfirmStartRef = useRef<HTMLButtonElement>(null);
   const demoTriggerRef = useRef<HTMLButtonElement>(null);
-  const [isDemoConfirmOpen, setIsDemoConfirmOpen] = useState(false);
+  const [isDemoConfirmRequested, setIsDemoConfirmOpen] = useState(false);
+  const [isLinkedDemoDismissed, setIsLinkedDemoDismissed] = useState(false);
+  const isDemoConfirmOpen = isDemoConfirmRequested ||
+    (isDemoStartRequested && !isLinkedDemoDismissed && (!TURNSTILE_SITE_KEY || Boolean(turnstileToken)));
 
   useEffect(() => {
     if (!isDemoMode) return;
@@ -196,6 +193,7 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
   const closeDemoConfirm = useCallback(() => {
     if (isSubmitting) return;
     setIsDemoConfirmOpen(false);
+    setIsLinkedDemoDismissed(true);
     window.setTimeout(() => demoTriggerRef.current?.focus(), 0);
   }, [isSubmitting]);
 
@@ -335,7 +333,7 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
           <aside className={styles.visualPanel} aria-label="Login Vorteile">
             <div className={styles.benefitList}>
               <article>
-                <span className={styles.pinkIcon}>⚡</span>
+                <span className={styles.pinkIcon} aria-hidden="true"><FanMindFunctionIcon name="dashboard" /></span>
                 <div>
                   <h2>{language === "en" ? "Fast access" : "Schneller Zugriff"}</h2>
                   <p>
@@ -346,20 +344,7 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
                 </div>
               </article>
               <article>
-                <span className={styles.blueIcon}>♙</span>
-                <div>
-                  <h2>
-                    {language === "en" ? "Clear collaboration" : "Klare Zusammenarbeit"}
-                  </h2>
-                  <p>
-                    {language === "en"
-                      ? "Work transparently with clear responsibilities and manual approval."
-                      : "Arbeite nachvollziehbar mit klaren Zuständigkeiten und manueller Freigabe."}
-                  </p>
-                </div>
-              </article>
-              <article>
-                <span className={styles.greenIcon}>⌁</span>
+                <span className={styles.greenIcon} aria-hidden="true"><FanMindFunctionIcon name="ai" /></span>
                 <div>
                   <h2>{language === "en" ? "Real control" : "Echte Kontrolle"}</h2>
                   <p>
@@ -445,7 +430,7 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
                   }
                   onClick={() => setShowPassword((current) => !current)}
                 >
-                  {showPassword ? "◉" : "◌"}
+                  <PasswordEyeIcon crossed={showPassword} />
                 </button>
               </div>
             </label>
@@ -555,7 +540,7 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
             <p className={styles.notice}>{copy.notice}</p>
 
             <div className={styles.safetyCard}>
-              <span aria-hidden="true">🛡</span>
+              <span aria-hidden="true"><FanMindFunctionIcon name="security" /></span>
               <div>
                 <strong>
                   {language === "en"

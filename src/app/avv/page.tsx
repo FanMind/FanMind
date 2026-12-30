@@ -4,7 +4,7 @@ import LegalTopHeader from "@/components/LegalTopHeader";
 import styles from "../impressum/impressum.module.css";
 
 export const metadata: Metadata = {
-  title: "Auftragsverarbeitungsvereinbarung (AVV) | FanMind",
+  title: "Auftragsverarbeitungsvereinbarung (AVV)",
   description:
     "Status, Anforderung und Mindestinhalte der Auftragsverarbeitungsvereinbarung für FanMind.",
 };
@@ -21,7 +21,7 @@ export default function AvvPage() {
         <header className={styles.hero}>
           <h1>AVV</h1>
           <p className={styles.eyebrow}>
-            Auftragsverarbeitungsvereinbarung
+            Auftrags&shy;verarbeitungs&shy;vereinbarung
           </p>
           <p>
             Klare Vertragsgrundlage, bevor echte Kontaktdaten im Auftrag eines

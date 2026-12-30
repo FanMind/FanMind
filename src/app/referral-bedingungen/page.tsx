@@ -5,7 +5,7 @@ import LegalTopHeader from "@/components/LegalTopHeader";
 import styles from "../zahlungsbedingungen/zahlungsbedingungen.module.css";
 
 export const metadata: Metadata = {
-  title: "Referral-Teilnahmebedingungen | FanMind",
+  title: "Referral-Teilnahmebedingungen",
   description:
     "Programmlogik, Teilnahmevoraussetzungen und Rabattgrenzen des FanMind Referral Growth Window.",
 };

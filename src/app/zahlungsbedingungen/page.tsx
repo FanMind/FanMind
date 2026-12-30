@@ -10,7 +10,7 @@ import { getPublicDailyTestPlanEnabled } from "@/lib/runtimeProductSettings";
 import { CURRENT_PAYMENT_TERMS_VERSION } from "@/lib/paymentTermsActivationPolicy.mjs";
 
 export const metadata: Metadata = {
-  title: "Zahlungsbedingungen / Paket- und Vertragskonditionen | FanMind",
+  title: "Zahlungsbedingungen / Paket- und Vertragskonditionen",
   description:
     "Preise, Laufzeiten, Zahlungsprozess, Freischaltung und Zahlungsstatus bei FanMind.",
 };
@@ -48,8 +48,8 @@ const packageCards: PackageCard[] = [
   })),
   {
     title: "Growth / Agency",
-    badge: "Coming Soon",
-    price: "Coming Soon / individuelles Angebot",
+    badge: "Geplant",
+    price: "Noch nicht buchbar / individuelles Angebot",
     points: [
       "Nicht direkt produktiv buchbar",
       "Roadmap / Vorschau",
@@ -76,7 +76,7 @@ const sections: PaymentSection[] = [
     content: (
       <>
         <p>Die veröffentlichten Beträge sind Nettopreise. Für steuerpflichtige Umsätze in Österreich werden 20 % Umsatzsteuer hinzugerechnet. Bei internationalen Verkäufen wird der anwendbare Steuersatz oder eine Reverse-Charge-Behandlung anhand der Rechnungsadresse und des steuerlichen Kundenstatus ermittelt und in Checkout sowie Rechnung ausgewiesen.</p>
-        <p>Growth und Agency sind derzeit Coming Soon oder auf Anfrage und begründen kein verbindliches Leistungs- oder Preisversprechen.</p>
+        <p>Growth und Agency sind derzeit geplant oder auf Anfrage und begründen kein verbindliches Leistungs- oder Preisversprechen.</p>
       </>
     ),
   },
@@ -98,7 +98,7 @@ const sections: PaymentSection[] = [
   },
   {
     title: "Growth und Agency",
-    content: <p>Growth und Agency sind derzeit Coming Soon, Roadmap oder individuelles Angebot. Sie sind nicht direkt produktiv buchbar, solange sie nicht ausdrücklich freigeschaltet sind. Preise, Laufzeiten, Leistungsumfang, Nutzer-/Profilgrenzen, Rollen, Integrationen und Analytics werden individuell oder später produktseitig festgelegt. Keine Aussage auf dieser Seite stellt Growth/Agency als bereits aktiv verfügbares Paket dar.</p>,
+    content: <p>Growth und Agency sind derzeit geplant (Roadmap) oder als individuelles Angebot möglich. Sie sind nicht direkt produktiv buchbar, solange sie nicht ausdrücklich freigeschaltet sind. Preise, Laufzeiten, Leistungsumfang, Nutzer-/Profilgrenzen, Rollen, Integrationen und Analytics werden individuell oder später produktseitig festgelegt. Keine Aussage auf dieser Seite stellt Growth/Agency als bereits aktiv verfügbares Paket dar.</p>,
   },
   {
     title: "Registrierung und Zahlungsstart",
@@ -141,7 +141,7 @@ const sections: PaymentSection[] = [
   },
   {
     title: "Änderungen von Preisen und Paketen",
-    content: <p>FanMind kann Preise, Pakete und Leistungsumfänge für die Zukunft ändern. Bestehende individuelle Vereinbarungen bleiben nach Maßgabe der jeweiligen Vereinbarung unberührt. Änderungen werden rechtzeitig kommuniziert, soweit sie bestehende Verträge betreffen. Coming-Soon-Funktionen begründen keinen Anspruch auf bestimmte Preise oder Termine.</p>,
+    content: <p>FanMind kann Preise, Pakete und Leistungsumfänge für die Zukunft ändern. Bestehende individuelle Vereinbarungen bleiben nach Maßgabe der jeweiligen Vereinbarung unberührt. Änderungen werden rechtzeitig kommuniziert, soweit sie bestehende Verträge betreffen. Als „In Arbeit“, „Geplant“, „Coming Soon“ oder „Roadmap“ gekennzeichnete Funktionen begründen keinen Anspruch auf bestimmte Preise oder Termine.</p>,
   },
   {
     title: "Verhältnis zu AGB und Datenschutz",
@@ -172,7 +172,7 @@ export default async function ZahlungsbedingungenPage() {
         <header className={styles.hero}>
           <h1>ZAHLUNGSBEDINGUNGEN</h1>
           <p className={styles.subtitle}>Preise, Laufzeiten, Zahlungsprozess und Freischaltung bei FanMind</p>
-          <p className={styles.stand}>Stand: 29. Dezember 2026 · Version {CURRENT_PAYMENT_TERMS_VERSION} · Transparente Zahlungsmodelle</p>
+          <p className={styles.stand}>Stand: 30. Dezember 2026 · Version {CURRENT_PAYMENT_TERMS_VERSION} · Transparente Zahlungsmodelle</p>
           <p className={styles.intro}>Diese Zahlungsbedingungen ergänzen die AGB / Vertragsbedingungen und beschreiben Preise, Pakete, Laufzeiten, Zahlungsabläufe, Freischaltung und Zahlungsstatus bei FanMind. Abweichende individuelle Angebote, Auftragsbestätigungen oder Vereinbarungen gehen diesen Zahlungsbedingungen vor.</p>
           <div className={styles.trustBox} aria-label="Wichtige Zahlungs-Hinweise">
             {trustItems.map((item) => <span key={item}>✓ {item}</span>)}

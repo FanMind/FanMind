@@ -152,14 +152,14 @@ test("remaining static landing copy is passed through the translator", async () 
   assert.match(page, /t\("ein nächster Schritt\."\)/);
   assert.match(
     page,
-    /`\$\{localizedChannel\.title\} is planned for later\. There is no connection yet\.`/,
+    /`\$\{localizedChannel\.title\} is planned\. There is no connection yet\.`/,
   );
   assert.doesNotMatch(
     page,
-    /`\$\{channel\.title\} is planned for later\. There is no connection yet\.`/,
+    /`\$\{channel\.title\} is planned\. There is no connection yet\.`/,
   );
-  assert.match(page, /preparedPhase8IntegrationPlatforms = new Set\(\["telegram"\]\)/u);
-  assert.match(page, /Vorbereitet, noch nicht aktiv/u);
+  // Prepared channels carry no status word of their own.
+  assert.doesNotMatch(page, /Vorbereitet, noch nicht aktiv/u);
   assert.match(
     page,
     /t\("Beispieldaten zeigen den manuellen Workflow: Antwort vorbereiten, Follow-up planen und final selbst senden\."\)/,
@@ -168,11 +168,11 @@ test("remaining static landing copy is passed through the translator", async () 
   assert.doesNotMatch(page, /<FooterInquiryForm \/>/);
   assert.match(
     roadmapShowcase,
-    /const contentFitPhase = \["03", "04", "05", "06", "07", "08", "10"\]\.includes\(phase\.number\)/u,
+    /const contentFitPhase = \["03", "04", "05", "06", "07", "08", "10"\]\.includes\(phase\.sourceNumber\)/u,
   );
   assert.match(
     roadmapShowcase,
-    /phase\.availability === "upcoming" \? <ComingSoonMark/u,
+    /<StatusPill status=\{phase\.state\} language=\{language\} \/>/u,
   );
   assert.doesNotMatch(
     roadmapShowcase,

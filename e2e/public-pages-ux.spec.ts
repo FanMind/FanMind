@@ -122,6 +122,9 @@ for (const [language, query, settings] of [
       expect(response?.status()).toBe(200);
       await expect(page.getByRole("heading", { level: 1, name: new RegExp(`^${plan}$`, "iu") })).toBeVisible();
       await expect(page.locator("form")).toHaveCount(0);
+      await expect(page.getByText(language === "en" ? /^◇ Planned$/u : /^◇ Geplant$/u)).toBeVisible();
+      await expect(page.locator("main")).not.toContainText(/Coming Soon/iu);
+      await expect(page.getByAltText("Coming Soon")).toHaveCount(0);
     }
   });
 
@@ -129,7 +132,7 @@ for (const [language, query, settings] of [
     await page.goto(`/${query}`);
     const channels = page.locator("#integrationen");
     await expect(channels).toContainText(
-      language === "en" ? "YouTube is planned for later." : "YouTube ist für später geplant.",
+      language === "en" ? "YouTube is planned." : "YouTube ist geplant.",
     );
     await expect(channels).not.toContainText(/Phase[ -]?\d/u);
   });

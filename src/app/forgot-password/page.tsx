@@ -1,5 +1,6 @@
 "use client";
 
+import { useEnglishDocumentTitle } from "@/components/EnglishDocumentTitle";
 import { FormEvent, use, useState } from "react";
 import { DocumentLanguage } from "@/components/DocumentLanguage";
 import { FanMindFunctionIcon } from "@/components/FanMindFunctionIcon";
@@ -18,6 +19,7 @@ export default function ForgotPasswordPage({ searchParams }: ForgotPasswordPageP
   const language = getFanMindLanguage(params.lang);
   const copy = fanmindCopy[language].login;
   const loginHref = localizedPath("/login", language);
+  useEnglishDocumentTitle(language === "en", "Reset password | FanMind");
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);

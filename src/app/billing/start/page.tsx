@@ -135,13 +135,14 @@ function PaymentTermsForm({ language, error }: { language: "de" | "en"; error?: 
   );
 }
 
-export default async function BillingStartPage({ searchParams }: { searchParams?: Promise<{ error?: string | string[] }> }) {
+export default async function BillingStartPage({ searchParams }: { searchParams?: Promise<{ error?: string | string[]; lang?: string | string[] }> }) {
   const params = await searchParams;
   // A repeated parameter arrives as a list; the first value counts.
   const errorCode = [params?.error].flat()[0];
   const termsError = errorCode && termsErrorCodes.includes(errorCode) ? errorCode : undefined;
   const { data } = await getSupabaseServerUser();
-  if (!data.user) redirect("/login?returnTo=/billing/start");
+  // Only an explicit English request is carried along; returnTo stays unchanged.
+  if (!data.user) redirect([params?.lang].flat()[0] === "en" ? "/login?returnTo=/billing/start&lang=en" : "/login?returnTo=/billing/start");
   const workspaceResult = await getUserWorkspaceDashboard(data.user);
   if (workspaceResult.error?.message === "TEMPORARY_DEMO_DELETED") redirect("/login?demo_deleted=1");
   const workspace = workspaceResult.workspace;
