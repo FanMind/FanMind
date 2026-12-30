@@ -4,7 +4,7 @@ import LegalTopHeader from "@/components/LegalTopHeader";
 import styles from "./impressum.module.css";
 
 export const metadata: Metadata = {
-  title: "Impressum / Offenlegung | FanMind",
+  title: "Impressum / Offenlegung",
   description: "Impressum, Offenlegung und rechtliche Hinweise für FanMind.",
 };
 

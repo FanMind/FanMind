@@ -673,7 +673,7 @@ test("public Web resource links directly into the authenticated deletion flow", 
     readFile("src/app/settings/account-deletion/page.tsx", "utf8"),
     readFile("src/app/settings/AccountSections.tsx", "utf8"),
   ]);
-  assert.match(publicPage, /FanMind-Account vollständig löschen/u);
+  assert.match(publicPage, /FanMind-Konto vollständig löschen/u);
   assert.match(publicPage, /returnTo=%2Fsettings%2Faccount-deletion/u);
   assert.match(publicPage, /30 Tagen/u);
   assert.match(protectedPage, /getSupabaseServerUser/u);

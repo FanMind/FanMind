@@ -93,23 +93,24 @@ test("public landing keeps follow-ups active and WhatsApp coming soon", async ()
   );
   assert.match(
     landing,
-    /title: "Follow-ups",\s*status: "Aktiv",\s*text: "Nachfassaktionen vorbereiten\."/u,
+    /title: "Follow-ups",\s*state: publicPhaseStatus\(roadmapPhases, "01"\),\s*text: "Nachfassaktionen vorbereiten\."/u,
   );
   assert.match(
     landing,
-    /platform: "whatsapp", title: "WhatsApp",[^\n]*status: "Coming Soon"/u,
+    /platform: "whatsapp", title: "WhatsApp",[^\n]*spätere Synchronisation/u,
   );
+  assert.match(landing, /publicChannelStatus\(roadmapPhases, channel\.platform\)/u);
   assert.doesNotMatch(
     landing,
     /Facebook, Instagram und WhatsApp werden nur als vorbereitete Beta-Workflows/u,
   );
   assert.match(
     landing,
-    /Facebook und Instagram werden nur als vorbereitete Beta-Workflows gezeigt/u,
+    /Facebook, Instagram, TikTok und X sind noch nicht nutzbar/u,
   );
   assert.match(
     landing,
-    /WhatsApp, TikTok, X, Discord, Kampagnen, Analytics\/Reichweite sowie Rollen\/Rechte bleiben Roadmap/u,
+    /WhatsApp, Discord, Kampagnen, Analytics\/Reichweite sowie Rollen\/Rechte sind geplant/u,
   );
   assert.doesNotMatch(
     translations,
@@ -117,12 +118,12 @@ test("public landing keeps follow-ups active and WhatsApp coming soon", async ()
   );
   assert.match(
     translations,
-    /Facebook and Instagram are shown only as prepared beta workflows/u,
+    /Facebook, Instagram, TikTok and X are not usable yet/u,
   );
   assert.match(
     translations,
-    /WhatsApp, TikTok, X, Discord, campaigns, analytics and reach, and roles and permissions remain on the roadmap/u,
+    /WhatsApp, Discord, campaigns, analytics\/reach and roles\/permissions are planned/u,
   );
   assert.match(landing, /platform: "onlyfans", title: "OnlyFans"/u);
-  assert.match(landing, /status: "Später geplant",\s*text: `\$\{channel\.title\} ist für später geplant\. Eine Anbindung gibt es noch nicht\.`/u);
+  assert.match(landing, /: `\$\{localizedChannel\.title\} ist geplant\. Eine Anbindung gibt es noch nicht\.`/u);
 });

@@ -472,11 +472,6 @@
     min-height: 62px;
     font-size: 19px;
   }
-
-  .benefitList article,
-  .safetyCard {
-    grid-template-columns: 1fr;
-  }
 }
 
 .error {
