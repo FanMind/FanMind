@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 
+import {
+  redactRecordedErrors,
+  registerSecret,
+} from "../e2e-staging-write/redact-secrets.mjs";
 import {
   buildStagingCoreCsvCleanupSql,
   buildStagingCoreCsvPrepareSql,
@@ -197,6 +201,7 @@ test("manual workflow binds deployed commit, real browser flow and always cleanu
   assert.match(spec, /page\.request\.get\(`\$\{APP_ORIGIN\}\/fans\/import`, \{\s*maxRedirects: 0,\s*\}\);\s*expect\(response\.status\(\)\)\.toBe\(404\);/u);
   assert.match(spec, /await login\(page, primary\)[\s\S]*?await expectCsvImportNotFound\(page\);[\s\S]*?await logout\(page, ownerSession\)/u);
   assert.match(spec, /await login\(page, member\)[\s\S]*?await expectCsvImportNotFound\(page\);[\s\S]*?await logout\(page, memberSession\)/u);
+  assert.match(spec, /registerSecret\(accessToken\);/u);
   assert.match(spec, /SECONDARY_WORKSPACE_ID/u);
   assert.match(spec, /Keine automatische Sendefunktion/u);
   assert.match(spec, /TURNSTILE_SCRIPT_PATH/u);
@@ -260,4 +265,67 @@ test("offline acceptance contract is credential-free", () => {
     { encoding: "utf8" },
   );
   assert.match(output, /STAGING_CORE_CSV_ACCEPTANCE_CONTRACT=PASS/u);
+});
+
+test("Staging write failures keep assertions but drop passwords and tokens", () => {
+  const password = "synthetic pw&=1";
+  const token = "synthetic-opaque-session-token";
+  const previous = process.env.FANMIND_E2E_STAGING_MEMBER_PASSWORD;
+  process.env.FANMIND_E2E_STAGING_MEMBER_PASSWORD = password;
+  try {
+    registerSecret(token);
+    const frame = "    at login (core-csv.spec.ts:1:1)";
+    const message = [
+      "apiRequestContext.post: socket hang up",
+      "\u001b[2mCall log:\u001b[22m",
+      `  - fill("${password}")`,
+      "  - → POST http://127.0.0.1/auth/v1/logout",
+      "    - Authorization: Bearer unregistered-synthetic-token",
+      "    - cookie: session=synthetic-cookie-value",
+    ].join("\n");
+    const errors = [];
+    redactRecordedErrors(errors);
+    // Pushed after installation, like the error of an action pending at timeout.
+    errors.push({
+      message,
+      stack: `Error: ${message}\n\n${frame}`,
+      errorContext: `- textbox "Passwort": ${password}`,
+      cause: { message: `Expected: 200 Received: ${token}` },
+    });
+    errors.push({
+      value: `/login?password=${new URLSearchParams({ v: password }).toString().slice(2)} ${encodeURIComponent(password)}`,
+    });
+
+    const output = JSON.stringify(errors);
+    assert.doesNotMatch(
+      output,
+      /synthetic(?: |\+|%20)pw|opaque-session|unregistered-synthetic|synthetic-cookie/u,
+    );
+    assert.match(errors[0].message, /^apiRequestContext\.post: socket hang up\n/u);
+    assert.ok(errors[0].stack.endsWith(frame));
+    assert.equal(errors[0].errorContext, undefined);
+    assert.equal(errors[0].cause.message, "Expected: 200 Received: [redacted]");
+  } finally {
+    if (previous === undefined) {
+      delete process.env.FANMIND_E2E_STAGING_MEMBER_PASSWORD;
+    } else {
+      process.env.FANMIND_E2E_STAGING_MEMBER_PASSWORD = previous;
+    }
+  }
+});
+
+test("every Staging write spec runs with the redacting test fixture", async () => {
+  const names = (await readdir("e2e-staging-write")).filter((name) =>
+    name.endsWith(".spec.ts"),
+  );
+  assert.ok(names.includes("core-csv.spec.ts"));
+  for (const name of names) {
+    const spec = await readFile(`e2e-staging-write/${name}`, "utf8");
+    assert.match(spec, /import \{[^}]*\btest\b[^}]*\} from "\.\/redact-failures\.mjs";/u, name);
+    assert.doesNotMatch(spec, /import \{[^}]*\btest\b[^}]*\} from "@playwright\/test";/u, name);
+  }
+  const fixture = await readFile("e2e-staging-write/redact-failures.mjs", "utf8");
+  assert.match(fixture, /process\.env\.PLAYWRIGHT_NO_COPY_PROMPT = "1";/u);
+  assert.match(fixture, /redactRecordedErrors\(testInfo\.errors\);\s*await run\(\);/u);
+  assert.match(fixture, /\{ auto: true \}/u);
 });
