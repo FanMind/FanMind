@@ -258,7 +258,7 @@ export const landingEnglishCopySupplement: Record<string, string> = {
   "Mehr Impact, weniger Aufwand": "More impact, less effort",
   "Bestehende Nutzer gelangen direkt in ihren FanMind-Workspace.":
     "Existing users go directly to their FanMind workspace.",
-  Rechtliches: "Legal",
+  Rechtliches: "Legal (German only)",
   "Referral-Bedingungen": "Referral terms",
   "Alle Rechte vorbehalten.": "All rights reserved.",
   [combinedAiPriceGerman]: combinedAiPriceEnglish,

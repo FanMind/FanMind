@@ -638,3 +638,9 @@
     min-height: 54px;
   }
 }
+
+/* A page without a side panel keeps its form centred. */
+.authGridSingle {
+  grid-template-columns: minmax(0, 560px);
+  justify-content: center;
+}

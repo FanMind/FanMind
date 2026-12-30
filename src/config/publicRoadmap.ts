@@ -88,11 +88,11 @@ const TEXTS: Record<string, Record<FanMindLanguage, PublicText>> = {
   },
   "03": {
     de: {
-      title: "Facebook, Instagram & WhatsApp",
+      title: "Facebook & Instagram",
       benefit: "Gespräche aus deinen Meta-Kanälen in FanMind bearbeiten. Facebook und Instagram sind in Arbeit, WhatsApp ist geplant.",
     },
     en: {
-      title: "Facebook, Instagram & WhatsApp",
+      title: "Facebook & Instagram",
       benefit: "Handle conversations from your Meta channels in FanMind. Facebook and Instagram are in progress, WhatsApp is planned.",
     },
   },

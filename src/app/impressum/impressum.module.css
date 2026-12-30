@@ -244,3 +244,16 @@
     overflow-wrap: anywhere;
   }
 }
+
+/* Phones: the legal header is not fixed, and "back to top" sits at the end of the page. */
+@media (max-width: 599.98px) {
+  .shell {
+    padding-top: 28px;
+  }
+
+  .backToTop {
+    position: static;
+    display: grid;
+    margin: 0 auto 24px;
+  }
+}

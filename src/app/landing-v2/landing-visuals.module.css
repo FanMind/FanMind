@@ -115,3 +115,10 @@
   font-size: 8px;
   padding: 3px 6px;
 }
+
+/* Below 480px the desktop capture is unreadable; the phone capture stands alone. */
+@media (max-width: 479.98px) {
+  .desktop {
+    display: none;
+  }
+}

@@ -331,9 +331,6 @@ const baseIntegrationChannels = [
   { platform: "kofi", title: "Ko-fi", text: "Supporter-Kontext für spätere Workflows.", tone: "cyan" },
   { platform: "buy-me-a-coffee", title: "Buy Me a Coffee", text: "Supporter-Profile als vorbereiteter Eingang.", tone: "orange" },
   { platform: "substack", title: "Newsletter / Substack", text: "Newsletter-Reaktionen für spätere CRM-Sichten.", tone: "orange" },
-  { platform: "youtube-live-chat", title: "YouTube Live-Chat", text: "Live-Kommentare als späterer Pilot-Kanal.", tone: "pink" },
-  { platform: "discord-server", title: "Discord Server", text: "Server-Kontext bleibt klar vorbereitet.", tone: "violet" },
-  { platform: "reddit-communities", title: "Reddit Communities", text: "Community-Kontext für spätere Pilotphasen.", tone: "orange" },
   { platform: "google", title: "Google Business Profile", text: "Profil-Anfragen als geplanter Business-Kanal.", tone: "blue" },
   { platform: "google-reviews", title: "Google Reviews", text: "Bewertungen für spätere Antwort-Workflows.", tone: "green" },
   { platform: "review", title: "Reviews / Bewertungen", text: "Feedback-Quellen als ehrlicher Roadmap-Block.", tone: "green" },
@@ -361,7 +358,7 @@ const baseIntegrationChannels = [
 
 /** Channels that keep their own description; all others say "planned". */
 const describedIntegrationPlatforms = new Set([
-  "facebook", "instagram", "whatsapp", "tiktok", "x", "discord", "discord-server", "onlyfans",
+  "facebook", "instagram", "whatsapp", "tiktok", "x", "discord", "onlyfans",
   "email", "website-chat", "webform", "manual", "telegram",
 ]);
 
@@ -910,15 +907,19 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
             className={styles.dashboardWrap}
             aria-label={language === "en" ? "FanMind dashboard product preview" : "FanMind-Dashboard-Produktvorschau"}
           >
-            <Image
-              className={styles.dashboardImage}
-              src={`/landing/dashboard-desktop-${language}.webp`}
-              alt={language === "en" ? "FanMind dashboard with sample data: total fans, open follow-ups and new messages" : "FanMind-Dashboard mit Beispieldaten: Gesamtfans, offene Follow-ups und neue Nachrichten"}
-              width={2250}
-              height={1233}
-              priority
-              sizes="(max-width: 980px) 100vw, (max-width: 1640px) 56vw, 920px"
-            />
+            <picture>
+              <source media="(max-width: 479.98px)" srcSet={`/landing/dashboard-phone-${language}.webp`} width={780} height={1496} />
+              <Image
+                className={styles.dashboardImage}
+                src={`/landing/dashboard-desktop-${language}.webp`}
+                alt={language === "en" ? "FanMind dashboard with sample data: total fans, open follow-ups and new messages" : "FanMind-Dashboard mit Beispieldaten: Gesamtfans, offene Follow-ups und neue Nachrichten"}
+                width={2250}
+                height={1233}
+                loading="eager"
+                fetchPriority="high"
+                sizes="(max-width: 980px) 100vw, (max-width: 1640px) 56vw, 920px"
+              />
+            </picture>
           </figure>
         </section>
 
