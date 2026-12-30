@@ -1278,3 +1278,9 @@ Fresh exact-head CI and a separate exact-head merge/Staging decision required.
 - Risk: R3 source preparation. Status: IMPLEMENTED_AWAITING_EXACT_HEAD_CI; not published, not executed.
 - Scope: mock `df` in the audit shell test; read-only Staging disk report; manual `plan`/`apply` cleanup of finished recovery copies.
 - Open: review, merge, report run, `plan`, then `apply`; automatic cleanup before a new copy is a separate later change.
+
+## FM-OPS-STAGING-AUTO-CLEANUP-20261230
+
+- Risk: R3 source preparation. Status: DRAFT_PR_1662_IN_REVIEW; not merged, not executed.
+- Scope: cleanup and free-space limit before a Staging deployment; follow-up findings on report and manual cleanup.
+- Open: review of the reworked draft PR 1662 and merge after the channel test; `main` stays unchanged until then.

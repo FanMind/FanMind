@@ -16,6 +16,10 @@ on:
         description: plan-staging-recovery-cleanup or apply-staging-recovery-cleanup
         type: string
         required: true
+      plan_digest:
+        description: apply only, the plan_digest printed by the plan you reviewed
+        type: string
+        required: false
 permissions:
   contents: read
 concurrency:
@@ -41,6 +45,7 @@ jobs:
           ACTION: ${{ inputs.action }}
           REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
           CONFIRMATION: ${{ inputs.confirmation }}
+          PLAN_DIGEST: ${{ inputs.plan_digest }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"

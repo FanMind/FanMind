@@ -155,6 +155,14 @@ jobs:
     runs-on: [self-hosted, fanmind-staging, exoscale, linux, x64]
 
     steps:
+      # A re-run keeps its run id, so the restore step could apply the copy of the
+      # first attempt. Manual runs are therefore first attempt only.
+      - name: Refuse a repeated manual run
+        if: github.event_name != 'workflow_run' && github.run_attempt != 1
+        run: |
+          echo "::error title=Repeated manual Staging run refused::Nothing was changed. Start a new workflow run instead of re-running this one."
+          exit 1
+
       - name: Checkout exact reviewed staging release
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -280,6 +288,13 @@ jobs:
             echo "Authenticated staging checkout is not clean." >&2
             exit 1
           fi
+          # Remove old finished recovery copies, then stop unless copy, build and
+          # reserve fit on the disk. reconcile above may already have restored.
+          # Lowest priority: the same host serves the Production site.
+          low=(env)
+          if command -v nice >/dev/null; then low+=(nice -n 19); fi
+          if command -v ionice >/dev/null; then low+=(ionice -c 3); fi
+          "${low[@]}" timeout 600 node "$GITHUB_WORKSPACE/scripts/operations/staging-deploy-space.mjs"
           if [ -n "$FANMIND_STAGING_RELEASE_RECOVERY_CONFIRM" ] || [ -n "$FANMIND_STAGING_RELEASE_RECOVERY_PREVIOUS_COMMIT" ]; then
             node "$GITHUB_WORKSPACE/scripts/operations/staging-release-state-recovery.mjs" --recover
           fi
@@ -484,7 +499,7 @@ jobs:
         run: test "$AUTOMATIC_DEPLOYMENT_SHA" = "$GITHUB_SHA"
 
       - name: Restore the private snapshot after a failed Staging rollout
-        if: (failure() || cancelled()) && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_run' || inputs.staging_operator_session_enabled)
+        if: (failure() || cancelled()) && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_run' || (inputs.staging_operator_session_enabled && github.run_attempt == 1))
         env:
           REVIEWED_RELEASE_COMMIT: ${{ inputs.reviewed_commit }}
           EXPECTED_CURRENT_RELEASE: ${{ inputs.expected_current_release }}
