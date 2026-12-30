@@ -1,10 +1,14 @@
 import { FanMindFunctionIcon } from "@/components/FanMindFunctionIcon";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import { AnalysisDisabledNotice } from "@/components/AnalysisDisabledNotice";
 import { getPreActivationRedirect } from "@/lib/preActivation";
 import { isPlatformAdminEmail } from "@/lib/admin";
 import {
+  dismissWorkspaceAnalysisDisabledNotice,
   getSupabaseServerUser,
+  getWorkspaceAnalysisDisabledNotice,
   getWorkspaceContacts,
   getWorkspaceOpenFollowups,
   getWorkspaceUnseenInboundMessages,
@@ -14,7 +18,10 @@ import {
   type ConversationMessageRow,
   type WorkspaceDashboardRow,
 } from "@/lib/supabase/server";
-import { getUserAuthorizedWorkspaceDashboard } from "@/lib/workspaceAuthorization";
+import {
+  getUserAuthorizedWorkspaceDashboard,
+  requireAuthorizedWorkspace,
+} from "@/lib/workspaceAuthorization";
 import { getCommercialOptionLabel, getWorkspacePlanStatus } from "@/lib/dashboardFeatures";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { getWorkspaceNavigation } from "@/lib/workspaceNavigation";
@@ -47,6 +54,7 @@ type WorkspaceDetailsProps = {
   openFollowupCount: number;
   followupCompletionRate: FollowupCompletionRate | null;
   showAdminArea: boolean;
+  showAnalysisDisabledNotice: boolean;
 };
 
 type WorkspaceDisplay = {
@@ -93,6 +101,15 @@ async function logout() {
 
   await signOutSupabaseServerSession();
   redirect("/");
+}
+
+// No input from the client: the workspace comes from the owner's own session.
+async function dismissAnalysisNotice() {
+  "use server";
+
+  const { user, workspace } = await requireAuthorizedWorkspace();
+  await dismissWorkspaceAnalysisDisabledNotice(user.id, workspace);
+  revalidatePath("/dashboard");
 }
 
 function formatEuro(cents: number): string {
@@ -415,6 +432,7 @@ function WorkspaceDetails({
   followupCompletionRate,
   locale,
   showAdminArea,
+  showAnalysisDisabledNotice,
 }: WorkspaceDetailsProps & { locale: FanMindLanguage }) {
   const display = getWorkspaceDisplay(workspace);
   const pageTitle = "Dashboard";
@@ -464,6 +482,9 @@ function WorkspaceDetails({
       logoutAction={logout}
       locale={locale}
     >
+      {showAnalysisDisabledNotice ? (
+        <AnalysisDisabledNotice locale={locale} dismissAction={dismissAnalysisNotice} />
+      ) : null}
       <section
         className={styles.crmGrid}
         aria-label={wt(locale, "Arbeits-Eingang")}
@@ -637,6 +658,10 @@ export default async function DashboardPage({
     ? await getWorkspaceUnseenInboundMessages(workspace.id)
     : null;
 
+  const showAnalysisDisabledNotice = workspace
+    ? await getWorkspaceAnalysisDisabledNotice(data.user.id, workspace)
+    : false;
+
   return (
     <main className={styles.page}>
       {workspace ? (
@@ -656,6 +681,7 @@ export default async function DashboardPage({
           followupCompletionRate={followupKpis?.followupCompletionRate ?? null}
           locale={locale}
           showAdminArea={isPlatformAdminEmail(data.user.email)}
+          showAnalysisDisabledNotice={showAnalysisDisabledNotice}
         />
       ) : (
         <section className={styles.fallbackCard} aria-label="FanMind Workspace">

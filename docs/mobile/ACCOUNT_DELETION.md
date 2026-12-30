@@ -137,6 +137,8 @@ supabase/controlled/20261230120000_account_deletion_restrict_release_rollback.sq
 
 Sie wird nur nach dokumentierter Freigabe und frischem Backup mit `psql -v ON_ERROR_STOP=1` angewendet. Fehlt sie und gibt es blockierende Zeilen, endet `--execute` mit `database_dependency_release_required`, bevor etwas gelöscht wird. Der Rückweg bricht ab, wenn inzwischen Charaktere ohne Ersteller existieren.
 
+Zusammen mit `20261230120000` und ebenfalls vor der ersten Löschung wird `supabase/controlled/20261231120000_analysis_disabled_notice.sql` (Rückweg: `..._rollback.sql`) angewendet. Schaltet eine Kontolöschung Analysen in einem fremden Workspace ab, erhält dessen Inhaber damit einen Hinweis in der App. Ohne diese Datei läuft die Löschung unverändert; Abschaltungen aus dieser Zeit werden nicht nachgetragen.
+
 Zusätzlich beschränkt `supabase/controlled/20261230130000_chat_characters_folder_rule_lowercase.sql` (Rückweg: `..._rollback.sql`) die Ordnerregel des Buckets auf kleingeschriebene UUIDs. Sie wird nur angewendet, wenn `20260920231000_chat_admin_profile_image_storage.sql` eingespielt ist, und immer nach dieser Datei.
 
 ### Fehler bei der Bildlöschung

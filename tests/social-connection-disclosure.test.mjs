@@ -55,7 +55,7 @@ const expectedTables=[
   'profiles','workspace_members','workspaces','contacts','memories','followups','conversations',
   'conversation_messages','conversation_summaries','contact_reply_targets','fan_analysis_reports',
   'contact_ai_profiles','workspace_voice_profiles','ai_usage_events','meta_webhook_events',
-  'content_sources','content_metric_snapshots','communication_analysis_reports','workspace_analysis_settings',
+  'content_sources','content_metric_snapshots','communication_analysis_reports','workspace_analysis_settings','workspace_analysis_disabled_notices',
   'creators','creator_voice_profiles','creator_sales_playbooks','creator_commercial_events','creator_confirmed_chat_learning',
   'workspace_chat_admin_capabilities','chat_characters','chat_character_media','chat_character_media_policies','chat_character_media_folders','chat_character_fans','chat_character_current_facts','chat_character_conversations','chat_character_messages',
 ];
@@ -90,6 +90,28 @@ test('complete disclosure enumerates every browser-readable Production Creator d
   assert.equal(h.calls.find(x=>x.table==='conversation_messages').url.searchParams.get('source_platform'),null,'all channels must be exported');
   assert.equal(h.calls.find(x=>x.table==='creator_confirmed_chat_learning').url.searchParams.get('order'),'generated_at.asc,proposal_id.asc');
   assert.ok(!h.calls.some(x=>x.table==='workspace_ai_prompt_settings'),'a table absent from current Production must not be invented as stored data');
+});
+
+test('switched-off analysis notices are exported in full, optional until installed and labelled',async()=>{
+  const table='workspace_analysis_disabled_notices';
+  const row={id:'notice-1',workspace_id:workspace,disabled_at:'2026-12-31T10:00:00Z'};
+  const installed=collectorFixture(x=>x.table===table?jsonResponse([row]):undefined);
+  const data=(await installed.run()).find(x=>x.key==='analysis_disabled_notices');
+  assert.deepEqual(JSON.parse(JSON.stringify(data.rows)),[row]);
+  assert.equal(installed.calls.find(x=>x.table===table).url.searchParams.get('order'),'disabled_at.asc,id.asc');
+
+  const missing=collectorFixture(x=>x.table===table?jsonResponse({code:'PGRST205'},404):undefined);
+  assert.equal((await missing.run()).find(x=>x.key==='analysis_disabled_notices').rows.length,0);
+  const denied=collectorFixture(x=>x.table===table?jsonResponse({code:'42501'},403):undefined);
+  await assert.rejects(denied.run(),DisclosureFailure);
+  const foreign=collectorFixture(x=>x.table===table?jsonResponse([{...row,workspace_id:'foreign-workspace'}]):undefined);
+  await assert.rejects(foreign.run(),DisclosureFailure);
+
+  for(const [lang,label] of [['de',/Hinweise auf abgeschaltete Analysen/],['en',/Notices about switched-off analyses/]]) {
+    const h=routeFixture({datasets:[{key:'analysis_disabled_notices',rows:[row]}]});
+    assert.equal((await h.run(lang)).status,200);
+    const lines=h.lines().join('\n');assert.match(lines,label);assert.match(lines,/2026-12-31T10:00:00Z/);
+  }
 });
 
 test('confirmed-chat learning is mandatory only on installed Staging and remains compatible on Production preinstall',async()=>{
