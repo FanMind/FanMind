@@ -77,6 +77,18 @@ ohne KI-Antworten, Rückkanal oder automatisches Senden zu aktivieren.
   der getrennte Übergabenachweis speichert nur ihren SHA-256-Fingerprint,
   Zweck/Version/Zeit der Einwilligung sowie CRM-Referenzen. Weder
   Sitzungstoken noch IP-Adresse werden persistiert.
+- Wurde der Website-Kontakt mit einem Kontakt aus einem anderen Kanal
+  zusammengeführt, scheitert die Übergabe mit der ursprünglichen Funktion.
+  `supabase/controlled/20261230160000_website_chat_handoff_after_merge.sql`
+  (kontrolliert, noch nicht installiert) ersetzt nur
+  `request_website_chat_handoff`: Es gilt der aktuelle Kontakt der
+  Conversation im selben Workspace. Ein Handle eines anderen Kanals oder eine
+  bereits hinterlegte abweichende Adresse bleibt; die neue E-Mail-Adresse steht
+  dann in den internen Notizen unter
+  `Alias aus zusammengeführtem Kontakt:` und wird damit wie beim
+  Zusammenführen nicht an die KI gegeben. Rückweg: `..._rollback.sql`. Ein
+  erneutes Anwenden von `20260904120000_website_chat_handoff.sql` stellt die
+  alte Funktion wieder her; danach diese Datei erneut anwenden.
 - Die am Website-Kontakt geführte E-Mail-Adresse folgt dem bestehenden
   Kontakt-/Workspace-Lebenszyklus. Der kontrollierte, weiterhin unangewandte
   Retention-Vertrag kann abgelaufene oder widerrufene technische Sitzungen

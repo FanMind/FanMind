@@ -615,6 +615,14 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: ChatAdmin Fan classification only; no automatic tier inference, billing/entitlement change, external-platform send, provider action, Production activation or unrelated customer migration.
 - Acceptance: exact-head CI/security/governance pass, customer tier remains independent from technical active/inactive status, existing Fan behavior stays compatible, and the Project Memory guard recognizes this bounded change.
 
+## FM-CR-WEBSITE-HANDOFF-MERGE-20261230 — Website-chat handoff after a contact merge
+- Date: 2026-12-30
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 source (controlled SQL, contact data); nothing applied.
+- Scope: controlled SQL `20261230160000_website_chat_handoff_after_merge.sql` with rollback replaces only `request_website_chat_handoff`: the conversation's current contact is used and an existing handle stays, the new address going to the internal notes. PostgreSQL 17 proof added to CI; website-chat operations document updated.
+- Boundary: controlled SQL, not applied. No migration, Staging or Production SQL, deployment, data change or message. Every apply needs its own exact authorization.
+- Recovery: revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
+
 ## FM-CR-060 — Website support confirmed message-sync repair
 - Date: 2026-10-22; Updated: 2026-10-25
 - Status: IMPLEMENTED_NOT_VERIFIED; repository preflight complete, protected Staging runtime not executed
