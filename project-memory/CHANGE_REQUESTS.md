@@ -624,3 +624,11 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Evidence: PR #1351 exact head 556ec86488ccd9cc815804e23fb4c6761c792bfa passed all emitted workflows. PR #1352 source head 44a9cd9e2a1313df0c5a90be8ceafe831dc0684e passed its two emitted governance workflows, a 16/16 focused Node 24 harness and independent R3 countercheck with P0/P1/P2/P3 = 0/0/0. No full stacked-PR CI, PostgreSQL, browser, Staging or provider run was available; the audit schema remains unapplied and both flags remain off.
 - Acceptance: source preflight is complete but runtime acceptance remains open. Merge #1351 then #1352 normally, deploy the resulting exact main, classify the isolated Staging schema read-only, and obtain separate target/commit/checksum-bound approvals for schema APPLY, temporary no-provider runtime-negative acceptance and any later provider-positive test.
 
+
+## FM-CR-ACCOUNT-DELETION-20261230 — Release blocking references before account deletion
+- Date: 2026-12-30
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 source (account deletion, controlled SQL); nothing applied.
+- Scope: PR #1664. The deletion processor reports blocking database rows and removes the own-Workspace Character images before Auth deletion. Controlled, unapplied SQL `20261230120000_account_deletion_restrict_release.sql` and `20261230130000_chat_characters_folder_rule_lowercase.sql`, each with rollback; the latter only after `20260920231000_chat_admin_profile_image_storage.sql`.
+- Boundary: no Staging or Production SQL, deployment, data deletion or message. No protected workflow or runner exists for these files yet; every apply needs its own exact authorization.
+- Recovery: revert the merge commit.
