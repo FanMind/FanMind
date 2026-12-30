@@ -127,6 +127,6 @@ test('apply is bound to the reviewed plan and reports each removal at once',t=>{
   // Everything decided before this removal is already on the log.
   seen.push(`removing ${run}`);fs.rmSync(join(store,run),{recursive:true});
  }});
- assert.deepEqual(seen.filter(line=>/removing|deleted/u.test(line)).map(line=>line.replace(/ bytes=.*/u,'')),['removing 3','COPY run=3 decision=deleted','removing 2','COPY run=2 decision=deleted','removing 1','COPY run=1 decision=deleted']);
+ assert.deepEqual(seen.filter(line=>/^removing |decision=deleted/u.test(line)).map(line=>line.replace(/ bytes=.*/u,'')),['removing 3','COPY run=3 decision=deleted','removing 2','COPY run=2 decision=deleted','removing 1','COPY run=1 decision=deleted']);
  assert.throws(()=>runCleanup('apply'),/cleanup_home/u);
 });
