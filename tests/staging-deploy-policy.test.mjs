@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import './staging-release-recovery.cases.mjs';
 import './staging-auto-release.cases.mjs';
+import './staging-disk-report.cases.mjs';
+import './staging-recovery-cleanup.cases.mjs';
 
 const workflowPath = ".github/workflows/deploy-staging.yml";
 const provisioningWorkflowPath = ".github/workflows/provision-staging-host.yml";
