@@ -9,6 +9,7 @@ import { workspaceFieldProtectionStateSql } from "../scripts/operations/monthly-
 const required = process.env.FANMIND_WORKSPACE_ACL_PG17_REQUIRED === "true";
 const container = process.env.FANMIND_CREATOR_PG17_CONTAINER_ID ?? "";
 const database = "fanmind_workspace_acl_ci";
+const membershipDatabase = "fanmind_workspace_membership_ci";
 const owner = "10000000-0000-4000-8000-000000000001";
 const creator = "20000000-0000-4000-8000-000000000002";
 const member = "30000000-0000-4000-8000-000000000003";
@@ -23,7 +24,7 @@ const contract = readFileSync(new URL("../supabase/controlled/workspace_server_o
 const contractBody = contract.replace(/^begin;\s*$/mu, "").replace(/^commit;\s*$/mu, "");
 function sql(input, db = database) {
   assert.match(container, /^[a-f0-9]{12,64}$/u);
-  assert.ok([database, "postgres"].includes(db));
+  assert.ok([database, membershipDatabase, "postgres"].includes(db));
   return execFileSync("docker", ["--host=unix:///var/run/docker.sock", "exec", "-i", container,
     "psql", "-X", "-q", "-A", "-t", "-U", "postgres", "-d", db, "-v", "ON_ERROR_STOP=1"],
   { input, encoding: "utf8", timeout: 30000, maxBuffer: 1024 * 1024, stdio: ["pipe", "pipe", "pipe"] }).trim();
@@ -130,4 +131,60 @@ test("existing Workspace contract closes Billing ACLs on isolated PostgreSQL 17"
     sql(`drop database ${database} with(force);`,"postgres");
   }
   assert.equal(sql(`select count(*) from pg_database where datname='${database}';`,"postgres"),"0");
+});
+
+test("a signed-in account cannot make itself owner of a foreign Workspace", { skip: !required }, async t => {
+  const removal = readFileSync(new URL("../docs/database/workspace_members_self_owner_policy_removal_20261228.sql", import.meta.url), "utf8");
+  const run = input => sql(input, membershipDatabase);
+  const actAs = (role, actor, statement) => run(`begin;set local role ${role};set local "request.jwt.claim.sub"='${actor}';${statement};commit;`);
+  const join = (workspace, user, role = "owner") => `insert into public.workspace_members(workspace_id,user_id,role) values('${workspace}','${user}','${role}')`;
+  const rejected = (role, actor, statement) => assert.throws(() => actAs(role, actor, statement),
+    e => /new row violates row-level security policy/u.test(String(e.stderr)), statement);
+  const contacts = actor => actAs("authenticated", actor, "select count(*) from public.contacts");
+  sql(`create database ${membershipDatabase};`, "postgres");
+  try {
+    // Production policies as read back on 2026-12-28, with synthetic rows only.
+    run(`create schema auth;
+      create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+      grant usage on schema auth,public to anon,authenticated;
+      create table public.workspaces(id uuid primary key,owner_user_id uuid not null);
+      create table public.workspace_members(id uuid primary key default gen_random_uuid(),workspace_id uuid not null references public.workspaces(id),
+        user_id uuid not null,role text not null check(role in('owner','member')),unique(workspace_id,user_id));
+      create table public.contacts(id uuid primary key default gen_random_uuid(),workspace_id uuid not null references public.workspaces(id));
+      insert into public.workspaces values('${owner}','${owner}'),('${creator}','${creator}');
+      insert into public.contacts(workspace_id) values('${owner}');
+      grant select on public.workspaces to anon,authenticated;
+      grant select,insert,update,delete on public.workspace_members,public.contacts to anon,authenticated;
+      alter table public.workspaces enable row level security;
+      alter table public.workspace_members enable row level security;
+      alter table public.contacts enable row level security;
+      create policy workspaces_select_owner_or_member on public.workspaces for select using(owner_user_id=auth.uid() or exists(select 1 from public.workspace_members wm where wm.workspace_id=workspaces.id and wm.user_id=auth.uid()));
+      create policy workspace_members_select_own on public.workspace_members for select using(user_id=auth.uid());
+      create policy workspace_members_insert_workspace_owner on public.workspace_members for insert with check(user_id=auth.uid() and exists(select 1 from public.workspaces w where w.id=workspace_members.workspace_id and w.owner_user_id=auth.uid()));
+      create policy workspace_members_insert_own_owner on public.workspace_members for insert to authenticated with check(auth.uid()=user_id and role='owner');
+      create policy contacts_select_workspace_member on public.contacts for select using(exists(select 1 from public.workspace_members wm where wm.workspace_id=contacts.workspace_id and wm.user_id=auth.uid()));`);
+    await t.test("the removed policy did expose foreign contacts", () => {
+      assert.equal(contacts(creator), "0");
+      actAs("authenticated", creator, join(owner, creator));
+      assert.equal(contacts(creator), "1");
+      run(`delete from public.workspace_members where user_id='${creator}';`);
+    });
+    run(removal);
+    await t.test("foreign accounts are rejected and see no contacts", () => {
+      for (const actor of [creator, stranger]) for (const role of ["owner", "member"]) rejected("authenticated", actor, join(owner, actor, role));
+      rejected("authenticated", creator, join(creator, stranger));
+      rejected("anon", stranger, join(owner, stranger));
+      for (const actor of [creator, stranger]) assert.equal(contacts(actor), "0");
+      assert.equal(run("select count(*) from public.workspace_members;"), "0");
+    });
+    await t.test("the real owner can still create the own membership", () => {
+      actAs("authenticated", owner, join(owner, owner));
+      assert.equal(contacts(owner), "1");
+    });
+    await t.test("a repeated run stops without changing the remaining policies", () => {
+      assert.throws(() => run(removal), e => /unexpected_target_policy/u.test(String(e.stderr)));
+      assert.equal(run("select string_agg(policyname,',' order by policyname) from pg_policies where tablename='workspace_members';"),
+        "workspace_members_insert_workspace_owner,workspace_members_select_own");
+    });
+  } finally { sql(`drop database if exists ${membershipDatabase};`, "postgres"); }
 });

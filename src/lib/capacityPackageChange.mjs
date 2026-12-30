@@ -6,7 +6,7 @@ const selfTax = value => !value || (value.type === 'self' && !value.account);
 
 function exactSubscription(subscription, target, change, allowCancellation = false) {
   const [item] = subscription?.items?.data ?? [];
-  if (subscription?.object !== 'subscription' || subscription.livemode !== false ||
+  if (subscription?.object !== 'subscription' || subscription.livemode !== (target.livemode ?? false) ||
     subscription.id !== target.subscriptionId || id(subscription.customer) !== target.customerId ||
     subscription.metadata?.workspace_id !== target.workspaceId || subscription.status !== 'active' ||
     typeof subscription.cancel_at_period_end !== 'boolean' ||
@@ -15,7 +15,7 @@ function exactSubscription(subscription, target, change, allowCancellation = fal
       (!subscription.cancel_at_period_end || subscription.cancel_at !== change.effectiveAt)) || subscription.pending_update ||
     subscription.pause_collection || subscription.collection_method !== 'charge_automatically' ||
     subscription.currency !== 'eur' || subscription.items?.has_more !== false || subscription.items.data.length !== 1 ||
-    item.quantity !== 1 || id(item.price) !== change.fromPrice || item.price?.livemode !== false ||
+    item.quantity !== 1 || id(item.price) !== change.fromPrice || item.price?.livemode !== (target.livemode ?? false) ||
     item.current_period_start !== change.startsAt || item.current_period_end !== change.effectiveAt ||
     !noValues(subscription.discounts) || !noValues(subscription.default_tax_rates) ||
     subscription.transfer_data || subscription.on_behalf_of || subscription.application_fee_percent ||
@@ -25,7 +25,7 @@ function exactSubscription(subscription, target, change, allowCancellation = fal
 }
 
 function exactSchedule(schedule, target, expectedId) {
-  if (schedule?.object !== 'subscription_schedule' || schedule.livemode !== false ||
+  if (schedule?.object !== 'subscription_schedule' || schedule.livemode !== (target.livemode ?? false) ||
     !scheduleId(schedule.id) || (expectedId !== null && schedule.id !== expectedId) ||
     id(schedule.customer) !== target.customerId || schedule.application || schedule.customer_account ||
     id(schedule.subscription ?? schedule.released_subscription) !== target.subscriptionId) deny();

@@ -252,6 +252,35 @@ Meta-Dokumentation:
 Die Aktion verbindet keine WABA, legt keine `social_connections`-Zeile an und
 belegt keinen Nachrichteneingang.
 
+## Production: App-Abo ohne Dashboard-Eingabe (vorbereitet, nicht ausgeführt)
+
+Die Aktion `subscribe-whatsapp-webhook` in
+`.github/workflows/production-meta-runtime.yml` setzt ausschließlich für die App
+`2214477125984114` das App-Abo `object=whatsapp_business_account`, Callback
+`https://fanmind.ch/api/webhooks/whatsapp`, Feld nur `messages`. Eingaben:
+`action`, `reviewed_commit` (aktueller `main`-Commit), `live_commit` (laufendes
+Production-Release), `app_id=2214477125984114` und
+`confirmation=production-meta-subscribe-whatsapp-webhook`.
+
+Die Aussagen oben, Production sei technisch gesperrt, beschreiben den Stand vom
+17. August. Heute öffnet `FANMIND_WHATSAPP_ENABLED=true` den Endpoint auch in
+Production; das setzt `configure-whatsapp`.
+
+Vor jedem Provider-Aufruf müssen erfüllt sein, sonst Abbruch ohne Änderung:
+WhatsApp eingeschaltet und Readiness vollständig, WhatsApp- und
+Facebook-App-Geheimnis identisch und die nginx-Loggrenze für
+`/api/webhooks/whatsapp` in jedem HTTPS-Serverblock von `fanmind.ch`. Das
+Prüfwort kommt nur aus der Server-Umgebung (`.env.production`), nicht aus den
+Workflow-Werten. Danach wird das App-Geheimnis gegen die App geprüft.
+
+Ein vorhandenes Abo mit anderem Callback oder zusätzlichen Feldern führt zum
+Abbruch. Ist das Abo bereits aktiv und richtig, wird nichts geschrieben. Vor
+einem Schreibzugriff wird die bisherige Abo-Liste dauerhaft als
+`.env.production.meta-subscription-before-<run_id>` (Modus 0600) gesichert,
+danach zurückgelesen; die übrigen Abos müssen unverändert sein. Ein gesetztes
+Abo wird nicht automatisch entfernt. Die Aktion verbindet keine WABA und belegt
+keinen Nachrichteneingang.
+
 ## Diagnose und Disconnect
 
 Logs und `meta_webhook_events` erhalten nur feste Fehlerklassen, Zähler und

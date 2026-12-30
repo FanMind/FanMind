@@ -118,6 +118,8 @@ test("checkout start survives repeated address parameters and shows known texts 
         getSupabaseServerUser: async () => ({ data: { user: { id: "u", email: "owner@example.invalid" } } }),
         getUserWorkspaceDashboard: async () => ({ workspace: { id: "w", name: "W", owner_user_id: "u", plan_id: "capacity_99", billing_status: status } }),
       },
+      "@/lib/accountWorkspace": { isUnpaidAccountWorkspace: () => false },
+      "@/lib/stripeCapacityCheckout": { capacityChainLivemode: () => false },
       "@/lib/admin": { isPlatformAdminEmail: () => false },
       "@/lib/billing": { shouldShowBillingCheckoutAction: () => false },
       "@/lib/demoMode": { isTemporaryDemoUser: () => false, isDemoWorkspace: () => false },

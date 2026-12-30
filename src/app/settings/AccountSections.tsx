@@ -432,7 +432,7 @@ function CapacityPackageChangeSection({ management, result, locale }: { manageme
   return (
     <section className={profileStyles.managementCard} aria-labelledby="capacity-change-title">
       <h3 id="capacity-change-title">{t("Monatspaket wechseln")}</h3>
-      <p>{t("Sandbox-Abrechnung: Das bisher bezahlte Paket gilt bis zum Ende der laufenden Abrechnungsperiode. Für das neue Paket wird erst bei der regulären Verlängerung der volle Monatspreis zuzüglich anwendbarer Steuern fällig.")}</p>
+      <p>{t("Das bisher bezahlte Paket gilt bis zum Ende der laufenden Abrechnungsperiode. Für das neue Paket wird erst bei der regulären Verlängerung der volle Monatspreis zuzüglich anwendbarer Steuern fällig.")}</p>
       {current ? <p>{t("Aktuelles Paket:")} {current.name} · {current.price}</p> : null}
       {result === "unavailable" ? <p role="alert" className={dashboardStyles.error}>{t("Der Paketwechsel konnte nicht bestätigt werden. Prüfe den angezeigten Status vor einem erneuten Versuch.")}</p> : null}
       {result === "withdrawn" && !pending ? <p role="status">{t("Der vorgemerkte Wechsel wurde zurückgenommen.")}</p> : null}

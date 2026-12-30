@@ -96,7 +96,6 @@ const settingsTranslations: Record<string, string> = {
 
   // Monthly package change
   "Monatspaket wechseln": "Change monthly package",
-  "Sandbox-Abrechnung: Das bisher bezahlte Paket gilt bis zum Ende der laufenden Abrechnungsperiode. Für das neue Paket wird erst bei der regulären Verlängerung der volle Monatspreis zuzüglich anwendbarer Steuern fällig.": "Sandbox billing: The package already paid for remains valid until the end of the current billing period. The full monthly price of the new package plus applicable taxes only becomes due at the regular renewal.",
   "Das bisher bezahlte Paket gilt bis zum Ende der laufenden Abrechnungsperiode. Für das neue Paket wird erst bei der regulären Verlängerung der volle Monatspreis zuzüglich anwendbarer Steuern fällig.": "The package already paid for remains valid until the end of the current billing period. The full monthly price of the new package plus applicable taxes only becomes due at the regular renewal.",
   "Aktuelles Paket:": "Current package:",
   "Der Paketwechsel konnte nicht bestätigt werden. Prüfe den angezeigten Status vor einem erneuten Versuch.": "The package change could not be confirmed. Check the status shown before trying again.",

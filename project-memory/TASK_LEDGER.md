@@ -370,8 +370,9 @@ Owner-authorized remaining Support1350 preparation. Preserve1491 acceptance. Pro
 ## FM-BILL-003
 - Date: 2026-09-10
 - Status: PARTIAL
-- Updated: 2026-12-06
+- Updated: 2026-12-28
 - Reconciliation: Checkout and subscription lifecycle source are merged and have isolated PostgreSQL and simulated Stripe-event proof. Hosted Sandbox acceptance, portal binding and commercial activation remain open. Continue after the protected Recovery and Capacity chain. See the [customer and Billing scope](https://github.com/FanMind/FanMind/issues/1258#issuecomment-7356780635).
+- Source preparation 2026-12-28: [PR #1656](https://github.com/FanMind/FanMind/pull/1656) adds an unpaid account Workspace independent of any package and extends the Capacity chain to Production customers, default-off. Live sales stay closed in code until approved package terms replace the `null` revision. No migration, Stripe change or activation was performed. See the [Production purchase path](../docs/operations/AI_CAPACITY_BILLING_V2.md#production-purchase-path) for the remaining order.
 - Risk: R4
 - Goal: continue actual paid-registration activation engineering for the three approved offers after completed catalog release #1096/#1097.
 - Scope: exact displayed payment-terms revision binding on both provisioning entry points, then existing Production Workspace/consent/Billing rollout prerequisites. No new pricing or unrelated Creator/Social activation.
@@ -1284,3 +1285,9 @@ Fresh exact-head CI and a separate exact-head merge/Staging decision required.
 - Risk: R3 source preparation. Status: DRAFT_PR_1662_IN_REVIEW; not merged, not executed.
 - Scope: cleanup and free-space limit before a Staging deployment; follow-up findings on report and manual cleanup.
 - Open: review of the reworked draft PR 1662 and merge after the channel test; `main` stays unchanged until then.
+
+## FM-PRODUCTION-META-RUNTIME-IMPORTS-20261230
+
+- Risk: R3 source preparation. Status: SOURCE_PREPARED_NOT_EXECUTED; not merged.
+- Scope: complete the module list of the Production Meta controller, test the import chain of partial runtime archives, add `subscribe-whatsapp-webhook` for Production app 2214477125984114.
+- Open: CI, independent review, merge, separately approved runs, WABA `subscribed_apps` and a genuine inbound message.

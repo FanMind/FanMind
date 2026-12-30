@@ -3,7 +3,10 @@
 ## Nachweis für die Staging-Fixture
 
 Das SQL-Inventar enthält auch `supabase/controlled/ai_capacity_sandbox_customer_chain.sql`.
-Diese auf Pfad und SHA-256 gebundene Test-Fixture gehört ausschließlich zu Staging.
+Diese auf Pfad und SHA-256 gebundene Datei gehört bis zu einer bewussten
+Verkaufsfreigabe ausschließlich zu Staging. Sie enthält auch die standardmäßig
+gesperrte Production-Kaufstrecke; vor deren Installation muss diese Sperre
+ausdrücklich geprüft und geändert werden.
 Der bestehende lesende Production-Verifier prüft sie mit
 `sandbox_customer_chain_absent`. Der Controller akzeptiert für diesen Pfad nur
 die Entscheidung `verified_staging_only_absent` mit einem frischen, auf

@@ -641,6 +641,17 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: presentation links only; no SQL, provider, billing or Production action.
 - Recovery: revert the merge commit.
 
+## FM-CR-ADMIN-CRM-STAGING-20261230 — Free Admin CRM access on Staging
+- Date: 2026-12-30
+- Status: STAGING_APPLIED (PR #1669, ledger 20261230215526); Production acceptance open
+- Risk: R4 source (access boundary, controlled SQL)
+- Related task: FM-REG-003.
+- Scope: Staging-only variant of the Admin-CRM migration with rollback and a PostgreSQL 17 lifecycle and isolation proof; the unchanged original would break exact policy postflights of later Staging tables and touch ChatAdmin tables. Go-live list extended.
+- Evidence search: project memory and docs contain no synthetic lifecycle acceptance; the Production audit (read-only) holds exactly one grant, 2026-09-19. The Production acceptance stays open.
+- Boundary: no Production SQL, grant, Stripe or ChatAdmin change. Staging apply is a separate step after merge.
+- Staging evidence: rollback-only synthetic permanent/temporary/blocked database reads and isolation of the four existing owners passed; read-only runs 52850594920 and 52850598269 passed on `ba74d72a`. Browser login, member writes/deletes and expiry are not accepted on Staging.
+- Recovery: `20261230220000_admin_crm_access_staging_rollback.sql`, then revert the merge commit.
+
 ## FM-CR-CONTACT-REFERENCE-BINDING-20261230 — Bind contact and conversation references to their Workspace
 - Date: 2026-12-30
 - Status: SOURCE_COMPLETE_PENDING_PR_CI

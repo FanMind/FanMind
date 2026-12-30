@@ -2,6 +2,8 @@ import "server-only";
 
 import { canPrepareCapacitySandboxWorkspace, capacitySandboxRpc } from "@/lib/capacitySandboxWorkspace";
 import { scheduleCapacityPackageChange, setCapacityCancellation, withdrawCapacityPackageChange, type CapacityPackageChangeContext } from "@/lib/capacityPackageChange.mjs";
+import { isCapacityCheckoutWorkspace } from "@/lib/capacityBillingTarget.mjs";
+import { capacityChainLivemode } from "@/lib/stripeCapacityCheckout";
 import { hasCurrentWorkspacePaymentTermsEvidence } from "@/lib/paymentTermsServerEvidence";
 import { consumeSharedRateLimit } from "@/lib/sharedRateLimit";
 import { isStripeBillingWriteFrozen } from "@/lib/stripeBillingWriteFreeze.mjs";
@@ -26,7 +28,7 @@ async function changeRpc({ user, workspace }: OwnerContext, action: string, pric
     context.customerId !== workspace.stripe_customer_id || context.subscriptionId !== workspace.stripe_subscription_id))) {
     throw Error("capacity_package_change_unavailable");
   }
-  return context;
+  return { ...context, livemode: capacityChainLivemode() };
 }
 
 export type CapacityPackageManagement = {
@@ -40,7 +42,7 @@ export type CapacityPackageManagement = {
 
 export async function readCapacityPackageManagement(owner: { user: SupabaseServerUser; workspace: WorkspaceDashboardRow }): Promise<CapacityPackageManagement | null> {
   if (!canPrepareCapacitySandboxWorkspace(owner.user) || owner.workspace.owner_user_id !== owner.user.id ||
-    owner.workspace.test_access_flags?.capacity_checkout_synthetic !== true) return null;
+    !isCapacityCheckoutWorkspace(owner.workspace.test_access_flags)) return null;
   try {
     const context = await changeRpc(owner, "status");
     return {

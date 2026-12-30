@@ -102,6 +102,56 @@ fail-closed: **keine weiteren realen Admin-CRM-Grants**. Der bereits gewährte A
 darf nach dem separaten FM-CR-043 Routing-Hotfix nur denselben bestehenden Zugang
 erneut einloggen und read-only funktional prüfen.
 
+Gezielte Suche am 30. Dezember 2026: In den Projektunterlagen gibt es keinen Nachweis
+dieser Abnahme, und das Production-Audit enthält read-only gelesen genau einen
+Eintrag, den dauerhaften Grant vom 19. September 2026. Die Abnahme bleibt für
+Production offen und steht in `FINAL_GO_LIVE_SMOKE_TEST.md`.
+
+## 4b. Eigene Fassung für Staging
+
+Die Originaldatei legt ihre Policy auf jede öffentliche Tabelle mit `workspace_id`
+und RLS. Auf Staging würde sie damit Prüfungen brechen, die für spätere Creator-,
+Social-, Stripe- und WhatsApp-Tabellen einen exakten Policy-Stand verlangen, und
+ChatAdmin-Tabellen verändern. Für Staging gilt deshalb ausschließlich
+`supabase/controlled/20261230220000_admin_crm_access_staging.sql`
+(SHA-256 `fba9aa3839978df2e25ca3a0370a0694712c208613c6b9583a335d32efcc8006`):
+
+- dieselben drei Funktionen und Rechte wie im Original, durch einen Test gebunden;
+- die Policy nur auf `workspaces` und 19 im Browser lesbaren CRM-Tabellen;
+- `FOR SELECT` auf den neun Tabellen ohne Browser-Schreibrechte, damit der
+  Meta-Content-Postflight gültig bleibt;
+- Abbruch bei vorhandener oder teilweiser Installation, also auch auf Production.
+
+Rückweg: `20261230220000_admin_crm_access_staging_rollback.sql`. Er bricht ab,
+solange ein Workspace eine solche Freigabe trägt. Nachweis:
+`tests/admin-crm-staging-pg17.cases.mjs`. Kein Deploy wendet diese Dateien an.
+
+### Stand Staging, 30. Dezember 2026
+
+Einmal angewendet nach Merge von PR #1669 (Ledger `20261230215526`), davor
+`20261228220000_account_workspace_provisioning.sql` (Ledger `20261230214402`).
+Vor dem Apply gab es keine Abweichung an den betroffenen Tabellen. Danach: drei
+Funktionen mit denselben Rümpfen wie Production, 11 `ALL`- und 9 `SELECT`-Policies,
+keine auf ChatAdmin-Tabellen.
+
+In einer vollständig zurückgerollten Transaktion mit synthetischem Konto geprüft:
+
+| Schritt | Eigener Workspace und Kontakt | `current_admin_crm_access_state()` |
+| --- | --- | --- |
+| dauerhaft | sichtbar | kein Eintrag |
+| befristet, Zukunft | sichtbar | kein Eintrag |
+| gesperrt | nicht sichtbar | `inactive` |
+
+Fremde Kontakte waren in keinem Schritt sichtbar. Die vier vorhandenen
+Workspace-Inhaber sahen weiterhin genau ihren eigenen Workspace und ihre eigenen
+Kontakte. Die Leseprüfungen der Member-Datengrenze (Lauf 52850594920) und von
+WhatsApp Cloud Inbound (Lauf 52850598269) bestanden danach auf `ba74d72a`.
+
+Auf Staging nicht geprüft: echte Anmeldung im Browser, Schreiben und Löschen durch
+das Konto sowie der Ablauf einer Befristung. Den Ablauf einer Befristung und das
+abgewiesene Einfügen deckt nur der PostgreSQL-17-Test ab. Dieser Stand ersetzt die
+Abnahme aus Abschnitt 4a für Production nicht.
+
 ## 5. Production-Nutzerfreigabe
 
 Erst nach grünem Postflight **und** der dokumentierten synthetischen Lifecycle-Abnahme darf der Platform-Admin für weitere reale Nutzer unter

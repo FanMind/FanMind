@@ -1,19 +1,21 @@
 import "server-only";
-import { capacitySandboxCustomerChainEnabled } from "@/lib/stripeCapacityCheckout";
+import { capacityChainLivemode, capacitySandboxCustomerChainEnabled } from "@/lib/stripeCapacityCheckout";
 import { STAGING_CAPACITY_PRICE_CONTRACTS } from "@/lib/stagingStripeCatalogPolicy.mjs";
 import { getSupabaseApiKeyHeaders, getSupabaseRestUrl } from "@/lib/supabase/config";
 import type { SupabaseServerUser } from "@/lib/supabase/server";
 import { evaluatePaymentTermsSubmission } from "@/lib/paymentTermsActivationPolicy.mjs";
 import { isStripeBillingWriteFrozen } from "@/lib/stripeBillingWriteFreeze.mjs";
-import { getStripeConfigStatus } from "@/lib/stripeBilling";
+import { expireStripeCheckoutSession, getStripeConfigStatus } from "@/lib/stripeBilling";
 import { isTemporaryDemoUser } from "@/lib/demoMode";
 
 export function canPrepareCapacitySandboxWorkspace(user: SupabaseServerUser) {
   const metadata = "app_metadata" in user ? user.app_metadata : undefined;
-  return capacitySandboxCustomerChainEnabled() &&
-    typeof metadata === "object" && metadata !== null &&
-    "capacity_checkout_synthetic" in metadata && metadata.capacity_checkout_synthetic === true &&
-    !isTemporaryDemoUser(user);
+  if (!capacitySandboxCustomerChainEnabled() || isTemporaryDemoUser(user)) return false;
+  // Staging admits only synthetic accounts. In Production every confirmed
+  // account may buy; the database checks confirmation and public admission.
+  if (capacityChainLivemode()) return true;
+  return typeof metadata === "object" && metadata !== null &&
+    "capacity_checkout_synthetic" in metadata && metadata.capacity_checkout_synthetic === true;
 }
 
 export async function capacitySandboxRpc(name: string, values: object): Promise<unknown> {
@@ -44,8 +46,15 @@ export async function prepareCapacitySandboxWorkspace(user: SupabaseServerUser, 
   const organization = user.user_metadata?.organization;
   const name = typeof organization === "string" && organization.trim() ? organization.trim().slice(0, 160) : "FanMind Workspace";
   try {
+    // A repeated selection replaces the unpaid one. Stripe must first confirm
+    // that the earlier session can no longer be paid.
+    const openSession = await capacitySandboxRpc("capacity_checkout_session", {
+      p_user: user.id, p_workspace: null, p_session: null, p_admitted_until: null,
+    });
+    if (openSession !== null && !(await expireStripeCheckoutSession(openSession))) return false;
     const workspaceId = await capacitySandboxRpc("prepare_capacity_sandbox_workspace", {
       p_user: user.id, p_name: name, p_package: slot.slot, p_price: price, p_terms: input.paymentTermsVersion,
+      p_released_session: openSession,
     });
     return typeof workspaceId === "string" && /^[a-f0-9-]{36}$/u.test(workspaceId);
   } catch {

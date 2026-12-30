@@ -1670,3 +1670,7 @@ receipts/capacity-v2-safe-block-diagnostics-20261017.md.
 ## STARTED-FM-OPS-STAGING-AUTO-CLEANUP-20261230
 
 - Task: FM-OPS-STAGING-AUTO-CLEANUP-20261230. Risk: R3 source; automatic cleanup and space limit in the Staging deployment. Status: DRAFT_PR_1662_IN_REVIEW; branch `fix/staging-auto-cleanup`, baseline 1ca061af. Lock: LOCK-FM-OPS-STAGING-AUTO-CLEANUP-20261230. Receipt: `project-memory/receipts/FM-OPS-STAGING-AUTO-CLEANUP-20261230.md`.
+
+## STARTED-FM-PRODUCTION-META-RUNTIME-IMPORTS-20261230
+
+- Task: FM-PRODUCTION-META-RUNTIME-IMPORTS-20261230. Risk: R3 source; running any action is a separate protected Production step. Status: SOURCE_PREPARED_NOT_EXECUTED; branch `fix/production-meta-runtime-imports`, baseline 78f125bd. Lock: LOCK-FM-PRODUCTION-META-RUNTIME-IMPORTS-20261230. Receipt: `project-memory/receipts/production-meta-runtime-imports-20261230.md`.

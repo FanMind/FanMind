@@ -2,6 +2,7 @@ import type Stripe from 'stripe';
 
 export type CapacityPackageChangeContext = {
   workspaceId: string;
+  livemode?: boolean;
   customerId: string;
   subscriptionId: string;
   currentPackage: string;

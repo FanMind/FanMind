@@ -200,7 +200,7 @@ test("Admin service lists Auth registrations and protects provisioning", () => {
   assert.match(page, /Befristet kostenlos/u);
   assert.match(page, /Zugang sperren/u);
   assert.match(page, /CRM-Zugang in „Registrierte Nutzer“ verwalten/u);
-  assert.match(page, /!workspace \? <>[\s\S]*mode" value="permanent"[\s\S]*mode" value="temporary"/u);
+  assert.match(page, /!workspace \|\| isGrantableAccountWorkspace\(workspace\) \? <>[\s\S]*mode" value="permanent"[\s\S]*mode" value="temporary"/u);
   assert.match(page, /isAdminCrmAccessWorkspace\(selectedWorkspace\)/u);
   assert.match(preActivation, /isAdminCrmAccessWorkspace/u);
   assert.match(preActivation, /if \(isAdminCrmAccessWorkspace\(workspace\)\)[\s\S]*evaluateWorkspaceProcessingEntitlement\(workspace\)\.allowed[\s\S]*\? null[\s\S]*workspace\/access-paused/u);
