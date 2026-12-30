@@ -176,8 +176,53 @@ oder bereits vorhandener Stand erzeugt keinen neuen Nachweis für Production.
 
 Weder Provisionierung noch TLS-Workflow schreiben Location-Blöcke in eine
 vorhandene TLS-Datei. Stoppt einer von beiden mit `lacks the exact WhatsApp
-query-redaction boundary`, ergänzt eine Person mit Root-Recht auf dem
-Staging-Host die Blöcke selbst (erst nach Freigabe):
+query-redaction boundary`, übernimmt das der von Hand gestartete Workflow
+`Enable FanMind Staging Webhook Log Boundary` (erst nach Freigabe). Ein
+Root-Zugang per SSH ist dafür nicht nötig.
+
+### Ablauf
+
+1. Unter `Actions` den Workflow auf `main` starten:
+   `confirmation` = `enable-fanmind-staging-webhook-log-boundary`,
+   `reviewed_commit` = vollständige SHA des geprüften `main`-Commits.
+2. Der Workflow prüft Runner, Ziel-URL, DNS, den Ausgangszustand mit
+   `nginx -t` und beide `/api/version`-Adressen. Er ändert ausschließlich
+   `/etc/nginx/sites-available/fanmind-staging`.
+3. Die neue Datei muss vor dem Einspielen den Verifier bestehen. Die
+   Sicherung heißt
+   `fanmind-staging.before-webhook-blocks.run-<Lauf-ID>-<Versuch>` und liegt in
+   `sites-available`. Danach folgen `nginx -t` und `systemctl reload nginx`.
+4. Scheitert danach ein Schritt, auch der Abruf von `fanmind.ch` oder der
+   Log-Nachweis, spielt der Workflow die Sicherung zurück, lädt erneut und
+   endet rot.
+
+Ist die Grenze bereits gültig, ändert der Workflow nichts. Enthält die Datei
+schon Webhook-Direktiven, die den Verifier nicht bestehen (etwa nur den
+WhatsApp-Block), oder ist ihre Struktur unerwartet, bricht er ohne Änderung ab;
+dann gilt der Rückfall von Hand.
+
+Der Reload gilt für den ganzen nginx-Dienst. Er aktiviert auch andere noch
+nicht geladene Änderungen auf diesem Host, einschließlich Production. Deshalb
+nicht parallel zu anderen nginx-Arbeiten oder zur Staging-Provisionierung
+starten. Wird der Lauf hart beendet (Host-Neustart, Runner-Abbruch), entfällt
+das automatische Zurückspielen; dann gilt der Rückweg unten mit der Sicherung
+dieses Laufs.
+
+Prüfung im Laufprotokoll: `STAGING_WEBHOOK_LOG_BOUNDARY=installed` (oder
+`already-valid`) und `WEBHOOK_PROBE_LOG_HITS=0`.
+`OLD_VERIFY_TOKEN_LOG_LINES` zählt nur alte Zeilen aller nginx-Logs des Hosts
+und lässt den Lauf nicht scheitern. Ist die Zahl größer als 0, wird der
+Prüfwert bei Meta und in der Staging-ENV neu gesetzt.
+
+Rückweg nach einem erfolgreichen Lauf (Root-Recht): die im Protokoll genannte
+`STAGING_NGINX_BACKUP`-Datei nach
+`/etc/nginx/sites-available/fanmind-staging` zurückkopieren,
+`sudo nginx -t`, dann `sudo systemctl reload nginx`.
+
+### Rückfall: von Hand
+
+Nur wenn der Workflow ohne Änderung abbricht, ergänzt eine Person mit
+Root-Recht auf dem Staging-Host die Blöcke selbst (erst nach Freigabe):
 
 1. Sicherung anlegen:
    `sudo cp -p /etc/nginx/sites-available/fanmind-staging /etc/nginx/sites-available/fanmind-staging.before-webhook-blocks`

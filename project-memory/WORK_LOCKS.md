@@ -1617,3 +1617,9 @@ All product workstreams remain tracked in `STARTED_WORK.md`; new locks must be a
 - Recovery: source revert; missing explicit test portal configuration keeps the feature closed.
 
 - Portal source validation: full Next build/TypeScript and focused ESLint PASS; 56 focused/regression tests and 123 governance tests PASS. Intentionally removing the actual route Owner guard turns its negative test red; guard restored and portal tests PASS. No hosted-session evidence or independent external acceptance inferred.
+
+## LOCK-FM-STAGING-WEBHOOK-LOG-BOUNDARY-20261230
+- Task: FM-STAGING-WEBHOOK-LOG-BOUNDARY-20261230. Status: RELEASED_FOR_PR; R3 repository source only, no external lock retained.
+- Baseline: 607babde.
+- Boundary: new workflow, insert script, tests, test registration and Staging runbook. No Staging, Production, environment, SQL or nginx action.
+- Recovery: source revert; the workflow only runs on explicit manual dispatch.
