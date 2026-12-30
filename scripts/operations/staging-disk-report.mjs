@@ -46,7 +46,18 @@ export function measureTree(root,{deadline=Date.now()+45000,maxEntries=2000000}=
  }
  return {state:complete?'ok':'partial',bytes};
 }
-export const sized=result=>result.state==='ok'?`bytes=${result.bytes}`:result.state==='partial'?`bytes_at_least=${result.bytes}`:`bytes=${result.state}`;
+// The log is public: sizes are rounded to 100 MB. A lower bound is rounded down,
+// everything measured completely is rounded up so that it never reads as empty.
+const STEP=100000000;
+const up=bytes=>Math.ceil(bytes/STEP)*STEP,down=bytes=>Math.floor(bytes/STEP)*STEP;
+export const sized=result=>result.state==='ok'?`bytes=${up(result.bytes)}`:result.state==='partial'?`bytes_at_least=${down(result.bytes)}`:`bytes=${result.state}`;
+// Production backups are only reported in broad classes.
+export function sizeClass(result){
+ if(result.bytes===undefined)return `size_class=${result.state}`;
+ const gb=result.bytes/1e9;
+ const name=gb<1?'under_1gb':gb<10?'1_to_10gb':gb<50?'10_to_50gb':'50gb_or_more';
+ return `${result.state==='ok'?'size_class':'size_class_at_least'}=${name}`;
+}
 
 export function filesystemLine(label,path,statfs=fs.statfsSync){
  try{
@@ -54,7 +65,7 @@ export function filesystemLine(label,path,statfs=fs.statfsSync){
   const used=Number(s.blocks)-Number(s.bfree),usable=used+Number(s.bavail);
   if(!size||!usable)return `FILESYSTEM=${label} state=unavailable`;
   const inodes=Number(s.files)>0?`inodes=${Number(s.files)} inodes_free=${Number(s.ffree)}`:'inodes=unavailable inodes_free=unavailable';
-  return `FILESYSTEM=${label} size_bytes=${size} free_bytes=${free} used_percent=${Math.ceil(used*100/usable)} ${inodes}`;
+  return `FILESYSTEM=${label} size_bytes=${up(size)} free_bytes=${down(free)} used_percent=${Math.ceil(used*100/usable)} ${inodes}`;
  }catch{return `FILESYSTEM=${label} state=unavailable`;}
 }
 
@@ -95,12 +106,15 @@ export function stagingDiskReport({env=process.env,home=homedir(),targets,filesy
  const end=Date.now()+budgetMs,until=ms=>Math.min(end,Date.now()+ms);
  const lines=(filesystems??[['root','/'],['runner_home',home]]).map(([label,path])=>filesystemLine(label,path));
  lines.push(...recoveryLines(join(home,'.fanmind-staging-recovery'),{now,deadline:until(180000)}));
- for(const [label,path] of targets??reportTargets(env,home))lines.push(`FOLDER=${label} ${path?sized(measureTree(path,{deadline:until(45000)})):'bytes=unavailable'}`);
+ for(const [label,path] of targets??reportTargets(env,home)){
+  const format=label==='backups_production'?sizeClass:sized;
+  lines.push(`FOLDER=${label} ${format(path?measureTree(path,{deadline:until(45000)}):{state:'unavailable'})}`);
+ }
  return lines;
 }
 
 export function assertReportBoundary(env){
- if(env.GITHUB_REPOSITORY!=='FanMind/FanMind'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_ACTOR_ID!=='270165082'||!SHA.test(env.GITHUB_SHA??'')||env.REVIEWED_COMMIT!==env.GITHUB_SHA||env.CONFIRMATION!=='report-staging-disk')throw Error('report_boundary');
+ if(env.GITHUB_REPOSITORY!=='FanMind/FanMind'||env.GITHUB_REF!=='refs/heads/main'||env.GITHUB_EVENT_NAME!=='workflow_dispatch'||env.GITHUB_ACTOR_ID!=='270165082'||env.GITHUB_RUN_ATTEMPT!=='1'||!SHA.test(env.GITHUB_SHA??'')||env.REVIEWED_COMMIT!==env.GITHUB_SHA||env.CONFIRMATION!=='report-staging-disk')throw Error('report_boundary');
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){

@@ -9,6 +9,7 @@ import './staging-release-recovery.cases.mjs';
 import './staging-auto-release.cases.mjs';
 import './staging-disk-report.cases.mjs';
 import './staging-recovery-cleanup.cases.mjs';
+import './staging-deploy-space.cases.mjs';
 
 const workflowPath = ".github/workflows/deploy-staging.yml";
 const provisioningWorkflowPath = ".github/workflows/provision-staging-host.yml";

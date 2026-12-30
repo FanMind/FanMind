@@ -27,7 +27,7 @@ test('plan is read-only and keeps the two newest finished copies by run number',
  const before=tree(s.store);
  const {lines,failed}=runCleanup('plan',{home:s.home});
  assert.equal(failed,0);
- assert.match(lines.join('\n'),/^COPY run=1000 decision=keep reason=newest\nCOPY run=101 decision=keep reason=newest\nCOPY run=100 decision=would_delete bytes=\d+\nCOPY run=9 decision=would_delete bytes=\d+\nCLEANUP=plan selected=2 selected_bytes=\d+$/u);
+ assert.match(lines.join('\n'),/^COPY run=1000 decision=keep reason=newest age_days=0\nCOPY run=101 decision=keep reason=newest age_days=0\nCOPY run=100 decision=would_delete bytes=\d+ age_days=0\nCOPY run=9 decision=would_delete bytes=\d+ age_days=0\nCLEANUP=plan selected=2 selected_bytes=\d+ plan_digest=[a-f0-9]{64}$/u);
  assert.deepEqual(tree(s.store),before);
 });
 
@@ -83,11 +83,12 @@ test('copies owned by another user are never removed',{skip:process.getuid()!==0
  assert.deepEqual(s.list(),['1','2','3','4']);
 });
 
-test('cleanup is manual, owner-bound, confirmation-bound per action and hooked nowhere else',()=>{
+test('manual cleanup is owner-bound and confirmation-bound; only the deployment space step reuses it',()=>{
  const env={GITHUB_REPOSITORY:'FanMind/FanMind',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR_ID:'270165082',GITHUB_RUN_ATTEMPT:'1',GITHUB_RUN_ID:'12345',GITHUB_SHA:'c'.repeat(40),REVIEWED_COMMIT:'c'.repeat(40),CONFIRMATION:'plan-staging-recovery-cleanup'};
  assert.doesNotThrow(()=>assertCleanupBoundary(env,'plan'));
  assert.throws(()=>assertCleanupBoundary(env,'apply'),/cleanup_boundary/u);
- assert.doesNotThrow(()=>assertCleanupBoundary({...env,CONFIRMATION:'apply-staging-recovery-cleanup'},'apply'));
+ assert.doesNotThrow(()=>assertCleanupBoundary({...env,CONFIRMATION:'apply-staging-recovery-cleanup',PLAN_DIGEST:'d'.repeat(64)},'apply'));
+ for(const PLAN_DIGEST of [undefined,'','d'.repeat(63)])assert.throws(()=>assertCleanupBoundary({...env,CONFIRMATION:'apply-staging-recovery-cleanup',PLAN_DIGEST},'apply'),/cleanup_boundary/u);
  for(const key of Object.keys(env))assert.throws(()=>assertCleanupBoundary({...env,[key]:'other'},'plan'),/cleanup_boundary/u);
  const read=path=>fs.readFileSync(path,'utf8').replace(/\r\n/gu,'\n');
  const workflow=read('.github/workflows/staging-recovery-cleanup.yml');
@@ -95,4 +96,37 @@ test('cleanup is manual, owner-bound, confirmation-bound per action and hooked n
  assert.doesNotMatch(workflow,/\bsudo\b|schedule:|push:|pull_request|workflow_run|workflow_call|secrets\./u);
  const callers=[...fs.readdirSync('.github/workflows').filter(name=>name!=='staging-recovery-cleanup.yml').map(name=>`.github/workflows/${name}`),'scripts/operations/staging-release-recovery.mjs','package.json'];
  for(const path of callers)assert.doesNotMatch(read(path),/staging-recovery-cleanup/u,path);
+ const users=callers.filter(path=>/staging-deploy-space/u.test(read(path)));
+ assert.deepEqual(users,['.github/workflows/deploy-staging.yml']);
+ assert.ok(workflow.includes('PLAN_DIGEST: ${{ inputs.plan_digest }}'));
+});
+
+test('the newest accepted copy stays when two restored copies are newer',t=>{
+ const s=sandbox(t);s.add('1');s.add('2');s.add('3','restored');s.add('4','restored');
+ const text=runCleanup('apply',{home:s.home}).lines.join('\n');
+ assert.match(text,/run=2 decision=keep reason=newest_accepted/u);
+ assert.deepEqual(s.list(),['2','3','4']);
+});
+
+test('a copy without runtime never counts as one of the complete copies',t=>{
+ const s=sandbox(t);for(const run of ['1','2','3','4'])s.add(run);
+ for(const run of ['3','4'])fs.rmSync(join(s.store,run,'runtime'),{recursive:true});
+ assert.equal(runCleanup('apply',{home:s.home}).failed,0);
+ assert.deepEqual(s.list(),['1','2']);
+});
+
+test('apply is bound to the reviewed plan and reports each removal at once',t=>{
+ const s=sandbox(t);for(const run of ['1','2','3','4'])s.add(run);
+ const digest=runCleanup('plan',{home:s.home}).lines.at(-1).split('plan_digest=')[1];
+ s.add('5');
+ assert.throws(()=>runCleanup('apply',{home:s.home,expectedPlan:digest}),/plan_changed/u);
+ assert.deepEqual(s.list(),['1','2','3','4','5']);
+ const current=runCleanup('plan',{home:s.home}).lines.at(-1).split('plan_digest=')[1];
+ const seen=[];
+ runCleanup('apply',{home:s.home,expectedPlan:current,emit:line=>seen.push(line),remove:(store,run)=>{
+  // Everything decided before this removal is already on the log.
+  seen.push(`removing ${run}`);fs.rmSync(join(store,run),{recursive:true});
+ }});
+ assert.deepEqual(seen.filter(line=>/removing|deleted/u.test(line)).map(line=>line.replace(/ bytes=.*/u,'')),['removing 3','COPY run=3 decision=deleted','removing 2','COPY run=2 decision=deleted','removing 1','COPY run=1 decision=deleted']);
+ assert.throws(()=>runCleanup('apply'),/cleanup_home/u);
 });

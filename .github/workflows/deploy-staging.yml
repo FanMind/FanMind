@@ -280,6 +280,9 @@ jobs:
             echo "Authenticated staging checkout is not clean." >&2
             exit 1
           fi
+          # Before any Staging change: remove old finished recovery copies, then
+          # stop unless copy, build and reserve fit on the disk.
+          node "$GITHUB_WORKSPACE/scripts/operations/staging-deploy-space.mjs"
           if [ -n "$FANMIND_STAGING_RELEASE_RECOVERY_CONFIRM" ] || [ -n "$FANMIND_STAGING_RELEASE_RECOVERY_PREVIOUS_COMMIT" ]; then
             node "$GITHUB_WORKSPACE/scripts/operations/staging-release-state-recovery.mjs" --recover
           fi
