@@ -640,3 +640,11 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: `src/app/landing-v2/page.tsx` and `tests/english-landing-copy.test.mjs`: English support link and translated advice-request mail subject on the English landing page; redundant register-link remapping removed.
 - Boundary: presentation links only; no SQL, provider, billing or Production action.
 - Recovery: revert the merge commit.
+
+## FM-CR-CONTACT-REFERENCE-BINDING-20261230 — Bind contact and conversation references to their Workspace
+- Date: 2026-12-30
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 source (database integrity, controlled SQL); nothing applied.
+- Scope: controlled SQL `20261230140000_contact_reference_workspace_binding.sql` with rollback, not applied: composite foreign keys for `conversations`, `conversation_messages`, `memories`, `followups` and, where present, `website_chat_message_receipts`. PostgreSQL 17 proof `tests/contact-reference-binding-pg17.cases.mjs` added to CI; schema document updated.
+- Boundary: controlled SQL, not applied. No Staging or Production SQL, deployment or data change; RLS policies unchanged. Every apply needs its own exact authorization.
+- Recovery: revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.

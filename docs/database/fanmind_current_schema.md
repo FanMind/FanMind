@@ -435,6 +435,24 @@ RLS-Erwartung:
 
 - Nur Summaries des eigenen Workspaces lesen/schreiben.
 
+### Arbeitsbereichsbindung der Kontaktverweise (kontrolliert, noch nicht installiert)
+
+`supabase/controlled/20261230140000_contact_reference_workspace_binding.sql`
+ersetzt unter unveränderten Namen die Fremdschlüssel von `conversations`,
+`conversation_messages`, `memories` und `followups`: `(workspace_id, contact_id)`
+muss zum Kontakt passen, Messages zusätzlich mit `(workspace_id, contact_id,
+conversation_id)` zur Unterhaltung. `website_chat_message_receipts` wird ebenso
+an die Unterhaltung gebunden, damit sie beim Kontakt-Zusammenführen mitwandern.
+Löschen kaskadiert wie bisher; `ON UPDATE CASCADE` auf die Unterhaltung hält das
+Zusammenführen möglich. Die RLS-Policies bleiben unverändert. Die Vorprüfung
+bricht bei unpassenden Zeilen ab und repariert nichts. Rückweg:
+`..._rollback.sql`. Kein Web-Deploy und kein generisches `db push` wendet die
+Datei an.
+
+Noch nur einspaltig gebunden sind unter anderem `conversation_summaries`,
+`contact_ai_profiles`, `contact_reply_targets`, `fan_analysis_reports` und
+`website_chat_handoffs`.
+
 ## 5. KI-/Profil-Tabellen
 
 ### `contact_ai_profiles`
