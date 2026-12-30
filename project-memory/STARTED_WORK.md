@@ -1656,3 +1656,6 @@ receipts/capacity-v2-safe-block-diagnostics-20261017.md.
 - Locks: LOCK-FM-STRIPE-PORTAL-20261108; does not overlap Support, Capacity SQL/budgets/reserve-settle, identity or Tax changes.
 
 - Portal source validation: full Next build/TypeScript and focused ESLint PASS; 56 focused/regression tests and 123 governance tests PASS. Intentionally removing the actual route Owner guard turns its negative test red; guard restored and portal tests PASS. No hosted-session evidence or independent external acceptance inferred.
+
+## STARTED-FM-STAGING-WEBHOOK-LOG-BOUNDARY-20261230
+- Task: FM-STAGING-WEBHOOK-LOG-BOUNDARY-20261230. Status: SOURCE_PREPARED_NOT_EXECUTED; local branch `fix/staging-webhook-log-boundary`, baseline 607babde. Lock: LOCK-FM-STAGING-WEBHOOK-LOG-BOUNDARY-20261230.

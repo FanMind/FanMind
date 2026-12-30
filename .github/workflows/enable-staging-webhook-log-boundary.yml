@@ -1,0 +1,204 @@
+name: Enable FanMind Staging Webhook Log Boundary
+
+# Adds the three reviewed webhook locations to the existing Staging TLS file.
+# Production shares this host: the only nginx file written is
+# /etc/nginx/sites-available/fanmind-staging, plus its backup next to it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: 'Type enable-fanmind-staging-webhook-log-boundary to confirm'
+        required: true
+        type: string
+      reviewed_commit:
+        description: 'Full SHA of the reviewed main commit'
+        required: true
+        type: string
+
+concurrency:
+  group: fanmind-staging-tls
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  enable-staging-webhook-log-boundary:
+    name: Keep Staging webhook queries out of nginx logs
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      inputs.confirmation == 'enable-fanmind-staging-webhook-log-boundary' &&
+      inputs.reviewed_commit == github.sha
+    environment: staging
+    runs-on: [self-hosted, fanmind-prod, exoscale, linux, x64]
+    timeout-minutes: 15
+    env:
+      STAGING_APP_URL: ${{ vars.FANMIND_STAGING_APP_URL }}
+
+    steps:
+      - name: Checkout reviewed log boundary scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify isolated DNS target
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ "${RUNNER_NAME:-}" != "fanmind-prod-01-exoscale" ]; then
+            echo "Unexpected webhook log boundary runner." >&2
+            exit 1
+          fi
+          if [ "$STAGING_APP_URL" != "https://staging.fanmind.ch" ]; then
+            echo "Unexpected staging target." >&2
+            exit 1
+          fi
+
+          SERVER_IPV4="$(
+            ip -4 -o addr show scope global | awk '{split($4, address, "/"); print address[1]; exit}'
+          )"
+          DNS_IPV4="$(
+            getent ahostsv4 staging.fanmind.ch | awk '$2 == "STREAM" {print $1; exit}'
+          )"
+          if [ -z "$SERVER_IPV4" ] || [ "$DNS_IPV4" != "$SERVER_IPV4" ]; then
+            echo "staging.fanmind.ch does not resolve to the Exoscale host." >&2
+            exit 1
+          fi
+          echo "STAGING_DNS_BINDING=verified"
+
+      - name: Install webhook locations with automatic rollback
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          CONFIG="/etc/nginx/sites-available/fanmind-staging"
+          ENABLED="/etc/nginx/sites-enabled/fanmind-staging"
+          LOG_DIR="/var/log/nginx"
+          BACKUP="$CONFIG.before-webhook-blocks.run-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          abort() {
+            echo "$1" >&2
+            exit 1
+          }
+          verdict() {
+            sudo awk \
+              -v expected_certificate=/etc/letsencrypt/live/staging.fanmind.ch/fullchain.pem \
+              -v expected_certificate_key=/etc/letsencrypt/live/staging.fanmind.ch/privkey.pem \
+              -f scripts/operations/verify-staging-nginx-whatsapp-boundary.awk \
+              "$1"
+          }
+          check_site() {
+            curl --fail --silent --show-error --max-time 20 \
+              --retry 3 --retry-delay 5 --retry-all-errors \
+              --output /dev/null "$1/api/version"
+          }
+          new_marker() {
+            printf 'fmprobe%s' "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+          }
+          # Prints a count only, never a log line.
+          log_hits() {
+            sudo sh -c 'cat "$1"/*.log | grep -F -c -- "$2" || true' sh "$LOG_DIR" "$1"
+          }
+          probe_boundary() {
+            local marker scheme path hits
+            marker="$(new_marker)"
+            for scheme in http https; do
+              for path in whatsapp meta whatsapp/; do
+                curl --silent --show-error --max-time 20 --output /dev/null \
+                  "$scheme://staging.fanmind.ch/api/webhooks/$path?fm_boundary_probe=$marker"
+              done
+            done
+            sleep 2
+            hits="$(log_hits "$marker")"
+            echo "WEBHOOK_PROBE_LOG_HITS=$hits"
+            [ "$hits" = "0" ]
+          }
+          # Informational: old lines never fail the run.
+          report_old_lines() {
+            local total
+            total="$(sudo sh -c 'find "$1" -maxdepth 1 -type f -name "*.log*" -exec zcat -f -- {} + 2>/dev/null | grep -F -c "hub.verify_token=" || true' sh "$LOG_DIR")" || total=unknown
+            echo "OLD_VERIFY_TOKEN_LOG_LINES=${total:-unknown}"
+          }
+
+          # Preflight: nothing is changed before all of this passes.
+          sudo test -f "$CONFIG" || abort "Staging nginx file is missing."
+          if sudo test -L "$CONFIG"; then abort "Staging nginx file must not be a symlink."; fi
+          if [ "$(sudo readlink -f "$ENABLED")" != "$CONFIG" ]; then
+            abort "The enabled Staging site is not the expected file."
+          fi
+          sudo nginx -t || abort "nginx configuration is already invalid. Nothing was changed."
+          check_site https://fanmind.ch
+          check_site https://staging.fanmind.ch
+
+          # Positive control: a zero count means nothing unless a normal request is counted.
+          CONTROL="$(new_marker)"
+          curl --silent --show-error --max-time 20 --output /dev/null \
+            "https://staging.fanmind.ch/api/version?fm_boundary_control=$CONTROL"
+          sleep 2
+          CONTROL_HITS="$(log_hits "$CONTROL")"
+          if ! [ "$CONTROL_HITS" -gt 0 ]; then
+            abort "The nginx log for Staging requests was not found. Nothing was changed."
+          fi
+
+          CURRENT_BOUNDARY="$(verdict "$CONFIG")"
+          if [ "$CURRENT_BOUNDARY" = "valid" ]; then
+            echo "STAGING_WEBHOOK_LOG_BOUNDARY=already-valid"
+            probe_boundary
+            report_old_lines
+            exit 0
+          fi
+
+          CANDIDATE="$(mktemp "$RUNNER_TEMP/fanmind-staging-nginx.XXXXXX")"
+          sudo cat "$CONFIG" \
+            | awk -v blocks_from=ops/nginx/fanmind-staging.http.conf \
+                -f scripts/operations/insert-staging-nginx-webhook-locations.awk \
+            | awk -f scripts/operations/quiet-staging-nginx-http-redirect.awk > "$CANDIDATE"
+          if [ "$(verdict "$CANDIDATE")" != "valid" ]; then
+            abort "Candidate does not pass the boundary verifier. Nothing was changed."
+          fi
+
+          if sudo test -e "$BACKUP" || sudo test -L "$BACKUP"; then
+            abort "Backup name already exists. Nothing was changed."
+          fi
+          sudo cp -p "$CONFIG" "$BACKUP"
+          sudo cmp -s "$CONFIG" "$BACKUP" || abort "Backup differs from the live file. Nothing was changed."
+
+          restore() {
+            status=$?
+            trap - EXIT
+            trap '' INT TERM HUP
+            set +e
+            echo "Restoring the previous Staging nginx file." >&2
+            if sudo cp -p "$BACKUP" "$CONFIG" && sudo nginx -t && sudo systemctl reload nginx; then
+              echo "STAGING_NGINX_ROLLBACK=complete" >&2
+              sleep 5
+              if check_site https://fanmind.ch; then
+                echo "PRODUCTION_AFTER_ROLLBACK=ok" >&2
+              else
+                echo "PRODUCTION_AFTER_ROLLBACK=failed" >&2
+              fi
+            else
+              echo "STAGING_NGINX_ROLLBACK=failed. Restore by hand from $BACKUP" >&2
+            fi
+            [ "$status" -ne 0 ] || status=1
+            exit "$status"
+          }
+          trap restore EXIT
+          trap 'exit 130' INT
+          trap 'exit 143' TERM HUP
+
+          sudo install -o root -g root -m 0644 "$CANDIDATE" "$CONFIG"
+          sudo nginx -t
+          sudo systemctl reload nginx
+          sleep 5
+          sudo systemctl is-active --quiet nginx
+          check_site https://fanmind.ch
+          check_site https://staging.fanmind.ch
+          probe_boundary
+
+          trap - EXIT INT TERM HUP
+          echo "STAGING_WEBHOOK_LOG_BOUNDARY=installed"
+          echo "STAGING_NGINX_BACKUP=$BACKUP"
+          report_old_lines

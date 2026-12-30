@@ -309,6 +309,7 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
       CREATOR_TARGET_RUNTIME_WORKFLOW,
       STAGING_DEPLOY_WORKFLOW,
       "enable-staging-tls.yml",
+      "enable-staging-webhook-log-boundary.yml",
       "install-production-audit-policy.yml",
       DAILY_PRODUCTION_CONTROL_WORKFLOW,
       "production-meta-runtime.yml",
