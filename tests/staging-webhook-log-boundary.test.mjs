@@ -143,6 +143,7 @@ test("webhook log boundary workflow is manual, main-, commit- and staging-bound"
     "github.ref == 'refs/heads/main'",
     "inputs.confirmation == 'enable-fanmind-staging-webhook-log-boundary'",
     "inputs.reviewed_commit == github.sha",
+    "github.actor_id == '270165082'",
     "environment: staging",
     "runs-on: [self-hosted, fanmind-prod, exoscale, linux, x64]",
     '"fanmind-prod-01-exoscale"',
