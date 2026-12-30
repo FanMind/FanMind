@@ -854,12 +854,12 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
   const localizedPrivacyControlBenefits = localizeFanMindValue(privacyControlBenefits, t);
   const localizedFaqHighlights = localizeFanMindValue(faqHighlights, t);
   const localizedFaqs = localizeFanMindValue(faqs, t);
-  const localizedFaqContacts = localizeFanMindValue(faqContacts, t).map((contact) => ({ ...contact, href: contact.href === "/login" ? loginHref : contact.href === DEMO_START_HREF ? demoHref : contact.href }));
+  const localizedFaqContacts = localizeFanMindValue(faqContacts, t).map((contact) => ({ ...contact, href: contact.href === "/login" ? loginHref : contact.href === DEMO_START_HREF ? demoHref : contact.href.startsWith("mailto:") ? `mailto:fanmind@fanmind.ch?subject=${encodeURIComponent(t("Beratung anfragen"))}` : contact.href }));
   const localizedLandingFooterColumns = localizeFanMindValue(landingFooterColumns, t).map((column) => ({
     ...column,
     links: column.links.map((link) => ({
       ...link,
-      href: link.href === LANDING_ROADMAP_HREF ? roadmapHref : link.href === "/login" ? loginHref : link.href === DEMO_START_HREF ? demoHref : link.href === "/register" ? registerHref : link.href,
+      href: link.href === LANDING_ROADMAP_HREF ? roadmapHref : link.href === "/login" ? loginHref : link.href === DEMO_START_HREF ? demoHref : link.href === "/register" ? registerHref : link.href === "/support" && language === "en" ? "/support?lang=en" : link.href,
     })),
   }));
   const localizedPricingPlans = localizeFanMindValue(
@@ -870,7 +870,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
       features: [...plan.features, "Monatlich kündbar"],
     })), ...pricingPlans],
     t,
-  ).map((plan) => ({ ...plan, href: plan.href.startsWith("/register") ? localizedPath("/register", language, plan.href.includes("?") ? plan.href.slice(plan.href.indexOf("?")) : "") : plan.href }));
+  );
   const localizedPricingProofs = localizeFanMindValue(pricingProofs, t);
   const publicRoadmapPhases = toPublicRoadmap(roadmapPhases, language);
   const localizedRoadmapNotes = localizeFanMindValue(roadmapNotes, t);
