@@ -67,7 +67,10 @@ export async function GET(request: Request) {
     const { data, error: authError } = await getSupabaseServerUser();
     if (authError) return disclosureFailure(locale, 500);
     if (!data.user) {
-      const response = NextResponse.redirect(new URL("/login", request.url));
+      const response = new NextResponse(null, {
+        status: 307,
+        headers: { Location: "/login" },
+      });
       response.headers.set("Cache-Control", "private, no-store");
       return response;
     }
