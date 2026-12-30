@@ -1100,5 +1100,6 @@ test('WhatsApp subscription action is bound to the Staging workflow and its own 
   metaRuntime.assertMetaTarget(values, control, 'subscribe-whatsapp-webhook');
   assert.throws(() => metaRuntime.assertMetaTarget({ ...values, NEXT_PUBLIC_APP_URL: 'https://fanmind.ch' }, control, 'subscribe-whatsapp-webhook'), /target_binding/);
   assert.match(readFileSync('.github/workflows/staging-meta-runtime.yml', 'utf8'), /options: \[[^\]]*\bsubscribe-whatsapp-webhook\b/u);
-  assert.doesNotMatch(readFileSync('.github/workflows/production-meta-runtime.yml', 'utf8'), /subscribe-whatsapp-webhook/u);
+  // Production has its own action with its own controller; it never accepts the Staging confirmation.
+  assert.doesNotMatch(readFileSync('.github/workflows/production-meta-runtime.yml', 'utf8'), /staging-meta-subscribe/u);
 });

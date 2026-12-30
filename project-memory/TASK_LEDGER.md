@@ -1284,3 +1284,9 @@ Fresh exact-head CI and a separate exact-head merge/Staging decision required.
 - Risk: R3 source preparation. Status: DRAFT_PR_1662_IN_REVIEW; not merged, not executed.
 - Scope: cleanup and free-space limit before a Staging deployment; follow-up findings on report and manual cleanup.
 - Open: review of the reworked draft PR 1662 and merge after the channel test; `main` stays unchanged until then.
+
+## FM-PRODUCTION-META-RUNTIME-IMPORTS-20261230
+
+- Risk: R3 source preparation. Status: SOURCE_PREPARED_NOT_EXECUTED; not merged.
+- Scope: complete the module list of the Production Meta controller, test the import chain of partial runtime archives, add `subscribe-whatsapp-webhook` for Production app 2214477125984114.
+- Open: CI, independent review, merge, separately approved runs, WABA `subscribed_apps` and a genuine inbound message.
