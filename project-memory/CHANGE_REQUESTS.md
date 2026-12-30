@@ -625,6 +625,14 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Acceptance: source preflight is complete but runtime acceptance remains open. Merge #1351 then #1352 normally, deploy the resulting exact main, classify the isolated Staging schema read-only, and obtain separate target/commit/checksum-bound approvals for schema APPLY, temporary no-provider runtime-negative acceptance and any later provider-positive test.
 
 
+## FM-CR-PUBLIC-PAGES-MOBILE-20261230 — Public page layout on phones and channel wording
+- Date: 2026-12-30
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R2
+- Scope: phone layout of the legal pages, their header and the English/German landing page (phone capture below 480px, 320px button and FAQ widths); single-column password reset page without the decorative side panel; landing channel list without the YouTube Live-Chat, Discord Server and Reddit Communities entries; roadmap title "Facebook & Instagram" (WhatsApp stays described as planned); English footer heading "Legal (German only)".
+- Boundary: presentation and public wording only; no change to legal texts, auth logic, SQL, provider, billing or Production.
+- Recovery: revert the merge commit.
+
 ## FM-CR-ACCOUNT-DELETION-20261230 — Release blocking references before account deletion
 - Date: 2026-12-30
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
