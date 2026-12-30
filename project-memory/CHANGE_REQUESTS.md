@@ -632,3 +632,11 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: PR #1664. The deletion processor reports blocking database rows and removes the own-Workspace Character images before Auth deletion. Controlled, unapplied SQL `20261230120000_account_deletion_restrict_release.sql` and `20261230130000_chat_characters_folder_rule_lowercase.sql`, each with rollback; the latter only after `20260920231000_chat_admin_profile_image_storage.sql`.
 - Boundary: no Staging or Production SQL, deployment, data deletion or message. No protected workflow or runner exists for these files yet; every apply needs its own exact authorization.
 - Recovery: revert the merge commit.
+
+## FM-CR-FOOTER-EN-20261231 — English footer and contact links on the English landing page
+- Date: 2026-12-30
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R2
+- Scope: `src/app/landing-v2/page.tsx` and `tests/english-landing-copy.test.mjs`: English support link and translated advice-request mail subject on the English landing page; redundant register-link remapping removed.
+- Boundary: presentation links only; no SQL, provider, billing or Production action.
+- Recovery: revert the merge commit.
