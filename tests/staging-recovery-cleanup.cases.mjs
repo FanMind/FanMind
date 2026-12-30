@@ -3,7 +3,7 @@ import test from 'node:test';
 import * as fs from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {assertCleanupBoundary,planCleanup,runCleanup} from '../scripts/operations/staging-recovery-cleanup.mjs';
+import {assertCleanupBoundary,planCleanup,removeCopy,runCleanup} from '../scripts/operations/staging-recovery-cleanup.mjs';
 import {reconcileAutomaticStaging} from '../scripts/operations/staging-release-recovery.mjs';
 
 const receipt=(run,status)=>JSON.stringify({version:1,run,source:'b'.repeat(40),previous:'a'.repeat(40),status});
@@ -115,6 +115,28 @@ test('a copy without runtime never counts as one of the complete copies',t=>{
  assert.deepEqual(s.list(),['1','2']);
 });
 
+test('a half removed copy is marked, never counts as complete and is finished later',async t=>{
+ const s=sandbox(t);for(const run of ['1','2','3','4'])s.add(run);
+ // The removal of the newest selected copy stops in the middle.
+ const stop=path=>{fs.unlinkSync(join(path,'page.js'));throw Error('interrupted');};
+ const first=runCleanup('apply',{home:s.home,remove:(store,run)=>removeCopy(store,run,run==='2'?{rm:stop}:{})});
+ assert.equal(first.failed,1);assert.deepEqual(s.list(),['2','3','4']);
+ assert.deepEqual(fs.readdirSync(join(s.store,'2')).sort(),['receipt.json','removing']);
+ // With the two newer copies gone it still takes no place among the newest.
+ for(const run of ['3','4'])fs.rmSync(join(s.store,run),{recursive:true});
+ s.add('1');
+ assert.deepEqual(planCleanup({home:s.home}).copies.map(copy=>[copy.run,copy.reason]),[['2',null],['1','newest']]);
+ assert.equal(runCleanup('apply',{home:s.home}).failed,0);
+ assert.deepEqual(s.list(),['1']);
+});
+
+test('the public cleanup log only shows sizes in 100 MB steps',t=>{
+ const s=sandbox(t);for(const run of ['1','2','3'])s.add(run);
+ const plan=runCleanup('plan',{home:s.home}).lines.join('\n'),applied=runCleanup('apply',{home:s.home}).lines.join('\n');
+ for(const text of [plan,applied])for(const [,value] of text.matchAll(/bytes(?:_at_least)?=(\d+)/gu))assert.equal(Number(value),100000000);
+ assert.match(plan,/selected_bytes=100000000 /u);assert.match(applied,/deleted_bytes=100000000$/u);
+});
+
 test('apply is bound to the reviewed plan and reports each removal at once',t=>{
  const s=sandbox(t);for(const run of ['1','2','3','4'])s.add(run);
  const digest=runCleanup('plan',{home:s.home}).lines.at(-1).split('plan_digest=')[1];
@@ -127,6 +149,6 @@ test('apply is bound to the reviewed plan and reports each removal at once',t=>{
   // Everything decided before this removal is already on the log.
   seen.push(`removing ${run}`);fs.rmSync(join(store,run),{recursive:true});
  }});
- assert.deepEqual(seen.filter(line=>/^removing |decision=deleted/u.test(line)).map(line=>line.replace(/ bytes=.*/u,'')),['removing 3','COPY run=3 decision=deleted','removing 2','COPY run=2 decision=deleted','removing 1','COPY run=1 decision=deleted']);
+ assert.deepEqual(seen.filter(line=>line.startsWith('removing ')||line.includes('decision=deleted')).map(line=>line.replace(/ bytes=.*/u,'')),['removing 3','COPY run=3 decision=deleted','removing 2','COPY run=2 decision=deleted','removing 1','COPY run=1 decision=deleted']);
  assert.throws(()=>runCleanup('apply'),/cleanup_home/u);
 });

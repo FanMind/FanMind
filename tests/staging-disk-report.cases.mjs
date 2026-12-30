@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as fs from 'node:fs';
+import nodeFs from 'node:fs';
+import {syncBuiltinESMExports} from 'node:module';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {assertReportBoundary,filesystemLine,measureTree,receiptStatus,recoveryLines,sized,sizeClass,stagingDiskReport} from '../scripts/operations/staging-disk-report.mjs';
@@ -39,6 +41,17 @@ test('tree size never follows links and marks unreadable parts instead of report
   const closed=join(inside,'closed');fs.mkdirSync(closed);fs.chmodSync(closed,0);
   try{assert.equal(measureTree(inside).state,'partial');assert.deepEqual(measureTree(closed),{state:'unavailable'});}finally{fs.chmodSync(closed,0o700);}
  }
+});
+
+test('a file that vanishes while measuring is marked so that it can be measured again',t=>{
+ const root=sandbox(t);fs.writeFileSync(join(root,'gone'),'x');
+ const real=nodeFs.lstatSync;let code='ENOENT';
+ t.mock.method(nodeFs,'lstatSync',(path,...rest)=>{if(String(path).endsWith('gone'))throw Object.assign(Error(code),{code});return real(path,...rest);});
+ syncBuiltinESMExports();
+ try{
+  const vanished=measureTree(root);assert.deepEqual([vanished.state,vanished.vanished],['partial',true]);
+  code='EACCES';const denied=measureTree(root);assert.deepEqual([denied.state,denied.vanished],['partial',undefined]);
+ }finally{t.mock.restoreAll();syncBuiltinESMExports();}
 });
 
 test('report lists run identifiers and numbers without names or contents and writes nothing',t=>{

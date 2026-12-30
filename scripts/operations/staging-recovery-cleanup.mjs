@@ -6,7 +6,7 @@ import * as fs from 'node:fs';
 import {homedir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {RUN,measureTree,receiptStatus} from './staging-disk-report.mjs';
+import {RUN,measureTree,receiptStatus,sized,up} from './staging-disk-report.mjs';
 
 export const KEEP_NEWEST=2;
 const REMOVABLE=['accepted','restored'];
@@ -37,8 +37,9 @@ export function keepReason(store,run,{currentRun,dev}){
   if(!REMOVABLE.includes(status))return status;
   // A leftover receipt temp file or anything else means the state is not settled.
   const names=fs.readdirSync(folder);
-  if(names.some(name=>name!=='receipt.json'&&name!=='runtime'))return 'unexpected_content';
-  if(names.includes('runtime')&&!fs.lstatSync(join(folder,'runtime')).isDirectory())return 'unexpected_content';
+  if(names.some(name=>!['receipt.json','runtime','removing'].includes(name)))return 'unexpected_content';
+  if(names.includes('runtime')&&names.includes('removing'))return 'unexpected_content';
+  for(const name of names)if(name!=='receipt.json'&&!fs.lstatSync(join(folder,name)).isDirectory())return 'unexpected_content';
   return foreignEntry(folder,dev);
  }catch{return 'unreadable';}
 }
@@ -73,11 +74,14 @@ export function planCleanup({home,currentRun}={}){
  return {store,dev,copies};
 }
 
-// The receipt goes last: an interrupted removal stays recognisable and the next
-// apply finishes it. rmSync removes links themselves and never follows them.
-function removeCopy(store,run){
- const folder=join(store,run);
- fs.rmSync(join(folder,'runtime'),{recursive:true,force:true});
+// runtime is renamed first. The rename is atomic and needs no space, so a half
+// removed copy never counts as complete and can never be restored. The receipt
+// goes last and the next apply finishes an interrupted removal. rmSync removes
+// links themselves and never follows them.
+export function removeCopy(store,run,{rm=fs.rmSync}={}){
+ const folder=join(store,run),doomed=join(folder,'removing');
+ try{fs.renameSync(join(folder,'runtime'),doomed);}catch(error){if(error.code!=='ENOENT')throw error;}
+ rm(doomed,{recursive:true,force:true});
  fs.unlinkSync(join(folder,'receipt.json'));
  fs.rmdirSync(folder);
 }
@@ -97,15 +101,15 @@ export function runCleanup(action,{home,currentRun,expectedPlan,remove=removeCop
   const folder=join(store,run),age=ageDays(folder,now);
   if(!eligible){out(`COPY run=${run} decision=keep reason=${reason} age_days=${age}`);continue;}
   const size=measureTree(folder);
-  const known=size.bytes===undefined?'unavailable':String(size.bytes);
-  if(action==='plan'){bytes+=size.bytes??0;out(`COPY run=${run} decision=would_delete bytes=${known} age_days=${age}`);continue;}
+  const known=sized(size);
+  if(action==='plan'){bytes+=size.bytes??0;out(`COPY run=${run} decision=would_delete ${known} age_days=${age}`);continue;}
   try{
    // Decide again immediately before removing; state may have moved since the plan.
    if(keepReason(store,run,{currentRun,dev})!==null)fail('changed');
-   remove(store,run);removed++;bytes+=size.bytes??0;out(`COPY run=${run} decision=deleted bytes=${known} age_days=${age}`);
+   remove(store,run);removed++;bytes+=size.bytes??0;out(`COPY run=${run} decision=deleted ${known} age_days=${age}`);
   }catch{failed++;out(`COPY run=${run} decision=delete_failed`);}
  }
- out(action==='plan'?`CLEANUP=plan selected=${chosen.length} selected_bytes=${bytes} plan_digest=${digest}`:`CLEANUP=apply selected=${chosen.length} deleted=${removed} failed=${failed} deleted_bytes=${bytes}`);
+ out(action==='plan'?`CLEANUP=plan selected=${chosen.length} selected_bytes=${up(bytes)} plan_digest=${digest}`:`CLEANUP=apply selected=${chosen.length} deleted=${removed} failed=${failed} deleted_bytes=${up(bytes)}`);
  return {lines,failed};
 }
 

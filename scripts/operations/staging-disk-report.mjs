@@ -29,27 +29,30 @@ export function measureTree(root,{deadline=Date.now()+45000,maxEntries=2000000}=
  let top;
  try{top=fs.lstatSync(root);}catch(error){return {state:error.code==='ENOENT'?'absent':'unavailable'};}
  if(!top.isDirectory())return {state:'unavailable'};
- let bytes=top.blocks*512,entries=0,complete=true;const linked=new Set();
+ let bytes=top.blocks*512,entries=0,complete=true,vanished=false;const linked=new Set();
+ // An entry that disappears while measuring is marked so that a caller may measure again.
+ const missed=error=>{complete=false;if(error.code==='ENOENT')vanished=true;};
  const pending=[root];
  while(pending.length){
   const folder=pending.pop();let names;
-  try{names=fs.readdirSync(folder);}catch{if(folder===root)return {state:'unavailable'};complete=false;continue;}
+  try{names=fs.readdirSync(folder);}catch(error){if(folder===root)return {state:'unavailable'};missed(error);continue;}
   for(const name of names){
    if(++entries>maxEntries||(entries%256===1&&Date.now()>deadline))return {state:'partial',bytes};
    const path=join(folder,name);let stat;
-   try{stat=fs.lstatSync(path);}catch{complete=false;continue;}
+   try{stat=fs.lstatSync(path);}catch(error){missed(error);continue;}
    if(stat.dev!==top.dev){complete=false;continue;}
    if(!stat.isDirectory()&&stat.nlink>1){const key=`${stat.dev}:${stat.ino}`;if(linked.has(key))continue;linked.add(key);}
    bytes+=stat.blocks*512;
    if(stat.isDirectory())pending.push(path);
   }
  }
- return {state:complete?'ok':'partial',bytes};
+ return {state:complete?'ok':'partial',bytes,...(vanished&&{vanished})};
 }
 // The log is public: sizes are rounded to 100 MB. A lower bound is rounded down,
 // everything measured completely is rounded up so that it never reads as empty.
 const STEP=100000000;
-const up=bytes=>Math.ceil(bytes/STEP)*STEP,down=bytes=>Math.floor(bytes/STEP)*STEP;
+export const up=bytes=>Math.ceil(bytes/STEP)*STEP;
+const down=bytes=>Math.floor(bytes/STEP)*STEP;
 export const sized=result=>result.state==='ok'?`bytes=${up(result.bytes)}`:result.state==='partial'?`bytes_at_least=${down(result.bytes)}`:`bytes=${result.state}`;
 // Production backups are only reported in broad classes.
 export function sizeClass(result){
