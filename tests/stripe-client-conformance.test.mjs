@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 
 const packageJson = JSON.parse(readFileSync("package.json", "utf8"));
@@ -31,8 +31,32 @@ test("Stripe runtime uses the reviewed SDK and outbound API version", () => {
   assert.match(stripeClientSource, /timeout: 12_000/u);
 });
 
-test("Checkout uses dynamic methods and a random eight-letter identifier suffix", () => {
-  assert.doesNotMatch(stripeBillingSource, /payment_method_types/u);
+test("every Checkout Session creator takes card-only methods from one place", async () => {
+  const { stripeCheckoutPaymentMethodParams } = await import("../src/lib/stripePaymentMethodPolicy.mjs");
+  assert.deepEqual(stripeCheckoutPaymentMethodParams(), {
+    payment_method_types: ["card"],
+    wallet_options: { link: { display: "never" } },
+  });
+  const sources = readdirSync("src", { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => `${entry.parentPath}/${entry.name}`.replaceAll("\\", "/"))
+    .filter((path) => /\.(?:ts|tsx|js|mjs)$/u.test(path))
+    .map((path) => [path, readFileSync(path, "utf8")]);
+  const creators = sources.filter(([, source]) => /checkout\.sessions\.create\(/u.test(source));
+  assert.deepEqual(creators.map(([path]) => path).sort(), [
+    "src/lib/stripeAiTopupLifecycle.mjs",
+    "src/lib/stripeBilling.ts",
+  ]);
+  for (const [path, source] of creators) {
+    assert.match(source, /\.\.\.stripeCheckoutPaymentMethodParams\(\)/u, path);
+  }
+  assert.deepEqual(
+    sources.filter(([, source]) => /payment_method_types\s*:/u.test(source)).map(([path]) => path),
+    ["src/lib/stripePaymentMethodPolicy.mjs"],
+  );
+});
+
+test("Checkout uses a random eight-letter identifier suffix", () => {
   assert.match(
     stripeBillingSource,
     /stripe\.checkout\.sessions\.create\(params\)/u,

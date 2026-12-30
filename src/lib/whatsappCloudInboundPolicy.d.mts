@@ -12,7 +12,8 @@ export type WhatsAppCloudInboundRuntimeDecision = {
     | "production_forbidden"
     | "runtime_unknown"
     | "feature_disabled"
-    | "enabled_non_production";
+    | "enabled_non_production"
+    | "enabled_whatsapp_switch";
 };
 
 export type WhatsAppCloudInboundEvent = {
@@ -52,7 +53,17 @@ export function evaluateWhatsAppCloudInboundRuntime(
   environment?: Record<string, string | undefined>,
 ): WhatsAppCloudInboundRuntimeDecision;
 
+export function whatsappCloudMinimumSecretLength(
+  environment?: Record<string, string | undefined>,
+): number;
+
+export function isWhatsAppCloudWorkspaceAllowed(
+  environment: Record<string, string | undefined> | undefined,
+  workspaceId: string,
+): boolean;
+
 export function validateWhatsAppCloudVerifyToken(input: {
+  minimumLength?: number;
   configuredToken?: string | null;
   receivedToken?: string | null;
 }): {
@@ -64,6 +75,7 @@ export function validateWhatsAppCloudVerifyToken(input: {
 };
 
 export function validateWhatsAppCloudSignature(input: {
+  minimumLength?: number;
   rawBody: Buffer;
   signatureHeader?: string | null;
   configuredAppSecret?: string | null;

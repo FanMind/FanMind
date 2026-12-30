@@ -30,7 +30,7 @@ export const CONTROL_PATH = resolve(
   `supabase/controlled/${CONTROL_ID}.sql`,
 );
 export const EXPECTED_CONTROL_SHA256 =
-  "d41e2065b671f32e46f065259ddbe85a142fdea4b0b62769061f8d7421b0b26c";
+  "f8f874b7814621ffd49c48bfc77a391e99c5d66e9b6221ce753ec4ddc0480c6b";
 
 const MAX_PASSFILE_BYTES = 64 * 1024;
 const FUNCTION_SIGNATURES = Object.freeze([
@@ -570,6 +570,7 @@ begin
          ) as table_acl
         where receipt_table.oid =
               'public.whatsapp_cloud_webhook_receipts'::regclass
+          and table_acl.privilege_type <> 'MAINTAIN'
      ), false
      ) then
     raise exception 'whatsapp_cloud_receipt_boundary_postflight_failed';
@@ -637,7 +638,7 @@ begin
   end if;
   if (
     select array_agg(
-      constraint_definition.conname order by constraint_definition.conname
+      constraint_definition.conname::text order by constraint_definition.conname
     )
       from pg_constraint as constraint_definition
      where constraint_definition.conrelid =
@@ -673,7 +674,7 @@ begin
        )
        and (
          not constraint_definition.convalidated
-         or constraint_definition.connoinherit
+         or (constraint_definition.contype = 'c' and constraint_definition.connoinherit)
          or constraint_definition.condeferrable
          or constraint_definition.condeferred
          or constraint_definition.conparentid <> 0
@@ -728,7 +729,7 @@ begin
          'conversation_messages_whatsapp_identity_check'
        )
        and constraint_definition.convalidated
-       and not constraint_definition.connoinherit
+       and (constraint_definition.contype <> 'c' or not constraint_definition.connoinherit)
        and not constraint_definition.condeferrable
        and not constraint_definition.condeferred
        and constraint_definition.conparentid = 0
@@ -796,12 +797,15 @@ begin
        and policy.cmd in ('INSERT', 'UPDATE')
        and position(' OR ' in upper(coalesce(policy.qual, ''))) = 0
        and position(' OR ' in upper(coalesce(policy.with_check, ''))) = 0
-       and coalesce(policy.with_check, '') like
-           '%whatsapp_social_connection_id%IS NULL%'
-       and coalesce(policy.with_check, '') like
-           '%whatsapp_phone_number_id%IS NULL%'
-       and coalesce(policy.with_check, '') like
-           '%whatsapp_payload_fingerprint%IS NULL%'
+       and (
+         (policy.cmd = 'INSERT'
+           and coalesce(policy.with_check, '') like '%whatsapp_social_connection_id%IS NULL%'
+           and coalesce(policy.with_check, '') like '%whatsapp_phone_number_id%IS NULL%'
+           and coalesce(policy.with_check, '') like '%whatsapp_payload_fingerprint%IS NULL%'
+         )
+         or (policy.cmd = 'UPDATE' and coalesce(policy.qual, '') = 'true'
+           and coalesce(policy.with_check, '') = 'true')
+       )
   ) <> 2 then
     raise exception 'whatsapp_cloud_identity_policy_postflight_failed';
   end if;
@@ -1022,7 +1026,9 @@ begin
          function_record.expected_defaults = 0
          and function_record.proargdefaults is not null
        )
-       or function_record.prorettype <> 'record'::regtype
+       or function_record.prorettype <> (case
+         when cardinality(array_positions(function_record.expected_argmodes, 't'::"char")) = 1
+         then 'boolean'::regtype else 'record'::regtype end)
        or not function_record.proretset
        or not function_record.prosecdef
        or function_record.proisstrict

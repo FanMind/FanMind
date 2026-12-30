@@ -21,6 +21,6 @@ export default async function BillingSuspendedPage() {
     <p>Sobald die Zahlung erfolgreich bestätigt wurde, wird der Zugang automatisch reaktiviert.</p>
     <BillingCheckoutButton planId={workspace.plan_id} commercialOption={workspace.commercial_option} />
     <p>Falls du bereits überwiesen hast, kontaktiere FanMind.</p>
-    <p><Link href="/logout">Logout</Link></p>
+    <p><Link href="/logout" prefetch={false}>Logout</Link></p>
   </main>;
 }

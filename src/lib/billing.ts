@@ -115,7 +115,7 @@ export function getBillingStatusLabel(status: string | null | undefined): string
     case "pending_payment_setup":
       return "Zahlung offen";
     case "pending_sepa_mandate":
-      return "SEPA-Bestätigung offen";
+      return "Zahlungsbestätigung offen";
     case "demo_free":
       return "Demo/Kostenlos";
     default:

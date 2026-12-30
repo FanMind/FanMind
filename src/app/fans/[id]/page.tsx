@@ -2,10 +2,12 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getPreActivationRedirect } from "@/lib/preActivation";
 import {
+  getContactConversationChannels,
   getContactConversationMessages,
   getContactFollowups,
   getContactMemories,
   getContactReplyTarget,
+  getContactWhatsAppPhone,
   getFanAnalysisReport,
   getOpenFollowupCount,
   getWorkspaceContact,
@@ -32,11 +34,20 @@ import {
 } from "@/lib/workspaceAuthorization";
 import { evaluateWorkspaceProcessingEntitlement } from "@/lib/workspaceProcessingPolicy.mjs";
 import { isOpenFollowupStatus } from "@/lib/followupStatus";
-import { PlatformLogo } from "@/components/PlatformLogo";
+import {
+  allowsManualMessages,
+  isErrorNoticeCode,
+  MANUAL_MESSAGE_MAX_LENGTH,
+  manualSaveNotice,
+} from "@/lib/manualEntry.mjs";
+import { getPlatformLogoLabel, PlatformLogo } from "@/components/PlatformLogo";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
-import { getWorkspaceNavigationForUser } from "@/lib/workspaceNavigation";
+import {
+  getWorkspaceNavigationForUser,
+  localizedWorkspaceHref,
+} from "@/lib/workspaceNavigation";
 import { resolveWorkspaceLocale } from "@/lib/workspaceLocale";
-import { wt } from "@/lib/workspaceCopy";
+import { wt, wtSourceLabel } from "@/lib/workspaceCopy";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
 import { getWorkspaceKpiStatsFromContacts } from "@/lib/workspaceKpiStats";
 import { getFanGroupKey } from "@/lib/fanIdentity";
@@ -44,6 +55,7 @@ import dashboardStyles from "../../dashboard/dashboard.module.css";
 import { formatPlatformLabel } from "@/lib/contactPlatform";
 import { getChannelSourceLabel } from "@/lib/channelSources";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
+import { isPlatformAdminEmail } from "@/lib/admin";
 import styles from "./fan-detail.module.css";
 import {
   buildReplyTargetAction,
@@ -52,11 +64,22 @@ import {
   type ReplyTargetAction,
 } from "@/lib/sourceContext";
 import { AiReplySuggestions, type ReplyMode } from "./AiReplySuggestions";
+import { NewestMessageStart } from "./NewestMessageStart";
 import { FanContextPanel } from "./FanContextPanel";
+import { showUnfinished } from "@/lib/unfinishedFeatures";
 import { FanActionMenu } from "./FanActionMenu";
+import { ManualSaveForm } from "./ManualSaveForm";
+import { WhatsAppReplyBox } from "./WhatsAppReplyBox";
+import { WhatsAppPhoneBox } from "./WhatsAppPhoneBox";
+import { phoneFromWhatsAppContact } from "@/lib/whatsappContactPhonePolicy.mjs";
+import {
+  evaluateWhatsAppReplyWindow,
+  isWhatsAppEnabledForWorkspace,
+} from "@/lib/whatsappCloudSendPolicy.mjs";
 import { TopFanToggleForm } from "../TopFanToggleForm";
 import {
   saveFacebookReplyTarget,
+  saveManualFanMessage,
   syncFacebookChatForContact,
   syncInstagramChatForContact,
 } from "../actions";
@@ -65,18 +88,24 @@ import {
   type FacebookDirectLinkSourceDiagnosis,
 } from "@/app/channels/facebookWebhookActions";
 
+export { generateAccountMetadata as generateMetadata } from "../../settings/accountMetadata";
+
 type FanDetailPageProps = {
   params: Promise<{ id: string }>;
   searchParams?: Promise<{
     notice?: string | string[];
+    inbound?: string | string[];
+    outbound?: string | string[];
     seen_message?: string | string[];
     channel?: string | string[];
     source?: string | string[];
     lang?: string | string[];
+    whatsapp_phone?: string | string[];
   }>;
 };
 
 type FanDetailWorkspaceProps = {
+  whatsappReply?: import("react").ReactNode;
   workspace: WorkspaceDashboardRow;
   userDisplayName: string;
   contact: ContactRow | null;
@@ -92,6 +121,7 @@ type FanDetailWorkspaceProps = {
   openFollowupCount: number;
   dueFollowupCount: number;
   notice?: string;
+  syncCounts?: SyncCounts;
   fanAnalysisReport: FanAnalysisReportRow | null;
   fanAnalysisReportError?: string;
   fanAnalysisGenerationEnabled: boolean;
@@ -105,9 +135,12 @@ type FanDetailWorkspaceProps = {
   facebookDirectLinkDiagnosis: FacebookDirectLinkSourceDiagnosis | null;
   allContacts: ContactRow[];
   demoConnectionsDisabled: boolean;
+  manualMessagesAllowed: boolean;
   locale: FanMindLanguage;
   userEmail: string | null | undefined;
 };
+
+type SyncCounts = { inbound: string; outbound: string };
 
 type ConversationChannelKey =
   | "all"
@@ -174,6 +207,7 @@ function FanDetailWorkspace({
   openFollowupCount,
   dueFollowupCount,
   notice,
+  syncCounts,
   fanAnalysisReport,
   fanAnalysisReportError,
   fanAnalysisGenerationEnabled,
@@ -187,8 +221,10 @@ function FanDetailWorkspace({
   facebookDirectLinkDiagnosis,
   allContacts,
   demoConnectionsDisabled,
+  manualMessagesAllowed,
   locale,
   userEmail,
+  whatsappReply,
 }: FanDetailWorkspaceProps) {
   const memberReadOnly = workspace.role.trim().toLowerCase() !== "owner";
   const { mainNavigation, settingsNavigation, savedViews } =
@@ -201,7 +237,8 @@ function FanDetailWorkspace({
     );
   const userLabel =
     userDisplayName || workspace.name || (locale === "en" ? "User" : "Nutzer");
-  const title = contact?.display_name ?? "Fan-Detail";
+  const title = contact?.display_name ?? wt(locale, "Fan-Detail");
+  const noticeText = notice ? formatNotice(notice, locale, syncCounts) : "";
   return (
     <WorkspaceShell
       workspaceName={workspace.name}
@@ -214,10 +251,8 @@ function FanDetailWorkspace({
       savedViews={savedViews}
       header={{
         title,
-        subtitle: wt(locale, "Kontaktdetail mit echten Workspace-Daten"),
+        subtitle: wt(locale, "Kontaktdetails aus dem Workspace"),
         searchPlaceholder: wt(locale, "Fans und Nachrichten suchen ..."),
-        primaryActionLabel: wt(locale, "Zur Fanliste"),
-        primaryActionHref: "/fans#fans-list",
       }}
       contactCount={contactCount}
       openFollowupCount={openFollowupCount}
@@ -230,23 +265,29 @@ function FanDetailWorkspace({
           {wt(locale, "← Zurück zur Fanliste")}
         </Link>
 
-        {notice ? (
-          <p className={styles.safeNotice}>
-            <strong>{formatNotice(notice, locale)}</strong>
+        {notice && noticeText ? (
+          <p
+            className={
+              isErrorNotice(notice) ? dashboardStyles.error : styles.safeNotice
+            }
+          >
+            <strong>{noticeText}</strong>
           </p>
         ) : null}
         {memberReadOnly ? (
           <p className={styles.safeNotice} role="status">
-            <strong>Teamzugang im Nur-Lese-Modus.</strong> Kontakt- und
-            Nachrichtenkontext bleiben sichtbar; CRM-, KI- und
-            Connector-Aktionen sind dem Workspace-Owner vorbehalten.
+            <strong>{wt(locale, "Teamzugang im Nur-Lese-Modus.")}</strong>{" "}
+            {wt(
+              locale,
+              "Kontakt- und Nachrichtenkontext bleiben sichtbar; CRM-, KI- und Kanalaktionen sind dem Workspace-Inhaber vorbehalten.",
+            )}
           </p>
         ) : null}
 
         {contactError ? (
           <p className={dashboardStyles.error}>
-            <strong>Kontakt konnte nicht geladen werden.</strong>
-            <span>{contactError}</span>
+            <strong>{wt(locale, "Kontakt konnte nicht geladen werden.")}</strong>
+            {locale === "en" ? null : <span>{contactError}</span>}
           </p>
         ) : null}
 
@@ -274,11 +315,13 @@ function FanDetailWorkspace({
             facebookDirectLinkDiagnosis={facebookDirectLinkDiagnosis}
             allContacts={allContacts}
             demoConnectionsDisabled={demoConnectionsDisabled}
+            manualMessagesAllowed={manualMessagesAllowed}
             locale={locale}
             readOnly={memberReadOnly}
+            whatsappReply={whatsappReply}
           />
         ) : (
-          <FanNotFound />
+          <FanNotFound locale={locale} />
         )}
       </div>
     </WorkspaceShell>
@@ -308,9 +351,12 @@ function FanDetailContent({
   facebookDirectLinkDiagnosis,
   allContacts,
   demoConnectionsDisabled,
+  manualMessagesAllowed,
   locale,
   readOnly,
+  whatsappReply,
 }: {
+  whatsappReply?: import("react").ReactNode;
   workspaceName: string;
   contact: ContactRow;
   memories: MemoryRow[];
@@ -333,10 +379,11 @@ function FanDetailContent({
   facebookDirectLinkDiagnosis: FacebookDirectLinkSourceDiagnosis | null;
   allContacts: ContactRow[];
   demoConnectionsDisabled: boolean;
+  manualMessagesAllowed: boolean;
   locale: FanMindLanguage;
   readOnly: boolean;
 }) {
-  const primaryChannel = formatSource(contact.source_platform);
+  const primaryChannel = formatSource(contact.source_platform, locale);
   const activeFanContacts = getActiveRelatedFanContacts(contact, allContacts);
   const availableChannels = getAvailableConversationChannels(
     messages,
@@ -360,12 +407,14 @@ function FanDetailContent({
     effectiveChannel,
     effectiveSource,
     availableChannels,
+    locale,
   );
   const sourceFilters = buildSourceFilters(
     messages,
     contact.id,
     effectiveChannel,
     effectiveSource,
+    locale,
   );
   const filteredMessages = filterMessagesBySource(
     channelMessages,
@@ -381,7 +430,10 @@ function FanDetailContent({
   if (effectiveSource !== "all" && filteredMessages.length === 0) {
     originalChannelAction.href = null;
     originalChannelAction.quality = "unavailable";
-    originalChannelAction.label = "Originalkanal-Link noch nicht verfügbar";
+    originalChannelAction.label = wt(
+      locale,
+      "Originalkanal-Link noch nicht verfügbar",
+    );
   }
   const timeline = filteredMessages.length
     ? buildMessageTimeline(
@@ -395,25 +447,35 @@ function FanDetailContent({
   const openFollowups = followups.filter((followup) =>
     isOpenFollowupStatus(followup.status),
   );
+  const showFacebookHelpers = shouldShowFacebookHelpers(
+    effectiveChannel,
+    filteredMessages,
+  );
+  const showInstagramHelpers = shouldShowInstagramHelpers(
+    effectiveChannel,
+    filteredMessages,
+  );
 
   return (
     <>
-      <section className={styles.contactHeader} aria-label="Fan-Workbench">
+      <section className={styles.contactHeader} aria-label={wt(locale, "Fan-Arbeitsbereich")}>
         <div className={styles.contactHeaderTop}>
-          <div>
+          <div className={styles.contactName}>
             <p className={dashboardStyles.eyebrow}>
               {wt(locale, "Fan-Aktionen")}
             </p>
             <h2>
-              {contact.display_name || contact.handle || "Unbenannter Fan"}
+              {contact.display_name || contact.handle || wt(locale, "Unbenannter Fan")}
             </h2>
             {contact.is_top_fan ? (
-              <span className={styles.topFanBadge}>Top Fan</span>
+              <span className={styles.topFanBadge}>
+                {wt(locale, "Top-Fan")}
+              </span>
             ) : null}
           </div>
           {demoConnectionsDisabled ? (
             <span className={styles.demoModeBadge}>
-              <strong>{wt(locale, "Demo Modus")}</strong>
+              <strong>{wt(locale, "Demo-Modus")}</strong>
               <small>{wt(locale, "Externe Verbindungen deaktiviert")}</small>
             </span>
           ) : null}
@@ -422,17 +484,21 @@ function FanDetailContent({
               <TopFanToggleForm
                 contactId={contact.id}
                 isTopFan={contact.is_top_fan}
-                returnTo={`/fans/${contact.id}`}
+                locale={locale}
+                returnTo={localizedWorkspaceHref(`/fans/${contact.id}`, locale)}
               />
-              <FanActionMenu
-                fanName={contact.display_name || contact.handle || "Fan"}
-              />
+              {showUnfinished.contactActionMenu ? (
+                <FanActionMenu
+                  locale={locale}
+                  fanName={contact.display_name || contact.handle || "Fan"}
+                />
+              ) : null}
             </div>
           )}
         </div>
         <dl className={styles.headerMetrics}>
           <div className={styles.metric}>
-            <dt>{wt(locale, "Owner")}</dt>
+            <dt>{wt(locale, "Inhaber")}</dt>
             <dd>
               <strong>
                 {workspaceName ||
@@ -444,14 +510,14 @@ function FanDetailContent({
             <dt>{wt(locale, "Letzter Kontakt")}</dt>
             <dd>
               <strong>
-                {formatDate(contact.updated_at || contact.created_at)}
+                {formatDate(contact.updated_at || contact.created_at, locale)}
               </strong>
             </dd>
           </div>
           <div className={styles.metric}>
             <dt>{wt(locale, "Kontakt seit")}</dt>
             <dd>
-              <strong>{formatDate(contact.created_at)}</strong>
+              <strong>{formatDate(contact.created_at, locale)}</strong>
             </dd>
           </div>
           <div className={styles.metric}>
@@ -471,7 +537,7 @@ function FanDetailContent({
 
       <section
         className={styles.workbenchGrid}
-        aria-label="Conversation Workbench"
+        aria-label={wt(locale, "Gesprächsansicht")}
       >
         <main
           className={styles.conversation}
@@ -492,7 +558,7 @@ function FanDetailContent({
             </div>
             <nav
               className={styles.channelTabs}
-              aria-label="Verlauf nach Kanal filtern"
+              aria-label={wt(locale, "Verlauf nach Kanal filtern")}
             >
               {channelTabs.map((tab) => (
                 <Link
@@ -505,13 +571,14 @@ function FanDetailContent({
                 >
                   <PlatformLogo
                     className={styles.channelIcon}
+                    label={wt(locale, getPlatformLogoLabel(tab.key))}
                     platform={tab.key}
                     size="sm"
                   />
                   <span>{tab.label}</span>
                   {tab.hasUnread ? (
                     <span
-                      aria-label="Ungesehene eingehende Nachrichten"
+                      aria-label={wt(locale, "Ungesehene eingehende Nachrichten")}
                       className={styles.unreadDot}
                     />
                   ) : null}
@@ -520,7 +587,7 @@ function FanDetailContent({
             </nav>
             <nav
               className={styles.sourceTabs}
-              aria-label="Verlauf nach Ursprung filtern"
+              aria-label={wt(locale, "Verlauf nach Ursprung filtern")}
             >
               {sourceFilters.map((filter) => (
                 <Link
@@ -537,144 +604,87 @@ function FanDetailContent({
             </nav>
             {conversationsError ? (
               <p className={dashboardStyles.error}>
-                <strong>
-                  Conversation-Daten konnten gerade nicht geladen werden.
-                </strong>
-                <span>{conversationsError}</span>
+                <strong>{wt(locale, "Conversation-Daten konnten gerade nicht geladen werden.")}</strong>
+                {locale === "en" ? null : <span>{conversationsError}</span>}
               </p>
             ) : null}
             {messagesError ? (
               <p className={dashboardStyles.error}>
-                <strong>Nachrichten konnten nicht geladen werden.</strong>
-                <span>{messagesError}</span>
+                <strong>{wt(locale, "Nachrichten konnten nicht geladen werden.")}</strong>
+                {locale === "en" ? null : <span>{messagesError}</span>}
               </p>
             ) : null}
             {demoConnectionsDisabled ? (
-              <p className={styles.demoCompactNotice}>
-                Demo-Modus: Externe Kanalzugriffe sind deaktiviert.
-                KI-Vorschläge und interne Bearbeitung können getestet werden.
-              </p>
+              <p className={styles.demoCompactNotice}>{wt(locale, "Demo-Modus: Externe Kanalzugriffe sind deaktiviert. KI-Vorschläge und interne Bearbeitung können getestet werden.")}</p>
             ) : null}
-            {!readOnly && shouldShowFacebookHelpers(effectiveChannel, filteredMessages) &&
-            !demoConnectionsDisabled ? (
-              <div className={styles.syncBox}>
-                <p className={styles.syncHint}>
-                  Facebook-Chat zuletzt synchronisiert:{" "}
-                  <strong>
-                    {facebookMessengerLastSyncedAt
-                      ? formatDate(facebookMessengerLastSyncedAt)
-                      : "noch nicht"}
-                  </strong>{" "}
-                  · Erstabgleich bis zu 150, danach nur neue Nachrichten.
-                </p>
-                {demoConnectionsDisabled ? (
-                  <button
-                    className={dashboardStyles.secondaryButton}
-                    type="button"
-                    disabled
-                  >
-                    Demo-Modus: Facebook-Chat aktualisieren blockiert
-                  </button>
-                ) : (
-                  <form
-                    action={syncFacebookChatForContact.bind(null, contact.id)}
-                  >
-                    <button
-                      className={dashboardStyles.secondaryButton}
-                      type="submit"
+            {readOnly || !manualMessagesAllowed ? null : (
+              <ManualMessageForm contactId={contact.id} locale={locale} />
+            )}
+            {/* Opens at the newest message without a script, see .timelineScroll. */}
+            <div
+              aria-label={wt(locale, "Nachrichtenverlauf")}
+              className={styles.timelineScroll}
+              role="region"
+              tabIndex={0}
+            >
+              <div className={styles.timeline}>
+                {timeline.length ? (
+                  timeline.map((item) => (
+                    <article
+                      className={`${styles.message} ${item.directionKind === "inbound" ? styles.messageFan : styles.messageTeam}`}
+                      key={item.id}
                     >
-                      Facebook-Chat aktualisieren
-                    </button>
-                  </form>
+                      <time
+                        className={styles.messageTime}
+                        dateTime={item.createdAt ?? undefined}
+                      >
+                        {item.time}
+                      </time>
+                      <div className={styles.messageAvatar} aria-hidden="true">
+                        {item.avatar}
+                      </div>
+                      <div className={styles.messageBubble}>
+                        <div className={styles.messageMeta}>
+                          <span>
+                            {item.direction} · {item.type}
+                          </span>
+                          <span className={styles.channelBadge}>
+                            <PlatformLogo
+                              label={wt(locale, getPlatformLogoLabel(item.sourcePlatform))}
+                              platform={item.sourcePlatform}
+                              size="sm"
+                            />
+                            {item.channel}
+                          </span>
+                          <span className={styles.sourceBadge}>
+                            {wtSourceLabel(locale, item.sourceContext.contextLabel)}
+                          </span>
+                        </div>
+                        <p>{item.text}</p>
+                        <AttachmentPreview
+                          attachments={item.attachments}
+                          locale={locale}
+                        />
+                        {readOnly || demoConnectionsDisabled ? null : (
+                          <OriginalChatAction
+                            action={item.replyAction}
+                            compact
+                            locale={locale}
+                            demoConnectionsDisabled={demoConnectionsDisabled}
+                          />
+                        )}
+                      </div>
+                    </article>
+                  ))
+                ) : (
+                  <EmptyState
+                    title={getTimelineEmptyTitle(effectiveChannel, locale)}
+                    body={getTimelineEmptyBody(effectiveChannel, locale)}
+                  />
                 )}
               </div>
-            ) : null}
-            {!readOnly && shouldShowInstagramHelpers(effectiveChannel, filteredMessages) &&
-            !demoConnectionsDisabled ? (
-              <div className={styles.syncBox}>
-                <p className={styles.syncHint}>
-                  Instagram-Chat zuletzt synchronisiert:{" "}
-                  <strong>
-                    {instagramMessengerLastSyncedAt
-                      ? formatDate(instagramMessengerLastSyncedAt)
-                      : "noch nicht"}
-                  </strong>{" "}
-                  · Erstabgleich bis zu 150, danach nur neue Nachrichten.
-                </p>
-                <form
-                  action={syncInstagramChatForContact.bind(null, contact.id)}
-                >
-                  <button
-                    className={dashboardStyles.secondaryButton}
-                    type="submit"
-                  >
-                    Instagram-Chat aktualisieren
-                  </button>
-                </form>
-              </div>
-            ) : null}
-            {!readOnly && shouldShowFacebookHelpers(effectiveChannel, filteredMessages) &&
-            !demoConnectionsDisabled ? (
-              <FacebookReplyTargetCard
-                contact={contact}
-                target={facebookReplyTarget}
-                error={facebookReplyTargetError}
-                directAction={originalChannelAction}
-                diagnosis={facebookDirectLinkDiagnosis}
-                demoConnectionsDisabled={demoConnectionsDisabled}
-              />
-            ) : null}
-            <div className={styles.timeline}>
-              {timeline.length ? (
-                timeline.map((item) => (
-                  <article
-                    className={`${styles.message} ${item.directionKind === "inbound" ? styles.messageFan : styles.messageTeam}`}
-                    key={item.id}
-                  >
-                    <time
-                      className={styles.messageTime}
-                      dateTime={item.createdAt ?? undefined}
-                    >
-                      {item.time}
-                    </time>
-                    <div className={styles.messageAvatar} aria-hidden="true">
-                      {item.avatar}
-                    </div>
-                    <div className={styles.messageBubble}>
-                      <div className={styles.messageMeta}>
-                        <span>
-                          {item.direction} · {item.type}
-                        </span>
-                        <span className={styles.channelBadge}>
-                          <PlatformLogo
-                            platform={item.sourcePlatform}
-                            size="sm"
-                          />
-                          {item.channel}
-                        </span>
-                        <span className={styles.sourceBadge}>
-                          {item.sourceContext.contextLabel}
-                        </span>
-                      </div>
-                      <p>{item.text}</p>
-                      <AttachmentPreview attachments={item.attachments} />
-                      {readOnly || demoConnectionsDisabled ? null : (
-                        <OriginalChatAction
-                          action={item.replyAction}
-                          compact
-                          demoConnectionsDisabled={demoConnectionsDisabled}
-                        />
-                      )}
-                    </div>
-                  </article>
-                ))
-              ) : (
-                <EmptyState
-                  title={getTimelineEmptyTitle(effectiveChannel)}
-                  body={getTimelineEmptyBody(effectiveChannel)}
-                />
-              )}
             </div>
+            <NewestMessageStart key={`${effectiveChannel}:${effectiveSource}`} />
           </article>
           {readOnly ? null : (
             <AiReplySuggestions
@@ -698,15 +708,91 @@ function FanDetailContent({
                 originalChannelAction,
                 filteredMessages,
                 contact,
+                locale,
               ),
             }}
             demoConnectionsDisabled={demoConnectionsDisabled}
             telegramSendEnabled={
+              showUnfinished.telegramSend &&
               process.env.FANMIND_ENABLE_TELEGRAM_SEND === "true"
             }
             locale={locale}
             />
           )}
+          {readOnly ? null : whatsappReply}
+          {!readOnly &&
+          !demoConnectionsDisabled &&
+          (showFacebookHelpers || showInstagramHelpers) ? (
+            <div className={styles.card}>
+              {showFacebookHelpers ? (
+                <div className={styles.syncBox}>
+                  <p className={styles.syncHint}>
+                    {wt(locale, "Facebook-Chat zuletzt synchronisiert:")}{" "}
+                    <strong>
+                      {facebookMessengerLastSyncedAt
+                        ? formatDate(facebookMessengerLastSyncedAt, locale)
+                        : wt(locale, "noch nicht")}
+                    </strong>{" "}
+                    {wt(
+                      locale,
+                      "· Erstabgleich bis zu 150, danach nur neue Nachrichten.",
+                    )}
+                  </p>
+                  {demoConnectionsDisabled ? (
+                    <button
+                      className={dashboardStyles.secondaryButton}
+                      type="button"
+                      disabled
+                    >{wt(locale, "Demo-Modus: Facebook-Chat aktualisieren blockiert")}</button>
+                  ) : (
+                    <form
+                      action={syncFacebookChatForContact.bind(null, contact.id)}
+                    >
+                      <button
+                        className={dashboardStyles.secondaryButton}
+                        type="submit"
+                      >{wt(locale, "Facebook-Chat aktualisieren")}</button>
+                    </form>
+                  )}
+                </div>
+              ) : null}
+              {showInstagramHelpers ? (
+                <div className={styles.syncBox}>
+                  <p className={styles.syncHint}>
+                    {wt(locale, "Instagram-Chat zuletzt synchronisiert:")}{" "}
+                    <strong>
+                      {instagramMessengerLastSyncedAt
+                        ? formatDate(instagramMessengerLastSyncedAt, locale)
+                        : wt(locale, "noch nicht")}
+                    </strong>{" "}
+                    {wt(
+                      locale,
+                      "· Erstabgleich bis zu 150, danach nur neue Nachrichten.",
+                    )}
+                  </p>
+                  <form
+                    action={syncInstagramChatForContact.bind(null, contact.id)}
+                  >
+                    <button
+                      className={dashboardStyles.secondaryButton}
+                      type="submit"
+                    >{wt(locale, "Instagram-Chat aktualisieren")}</button>
+                  </form>
+                </div>
+              ) : null}
+              {showFacebookHelpers ? (
+                <FacebookReplyTargetCard
+                  contact={contact}
+                  target={facebookReplyTarget}
+                  error={facebookReplyTargetError}
+                  directAction={originalChannelAction}
+                  diagnosis={facebookDirectLinkDiagnosis}
+                  demoConnectionsDisabled={demoConnectionsDisabled}
+                  locale={locale}
+                />
+              ) : null}
+            </div>
+          ) : null}
         </main>
 
         <aside
@@ -714,6 +800,7 @@ function FanDetailContent({
           aria-label={locale === "en" ? "Fan context" : "Fan-Kontext"}
         >
           <FanContextPanel
+            key={contact.id}
             contact={contact}
             memories={memories}
             memoriesError={memoriesError}
@@ -730,6 +817,51 @@ function FanDetailContent({
         </aside>
       </section>
     </>
+  );
+}
+
+function ManualMessageForm({
+  contactId,
+  locale,
+}: {
+  contactId: string;
+  locale: FanMindLanguage;
+}) {
+  return (
+    <div style={{ marginTop: 10 }}>
+      <ManualSaveForm
+        contactId={contactId}
+        footnote={
+          locale === "en"
+            ? "No automatic sending."
+            : "Keine automatische Sendefunktion."
+        }
+        label={
+          <>
+            <span aria-hidden="true">+ </span>
+            {locale === "en" ? "Add message" : "Nachricht eintragen"}
+          </>
+        }
+        locale={locale}
+        save={saveManualFanMessage}
+        submitLabel={locale === "en" ? "Save message" : "Nachricht speichern"}
+      >
+        <p className={styles.demoCompactNotice} id="manual-message-hint">
+          {locale === "en"
+            ? "Enter made-up data only. No real names or messages."
+            : "Nur erfundene Daten eintragen. Keine echten Namen oder Nachrichten."}
+        </p>
+        <label>
+          <span>{locale === "en" ? "Message" : "Nachricht"}</span>
+          <textarea
+            aria-describedby="manual-message-hint"
+            maxLength={MANUAL_MESSAGE_MAX_LENGTH}
+            name="content"
+            required
+          />
+        </label>
+      </ManualSaveForm>
+    </div>
   );
 }
 
@@ -768,23 +900,45 @@ function shouldShowInstagramHelpers(
   );
 }
 
-function getTimelineEmptyTitle(activeChannel: ConversationChannelKey): string {
+function getTimelineEmptyTitle(
+  activeChannel: ConversationChannelKey,
+  locale: FanMindLanguage,
+): string {
   if (activeChannel === "all")
-    return "Noch kein gespeicherter Nachrichtenverlauf.";
-  return `Keine ${getChannelEmptyLabel(activeChannel)} für diesen Fan vorhanden.`;
+    return wt(locale, "Noch kein gespeicherter Nachrichtenverlauf.");
+  if (locale === "en")
+    return `No ${getChannelEmptyLabel(activeChannel, locale)} for this fan.`;
+  return `Keine ${getChannelEmptyLabel(activeChannel, locale)} für diesen Fan vorhanden.`;
 }
 
-function getTimelineEmptyBody(activeChannel: ConversationChannelKey): string {
+function getTimelineEmptyBody(
+  activeChannel: ConversationChannelKey,
+  locale: FanMindLanguage,
+): string {
   if (activeChannel === "all") {
-    return "Sobald echte Nachrichten eingehen, erscheinen sie hier chronologisch.";
+    return wt(
+      locale,
+      "Sobald Nachrichten gespeichert sind, erscheinen sie hier chronologisch.",
+    );
   }
-  return "Wähle „Alle“, um kanalübergreifende Einträge zu sehen, oder prüfe einen anderen Kanalfilter.";
+  return wt(
+    locale,
+    "Wähle „Alle“, um kanalübergreifende Einträge zu sehen, oder prüfe einen anderen Kanalfilter.",
+  );
 }
 
-function getChannelEmptyLabel(activeChannel: ConversationChannelKey): string {
+function getChannelEmptyLabel(
+  activeChannel: ConversationChannelKey,
+  locale: FanMindLanguage,
+): string {
   const tab = conversationChannelTabs.find(
     (item) => item.key === activeChannel,
   );
+  if (locale === "en") {
+    if (!tab) return "messages";
+    if (activeChannel === "notes") return "manual notes";
+    return `${wt(locale, tab.label)} messages`;
+  }
   if (!tab) return "Nachrichten";
   if (activeChannel === "notes") return "manuellen Notizen";
   return `${tab.label}-Nachrichten`;
@@ -831,6 +985,7 @@ function buildConversationChannelTabs(
   activeChannel: ConversationChannelKey,
   activeSource: string,
   availableChannels: ConversationChannelKey[],
+  locale: FanMindLanguage,
 ) {
   return conversationChannelTabs
     .filter((tab) => availableChannels.includes(tab.key))
@@ -851,7 +1006,13 @@ function buildConversationChannelTabs(
       const query = params.toString();
       const href = `/fans/${contactId}${query ? `?${query}` : ""}`;
 
-      return { ...tab, active: tab.key === activeChannel, hasUnread, href };
+      return {
+        ...tab,
+        label: wt(locale, tab.label),
+        active: tab.key === activeChannel,
+        hasUnread,
+        href,
+      };
     });
 }
 
@@ -860,6 +1021,7 @@ function buildSourceFilters(
   contactId: string,
   activeChannel: ConversationChannelKey,
   activeSource: string,
+  locale: FanMindLanguage,
 ) {
   const channelMessages = filterMessagesByChannel(messages, activeChannel);
   const contexts = getAvailableSourceContexts(channelMessages);
@@ -875,7 +1037,7 @@ function buildSourceFilters(
   return [
     ...contexts.map((context) => ({
       key: context.contextKey,
-      label: context.contextLabel,
+      label: wtSourceLabel(locale, context.contextLabel),
       active: activeSource === context.contextKey,
       href: paramsFor(context.contextKey),
     })),
@@ -1048,9 +1210,11 @@ function OriginalChatAction({
   action,
   className,
   demoConnectionsDisabled = false,
+  locale,
 }: {
   action: ReplyTargetAction;
   className?: string;
+  locale: FanMindLanguage;
   compact?: boolean;
   demoConnectionsDisabled?: boolean;
 }) {
@@ -1061,13 +1225,8 @@ function OriginalChatAction({
           className={dashboardStyles.secondaryButton}
           type="button"
           disabled
-        >
-          Demo-Fallback: Facebook-Postfach blockiert
-        </button>
-        <small className={styles.muted}>
-          Dieser Demo-Workspace ist öffentlich. Echte externe Direktlinks werden
-          hier nicht geöffnet; KI-Vorschläge können weiterhin kopiert werden.
-        </small>
+        >{wt(locale, "Demo-Fallback: Facebook-Postfach blockiert")}</button>
+        <small className={styles.muted}>{wt(locale, "Dieser Demo-Workspace ist öffentlich. Echte externe Direktlinks werden hier nicht geöffnet; KI-Vorschläge können weiterhin kopiert werden.")}</small>
       </div>
     );
   }
@@ -1081,33 +1240,29 @@ function OriginalChatAction({
         href={action.href}
         rel="noreferrer"
         target="_blank"
-        title={action.reason}
+        title={wt(locale, action.reason)}
       >
-        {action.label}
+        {wt(locale, action.label)}
       </a>
       {action.quality === "auto_selected_item" &&
       action.platform === "facebook" ? (
-        <small className={styles.muted}>
-          FanMind öffnet den Facebook-Chat über die erkannte
-          Facebook-Kontakt-ID.
-        </small>
+        <small className={styles.muted}>{wt(locale, "FanMind öffnet den Facebook-Chat über die erkannte Facebook-Kontakt-ID.")}</small>
       ) : null}
       {action.quality === "manual_exact_thread" &&
       action.platform === "facebook" ? (
-        <small className={styles.muted}>
-          Öffnet den gespeicherten Chat-Link.
-        </small>
+        <small className={styles.muted}>{wt(locale, "Öffnet den gespeicherten Chat-Link.")}</small>
       ) : null}
       {(action.quality === "attempted_thread_link" ||
         action.quality === "inbox_fallback") &&
       action.platform === "facebook" ? (
         <small className={styles.muted}>
-          Meta öffnet eventuell die zuletzt aktive Unterhaltung. FanMind prüft
-          beim Sync automatisch verfügbare Direktlink-Daten. Falls nötig, kann
-          im Postfach manuell dieser Kontakt gewählt werden:{" "}
-          {action.fallbackContactLabel ?? "Kontakt"}
+          {wt(
+            locale,
+            "Meta öffnet eventuell die zuletzt aktive Unterhaltung. FanMind prüft beim Sync automatisch verfügbare Direktlink-Daten. Falls nötig, kann im Postfach manuell dieser Kontakt gewählt werden:",
+          )}{" "}
+          {action.fallbackContactLabel ?? wt(locale, "Kontakt")}
           {action.fallbackContactId
-            ? ` · Facebook-ID: ${action.fallbackContactId}`
+            ? ` · ${wt(locale, "Facebook-ID")}: ${action.fallbackContactId}`
             : ""}
         </small>
       ) : null}
@@ -1122,6 +1277,7 @@ function FacebookReplyTargetCard({
   directAction,
   diagnosis,
   demoConnectionsDisabled,
+  locale,
 }: {
   contact: ContactRow;
   target: ContactReplyTargetRow | null;
@@ -1129,7 +1285,9 @@ function FacebookReplyTargetCard({
   directAction: ReplyTargetAction;
   diagnosis: FacebookDirectLinkSourceDiagnosis | null;
   demoConnectionsDisabled: boolean;
+  locale: FanMindLanguage;
 }) {
+  const yesNo = (value: boolean) => wt(locale, value ? "ja" : "nein");
   const hasAutoDirectLink =
     directAction.platform === "facebook" &&
     directAction.quality === "auto_selected_item";
@@ -1138,24 +1296,24 @@ function FacebookReplyTargetCard({
     directAction.quality === "manual_exact_thread";
   const hasDirectLink = hasAutoDirectLink || hasManualDirectLink;
   const directLinkStatus = hasDirectLink
-    ? "Direktlink vorhanden"
-    : "Direktlink fehlt";
+    ? wt(locale, "Direktlink vorhanden")
+    : wt(locale, "Direktlink fehlt");
   const selectedItemStatus = hasDirectLink
-    ? `Direktlink-ID erkannt aus: ${formatSelectedItemSource(directAction.selectedItemSource)}`
-    : "Direktlink-ID nicht erkannt";
+    ? `${wt(locale, "Direktlink-ID erkannt aus:")} ${wt(locale, formatSelectedItemSource(directAction.selectedItemSource))}`
+    : wt(locale, "Direktlink-ID nicht erkannt");
   const storageUnavailable =
     error?.includes(
       "Der exakte Chat-Link kann derzeit nicht gespeichert werden.",
     ) ?? false;
   const fallbackHint = hasAutoDirectLink
-    ? "Direkter Chat-Link wurde automatisch erkannt und wird verwendet."
+    ? wt(locale, "Direkter Chat-Link wurde automatisch erkannt und wird verwendet.")
     : hasManualDirectLink
-      ? "Direkter Chat-Link ist gespeichert und wird verwendet."
+      ? wt(locale, "Direkter Chat-Link ist gespeichert und wird verwendet.")
       : storageUnavailable
-        ? "Direktlink-Speicherung ist derzeit nicht verfügbar. Das Facebook-Postfach kann weiterhin geöffnet werden."
+        ? wt(locale, "Direktlink-Speicherung ist derzeit nicht verfügbar. Das Facebook-Postfach kann weiterhin geöffnet werden.")
         : error
-          ? "Ein gespeicherter Direktlink konnte gerade nicht geladen werden. FanMind sammelt die nötigen Linkdaten weiter automatisch beim Sync."
-          : "FanMind ermittelt den Direktlink automatisch über verfügbare Facebook-Metadaten beim Sync.";
+          ? wt(locale, "Ein gespeicherter Direktlink konnte gerade nicht geladen werden. FanMind sammelt die nötigen Linkdaten weiter automatisch beim Sync.")
+          : wt(locale, "FanMind ermittelt den Direktlink automatisch über verfügbare Facebook-Metadaten beim Sync.");
 
   return (
     <details
@@ -1164,8 +1322,8 @@ function FacebookReplyTargetCard({
     >
       <summary>
         {hasDirectLink
-          ? "Direkter Facebook-Chat-Link hinterlegt"
-          : "Facebook-Direktchat wird automatisch ermittelt"}
+          ? wt(locale, "Direkter Facebook-Chat-Link hinterlegt")
+          : wt(locale, "Facebook-Direktchat wird automatisch ermittelt")}
       </summary>
       <p className={styles.syncHint}>{fallbackHint}</p>
       <p className={styles.muted}>
@@ -1173,142 +1331,125 @@ function FacebookReplyTargetCard({
       </p>
       {diagnosis ? (
         <div className={styles.replyTargetStatus}>
-          <span>Graph-API-Version: {diagnosis.graphApiVersion}</span>
+          <span>{wt(locale, "Graph-API-Version:")}{" "}{diagnosis.graphApiVersion}</span>
           <span>
-            Meta-Direktlink-Quelle prüfen:{" "}
+            {wt(locale, "Meta-Direktlink-Quelle prüfen:")}{" "}
             {diagnosis.directLinkIdDetected
-              ? "Direktlink-ID erkannt"
-              : "Direktlink-ID nicht erkannt"}
+              ? wt(locale, "Direktlink-ID erkannt")
+              : wt(locale, "Direktlink-ID nicht erkannt")}
           </span>
           <span>
-            Conversation-Feldset stabil:{" "}
-            {diagnosis.conversationFieldsetStable ? "ja" : "nein"}
+            {wt(locale, "Conversation-Feldset stabil:")}{" "}
+            {yesNo(diagnosis.conversationFieldsetStable)}
           </span>
           <span>
-            Message-Feldset stabil:{" "}
-            {diagnosis.messageFieldsetStable ? "ja" : "nein"}
+            {wt(locale, "Message-Feldset stabil:")}{" "}
+            {yesNo(diagnosis.messageFieldsetStable)}
           </span>
           <span>
-            Link-Felder gefunden: {diagnosis.linkFieldsFound ? "ja" : "nein"}
+            {wt(locale, "Link-Felder gefunden:")}{" "}{yesNo(diagnosis.linkFieldsFound)}
           </span>
           <span>
-            Business-Inbox-URL gefunden:{" "}
-            {diagnosis.businessInboxUrlFound ? "ja" : "nein"}
+            {wt(locale, "Business-Inbox-URL gefunden:")}{" "}
+            {yesNo(diagnosis.businessInboxUrlFound)}
           </span>
           <span>
-            selected_item_id erkannt:{" "}
-            {diagnosis.selectedItemIdRecognized ? "ja" : "nein"}
+            {wt(locale, "selected_item_id erkannt:")}{" "}
+            {yesNo(diagnosis.selectedItemIdRecognized)}
           </span>
           <span>
-            Quelle: {formatSelectedItemSource(diagnosis.directLinkIdSource)}
+            {wt(locale, "Quelle:")}{" "}{wt(locale, formatSelectedItemSource(diagnosis.directLinkIdSource))}
           </span>
           <span>
-            Conversation-Link vorhanden:{" "}
-            {diagnosis.conversationLinkAvailable > 0 ? "ja" : "nein"}
+            {wt(locale, "Conversation-Link vorhanden:")}{" "}
+            {yesNo(diagnosis.conversationLinkAvailable > 0)}
           </span>
           <span>
-            Conversation-Link mit Direktlink-ID:{" "}
+            {wt(locale, "Conversation-Link mit Direktlink-ID:")}{" "}
             {diagnosis.conversationLinkWithDirectId}/
             {diagnosis.sampledConversations}
           </span>
           <span>
-            Teilnehmer-IDs vorhanden:{" "}
-            {diagnosis.participantIdsAvailable > 0 ? "ja" : "nein"}
+            {wt(locale, "Teilnehmer-IDs vorhanden:")}{" "}
+            {yesNo(diagnosis.participantIdsAvailable > 0)}
           </span>
           <span>
-            Kontakt in geprüfter Auswahl gefunden:{" "}
-            {diagnosis.matchedConversationFound ? "ja" : "nein"}
+            {wt(locale, "Kontakt in geprüfter Auswahl gefunden:")}{" "}
+            {yesNo(diagnosis.matchedConversationFound)}
           </span>
           {diagnosis.participantIdMatchesDirectId !== null ? (
             <span>
-              Teilnehmer-ID entspricht Direktlink-ID:{" "}
-              {diagnosis.participantIdMatchesDirectId ? "ja" : "nein"}
+              {wt(locale, "Teilnehmer-ID entspricht Direktlink-ID:")}{" "}
+              {yesNo(diagnosis.participantIdMatchesDirectId)}
             </span>
           ) : null}
           {diagnosis.conversationFieldProbes.map((probe) => (
             <span key={probe.label}>
-              {probe.label}: Endpoint erfolgreich {probe.ok ? "ja" : "nein"} ·
-              Link-Feld {probe.linkFieldPresent ? "ja" : "nein"} · Direktlink-ID
-              in Link {probe.selectedItemIdInLink ? "ja" : "nein"} ·
-              participants {probe.participantsPresent ? "ja" : "nein"} · senders{" "}
-              {probe.sendersPresent ? "ja" : "nein"} · can_reply{" "}
-              {probe.canReplyFieldPresent ? "ja" : "nein"} · scoped_thread_key{" "}
-              {probe.scopedThreadKeyFieldPresent ? "ja" : "nein"} ·
-              message_count {probe.messageCountFieldPresent ? "ja" : "nein"}
-              {probe.observedKeys.length > 0
-                ? ` · Keys: ${probe.observedKeys.join(", ")}`
-                : ""}
+              {probe.label}:{" "}
+              {[
+                `${wt(locale, "Endpoint erfolgreich")} ${yesNo(probe.ok)}`,
+                `${wt(locale, "Link-Feld")} ${yesNo(probe.linkFieldPresent)}`,
+                `${wt(locale, "Direktlink-ID in Link")} ${yesNo(probe.selectedItemIdInLink)}`,
+                `participants ${yesNo(probe.participantsPresent)}`,
+                `senders ${yesNo(probe.sendersPresent)}`,
+                `can_reply ${yesNo(probe.canReplyFieldPresent)}`,
+                `scoped_thread_key ${yesNo(probe.scopedThreadKeyFieldPresent)}`,
+                `message_count ${yesNo(probe.messageCountFieldPresent)}`,
+                ...(probe.observedKeys.length > 0
+                  ? [`Keys: ${probe.observedKeys.join(", ")}`]
+                  : []),
+              ].join(" · ")}
             </span>
           ))}
           {diagnosis.messageFieldProbe ? (
             <span>
-              {diagnosis.messageFieldProbe.label}: Endpoint erfolgreich{" "}
-              {diagnosis.messageFieldProbe.ok ? "ja" : "nein"} · from{" "}
-              {diagnosis.messageFieldProbe.fromFieldPresent ? "ja" : "nein"} ·
-              to {diagnosis.messageFieldProbe.toFieldPresent ? "ja" : "nein"} ·
-              attachments{" "}
-              {diagnosis.messageFieldProbe.attachmentsFieldPresent
-                ? "ja"
-                : "nein"}{" "}
-              · shares{" "}
-              {diagnosis.messageFieldProbe.sharesFieldPresent ? "ja" : "nein"} ·
-              tags{" "}
-              {diagnosis.messageFieldProbe.tagsFieldPresent ? "ja" : "nein"} ·
-              Link-Felder{" "}
-              {diagnosis.messageFieldProbe.linkFieldPresent ? "ja" : "nein"} ·
-              Business-Inbox-URL{" "}
-              {diagnosis.messageFieldProbe.businessInboxUrlFound
-                ? "ja"
-                : "nein"}{" "}
-              · selected_item_id{" "}
-              {diagnosis.messageFieldProbe.selectedItemIdFound ? "ja" : "nein"}{" "}
-              · Fallback aktiv{" "}
-              {diagnosis.messageFieldProbe.usedFallback ? "ja" : "nein"}
-              {diagnosis.messageFieldProbe.observedKeys.length > 0
-                ? ` · Keys: ${diagnosis.messageFieldProbe.observedKeys.join(", ")}`
-                : ""}
+              {diagnosis.messageFieldProbe.label}:{" "}
+              {[
+                `${wt(locale, "Endpoint erfolgreich")} ${yesNo(diagnosis.messageFieldProbe.ok)}`,
+                `from ${yesNo(diagnosis.messageFieldProbe.fromFieldPresent)}`,
+                `to ${yesNo(diagnosis.messageFieldProbe.toFieldPresent)}`,
+                `attachments ${yesNo(diagnosis.messageFieldProbe.attachmentsFieldPresent)}`,
+                `shares ${yesNo(diagnosis.messageFieldProbe.sharesFieldPresent)}`,
+                `tags ${yesNo(diagnosis.messageFieldProbe.tagsFieldPresent)}`,
+                `${wt(locale, "Link-Felder")} ${yesNo(diagnosis.messageFieldProbe.linkFieldPresent)}`,
+                `${wt(locale, "Business-Inbox-URL")} ${yesNo(diagnosis.messageFieldProbe.businessInboxUrlFound)}`,
+                `selected_item_id ${yesNo(diagnosis.messageFieldProbe.selectedItemIdFound)}`,
+                `${wt(locale, "Fallback aktiv")} ${yesNo(diagnosis.messageFieldProbe.usedFallback)}`,
+                ...(diagnosis.messageFieldProbe.observedKeys.length > 0
+                  ? [`Keys: ${diagnosis.messageFieldProbe.observedKeys.join(", ")}`]
+                  : []),
+              ].join(" · ")}
             </span>
           ) : null}
-          <p className={styles.muted}>{diagnosis.note}</p>
+          <p className={styles.muted}>{wt(locale, diagnosis.note)}</p>
         </div>
       ) : null}
       {demoConnectionsDisabled ? (
         <div className={styles.replyTargetStatus}>
-          <span>
-            Demo-Modus öffentlich: Facebook-Postfach öffnen, Chat-Link speichern
-            und externe Direktlinks sind deaktiviert. Nutze einen eigenen
-            Workspace, um echte Verbindungen sicher zu testen.
-          </span>
+          <span>{wt(locale, "Demo-Modus öffentlich: Facebook-Postfach öffnen, Chat-Link speichern und externe Direktlinks sind deaktiviert. Nutze einen eigenen Workspace, um echte Verbindungen sicher zu testen.")}</span>
           <button
             className={dashboardStyles.secondaryButton}
             type="button"
             disabled
-          >
-            Facebook-Postfach öffnen blockiert
-          </button>
+          >{wt(locale, "Facebook-Postfach öffnen blockiert")}</button>
         </div>
       ) : !hasDirectLink && directAction.href ? (
         <div className={styles.replyTargetStatus}>
-          <span>
-            Solange keine Direktlink-ID erkannt wurde, öffnet FanMind das
-            Facebook-Postfach.
-          </span>
+          <span>{wt(locale, "Solange keine Direktlink-ID erkannt wurde, öffnet FanMind das Facebook-Postfach.")}</span>
           <a
             className={dashboardStyles.secondaryButton}
             href={directAction.href}
             rel="noreferrer"
             target="_blank"
-          >
-            Facebook-Postfach öffnen
-          </a>
+          >{wt(locale, "Facebook-Postfach öffnen")}</a>
         </div>
       ) : null}
       {hasDirectLink ? (
         <div className={styles.replyTargetStatus}>
           <span>
             {hasAutoDirectLink
-              ? "Automatisch erkannter Direktlink"
-              : "Gespeicherter Direktlink"}
+              ? wt(locale, "Automatisch erkannter Direktlink")
+              : wt(locale, "Gespeicherter Direktlink")}
           </span>
           {directAction.href ? (
             <a
@@ -1316,21 +1457,16 @@ function FacebookReplyTargetCard({
               href={directAction.href}
               rel="noreferrer"
               target="_blank"
-            >
-              Link testen
-            </a>
+            >{wt(locale, "Link testen")}</a>
           ) : null}
         </div>
       ) : null}
       {!storageUnavailable && !demoConnectionsDisabled ? (
         <form action={saveFacebookReplyTarget} className={styles.inlineForm}>
-          <p className={styles.muted}>
-            Admin-Notfall-Fallback: manuellen Direktlink nur verwenden, wenn die
-            automatische Erkennung vorübergehend keinen Direktchat liefert.
-          </p>
+          <p className={styles.muted}>{wt(locale, "Trage den Direktlink nur dann selbst ein, wenn die automatische Erkennung vorübergehend keinen Direktchat findet.")}</p>
           <input name="contact_id" type="hidden" value={contact.id} />
           <label>
-            <span>{target ? "Link ändern" : "Facebook-Chat-URL"}</span>
+            <span>{target ? wt(locale, "Link ändern") : wt(locale, "Facebook-Chat-URL")}</span>
             <input
               defaultValue={target?.url ?? ""}
               name="reply_target_url"
@@ -1340,7 +1476,7 @@ function FacebookReplyTargetCard({
             />
           </label>
           <button className={dashboardStyles.secondaryButton} type="submit">
-            {target ? "Ändern" : "Chat-Link speichern"}
+            {target ? wt(locale, "Ändern") : wt(locale, "Chat-Link speichern")}
           </button>
         </form>
       ) : null}
@@ -1369,19 +1505,18 @@ function EmptyState({ title, body }: { title: string; body: string }) {
   );
 }
 
-function FanNotFound() {
+function FanNotFound({ locale }: { locale: FanMindLanguage }) {
   return (
     <section className={dashboardStyles.moduleCard}>
       <div className={dashboardStyles.moduleHeader}>
         <div>
-          <p className={dashboardStyles.eyebrow}>Kontakt</p>
-          <h2>Fan nicht gefunden</h2>
+          <p className={dashboardStyles.eyebrow}>{wt(locale, "Kontakt")}</p>
+          <h2>{wt(locale, "Fan nicht gefunden")}</h2>
         </div>
-        <span>Empty State</span>
       </div>
       <EmptyState
-        title="Fan nicht gefunden"
-        body="Für diese ID wurde im aktuellen Workspace kein Kontakt gefunden."
+        title={wt(locale, "Fan nicht gefunden")}
+        body={wt(locale, "Für diese ID wurde im aktuellen Workspace kein Kontakt gefunden.")}
       />
     </section>
   );
@@ -1458,14 +1593,15 @@ function buildMessageTimeline(
     direction: formatTimelineDirection(message, contact, workspaceName, locale),
     type:
       message.direction === "note" && message.author_label === "Antwortentwurf"
-        ? "Antwortentwurf · nicht gesendet"
-        : formatMessageType(message.message_type),
+        ? wt(locale, "Antwortentwurf · nicht gesendet")
+        : formatMessageType(message.message_type, locale),
     channel: formatDetailedSource(
       message.source_platform,
       message.source_type ?? message.message_type,
+      locale,
     ),
     sourcePlatform: message.source_platform,
-    time: formatDate(message.created_at),
+    time: formatDate(message.created_at, locale),
     text: message.original_text_excerpt || message.content,
     attachments: message.attachments ?? [],
     sourceContext: getMessageSourceContext(message),
@@ -1484,15 +1620,17 @@ function buildMessageTimeline(
 
 function AttachmentPreview({
   attachments,
+  locale,
 }: {
   attachments: ConversationMessageRow["attachments"];
+  locale: FanMindLanguage;
 }) {
   if (!attachments?.length) return null;
 
   return (
     <div className={styles.attachmentList}>
       {attachments.map((attachment, index) => {
-        const label = getAttachmentLabel(attachment.type);
+        const label = wt(locale, getAttachmentLabel(attachment.type));
         const title = attachment.title || attachment.name || label;
 
         return (
@@ -1536,6 +1674,7 @@ function getOriginalChannelButtonLabel(
   action: ReplyTargetAction,
   messages: ConversationMessageRow[],
   contact: ContactRow,
+  locale: FanMindLanguage,
 ): string {
   const latestInbound = [...messages]
     .reverse()
@@ -1552,23 +1691,25 @@ function getOriginalChannelButtonLabel(
 
   if (platform === "facebook") {
     return isComment
-      ? "Zum Facebook-Kommentar wechseln"
-      : "Zu Facebook wechseln";
+      ? wt(locale, "Zum Facebook-Kommentar wechseln")
+      : wt(locale, "Zu Facebook wechseln");
   }
   if (platform === "instagram") {
     return isComment
-      ? "Zum Instagram-Kommentar wechseln"
-      : "Zu Instagram wechseln";
+      ? wt(locale, "Zum Instagram-Kommentar wechseln")
+      : wt(locale, "Zu Instagram wechseln");
   }
   if (platform === "linkedin") {
     return isComment
-      ? "Zum LinkedIn-Kommentar wechseln"
-      : "Zu LinkedIn wechseln";
+      ? wt(locale, "Zum LinkedIn-Kommentar wechseln")
+      : wt(locale, "Zu LinkedIn wechseln");
   }
-  if (platform === "whatsapp") return "Zu WhatsApp wechseln";
+  if (platform === "whatsapp") return wt(locale, "Zu WhatsApp wechseln");
   if (platform === "email" || platform.includes("mail"))
-    return "Zur E-Mail wechseln";
-  return action.href ? action.label : "Zum Originalkanal wechseln";
+    return wt(locale, "Zur E-Mail wechseln");
+  return action.href
+    ? wt(locale, action.label)
+    : wt(locale, "Zum Originalkanal wechseln");
 }
 
 function getOriginalChannelAction(
@@ -1612,14 +1753,15 @@ function getAttachmentIcon(type: string): string {
 function formatDetailedSource(
   platform: string | null,
   sourceType: string | null,
+  locale: FanMindLanguage,
 ): string {
   const preparedLabel = getChannelSourceLabel(sourceType, "");
-  if (preparedLabel) return preparedLabel;
+  if (preparedLabel) return wt(locale, preparedLabel);
   const source = (sourceType ?? "").toLowerCase();
-  const base = formatSource(platform);
-  if (source.includes("comment")) return `${base} Kommentare`;
+  const base = formatSource(platform, locale);
+  if (source.includes("comment")) return `${base} ${locale === "en" ? "comments" : "Kommentare"}`;
   if (source.includes("dm") || source.includes("message"))
-    return `${base} Nachrichten`;
+    return `${base} ${locale === "en" ? "messages" : "Nachrichten"}`;
   return base;
 }
 
@@ -1637,6 +1779,7 @@ function formatTimelineDirection(
     "Demo",
     "Demo User",
     "Demo Nutzer",
+    "Demo-Nutzer",
   ]);
 
   if (message.direction === "note") {
@@ -1659,7 +1802,10 @@ function formatTimelineDirection(
   return workspaceName || (locale === "en" ? "Workspace team" : "Workspace-Team");
 }
 
-function formatMessageType(value: string | null): string {
+function formatMessageType(
+  value: string | null,
+  locale: FanMindLanguage,
+): string {
   const labels: Record<string, string> = {
     dm: "DM",
     comment: "Kommentar",
@@ -1669,19 +1815,19 @@ function formatMessageType(value: string | null): string {
     note: "Notiz",
     manual: "Manuell",
   };
-  return getChannelSourceLabel(value, labels[value ?? ""] ?? "DM");
+  return wt(locale, getChannelSourceLabel(value, labels[value ?? ""] ?? "DM"));
 }
 
-function formatSource(value: string | null): string {
-  return getChannelSourceLabel(value, formatPlatformLabel(value));
+function formatSource(value: string | null, locale: FanMindLanguage): string {
+  return wt(locale, getChannelSourceLabel(value, formatPlatformLabel(value)));
 }
 
-function formatDate(value: string | null): string {
+function formatDate(value: string | null, locale: FanMindLanguage): string {
   if (!value) {
-    return "Kein Datum hinterlegt";
+    return wt(locale, "Kein Datum hinterlegt");
   }
 
-  return new Intl.DateTimeFormat("de-DE", {
+  return new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "de-DE", {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(value));
@@ -1691,33 +1837,84 @@ function normalizeParam(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
 }
 
-function formatNotice(value: string, locale: FanMindLanguage = "de"): string {
+function formatNotice(
+  value: string,
+  locale: FanMindLanguage = "de",
+  syncCounts?: SyncCounts,
+): string {
+  const saveNotice = manualSaveNotice(value, locale);
+  if (saveNotice) return saveNotice;
+  if (value === "facebook_sync_completed" || value === "instagram_sync_completed") {
+    const platform = value.startsWith("facebook") ? "Facebook" : "Instagram";
+    const done =
+      locale === "en"
+        ? `${platform} chat synced`
+        : `${platform}-Chat synchronisiert`;
+    // The counts come from the address, so only plain whole numbers are shown.
+    const counts = [syncCounts?.inbound ?? "", syncCounts?.outbound ?? ""];
+    if (!counts.every((count) => /^(?:0|[1-9]\d{0,8})$/u.test(count))) {
+      return `${done}.`;
+    }
+    return locale === "en"
+      ? `${done}: ${counts[0]} new inbound, ${counts[1]} new outbound.`
+      : `${done}: ${counts[0]} inbound, ${counts[1]} outbound neu.`;
+  }
+  if (value === "facebook_sync_failed")
+    return locale === "en"
+      ? "Facebook history could not be retrieved. Check the page access token and Messenger permissions."
+      : "Facebook-Verlauf konnte nicht abgerufen werden. Prüfe Page Access Token und Messenger-Berechtigungen.";
+  if (value === "instagram_sync_failed")
+    return locale === "en"
+      ? "Instagram history could not be retrieved. Check the DM permission and professional account."
+      : "Instagram-Verlauf konnte nicht abgerufen werden. Prüfe DM-Berechtigung und Professional-Konto.";
   if (value === "draft_saved")
-    return "Entwurf gespeichert – noch nicht gesendet.";
+    return locale === "en"
+      ? "Draft saved – not sent yet."
+      : "Entwurf gespeichert – noch nicht gesendet.";
   if (value === "done")
-    return "Konversation als erledigt markiert. Es wurde nichts extern gesendet.";
+    return locale === "en"
+      ? "Conversation marked as done. Nothing was sent externally."
+      : "Konversation als erledigt markiert. Es wurde nichts extern gesendet.";
   if (value === "waiting")
-    return "Konversation wartet auf Antwort im Originalkanal.";
-  if (value === "open") return "Konversation wieder geöffnet.";
-  if (value === "priority_saved") return "Priorität gespeichert.";
-  if (value === "top_fan_marked") return "Kontakt wurde als Top Fan markiert.";
-  if (value === "top_fan_removed") return "Top-Fan-Markierung wurde entfernt.";
-  if (value === "top_fan_save_failed") return "Top-Fan-Markierung konnte nicht gespeichert werden.";
-  if (value === "top_fan_forbidden") return "Kontakt wurde im aktuellen Workspace nicht gefunden.";
-  if (value === "notes_saved")
     return locale === "en"
-      ? "Saved: Notes were updated."
-      : "Gespeichert: Notizen wurden aktualisiert.";
-  if (value === "notes_empty")
+      ? "Conversation is waiting for a reply in the original channel."
+      : "Konversation wartet auf Antwort im Originalkanal.";
+  if (value === "open")
     return locale === "en"
-      ? "Empty note was not saved."
-      : "Leere Notiz wurde nicht gespeichert.";
-  if (value === "notes_save_failed")
+      ? "Conversation reopened."
+      : "Konversation wieder geöffnet.";
+  if (value === "priority_saved")
     return locale === "en"
-      ? "Notes could not be saved. Please try again."
-      : "Notizen konnten nicht gespeichert werden. Bitte erneut versuchen.";
+      ? "Priority saved."
+      : "Priorität gespeichert.";
+  if (value === "top_fan_marked")
+    return locale === "en"
+      ? "Contact was marked as a top fan."
+      : "Kontakt wurde als Top-Fan markiert.";
+  if (value === "top_fan_removed")
+    return locale === "en"
+      ? "Top fan mark was removed."
+      : "Top-Fan-Markierung wurde entfernt.";
+  if (value === "top_fan_save_failed")
+    return locale === "en"
+      ? "Top fan mark could not be saved."
+      : "Top-Fan-Markierung konnte nicht gespeichert werden.";
+  if (value === "top_fan_forbidden")
+    return locale === "en"
+      ? "Contact was not found in the current workspace."
+      : "Kontakt wurde im aktuellen Workspace nicht gefunden.";
+  if (value === "top_fan_unknown_contact")
+    return locale === "en"
+      ? "Contact ID is missing or unknown."
+      : "Kontakt-ID fehlt oder ist unbekannt.";
+  if (value === "manual_sent_saved")
+    return locale === "en"
+      ? "Reply was recorded as sent. FanMind did not send anything."
+      : "Antwort wurde als gesendet eingetragen. FanMind hat nichts gesendet.";
   if (value === "analysis_saved")
-    return "Kommunikationsübersicht wurde aktualisiert.";
+    return locale === "en"
+      ? "Communication overview was updated."
+      : "Kommunikationsübersicht wurde aktualisiert.";
   if (value === "followup_completed")
     return locale === "en"
       ? "Follow-up was marked as completed."
@@ -1747,19 +1944,39 @@ function formatNotice(value: string, locale: FanMindLanguage = "de"): string {
       ? "Follow-up could not be identified."
       : "Follow-up konnte nicht eindeutig erkannt werden.";
   if (value === "reply_target_saved")
-    return "Direkter Facebook-Chat-Link wurde gespeichert.";
+    return locale === "en"
+      ? "Direct Facebook chat link was saved."
+      : "Direkter Facebook-Chat-Link wurde gespeichert.";
   if (value === "reply_target_save_failed")
-    return "Der Chat-Link konnte gerade nicht gespeichert werden. Bitte später erneut versuchen.";
+    return locale === "en"
+      ? "The chat link could not be saved right now. Please try again later."
+      : "Der Chat-Link konnte gerade nicht gespeichert werden. Bitte später erneut versuchen.";
   if (value === "reply_target_storage_unavailable")
-    return "Direktlink-Speicherung ist derzeit nicht verfügbar. Das Facebook-Postfach kann weiterhin geöffnet werden.";
+    return locale === "en"
+      ? "Saving direct links is currently unavailable. The Facebook inbox can still be opened."
+      : "Direktlink-Speicherung ist derzeit nicht verfügbar. Das Facebook-Postfach kann weiterhin geöffnet werden.";
   if (value === "demo_external_actions_disabled")
-    return "Dieser Demo-Workspace ist öffentlich. Echte externe Kanalaktionen sind deaktiviert. KI-Vorschläge können weiterhin kopiert werden.";
+    return locale === "en"
+      ? "This demo workspace is public. Real external channel actions are disabled. AI suggestions can still be copied."
+      : "Dieser Demo-Workspace ist öffentlich. Echte externe Kanalaktionen sind deaktiviert. KI-Vorschläge können weiterhin kopiert werden.";
   if (value === "reply_target_invalid")
-    return "Bitte speichere nur einen HTTPS-Link zum direkten Chat dieses Fans, keinen generischen Postfach-Link.";
-  if (value === "contacts_merged") return "Fans wurden zusammengeführt.";
+    return locale === "en"
+      ? "Please save only an HTTPS link to the direct chat with this fan, not a generic inbox link."
+      : "Bitte speichere nur einen HTTPS-Link zum direkten Chat dieses Fans, keinen generischen Postfach-Link.";
+  if (value === "contacts_merged")
+    return locale === "en"
+      ? "Fans were merged."
+      : "Fans wurden zusammengeführt.";
   if (value === "contacts_merge_failed")
-    return "Fans konnten nicht zusammengeführt werden. Bitte Ziel-Fan prüfen und erneut versuchen.";
-  return value;
+    return locale === "en"
+      ? "Fans could not be merged. Please check the target fan and try again."
+      : "Fans konnten nicht zusammengeführt werden. Bitte Ziel-Fan prüfen und erneut versuchen.";
+  // Anything else comes from the address only and is not shown.
+  return "";
+}
+
+function isErrorNotice(value: string): boolean {
+  return isErrorNoticeCode(value);
 }
 
 function getUserDisplayName(
@@ -1864,6 +2081,7 @@ export default async function FanDetailPage({
     fanAnalysisReportResult,
     fanAnalysisCapabilityResult,
     facebookReplyTargetResult,
+    conversationChannelsResult,
   ] = workspace
     ? await Promise.all([
         contact
@@ -1887,8 +2105,11 @@ export default async function FanDetailPage({
         contact && workspaceOwner
           ? getContactReplyTarget(workspace.id, contact.id, "facebook_messages")
           : Promise.resolve(null),
+        contact && workspaceOwner
+          ? getContactConversationChannels(workspace.id, contact.id)
+          : Promise.resolve(null),
       ])
-    : [null, null, null, null, null, null, null, null, null];
+    : [null, null, null, null, null, null, null, null, null, null];
 
   let messagesResult = initialMessagesResult;
 
@@ -1937,6 +2158,8 @@ export default async function FanDetailPage({
   let facebookDirectLinkDiagnosis: FacebookDirectLinkSourceDiagnosis | null =
     null;
   if (
+    // Technical report for FanMind itself, not for customers.
+    isPlatformAdminEmail(user.email) &&
     !areDemoConnectionsDisabled(user, workspace) &&
     workspaceOwner &&
     contact &&
@@ -1954,9 +2177,50 @@ export default async function FanDetailPage({
     }
   }
 
+  // Server-side only for display; the send route checks everything again.
+  const whatsappShown =
+    workspaceOwner &&
+    !areDemoConnectionsDisabled(user, workspace) &&
+    isWhatsAppEnabledForWorkspace(process.env, workspace.id);
+  const whatsappPhone = whatsappShown
+    ? (await getContactWhatsAppPhone(workspace.id, contact.id)).phone ??
+      phoneFromWhatsAppContact(contact)
+    : null;
+  const lastWhatsAppInbound = whatsappShown
+      ? [...(messagesResult?.messages ?? [])]
+          .reverse()
+          .find(
+            (message) =>
+              message.direction === "inbound" &&
+              message.source_platform === "whatsapp" &&
+              message.conversation_id,
+          )
+      : undefined;
+
   return (
     <main className={dashboardStyles.page}>
       <FanDetailWorkspace
+        whatsappReply={
+          whatsappShown ? (
+            <>
+              <WhatsAppPhoneBox
+                contactId={contact.id}
+                phone={whatsappPhone}
+                result={normalizeParam(pageSearchParams?.whatsapp_phone) ?? ""}
+                locale={locale}
+              />
+              {lastWhatsAppInbound?.conversation_id ? (
+                <WhatsAppReplyBox
+                  key={lastWhatsAppInbound.conversation_id}
+                  conversationId={lastWhatsAppInbound.conversation_id}
+                  windowOpen={evaluateWhatsAppReplyWindow(lastWhatsAppInbound.created_at).open}
+                  closesAt={evaluateWhatsAppReplyWindow(lastWhatsAppInbound.created_at).closesAt}
+                  locale={locale}
+                />
+              ) : null}
+            </>
+          ) : null
+        }
         workspace={workspace}
         userDisplayName={getUserDisplayName(user.user_metadata, workspace.name)}
         contact={contact}
@@ -1979,6 +2243,10 @@ export default async function FanDetailPage({
           workspaceOpenFollowupsResult?.followups ?? [],
         )}
         notice={normalizeParam(pageSearchParams?.notice)}
+        syncCounts={{
+          inbound: normalizeParam(pageSearchParams?.inbound),
+          outbound: normalizeParam(pageSearchParams?.outbound),
+        }}
         fanAnalysisReport={fanAnalysisReportResult?.report ?? null}
         fanAnalysisReportError={fanAnalysisReportResult?.error?.message}
         fanAnalysisGenerationEnabled={
@@ -1999,6 +2267,10 @@ export default async function FanDetailPage({
         facebookDirectLinkDiagnosis={facebookDirectLinkDiagnosis}
         allContacts={contactsResult?.contacts ?? []}
         demoConnectionsDisabled={areDemoConnectionsDisabled(user, workspace)}
+        manualMessagesAllowed={
+          conversationChannelsResult?.error === null &&
+          allowsManualMessages(contact, conversationChannelsResult.conversations)
+        }
         locale={locale}
         userEmail={user.email}
       />

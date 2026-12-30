@@ -1,8 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import type { FormEvent, ReactNode } from "react";
+import { FanMindFunctionIcon, type FanMindFunctionIconKey } from "@/components/FanMindFunctionIcon";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
+import { isCompletedFollowupStatus } from "@/lib/followupStatus";
 import { wt } from "@/lib/workspaceCopy";
 import type {
   ContactRow,
@@ -24,6 +26,7 @@ import {
 } from "./contextActions";
 import { FollowupStatusForm } from "@/app/followups/FollowupStatusForm";
 import { FanAnalysisReport } from "./FanAnalysisReport";
+import { FormTabActiveContext, ManualSaveForm } from "./ManualSaveForm";
 import styles from "./fan-detail.module.css";
 import polishStyles from "./fan-context-polish.module.css";
 
@@ -44,12 +47,31 @@ type Props = {
   analysisGenerationError?: string;
 };
 
-const tabs: Array<{ id: ContextTab; de: string; en: string }> = [
-  { id: "notes", de: "Notizen", en: "Notes" },
-  { id: "knowledge", de: "Kontaktwissen", en: "Contact knowledge" },
-  { id: "followups", de: "Follow-ups", en: "Follow-ups" },
-  { id: "analysis", de: "Analyse", en: "Analysis" },
+const tabs: Array<{ id: ContextTab; icon: FanMindFunctionIconKey; de: string; en: string }> = [
+  { id: "notes", icon: "notes", de: "Notizen", en: "Notes" },
+  { id: "knowledge", icon: "knowledge", de: "Kontaktwissen", en: "Contact knowledge" },
+  { id: "followups", icon: "followups", de: "Follow-ups", en: "Follow-ups" },
+  { id: "analysis", icon: "analytics", de: "Analyse", en: "Analysis" },
 ];
+
+function tabFromHash(): ContextTab {
+  if (window.location.hash === "#followups") return "followups";
+  if (window.location.hash === "#contact-knowledge") return "knowledge";
+  return "notes";
+}
+
+// Filters and the language stay. A shown notice is done after the change of the
+// tab, so a later reload must not repeat it.
+function searchWithoutNotice(search: string): string {
+  const params = new URLSearchParams(search);
+  for (const name of ["notice", "inbound", "outbound"]) params.delete(name);
+  const query = params.toString();
+  return query ? `?${query}` : "";
+}
+
+function subscribeToNothing(): () => void {
+  return () => {};
+}
 
 export function FanContextPanel({
   contact,
@@ -65,17 +87,58 @@ export function FanContextPanel({
   analysisGenerationEnabled,
   analysisGenerationError,
 }: Props) {
-  const [activeTab, setActiveTab] = useState<ContextTab>(() => {
-    if (typeof window === "undefined") return "notes";
-    if (window.location.hash === "#followups") return "followups";
-    if (window.location.hash === "#contact-knowledge") return "knowledge";
-    return "notes";
-  });
+  // The server never sees the hash, so it is read once after hydration.
+  const hydrated = useSyncExternalStore(
+    subscribeToNothing,
+    () => true,
+    () => false,
+  );
+  const [selectedTab, setSelectedTab] = useState<ContextTab | null>(null);
+  if (hydrated && selectedTab === null) setSelectedTab(tabFromHash());
+  const activeTab = selectedTab ?? "notes";
+  // Opened tabs stay mounted while hidden, so entered text survives a change.
+  const [visitedTabs, setVisitedTabs] = useState<ContextTab[]>([]);
+  if (selectedTab !== null && !visitedTabs.includes(selectedTab)) {
+    setVisitedTabs([...visitedTabs, selectedTab]);
+  }
 
-  const activeLabel =
-    tabs.find((tab) => tab.id === activeTab)?.[
-      locale === "en" ? "en" : "de"
-    ] ?? "";
+  const panels: Record<ContextTab, ReactNode> = {
+    notes: <FanNotesCard contact={contact} locale={locale} readOnly={readOnly} />,
+    knowledge: (
+      <ContactKnowledgeCard
+        contactId={contact.id}
+        memories={memories}
+        memoriesError={memoriesError}
+        locale={locale}
+        readOnly={readOnly}
+      />
+    ),
+    followups: (
+      <ManualFollowupCard
+        contactId={contact.id}
+        followups={followups}
+        locale={locale}
+        readOnly={readOnly}
+      />
+    ),
+    analysis: (
+      <div className={styles.analysisScrollArea}>
+        <FanAnalysisReport
+          contactId={contact.id}
+          active={activeTab === "analysis"}
+          initialReport={report}
+          serverSnapshot={contact}
+          loadError={reportError ?? memoriesError}
+          locale={locale}
+          hasNewMessages={hasNewMessages}
+          storedMessageCount={storedMessageCount}
+          readOnly={readOnly}
+          generationEnabled={analysisGenerationEnabled}
+          generationError={analysisGenerationError}
+        />
+      </div>
+    ),
+  };
 
   return (
     <section
@@ -100,18 +163,24 @@ export function FanContextPanel({
               id={`context-tab-${tab.id}`}
               key={tab.id}
               onClick={() => {
-                setActiveTab(tab.id);
-                if (tab.id === "followups") {
-                  history.replaceState(null, "", "#followups");
-                } else if (tab.id === "knowledge") {
-                  history.replaceState(null, "", "#contact-knowledge");
-                } else {
-                  history.replaceState(null, "", window.location.pathname);
-                }
+                setSelectedTab(tab.id);
+                const anchor =
+                  tab.id === "followups"
+                    ? "#followups"
+                    : tab.id === "knowledge"
+                      ? "#contact-knowledge"
+                      : "";
+                const { pathname, search } = window.location;
+                history.replaceState(
+                  null,
+                  "",
+                  `${pathname}${searchWithoutNotice(search)}${anchor}`,
+                );
               }}
               role="tab"
               type="button"
             >
+              <FanMindFunctionIcon className={styles.contextTabIcon} name={tab.icon} />
               {label}
             </button>
           );
@@ -127,51 +196,25 @@ export function FanContextPanel({
               : undefined
         }
       >
-        <div
-          aria-labelledby={`context-tab-${activeTab}`}
-          id={`context-${activeTab}`}
-          role="tabpanel"
-        >
-          <p className={dashboardStyles.eyebrow}>{activeLabel}</p>
-          {activeTab === "notes" ? (
-            <FanNotesCard contact={contact} locale={locale} readOnly={readOnly} />
-          ) : null}
-          {activeTab === "knowledge" ? (
-            <ContactKnowledgeCard
-              contactId={contact.id}
-              memories={memories}
-              memoriesError={memoriesError}
-              locale={locale}
-              readOnly={readOnly}
-            />
-          ) : null}
-          {activeTab === "followups" ? (
-            <ManualFollowupCard
-              contactId={contact.id}
-              followups={followups}
-              locale={locale}
-              readOnly={readOnly}
-            />
-          ) : null}
-          {activeTab === "analysis" ? (
-            <div className={styles.analysisScrollArea}>
-              <FanAnalysisReport
-                contactId={contact.id}
-                initialReport={report}
-                loadError={reportError ?? memoriesError}
-                locale={locale}
-                hasNewMessages={hasNewMessages}
-                storedMessageCount={storedMessageCount}
-                readOnly={readOnly}
-                generationEnabled={analysisGenerationEnabled}
-                generationError={analysisGenerationError}
-              />
-            </div>
-          ) : null}
-        </div>
+        {tabs.map((tab) => (
+          <div
+            aria-labelledby={`context-tab-${tab.id}`}
+            hidden={activeTab !== tab.id}
+            id={`context-${tab.id}`}
+            key={tab.id}
+            role="tabpanel"
+          >
+            {activeTab === tab.id || visitedTabs.includes(tab.id) ? (
+              <FormTabActiveContext value={activeTab === tab.id}>
+                {panels[tab.id]}
+              </FormTabActiveContext>
+            ) : null}
+          </div>
+        ))}
       </div>
       {readOnly ? null : (
         <form
+          className={polishStyles.deleteContact}
           action={deleteContactAndCreatorData}
           onSubmit={(event) => {
             const confirmed = window.confirm(
@@ -184,7 +227,7 @@ export function FanContextPanel({
         >
           <input name="contact_id" type="hidden" value={contact.id} />
           <input name="lang" type="hidden" value={locale} />
-          <button type="submit">
+          <button className={polishStyles.deleteButton} type="submit">
             {locale === "en" ? "Delete contact and data" : "Kontakt und Daten löschen"}
           </button>
         </form>
@@ -239,30 +282,30 @@ function FanNotesCard({
             (locale === "en" ? "No internal notes saved." : "Keine internen Notizen gespeichert.")}
         </p>
       ) : (
-        <form action={saveContactInternalNotes} className={styles.notesForm}>
-        <input name="contact_id" type="hidden" value={contact.id} />
-        <input name="lang" type="hidden" value={locale} />
-        <textarea
-          aria-label={
-            locale === "en"
-              ? "Internal notes for this contact"
-              : "Interne Notizen zu diesem Kontakt"
-          }
-          defaultValue={contact.internal_notes ?? ""}
-          maxLength={8000}
-          name="internal_notes"
-          placeholder={
-            locale === "en"
-              ? "Notes, context, team hints …"
-              : "Notizen, Kontext und Team-Hinweise …"
-          }
-        />
-        <div className={styles.replyFooter}>
-          <button className={dashboardStyles.primaryButton} type="submit">
-            {wt(locale, "Notizen speichern")}
-          </button>
-        </div>
-        </form>
+        <ManualSaveForm
+          buttonClassName={dashboardStyles.primaryButton}
+          contactId={contact.id}
+          formClassName={styles.notesForm}
+          locale={locale}
+          save={saveContactInternalNotes}
+          submitLabel={wt(locale, "Notizen speichern")}
+        >
+          <textarea
+            aria-label={
+              locale === "en"
+                ? "Internal notes for this contact"
+                : "Interne Notizen zu diesem Kontakt"
+            }
+            defaultValue={contact.internal_notes ?? ""}
+            maxLength={8000}
+            name="internal_notes"
+            placeholder={
+              locale === "en"
+                ? "Notes, context, team hints …"
+                : "Notizen, Kontext und Team-Hinweise …"
+            }
+          />
+        </ManualSaveForm>
       )}
     </PanelCard>
   );
@@ -286,21 +329,26 @@ function ContactKnowledgeCard({
       title={locale === "en" ? "Contact knowledge" : "Kontaktwissen"}
       intro={
         locale === "en"
-          ? "Verified facts, preferences, and commitments that may be used for future suggestions."
-          : "Geprüfte Fakten, Vorlieben und Zusagen, die FanMind bei künftigen Vorschlägen berücksichtigen darf."
+          ? "Verified facts, preferences and commitments. They only inform AI suggestions through a fan analysis or with a creator profile."
+          : "Geprüfte Fakten, Vorlieben und Zusagen. In KI-Vorschläge fließen sie nur über eine Fan-Analyse oder mit Creator-Profil ein."
       }
     >
       {readOnly ? null : (
-        <DisclosureButton
+        <ManualSaveForm
+          contactId={contactId}
           label={
             locale === "en"
               ? "+ Add contact knowledge"
               : "+ Kontaktwissen hinzufügen"
           }
+          locale={locale}
+          save={saveManualMemory}
+          submitLabel={
+            locale === "en"
+              ? "Save contact knowledge"
+              : "Kontaktwissen speichern"
+          }
         >
-        <form action={saveManualMemory} className={styles.manualActionForm}>
-          <input name="contact_id" type="hidden" value={contactId} />
-          <input name="lang" type="hidden" value={locale} />
           <textarea
             maxLength={4000}
             name="content"
@@ -343,13 +391,7 @@ function ContactKnowledgeCard({
               </option>
             </select>
           </div>
-          <button className={dashboardStyles.secondaryButton} type="submit">
-            {locale === "en"
-              ? "Save contact knowledge"
-              : "Kontaktwissen speichern"}
-          </button>
-        </form>
-        </DisclosureButton>
+        </ManualSaveForm>
       )}
       {memoriesError ? (
         <p className={dashboardStyles.error}>
@@ -412,65 +454,60 @@ function ContactKnowledgeList({
           <p className={polishStyles.knowledgeContent}>{memory.content}</p>
           {readOnly ? null : (
             <div className={polishStyles.itemActions}>
-            <details className={polishStyles.itemEditor}>
-              <summary>
-                {locale === "en" ? "Edit" : "Bearbeiten"}
-              </summary>
-              <form
-                action={updateManualMemory}
-                className={polishStyles.editorForm}
-              >
-                <input name="contact_id" type="hidden" value={contactId} />
-                <input name="memory_id" type="hidden" value={memory.id} />
-                <input name="lang" type="hidden" value={locale} />
-                <textarea
-                  defaultValue={memory.content}
-                  maxLength={4000}
-                  name="content"
-                  required
-                />
-                <div className={polishStyles.editorGrid}>
-                  <select
-                    defaultValue={normalizeImportance(memory.importance)}
-                    name="importance"
-                    aria-label={
-                      locale === "en" ? "Importance" : "Wichtigkeit"
-                    }
-                  >
-                    <option value="low">
-                      {locale === "en" ? "Low" : "Niedrig"}
-                    </option>
-                    <option value="normal">
-                      {locale === "en" ? "Medium" : "Mittel"}
-                    </option>
-                    <option value="high">
-                      {locale === "en" ? "High" : "Hoch"}
-                    </option>
-                  </select>
-                  <select
-                    defaultValue={normalizeMemoryType(memory.type)}
-                    name="type"
-                    aria-label={locale === "en" ? "Type" : "Art"}
-                  >
-                    <option value="note">
-                      {locale === "en" ? "Note" : "Hinweis"}
-                    </option>
-                    <option value="preference">
-                      {locale === "en" ? "Preference" : "Vorliebe"}
-                    </option>
-                    <option value="promise">
-                      {locale === "en" ? "Commitment" : "Zusage"}
-                    </option>
-                  </select>
-                </div>
-                <button
-                  className={dashboardStyles.secondaryButton}
-                  type="submit"
+            <ManualSaveForm
+              contactId={contactId}
+              detailsClassName={polishStyles.itemEditor}
+              formClassName={polishStyles.editorForm}
+              keepValues
+              label={locale === "en" ? "Edit" : "Bearbeiten"}
+              locale={locale}
+              save={updateManualMemory}
+              submitLabel={
+                locale === "en" ? "Save changes" : "Änderungen speichern"
+              }
+            >
+              <input name="memory_id" type="hidden" value={memory.id} />
+              <textarea
+                defaultValue={memory.content}
+                maxLength={4000}
+                name="content"
+                required
+              />
+              <div className={polishStyles.editorGrid}>
+                <select
+                  defaultValue={normalizeImportance(memory.importance)}
+                  name="importance"
+                  aria-label={
+                    locale === "en" ? "Importance" : "Wichtigkeit"
+                  }
                 >
-                  {locale === "en" ? "Save changes" : "Änderungen speichern"}
-                </button>
-              </form>
-            </details>
+                  <option value="low">
+                    {locale === "en" ? "Low" : "Niedrig"}
+                  </option>
+                  <option value="normal">
+                    {locale === "en" ? "Medium" : "Mittel"}
+                  </option>
+                  <option value="high">
+                    {locale === "en" ? "High" : "Hoch"}
+                  </option>
+                </select>
+                <select
+                  defaultValue={normalizeMemoryType(memory.type)}
+                  name="type"
+                  aria-label={locale === "en" ? "Type" : "Art"}
+                >
+                  <option value="note">
+                    {locale === "en" ? "Note" : "Hinweis"}
+                  </option>
+                  <option value="preference">
+                    {locale === "en" ? "Preference" : "Vorliebe"}
+                  </option>
+                  <option value="promise">
+                    {locale === "en" ? "Commitment" : "Zusage"}
+                  </option>
+                </select>
+              </div>
+            </ManualSaveForm>
             <form
               action={deleteManualMemory}
               onSubmit={(event: FormEvent<HTMLFormElement>) => {
@@ -528,12 +565,13 @@ function ManualFollowupCard({
       }
     >
       {readOnly ? null : (
-        <DisclosureButton
+        <ManualSaveForm
+          contactId={contactId}
           label={locale === "en" ? "+ Add follow-up" : "+ Follow-up"}
+          locale={locale}
+          save={saveManualFollowup}
+          submitLabel={locale === "en" ? "Save" : "Speichern"}
         >
-        <form action={saveManualFollowup} className={styles.manualActionForm}>
-          <input name="contact_id" type="hidden" value={contactId} />
-          <input name="lang" type="hidden" value={locale} />
           <input
             name="reason"
             required
@@ -557,11 +595,7 @@ function ManualFollowupCard({
               </option>
             </select>
           </div>
-          <button className={dashboardStyles.secondaryButton} type="submit">
-            {locale === "en" ? "Save" : "Speichern"}
-          </button>
-        </form>
-        </DisclosureButton>
+        </ManualSaveForm>
       )}
       <CompactFollowupList
         contactId={contactId}
@@ -570,21 +604,6 @@ function ManualFollowupCard({
         readOnly={readOnly}
       />
     </PanelCard>
-  );
-}
-
-function DisclosureButton({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}) {
-  return (
-    <details className={styles.inlineDisclosure}>
-      <summary>{label}</summary>
-      {children}
-    </details>
   );
 }
 
@@ -629,9 +648,10 @@ function CompactFollowupList({
                   <form
                     action={deleteManualFollowup}
                     onSubmit={(event: FormEvent<HTMLFormElement>) => {
-                      const confirmed = window.confirm(
-                        "Dieses Follow-up wirklich löschen?",
-                      );
+                      const confirmed =
+                        locale === "en"
+                          ? window.confirm("Really delete this follow-up?")
+                          : window.confirm("Dieses Follow-up wirklich löschen?");
                       if (!confirmed) event.preventDefault();
                     }}
                   >
@@ -683,7 +703,7 @@ function memoryTypeLabel(value: string | null, locale: FanMindLanguage): string 
 }
 
 function followupStatusLabel(value: string | null, locale: FanMindLanguage): string {
-  if (value === "done") return locale === "en" ? "Done" : "Erledigt";
+  if (isCompletedFollowupStatus(value)) return locale === "en" ? "Done" : "Erledigt";
   if (value === "archived") return locale === "en" ? "Archived" : "Archiviert";
   return locale === "en" ? "Open" : "Offen";
 }

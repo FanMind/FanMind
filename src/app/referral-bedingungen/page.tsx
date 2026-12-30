@@ -5,7 +5,7 @@ import LegalTopHeader from "@/components/LegalTopHeader";
 import styles from "../zahlungsbedingungen/zahlungsbedingungen.module.css";
 
 export const metadata: Metadata = {
-  title: "Referral-Teilnahmebedingungen | FanMind",
+  title: "Referral-Teilnahmebedingungen",
   description:
     "Programmlogik, Teilnahmevoraussetzungen und Rabattgrenzen des FanMind Referral Growth Window.",
 };
@@ -189,7 +189,10 @@ export default function ReferralTermsPage() {
           <p className={styles.subtitle}>
             Beschlossene Programmlogik, Teilnahmevoraussetzungen und klare Grenzen
           </p>
-          <p className={styles.stand}>Stand: 6. November 2026</p>
+          <p className={styles.stand}>Stand: 29. Dezember 2026</p>
+          <p className={styles.intro} role="note">
+            <strong>Das Programm ist derzeit nicht aktiv. Es entstehen keine Ansprüche.</strong>
+          </p>
           <p className={styles.intro}>
             Diese Seite beschreibt die aktuell beschlossene Logik des FanMind Referral
             Growth Window. Eine automatische Rabattverrechnung ist erst aktiv, wenn

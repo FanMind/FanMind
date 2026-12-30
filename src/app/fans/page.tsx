@@ -2,7 +2,6 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getPreActivationRedirect } from "@/lib/preActivation";
 import {
-  getOpenFollowupCount,
   getSupabaseServerUser,
   getWorkspaceContacts,
   getWorkspaceConversationMessages,
@@ -15,13 +14,19 @@ import {
   type WorkspaceDashboardRow,
 } from "@/lib/supabase/server";
 import { getUserAuthorizedWorkspaceDashboard } from "@/lib/workspaceAuthorization";
-import { PlatformLogo } from "@/components/PlatformLogo";
+import { getPlatformLogoLabel, PlatformLogo } from "@/components/PlatformLogo";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { getWorkspaceNavigationForUser } from "@/lib/workspaceNavigation";
 import { resolveWorkspaceLocale } from "@/lib/workspaceLocale";
+import { showUnfinished } from "@/lib/unfinishedFeatures";
 import { wt } from "@/lib/workspaceCopy";
+import { isErrorNoticeCode } from "@/lib/manualEntry.mjs";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
-import { getWorkspaceKpiStatsFromContacts } from "@/lib/workspaceKpiStats";
+import {
+  getWorkspaceFollowupKpis,
+  getWorkspaceKpiStatsFromContacts,
+  type FollowupCompletionRate,
+} from "@/lib/workspaceKpiStats";
 import { getFanGroupKey } from "@/lib/fanIdentity";
 import dashboardStyles from "../dashboard/dashboard.module.css";
 import { archiveFan, createFan, mergeFanContacts, updateFan } from "./actions";
@@ -40,6 +45,8 @@ import {
   normalizeFanTag,
 } from "./filtering.mjs";
 
+export { generateAccountMetadata as generateMetadata } from "../settings/accountMetadata";
+
 type FansWorkspaceProps = {
   workspace: WorkspaceDashboardRow;
   userDisplayName: string;
@@ -48,6 +55,7 @@ type FansWorkspaceProps = {
   followups: FollowupRow[];
   followupsError?: string;
   openFollowupCount: number;
+  followupCompletionRate: FollowupCompletionRate | null;
   unseenMessages: ConversationMessageRow[];
   conversationMessages: ConversationMessageRow[];
   conversationMessagesError?: string;
@@ -58,7 +66,6 @@ type FansWorkspaceProps = {
   notice?: string;
   activePlatformsNotice?: string;
   archivedChannelsNotice?: string;
-  noticeError?: string;
   locale: FanMindLanguage;
   userEmail: string | null | undefined;
 };
@@ -69,7 +76,6 @@ type FansPageProps = {
     notice?: string | string[];
     active?: string | string[];
     archived?: string | string[];
-    error?: string | string[];
     lang?: string | string[];
     q?: string | string[];
     tag?: string | string[];
@@ -107,6 +113,9 @@ const channelFilters = [
   ...PLATFORM_OPTIONS.filter((option) => option.value !== "manual"),
 ] as const;
 
+/** Connected channels keep their filter; the others appear as soon as a fan uses them. */
+const connectedChannelFilters = new Set<string>(["all", "facebook", "instagram"]);
+
 async function logout() {
   "use server";
 
@@ -122,6 +131,7 @@ function FansWorkspace({
   followups,
   followupsError,
   openFollowupCount,
+  followupCompletionRate,
   unseenMessages,
   conversationMessages,
   conversationMessagesError,
@@ -132,7 +142,6 @@ function FansWorkspace({
   notice,
   activePlatformsNotice,
   archivedChannelsNotice,
-  noticeError,
   locale,
   userEmail,
 }: FansWorkspaceProps) {
@@ -152,11 +161,16 @@ function FansWorkspace({
     followups,
     unseenMessages,
     conversationMessages,
+    locale,
   );
   const tagOptions = getAvailableFanTags(contacts);
   const channelFilteredFanGroups = filterFanGroupsByChannel(fanGroups, activeChannel);
   const tagFilteredFanGroups = filterFanGroupsByTag(channelFilteredFanGroups, activeTag);
   const visibleFanGroups = filterFanGroupsBySearch(tagFilteredFanGroups, searchQuery);
+
+  const noticeText = notice
+    ? formatNotice(notice, locale, activePlatformsNotice, archivedChannelsNotice)
+    : "";
 
   return (
     <WorkspaceShell
@@ -170,7 +184,7 @@ function FansWorkspace({
       savedViews={savedViews}
       header={{
         title: wt(locale, "Fans"),
-        subtitle: wt(locale, "Willkommen zurück, Pilot Test 👋"),
+        subtitle: wt(locale, "Willkommen zurück 👋"),
         searchPlaceholder: wt(locale, "Suche nach Name, Tag, Kanal, Sprache ..."),
         ...(memberReadOnly
           ? {}
@@ -188,6 +202,7 @@ function FansWorkspace({
       }}
       contactCount={getWorkspaceKpiStatsFromContacts(contacts).totalFans}
       openFollowupCount={openFollowupCount}
+      followupCompletionRate={followupCompletionRate}
       logoutAction={logout}
       locale={locale}
     >
@@ -195,15 +210,12 @@ function FansWorkspace({
         <section
           className={`${dashboardStyles.moduleCard} ${styles.fansListCard}`}
           id="fans-list"
-          aria-label="Fans-Liste"
+          aria-label={wt(locale, "Fans-Liste")}
         >
           {memberReadOnly ? (
-            <p className={styles.successNotice} role="status">
-              Teamzugang im Nur-Lese-Modus: Fans, Nachrichten, Kontaktwissen und
-              Follow-ups können angesehen, aber nicht verändert werden.
-            </p>
+            <p className={styles.successNotice} role="status">{wt(locale, "Teamzugang im Nur-Lese-Modus: Fans, Nachrichten, Kontaktwissen und Follow-ups können angesehen, aber nicht verändert werden.")}</p>
           ) : null}
-          {notice ? (
+          {notice && noticeText ? (
             <p
               className={
                 isErrorNotice(notice)
@@ -211,36 +223,31 @@ function FansWorkspace({
                   : styles.successNotice
               }
             >
-              {formatNotice(
-                notice,
-                activePlatformsNotice,
-                archivedChannelsNotice,
-                noticeError,
-              )}
+              {noticeText}
             </p>
           ) : null}
           {contactsError ? (
             <p className={dashboardStyles.error}>
-              <strong>Kontakte konnten nicht geladen werden.</strong>
-              <span>{contactsError}</span>
+              <strong>{wt(locale, "Kontakte konnten nicht geladen werden.")}</strong>
+              {locale === "en" ? null : <span>{contactsError}</span>}
             </p>
           ) : null}
           {followupsError ? (
             <p className={dashboardStyles.error}>
-              <strong>Follow-ups konnten nicht geladen werden.</strong>
-              <span>{followupsError}</span>
+              <strong>{wt(locale, "Follow-ups konnten nicht geladen werden.")}</strong>
+              {locale === "en" ? null : <span>{followupsError}</span>}
             </p>
           ) : null}
           {conversationMessagesError ? (
             <p className={dashboardStyles.error}>
-              <strong>Nachrichten konnten nicht geladen werden.</strong>
-              <span>{conversationMessagesError}</span>
+              <strong>{wt(locale, "Nachrichten konnten nicht geladen werden.")}</strong>
+              {locale === "en" ? null : <span>{conversationMessagesError}</span>}
             </p>
           ) : null}
           {unseenMessagesError ? (
             <p className={dashboardStyles.error}>
-              <strong>Neue Nachrichten konnten nicht geladen werden.</strong>
-              <span>{unseenMessagesError}</span>
+              <strong>{wt(locale, "Neue Nachrichten konnten nicht geladen werden.")}</strong>
+              {locale === "en" ? null : <span>{unseenMessagesError}</span>}
             </p>
           ) : null}
           {fanGroups.length ? (
@@ -248,6 +255,7 @@ function FansWorkspace({
               <div className={styles.listToolbar}>
                 <div className={styles.filterControls}>
                   <ChannelFilters
+                    usedChannels={new Set(fanGroups.flatMap((group) => group.platforms))}
                     activeChannel={activeChannel}
                     activeTag={activeTag}
                     searchQuery={searchQuery}
@@ -267,24 +275,26 @@ function FansWorkspace({
                   fanGroups={visibleFanGroups}
                   locale={locale}
                   readOnly={memberReadOnly}
+                  returnTo={getFansListHref({
+                    channel: activeChannel,
+                    searchQuery,
+                    tag: activeTag,
+                    locale,
+                  })}
                 />
               ) : (
                 <div className={dashboardStyles.emptyState}>
-                  <strong>Keine Fans gefunden.</strong>
-                  <p>
-                    Passe Suche, Kanal- oder Tagfilter an, um wieder Fans zu sehen.
-                  </p>
+                  <strong>{wt(locale, "Keine Fans gefunden.")}</strong>
+                  <p>{wt(locale, "Passe Suche, Kanal- oder Tagfilter an, um wieder Fans zu sehen.")}</p>
                   <Link
                     className={dashboardStyles.secondaryButton}
                     href={getFansListHref({ locale })}
-                  >
-                    Alle Filter zurücksetzen
-                  </Link>
+                  >{wt(locale, "Alle Filter zurücksetzen")}</Link>
                 </div>
               )}
             </>
           ) : (
-            <FansEmptyState readOnly={memberReadOnly} />
+            <FansEmptyState locale={locale} readOnly={memberReadOnly} />
           )}
         </section>
 
@@ -299,13 +309,13 @@ function FansWorkspace({
           <div className={styles.modalCard}>
             <div className={styles.modalHeader}>
               <div>
-                <p className={dashboardStyles.eyebrow}>Manuell anlegen</p>
-                <h2 id="new-fan-title">+ Neuer Fan</h2>
+                <p className={dashboardStyles.eyebrow}>{wt(locale, "Manuell anlegen")}</p>
+                <h2 id="new-fan-title">{wt(locale, "+ Neuer Fan")}</h2>
               </div>
               <a
                 className={styles.modalClose}
                 href="#fans-list"
-                aria-label="Modal schließen"
+                aria-label={wt(locale, "Modal schließen")}
               >
                 ×
               </a>
@@ -317,37 +327,34 @@ function FansWorkspace({
                   id="display_name"
                   name="display_name"
                   required
-                  placeholder="z. B. Gerhard Müller"
+                  placeholder={wt(locale, "z. B. Gerhard Müller")}
                 />
               </div>
               <div className={styles.field}>
-                <label htmlFor="handle">Handle optional</label>
+                <label htmlFor="handle">{wt(locale, "Handle optional")}</label>
                 <input id="handle" name="handle" placeholder="@gerhard" />
               </div>
               <div className={styles.fieldFull}>
-                <span className={styles.groupLabel}>Plattformen/Quellen</span>
-                <PlatformCheckboxes selectedPlatforms={["manual"]} />
-                <p className={styles.fieldHint}>
-                  Mindestens ein Kanal ist Pflicht. Mehrere Kanäle erzeugen im
-                  MVP je einen Kontakt-Datensatz.
-                </p>
+                <span className={styles.groupLabel}>{wt(locale, "Plattformen/Quellen")}</span>
+                <PlatformCheckboxes locale={locale} selectedPlatforms={["manual"]} />
+                <p className={styles.fieldHint}>{wt(locale, "Mindestens ein Kanal ist Pflicht. Für jeden gewählten Kanal wird ein eigener Kontakteintrag angelegt.")}</p>
               </div>
               <div className={styles.field}>
-                <label htmlFor="language">Sprache</label>
+                <label htmlFor="language">{wt(locale, "Sprache")}</label>
                 <select id="language" name="language" defaultValue="de">
-                  <option value="de">Deutsch</option>
-                  <option value="en">Englisch</option>
-                  <option value="fr">Französisch</option>
+                  <option value="de">{wt(locale, "Deutsch")}</option>
+                  <option value="en">{wt(locale, "Englisch")}</option>
+                  <option value="fr">{wt(locale, "Französisch")}</option>
                 </select>
               </div>
               <div className={styles.field}>
                 <label htmlFor="status">Status</label>
                 <select id="status" name="status" defaultValue="new">
-                  <option value="new">Neu</option>
-                  <option value="active">Aktiv</option>
+                  <option value="new">{wt(locale, "Neu")}</option>
+                  <option value="active">{wt(locale, "Aktiv")}</option>
                   <option value="warm">Warm</option>
                   <option value="follow_up">Follow-up</option>
-                  <option value="paused">Pausiert</option>
+                  <option value="paused">{wt(locale, "Pausiert")}</option>
                 </select>
               </div>
               <div className={styles.fieldFull}>
@@ -355,31 +362,24 @@ function FansWorkspace({
                 <input
                   id="tags"
                   name="tags"
-                  placeholder="Kommagetrennt, z. B. VIP, Newsletter, Berlin"
+                  placeholder={wt(locale, "Kommagetrennt, z. B. VIP, Newsletter, Berlin")}
                 />
               </div>
               <div className={styles.fieldFull}>
-                <label htmlFor="summary">Summary/Notiz</label>
+                <label htmlFor="summary">{wt(locale, "Summary/Notiz")}</label>
                 <textarea
                   id="summary"
                   name="summary"
-                  placeholder="Kurze manuelle Notiz zum Fan."
+                  placeholder={wt(locale, "Kurze manuelle Notiz zum Fan.")}
                 />
-                <p className={styles.fieldHint}>
-                  Wird nur im aktuellen Workspace gespeichert und löst keinen
-                  Versand aus.
-                </p>
+                <p className={styles.fieldHint}>{wt(locale, "Wird nur im aktuellen Workspace gespeichert und löst keinen Versand aus.")}</p>
               </div>
               <div className={styles.formActions}>
                 <a
                   className={dashboardStyles.secondaryButton}
                   href="#fans-list"
-                >
-                  Abbrechen
-                </a>
-                <button type="submit" className={dashboardStyles.primaryButton}>
-                  Kontakt speichern
-                </button>
+                >{wt(locale, "Abbrechen")}</a>
+                <button type="submit" className={dashboardStyles.primaryButton}>{wt(locale, "Kontakt speichern")}</button>
               </div>
             </form>
           </div>
@@ -392,6 +392,7 @@ function FansWorkspace({
               <EditFanModal
                 allGroups={fanGroups}
                 group={group}
+                locale={locale}
                 key={getEditModalKey(group)}
               />
             ))}
@@ -403,18 +404,28 @@ function FansWorkspace({
 function ChannelFilters({
   activeChannel,
   activeTag,
+  usedChannels,
   searchQuery,
   locale,
 }: {
+  usedChannels: ReadonlySet<string>;
   activeChannel: PlatformValue | "all";
   activeTag: string;
   searchQuery: string;
   locale: FanMindLanguage;
 }) {
   return (
-    <nav className={styles.channelFilters} aria-label="Kanalfilter">
+    <nav className={styles.channelFilters} aria-label={wt(locale, "Kanalfilter")}>
       {channelFilters.map((filter) => {
         const isActive = filter.value === activeChannel;
+        if (
+          !isActive &&
+          !showUnfinished.plannedChannels &&
+          !connectedChannelFilters.has(filter.value) &&
+          !usedChannels.has(filter.value)
+        ) {
+          return null;
+        }
         const href = getFansListHref({
           channel: filter.value,
           searchQuery,
@@ -430,9 +441,13 @@ function ChannelFilters({
             key={filter.value}
           >
             {filter.value === "all" ? null : (
-              <PlatformLogo platform={filter.value} size="sm" />
+              <PlatformLogo
+                label={wt(locale, getPlatformLogoLabel(filter.value))}
+                platform={filter.value}
+                size="sm"
+              />
             )}
-            {filter.label}
+            {wt(locale, filter.label)}
           </Link>
         );
       })}
@@ -527,31 +542,35 @@ function FansTable({
   fanGroups,
   locale,
   readOnly,
+  returnTo,
 }: {
   fanGroups: FanGroup[];
   locale: FanMindLanguage;
   readOnly: boolean;
+  returnTo: string;
 }) {
   return (
+    // Narrow screens show each row as a card. The roles keep the table
+    // readable for assistive technology when CSS changes the display.
     <div className={styles.crmTableWrap}>
-      <table className={styles.crmTable}>
-        <thead>
-          <tr>
-            <th>{wt(locale, "Name")}</th>
-            <th>{wt(locale, "Status")}</th>
-            <th>Top Fan</th>
-            <th>{wt(locale, "Kanäle")}</th>
-            <th>{wt(locale, "Tags")}</th>
-            <th>{wt(locale, "Angelegt")}</th>
-            <th>{wt(locale, "Nächster Follow-up")}</th>
-            <th>{wt(locale, "Antwortkanal")}</th>
-            <th aria-label="Neue Nachrichten">Neu</th>
+      <table className={styles.crmTable} role="table">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th role="columnheader">{wt(locale, "Name")}</th>
+            <th role="columnheader">{wt(locale, "Status")}</th>
+            <th role="columnheader">{wt(locale, "Top-Fan")}</th>
+            <th role="columnheader">{wt(locale, "Kanäle")}</th>
+            <th role="columnheader">{wt(locale, "Tags")}</th>
+            <th role="columnheader">{wt(locale, "Angelegt")}</th>
+            <th role="columnheader">{wt(locale, "Nächstes Follow-up")}</th>
+            <th role="columnheader">{wt(locale, "Antwortkanal")}</th>
+            <th role="columnheader" aria-label={wt(locale, "Neue Nachrichten")}>{wt(locale, "Neu")}</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody role="rowgroup">
           {fanGroups.map((group) => (
-            <tr key={group.key}>
-              <td>
+            <tr key={group.key} role="row">
+              <td role="cell">
                 <span className={styles.nameCell}>
                   <Link
                     className={styles.fanDetailLink}
@@ -560,64 +579,72 @@ function FansTable({
                     {group.displayName}
                   </Link>
                   {group.handles.length ? (
-                    <span>{formatLimitedList(group.handles, 2)}</span>
+                    <span>{formatLimitedList(group.handles, 2, locale)}</span>
                   ) : (
-                    <span>Kein Handle hinterlegt</span>
+                    <span>{wt(locale, "Kein Handle hinterlegt")}</span>
                   )}
                 </span>
               </td>
-              <td>
+              <td role="cell" data-label={wt(locale, "Status")}>
                 <span className={styles.statusBadge}>
-                  {formatStatus(group.primaryContact.status)}
+                  {formatStatus(group.primaryContact.status, locale)}
                 </span>
               </td>
-              <td>
-                <span className={group.isTopFan ? styles.topFanBadge : styles.mutedText}>
-                  {group.isTopFan ? "Top Fan" : "—"}
-                </span>
-                {readOnly ? null : (
-                  <TopFanToggleForm
-                    compact
-                    contactId={group.primaryContact.id}
-                    isTopFan={group.primaryContact.is_top_fan}
-                    returnTo="/fans#fans-list"
-                  />
-                )}
+              <td role="cell">
+                <div className={styles.topFanCell}>
+                  {readOnly ? null : (
+                    <TopFanToggleForm
+                      compact
+                      locale={locale}
+                      contactId={group.primaryContact.id}
+                      contactName={group.displayName}
+                      isTopFan={group.primaryContact.is_top_fan}
+                      returnTo={returnTo}
+                    />
+                  )}
+                  {group.isTopFan ? (
+                    <span className={styles.topFanBadge}>{wt(locale, "Top-Fan")}</span>
+                  ) : null}
+                </div>
               </td>
-              <td>{renderPlatformBadges(group.platforms)}</td>
-              <td>
+              <td role="cell" data-label={wt(locale, "Kanäle")}>{renderPlatformBadges(group.platforms, locale)}</td>
+              <td role="cell" data-label={wt(locale, "Tags")}>
                 {group.tags.length ? (
                   <span className={styles.compactTagList}>
                     {group.tags.slice(0, 3).map((tag) => (
                       <span key={tag}>{tag}</span>
                     ))}
-                    {group.tags.length > 3 ? <span>+ weitere</span> : null}
+                    {group.tags.length > 3 ? <span>{wt(locale, "+ weitere")}</span> : null}
                   </span>
                 ) : (
-                  <span className={styles.mutedText}>Keine Tags</span>
+                  <span className={styles.mutedText}>{wt(locale, "Keine Tags")}</span>
                 )}
               </td>
-              <td>
+              <td role="cell" data-label={wt(locale, "Angelegt")}>
                 {group.latestCreatedAt ? (
                   <span className={styles.dateCell}>
-                    {formatDateOnlyFromTimestamp(group.latestCreatedAt)}
+                    {formatDateOnlyFromTimestamp(group.latestCreatedAt, locale)}
                   </span>
                 ) : (
                   "—"
                 )}
               </td>
-              <td>{renderNextFollowup(group.nextFollowup)}</td>
-              <td>
+              <td role="cell" data-label={wt(locale, "Nächstes Follow-up")}>{renderNextFollowup(group.nextFollowup, locale)}</td>
+              <td role="cell" data-label={wt(locale, "Antwortkanal")}>
                 <span className={styles.replyChannel}>
-                  {formatReplyChannel(group.platforms, group.primaryContact.source_platform)}
+                  {formatReplyChannel(
+                    group.platforms,
+                    group.primaryContact.source_platform,
+                    locale,
+                  )}
                 </span>
               </td>
-              <td className={styles.unseenCell}>
+              <td role="cell" className={styles.unseenCell} data-label={wt(locale, "Neu")}>
                 {group.hasUnseenMessages ? (
                   <span
                     className={styles.unseenDot}
-                    title="Neue ungesehene Nachricht"
-                    aria-label="Neue ungesehene Nachricht"
+                    title={wt(locale, "Neue ungesehene Nachricht")}
+                    aria-label={wt(locale, "Neue ungesehene Nachricht")}
                   />
                 ) : null}
               </td>
@@ -631,22 +658,28 @@ function FansTable({
 
 const maxVisiblePlatformBadges = 5;
 
-function renderPlatformBadges(platforms: PlatformValue[]) {
+function renderPlatformBadges(platforms: PlatformValue[], locale: FanMindLanguage) {
+  const formatLabel = (platform: PlatformValue) =>
+    wt(locale, formatPlatformLabel(platform));
   const visiblePlatforms = platforms.slice(0, maxVisiblePlatformBadges);
   const hiddenCount = platforms.length - visiblePlatforms.length;
 
   return (
     <span
       className={styles.platformBadgeList}
-      aria-label={platforms.map(formatPlatformLabel).join(", ")}
+      aria-label={platforms.map(formatLabel).join(", ")}
     >
       {visiblePlatforms.map((platform) => (
         <span
           className={styles.platformBadge}
           key={platform}
-          title={formatPlatformLabel(platform)}
+          title={formatLabel(platform)}
         >
-          <PlatformLogo platform={platform} size="sm" />
+          <PlatformLogo
+            label={wt(locale, getPlatformLogoLabel(platform))}
+            platform={platform}
+            size="sm"
+          />
         </span>
       ))}
       {hiddenCount > 0 ? (
@@ -654,10 +687,10 @@ function renderPlatformBadges(platforms: PlatformValue[]) {
           className={`${styles.platformBadge} ${styles.platformBadgeMore}`}
           title={platforms
             .slice(maxVisiblePlatformBadges)
-            .map(formatPlatformLabel)
+            .map(formatLabel)
             .join(", ")}
         >
-          + weitere
+          {wt(locale, "+ weitere")}
         </span>
       ) : null}
     </span>
@@ -683,9 +716,11 @@ function getEditModalKey(group: FanGroup): string {
 function EditFanModal({
   allGroups,
   group,
+  locale,
 }: {
   allGroups: FanGroup[];
   group: FanGroup;
+  locale: FanMindLanguage;
 }) {
   const primaryContact = group.primaryContact;
   const mergeTargets = allGroups.filter(
@@ -706,13 +741,13 @@ function EditFanModal({
       <div className={styles.modalCard}>
         <div className={styles.modalHeader}>
           <div>
-            <p className={dashboardStyles.eyebrow}>Fan bearbeiten</p>
+            <p className={dashboardStyles.eyebrow}>{wt(locale, "Fan bearbeiten")}</p>
             <h2 id={`${getEditModalId(group)}-title`}>{group.displayName}</h2>
           </div>
           <a
             className={styles.modalClose}
             href="#fans-list"
-            aria-label="Modal schließen"
+            aria-label={wt(locale, "Modal schließen")}
           >
             ×
           </a>
@@ -745,15 +780,15 @@ function EditFanModal({
             />
           </div>
           <div className={styles.field}>
-            <label htmlFor={`${getEditModalId(group)}-language`}>Sprache</label>
+            <label htmlFor={`${getEditModalId(group)}-language`}>{wt(locale, "Sprache")}</label>
             <select
               id={`${getEditModalId(group)}-language`}
               name="language"
               defaultValue={primaryContact.language ?? "de"}
             >
-              <option value="de">Deutsch</option>
-              <option value="en">Englisch</option>
-              <option value="fr">Französisch</option>
+              <option value="de">{wt(locale, "Deutsch")}</option>
+              <option value="en">{wt(locale, "Englisch")}</option>
+              <option value="fr">{wt(locale, "Französisch")}</option>
             </select>
           </div>
           <div className={styles.field}>
@@ -763,15 +798,15 @@ function EditFanModal({
               name="status"
               defaultValue={primaryContact.status ?? "new"}
             >
-              <option value="new">Neu</option>
-              <option value="active">Aktiv</option>
+              <option value="new">{wt(locale, "Neu")}</option>
+              <option value="active">{wt(locale, "Aktiv")}</option>
               <option value="warm">Warm</option>
               <option value="follow_up">Follow-up</option>
-              <option value="paused">Pausiert</option>
+              <option value="paused">{wt(locale, "Pausiert")}</option>
               <option value="vip">VIP</option>
-              <option value="buyer">Käufer</option>
-              <option value="inactive">Inaktiv</option>
-              <option value="do_not_push">Nicht drängen</option>
+              <option value="buyer">{wt(locale, "Käufer")}</option>
+              <option value="inactive">{wt(locale, "Inaktiv")}</option>
+              <option value="do_not_push">{wt(locale, "Nicht drängen")}</option>
             </select>
           </div>
           <div className={styles.fieldFull}>
@@ -780,36 +815,26 @@ function EditFanModal({
               id={`${getEditModalId(group)}-tags`}
               name="tags"
               defaultValue={group.tags.join(", ")}
-              placeholder="Kommagetrennt"
+              placeholder={wt(locale, "Kommagetrennt")}
             />
           </div>
           <div className={styles.fieldFull}>
-            <label htmlFor={`${getEditModalId(group)}-summary`}>
-              Summary/Notiz
-            </label>
+            <label htmlFor={`${getEditModalId(group)}-summary`}>{wt(locale, "Summary/Notiz")}</label>
             <textarea
               id={`${getEditModalId(group)}-summary`}
               name="summary"
               defaultValue={primaryContact.summary ?? ""}
-              placeholder="Kurze manuelle Notiz zum Fan."
+              placeholder={wt(locale, "Kurze manuelle Notiz zum Fan.")}
             />
           </div>
           <div className={styles.fieldFull}>
-            <span className={styles.groupLabel}>Plattformen/Kanäle</span>
-            <PlatformCheckboxes selectedPlatforms={group.platforms} />
-            <p className={styles.fieldHint}>
-              Kanäle sind aktuell als je ein Kontakt-Datensatz pro Fan-Gruppe
-              modelliert. Abgewählte Kanäle werden archiviert, damit bestehende
-              Nachrichten und Reply-Targets erhalten bleiben.
-            </p>
+            <span className={styles.groupLabel}>{wt(locale, "Plattformen/Kanäle")}</span>
+            <PlatformCheckboxes locale={locale} selectedPlatforms={group.platforms} />
+            <p className={styles.fieldHint}>{wt(locale, "Jeder Kanal wird derzeit als eigener Kontakteintrag des Fans gespeichert. Abgewählte Kanäle werden archiviert, Nachrichten und Antwortziele bleiben erhalten.")}</p>
           </div>
           <div className={styles.formActions}>
-            <a className={dashboardStyles.secondaryButton} href="#fans-list">
-              Abbrechen
-            </a>
-            <button type="submit" className={dashboardStyles.primaryButton}>
-              Änderungen speichern
-            </button>
+            <a className={dashboardStyles.secondaryButton} href="#fans-list">{wt(locale, "Abbrechen")}</a>
+            <button type="submit" className={dashboardStyles.primaryButton}>{wt(locale, "Änderungen speichern")}</button>
           </div>
         </form>
         <div
@@ -817,13 +842,16 @@ function EditFanModal({
           id={`${getEditModalId(group)}-merge`}
         >
           <div>
-            <p className={dashboardStyles.eyebrow}>Duplikate</p>
-            <h3>Doppelten Fan zusammenführen</h3>
+            <p className={dashboardStyles.eyebrow}>{wt(locale, "Duplikate")}</p>
+            <h3>{wt(locale, "Doppelten Fan zusammenführen")}</h3>
             <p className={styles.fieldHint}>
-              Quelle: {group.displayName} · Kanäle:{" "}
-              {group.platforms.map(formatPlatformLabel).join(", ")} · Tags:{" "}
-              {group.tags.length ? group.tags.join(", ") : "keine"} · Aktive
-              Kanal-Datensätze: {activeContactCount}
+              {wt(locale, "Quelle")}: {group.displayName} · {wt(locale, "Kanäle")}:{" "}
+              {group.platforms
+                .map((platform) => wt(locale, formatPlatformLabel(platform)))
+                .join(", ")}{" "}
+              · Tags:{" "}
+              {group.tags.length ? group.tags.join(", ") : wt(locale, "keine")} ·{" "}
+              {wt(locale, "Aktive Kanaleinträge")}: {activeContactCount}
             </p>
           </div>
           <form className={styles.mergeForm} action={mergeFanContacts}>
@@ -833,52 +861,38 @@ function EditFanModal({
               type="hidden"
               value={primaryContact.id}
             />
-            <label htmlFor={`${getEditModalId(group)}-merge-target`}>
-              Ziel-Fan auswählen
-            </label>
+            <label htmlFor={`${getEditModalId(group)}-merge-target`}>{wt(locale, "Ziel-Fan auswählen")}</label>
             <select
               id={`${getEditModalId(group)}-merge-target`}
               name="target_contact_id"
               required
               defaultValue=""
             >
-              <option value="" disabled>
-                Nach Name/Handle auswählen
-              </option>
+              <option value="" disabled>{wt(locale, "Nach Name/Handle auswählen")}</option>
               {mergeTargets.map((target) => (
                 <option key={target.key} value={target.primaryContact.id}>
                   {target.displayName} · Handles:{" "}
-                  {target.handles.join(", ") || "kein Handle"} · Kanäle:{" "}
-                  {target.platforms.map(formatPlatformLabel).join("/") ||
-                    "keine"}{" "}
-                  · Kontakte: {target.contacts.length}
+                  {target.handles.join(", ") || wt(locale, "kein Handle")} ·{" "}
+                  {wt(locale, "Kanäle")}:{" "}
+                  {target.platforms
+                    .map((platform) => wt(locale, formatPlatformLabel(platform)))
+                    .join("/") || wt(locale, "keine")}{" "}
+                  · {wt(locale, "Kontakte")}: {target.contacts.length}
                 </option>
               ))}
             </select>
-            <p className={styles.fieldHint}>
-              Conversations, Nachrichten, Memories, Follow-ups, Reply-Targets,
-              Summaries und Profile werden auf den Ziel-Fan umgehängt. Tags,
-              Notizen und Kanäle werden zusammengeführt; die Quelle wird danach
-              archiviert.
-            </p>
+            <p className={styles.fieldHint}>{wt(locale, "Gespräche, Nachrichten, Kontaktwissen, Follow-ups, Antwortziele, Zusammenfassungen und Profile werden zum Ziel-Fan übertragen. Tags, Notizen und Kanäle werden zusammengeführt; die Quelle wird danach archiviert.")}</p>
             <button
               className={dashboardStyles.secondaryButton}
               type="submit"
               disabled={!mergeTargets.length}
-            >
-              Zusammenführen bestätigen
-            </button>
+            >{wt(locale, "Zusammenführen bestätigen")}</button>
           </form>
         </div>
         <form className={styles.dangerForm} action={archiveFan}>
           <input name="contact_id" type="hidden" value={primaryContact.id} />
-          <p className={styles.fieldHint}>
-            Nachrichten bleiben erhalten. Der Fan wird aus der Standardliste
-            ausgeblendet.
-          </p>
-          <button className={styles.dangerButton} type="submit">
-            Fan archivieren
-          </button>
+          <p className={styles.fieldHint}>{wt(locale, "Nachrichten bleiben erhalten. Der Fan wird aus der Standardliste ausgeblendet.")}</p>
+          <button className={styles.dangerButton} type="submit">{wt(locale, "Fan archivieren")}</button>
         </form>
       </div>
     </section>
@@ -886,8 +900,10 @@ function EditFanModal({
 }
 
 function PlatformCheckboxes({
+  locale,
   selectedPlatforms,
 }: {
+  locale: FanMindLanguage;
   selectedPlatforms: PlatformValue[];
 }) {
   return (
@@ -907,10 +923,14 @@ function PlatformCheckboxes({
               defaultChecked={isSelected}
             />
             <span>
-              <PlatformLogo platform={option.value} size="sm" />
+              <PlatformLogo
+                label={wt(locale, getPlatformLogoLabel(option.value))}
+                platform={option.value}
+                size="sm"
+              />
               {option.label === "Manuell"
-                ? "Manuell / Sonstiges"
-                : option.label}
+                ? wt(locale, "Manuell / Sonstiges")
+                : wt(locale, option.label)}
             </span>
           </label>
         );
@@ -920,17 +940,25 @@ function PlatformCheckboxes({
 }
 
 function FansEmptyState({
+  locale,
   readOnly,
 }: {
+  locale: FanMindLanguage;
   readOnly: boolean;
 }) {
   return (
     <div className={dashboardStyles.emptyState}>
-      <strong>Noch keine echten Fans gespeichert</strong>
+      <strong>{wt(locale, "Noch keine Fans gespeichert")}</strong>
       <p>
         {readOnly
-          ? "Sobald der Workspace-Owner Fans hinzufügt, erscheinen sie hier für Teammitglieder im Nur-Lese-Modus."
-          : "Lege den ersten Fan manuell an. FanMind behauptet hier keine aktive Instagram-, TikTok- oder Plattform-Synchronisation."}
+          ? wt(
+              locale,
+              "Sobald der Workspace-Inhaber Fans hinzufügt, erscheinen sie hier für Teammitglieder im Nur-Lese-Modus.",
+            )
+          : wt(
+              locale,
+              "Lege den ersten Fan manuell an. FanMind behauptet hier keine aktive Instagram-, TikTok- oder Plattform-Synchronisation.",
+            )}
       </p>
       {readOnly ? null : (
         <div className={dashboardStyles.emptyActions}>
@@ -938,7 +966,7 @@ function FansEmptyState({
             className={dashboardStyles.primaryButton}
             href="/fans#new-fan-modal"
           >
-            Ersten Fan anlegen
+            {wt(locale, "Ersten Fan anlegen")}
           </Link>
         </div>
       )}
@@ -951,6 +979,7 @@ function groupContactsByFan(
   followups: FollowupRow[],
   unseenMessages: ConversationMessageRow[],
   conversationMessages: ConversationMessageRow[],
+  locale: FanMindLanguage,
 ): FanGroup[] {
   const activeContacts = contacts.filter(
     (contact) => !isArchivedContact(contact),
@@ -1002,7 +1031,7 @@ function groupContactsByFan(
         displayName:
           primaryContact.display_name ||
           primaryContact.handle ||
-          "Unbenannter Fan",
+          wt(locale, "Unbenannter Fan"),
         primaryContact,
         contacts: sortedContacts,
         handles: uniqueValues(sortedContacts.map((contact) => contact.handle)),
@@ -1035,37 +1064,80 @@ function groupContactsByFan(
 
 function formatNotice(
   notice: string,
+  locale: FanMindLanguage,
   activePlatformsNotice?: string,
   archivedChannelsNotice?: string,
-  noticeError?: string,
 ): string {
   const activePlatforms = parseNoticePlatforms(activePlatformsNotice);
+  const archivedCount = /^\d{1,3}$/u.test(archivedChannelsNotice ?? "")
+    ? archivedChannelsNotice
+    : "";
+  // The shared channel names contain two German words.
+  const englishPlatforms: Partial<Record<PlatformValue, string>> = {
+    email: "Email",
+    manual: "Manual",
+  };
   const noticeLabels: Record<string, string> = {
-    fan_created: "Fan wurde angelegt.",
-    fan_updated: activePlatforms.length
-      ? `Fan wurde aktualisiert: aktive Kanäle ${activePlatforms.map(formatPlatformLabel).join(", ")}${archivedChannelsNotice ? `; archivierte Kanäle: ${archivedChannelsNotice}` : ""}.`
+    fan_created:
+      locale === "en" ? "Fan was created." : "Fan wurde angelegt.",
+    fan_updated: locale === "en"
+      ? activePlatforms.length
+        ? `Fan was updated: active channels ${activePlatforms.map((platform) => englishPlatforms[platform] ?? formatPlatformLabel(platform)).join(", ")}${archivedCount ? `; archived channels: ${archivedCount}` : ""}.`
+        : "Fan was updated."
+      : activePlatforms.length
+      ? `Fan wurde aktualisiert: aktive Kanäle ${activePlatforms.map(formatPlatformLabel).join(", ")}${archivedCount ? `; archivierte Kanäle: ${archivedCount}` : ""}.`
       : "Fan wurde aktualisiert.",
-    contact_archived: "Kontakt wurde archiviert.",
-    contacts_merged: "Fans wurden zusammengeführt.",
+    contact_archived:
+      locale === "en" ? "Contact was archived." : "Kontakt wurde archiviert.",
+    contacts_merged:
+      locale === "en" ? "Fans were merged." : "Fans wurden zusammengeführt.",
+    contact_deleted:
+      locale === "en" ? "Contact was deleted." : "Kontakt wurde gelöscht.",
+    contact_delete_invalid:
+      locale === "en"
+        ? "Contact could not be identified."
+        : "Kontakt wurde nicht erkannt.",
     contact_delete_verification_failed:
-      "Der Kontakt wurde gelöscht, aber die vollständige Löschung der bestätigten Chat-Lerndaten konnte danach nicht verifiziert werden. Bitte nicht erneut löschen; Admin-Reconciliation ist erforderlich.",
+      locale === "en"
+        ? "The contact was deleted, but the complete deletion of the confirmed chat learning data could not be verified afterwards. Please do not delete it again; admin reconciliation is required."
+        : "Der Kontakt wurde gelöscht, aber die vollständige Löschung der bestätigten Chat-Lerndaten konnte danach nicht verifiziert werden. Bitte nicht erneut löschen; Admin-Reconciliation ist erforderlich.",
     fan_update_failed:
-      "Kanäle konnten nicht aktualisiert werden. Bitte erneut versuchen oder Admin prüfen.",
-    top_fan_marked: "Kontakt wurde als Top Fan markiert.",
-    top_fan_removed: "Top-Fan-Markierung wurde entfernt.",
-    top_fan_save_failed: "Top-Fan-Markierung konnte nicht gespeichert werden.",
-    top_fan_forbidden: "Kontakt wurde im aktuellen Workspace nicht gefunden.",
-    top_fan_unknown_contact: "Kontakt-ID fehlt oder ist unbekannt.",
-    contacts_merge_failed: noticeError
-      ? `Fans konnten nicht zusammengeführt werden: ${noticeError}`
-      : "Fans konnten nicht zusammengeführt werden. Bitte Ziel-Fan prüfen und erneut versuchen.",
+      locale === "en"
+        ? "Channels could not be updated. Please try again or ask an admin to check."
+        : "Kanäle konnten nicht aktualisiert werden. Bitte erneut versuchen oder Admin prüfen.",
+    top_fan_marked:
+      locale === "en"
+        ? "Contact was marked as a top fan."
+        : "Kontakt wurde als Top-Fan markiert.",
+    top_fan_removed:
+      locale === "en"
+        ? "Top fan mark was removed."
+        : "Top-Fan-Markierung wurde entfernt.",
+    top_fan_save_failed:
+      locale === "en"
+        ? "Top fan mark could not be saved."
+        : "Top-Fan-Markierung konnte nicht gespeichert werden.",
+    top_fan_forbidden:
+      locale === "en"
+        ? "Contact was not found in the current workspace."
+        : "Kontakt wurde im aktuellen Workspace nicht gefunden.",
+    top_fan_unknown_contact:
+      locale === "en"
+        ? "Contact ID is missing or unknown."
+        : "Kontakt-ID fehlt oder ist unbekannt.",
+    // Nothing else from the address may be shown here, neither codes nor text.
+    contacts_merge_failed:
+      locale === "en"
+        ? "Fans could not be merged. Please check the target fan and try again."
+        : "Fans konnten nicht zusammengeführt werden. Bitte Ziel-Fan prüfen und erneut versuchen.",
   };
 
-  return noticeLabels[notice] ?? "Änderung wurde gespeichert.";
+  // Anything else comes from the address only and is not shown.
+  return Object.hasOwn(noticeLabels, notice) ? noticeLabels[notice] : "";
 }
 
 function isErrorNotice(notice: string): boolean {
-  return notice.endsWith("_failed");
+  return notice.endsWith("_failed") || isErrorNoticeCode(notice);
 }
 
 function parseNoticePlatforms(value?: string): PlatformValue[] {
@@ -1193,30 +1265,39 @@ function getNextFollowup(followups: FollowupRow[]): FollowupRow | null {
   );
 }
 
-function formatLimitedList(values: string[], limit: number): string {
+function formatLimitedList(
+  values: string[],
+  limit: number,
+  locale: FanMindLanguage,
+): string {
   const visible = values.slice(0, limit).join(", ");
   const hiddenCount = values.length - limit;
 
-  return hiddenCount > 0 ? `${visible} + weitere` : visible;
+  return hiddenCount > 0 ? `${visible} ${wt(locale, "+ weitere")}` : visible;
 }
 
 function formatReplyChannel(
   platforms: PlatformValue[],
   primaryPlatform?: string | null,
+  locale: FanMindLanguage = "de",
 ): string {
+  const replyIn = (platform: PlatformValue) =>
+    platform === "manual"
+      ? wt(locale, "Von Hand antworten")
+      : `${wt(locale, "Antwort in")} ${wt(locale, formatPlatformLabel(platform))}`;
   const normalizedPrimary = primaryPlatform
     ? normalizePlatform(primaryPlatform)
     : null;
 
   if (normalizedPrimary && platforms.includes(normalizedPrimary)) {
-    return `Antwort in ${formatPlatformLabel(normalizedPrimary)}`;
+    return replyIn(normalizedPrimary);
   }
 
   if (platforms.length === 1) {
-    return `Antwort in ${formatPlatformLabel(platforms[0])}`;
+    return replyIn(platforms[0]);
   }
 
-  return "Kanal wählen";
+  return wt(locale, "Kanal wählen");
 }
 
 function countDueOrOverdueOpenFollowups(followups: FollowupRow[]): number {
@@ -1227,7 +1308,10 @@ function countDueOrOverdueOpenFollowups(followups: FollowupRow[]): number {
   ).length;
 }
 
-function renderNextFollowup(followup: FollowupRow | null) {
+function renderNextFollowup(
+  followup: FollowupRow | null,
+  locale: FanMindLanguage,
+) {
   if (!followup) {
     return <span className={styles.mutedText}>—</span>;
   }
@@ -1236,7 +1320,7 @@ function renderNextFollowup(followup: FollowupRow | null) {
     <Link className={styles.followupCellLink} href={`/fans/${followup.contact_id}#followups`}>
       {followup.due_date ? (
         <span className={styles.followupDate}>
-          {formatDateOnly(followup.due_date)}
+          {formatDateOnly(followup.due_date, locale)}
         </span>
       ) : null}
       <span className={styles.followupReason}>{followup.reason}</span>
@@ -1254,26 +1338,30 @@ function getDateOnlyTime(value: string | null): number {
     : Number.POSITIVE_INFINITY;
 }
 
-function formatStatus(value: string | null): string {
-  return statusLabels[value ?? ""] ?? value ?? "Neu";
+function formatStatus(value: string | null, locale: FanMindLanguage): string {
+  const label = statusLabels[value ?? "new"];
+  return label ? wt(locale, label) : (value ?? "");
 }
 
-function formatDateOnly(value: string | null): string {
+function formatDateOnly(value: string | null, locale: FanMindLanguage): string {
   if (!value) {
     return "—";
   }
 
-  return new Intl.DateTimeFormat("de-DE", {
+  return new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "de-DE", {
     dateStyle: "medium",
   }).format(new Date(`${value}T00:00:00Z`));
 }
 
-function formatDateOnlyFromTimestamp(value: string | null): string {
+function formatDateOnlyFromTimestamp(
+  value: string | null,
+  locale: FanMindLanguage,
+): string {
   if (!value) {
     return "—";
   }
 
-  return new Intl.DateTimeFormat("de-DE", {
+  return new Intl.DateTimeFormat(locale === "en" ? "en-GB" : "de-DE", {
     dateStyle: "medium",
   }).format(new Date(value));
 }
@@ -1317,9 +1405,6 @@ export default async function FansPage({ searchParams }: FansPageProps) {
   const archivedNoticeParam = Array.isArray(resolvedSearchParams?.archived)
     ? resolvedSearchParams?.archived[0]
     : resolvedSearchParams?.archived;
-  const errorParam = Array.isArray(resolvedSearchParams?.error)
-    ? resolvedSearchParams?.error[0]
-    : resolvedSearchParams?.error;
   const queryParam = Array.isArray(resolvedSearchParams?.q)
     ? resolvedSearchParams?.q[0]
     : resolvedSearchParams?.q;
@@ -1350,8 +1435,8 @@ export default async function FansPage({ searchParams }: FansPageProps) {
   const followupsResult = workspace
     ? await getWorkspaceOpenFollowups(workspace.id)
     : null;
-  const openFollowupCountResult = workspace
-    ? await getOpenFollowupCount(workspace.id)
+  const followupKpis = workspace
+    ? await getWorkspaceFollowupKpis(workspace.id)
     : null;
   const conversationMessagesResult = workspace
     ? await getWorkspaceConversationMessages(workspace.id)
@@ -1373,7 +1458,8 @@ export default async function FansPage({ searchParams }: FansPageProps) {
           contactsError={contactsResult?.error?.message}
           followups={followupsResult?.followups ?? []}
           followupsError={followupsResult?.error?.message}
-          openFollowupCount={openFollowupCountResult?.count ?? 0}
+          openFollowupCount={followupKpis?.openFollowupCount ?? 0}
+          followupCompletionRate={followupKpis?.followupCompletionRate ?? null}
           unseenMessages={unseenMessagesResult?.messages ?? []}
           conversationMessages={conversationMessagesResult?.messages ?? []}
           conversationMessagesError={conversationMessagesResult?.error?.message}
@@ -1384,7 +1470,6 @@ export default async function FansPage({ searchParams }: FansPageProps) {
           notice={noticeParam}
           activePlatformsNotice={activeNoticeParam}
           archivedChannelsNotice={archivedNoticeParam}
-          noticeError={errorParam}
           locale={locale}
           userEmail={data.user.email}
         />
@@ -1395,30 +1480,23 @@ export default async function FansPage({ searchParams }: FansPageProps) {
         >
           <div>
             <p className={dashboardStyles.eyebrow}>FanMind Fans</p>
-            <h1>Workspace-Status</h1>
-            <p>
-              Fans ist geschützt: Supabase Auth ist aktiv. Für deinen Account
-              wurde noch kein Workspace gefunden.
-            </p>
+            <h1>{wt(locale, "Workspace-Status")}</h1>
+            <p>{wt(locale, "Du bist angemeldet, aber zu deinem Konto gibt es noch keinen Workspace.")}</p>
           </div>
           {userError ? (
             <p className={dashboardStyles.error}>
-              <strong>
-                Supabase-Session konnte nicht vollständig geprüft werden.
-              </strong>
-              <span>{userError.message}</span>
+              <strong>{wt(locale, "Deine Anmeldung konnte nicht geprüft werden. Bitte melde dich erneut an.")}</strong>
+              {locale === "en" ? null : <span>{userError.message}</span>}
             </p>
           ) : null}
           {workspaceResult.error ? (
             <p className={dashboardStyles.error}>
-              <strong>Workspace-Daten konnten nicht geladen werden.</strong>
-              <span>{workspaceResult.error.message}</span>
+              <strong>{wt(locale, "Workspace-Daten konnten nicht geladen werden.")}</strong>
+              {locale === "en" ? null : <span>{workspaceResult.error.message}</span>}
             </p>
           ) : null}
           <form action={logout}>
-            <button type="submit" className={dashboardStyles.secondaryButton}>
-              Abmelden
-            </button>
+            <button type="submit" className={dashboardStyles.secondaryButton}>{wt(locale, "Abmelden")}</button>
           </form>
         </section>
       )}

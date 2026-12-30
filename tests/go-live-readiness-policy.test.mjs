@@ -47,7 +47,7 @@ test("roadmap separates accepted staging from open end-to-end acceptance", async
   assert.match(roadmap, /label: "Signierter interner Android-Build", state: "done"/);
   assert.match(roadmap, /label: "Google-Play-Test & Geräteabnahme", state: "partial"/);
   assert.match(roadmap, /label: "Push für Follow-up-Erinnerungen", state: "partial"/);
-  assert.match(roadmap, /label: "Umgebungs-Governance", state: "done", status: "Fail-closed aktiv"/);
+  assert.match(roadmap, /label: "Umgebungs-Governance", state: "done", status: "Schutz aktiv"/);
 });
 
 test("go-live and deploy smoke gates share live truth and blocking-only health policies", async () => {
@@ -180,8 +180,8 @@ test("phase 4 stays technically complete while sales handoff waits for phase 7",
   assert.match(roadmap, /title: "Produktions- & Billing-Basis"/u);
   assert.match(roadmap, /status: "Technisch abgeschlossen"/u);
   assert.match(roadmap, /availability: "done"/u);
-  assert.match(roadmap, /label: "Produktionsfreigabe", state: "done", status: "Erledigt"/u);
-  assert.match(roadmap, /label: "Finaler Go-Live-Smoke-Test", state: "done", status: "Erledigt"/u);
+  assert.match(roadmap, /label: "Veröffentlichung auf fanmind\.ch", state: "done", status: "Seite ist online"/u);
+  assert.match(roadmap, /label: "Öffentlicher Go-Live-Smoke-Test", state: "done", status: "18 Lese-Prüfungen bestanden \(06\.12\.2026\)"/u);
   assert.doesNotMatch(roadmap, /Verkaufsstart freigegeben/u);
   assert.match(
     roadmap,
@@ -211,4 +211,46 @@ test("phase 4 stays technically complete while sales handoff waits for phase 7",
     /isolierte Stripe-Testkatalog[\s\S]*read-only nachgewiesen[\s\S]*signierte mutationsfreie Bindungs-Smoke[\s\S]*echte Stripe-Testzustellung und der Billing-Lifecycle bleiben getrennt[\s\S]*offen/u,
   );
   assert.doesNotMatch(sourceTruth, /Phase 4 – Erledigt \/ Verkaufsstart freigegeben/u);
+});
+
+test("phase 4 billing entries claim only what is evidenced", async () => {
+  const [roadmap, sourceTruth] = await Promise.all([
+    read(roadmapPath),
+    read(sourceTruthPath),
+  ]);
+  const phase4 = roadmap.slice(
+    roadmap.indexOf('number: "04"'),
+    roadmap.indexOf('number: "05"'),
+  );
+  const truthPhase4 = sourceTruth.slice(
+    sourceTruth.indexOf("### Phase 4 –"),
+    sourceTruth.indexOf("### Phase 5 –"),
+  );
+
+  for (const [label, status] of [
+    [
+      "Stripe-Grundeinrichtung",
+      "Preise und Statusmeldungen eingerichtet · Zahlungsabnahme offen",
+    ],
+    ["Admin-Bereich für Abrechnung", "Ansichten vorhanden"],
+    ["Seiten für Profil, Paket und Rechnungen", "Im Konto vorhanden"],
+    ["Veröffentlichung auf fanmind.ch", "Seite ist online"],
+  ]) {
+    assert.ok(
+      phase4.includes(`{ label: "${label}", state: "done", status: "${status}" }`),
+      `Roadmap phase 4 entry missing: ${label}`,
+    );
+    assert.ok(
+      truthPhase4.split(/\r?\n/u).includes(`- ${label}: ${status}.`),
+      `SOURCE_OF_TRUTH phase 4 entry missing: ${label}`,
+    );
+  }
+
+  assert.doesNotMatch(phase4, /status: "Erledigt"/u);
+  for (const source of [roadmap, sourceTruth]) {
+    assert.doesNotMatch(
+      source,
+      /Stripe-Live-Schritte|Abrechnung & Admin-Basis|Profil\/Paket\/Rechnungen/u,
+    );
+  }
 });

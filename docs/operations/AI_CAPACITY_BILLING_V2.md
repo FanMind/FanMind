@@ -420,7 +420,7 @@ Commercial payment consent requires the approved Capacity terms.
 Source only, default-off and not activated. The controlled chain now serves two
 scopes, stored immutably on the Workspace as `test_access_flags.capacity_checkout`:
 
-- `synthetic`: Staging owner with the server-owned Auth marker and the test terms.
+- `synthetic`: Staging owner with the server-owned Auth marker and a well-formed terms revision; the application checks the exact one.
 - `public`: an ordinary confirmed owner, only while `capacity_public_checkout`
   holds an enabled, approved terms revision. The table is installed empty and has
   no API access. The June test revision is rejected by a constraint.

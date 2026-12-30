@@ -1,0 +1,37 @@
+/*
+ * The page already starts below the fixed header. landing-header-visibility.css
+ * adds the header height a second time with !important, which left a large gap.
+ */
+@media (max-width: 1480px) {
+  .headerRoot + main:global(#top) > .section:first-of-type {
+    padding-top: 0 !important;
+  }
+}
+
+/* Two header rows, but the page only reserves the height of one. */
+@media (min-width: 1281px) and (max-width: 1480px) {
+  .headerRoot + main:global(#top) > .section:first-of-type {
+    padding-top: 40px !important;
+  }
+}
+
+.trial {
+  width: fit-content;
+  min-height: 48px;
+  margin-top: 20px;
+  padding-inline: 26px;
+  font-size: 16px;
+}
+
+@media (max-width: 430px) {
+  /* The logo moves left, the help button of PublicSupportAssistant uses the space beside it. */
+  .headerRoot:global([data-landing-header="root"]) > header > :first-child {
+    justify-self: start;
+    margin-left: 9px;
+  }
+
+  .trial {
+    width: 100%;
+    margin-top: 16px;
+  }
+}

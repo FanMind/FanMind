@@ -11,13 +11,17 @@ import {
   type WorkspaceDashboardRow,
 } from "@/lib/supabase/server";
 import { getFanGroupKey } from "@/lib/fanIdentity";
-import { PlatformLogo } from "@/components/PlatformLogo";
+import { getPlatformLogoLabel, PlatformLogo } from "@/components/PlatformLogo";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import {
   getWorkspaceNavigationForUser,
   localizedWorkspaceHref,
 } from "@/lib/workspaceNavigation";
-import { getWorkspaceKpiStatsFromContacts } from "@/lib/workspaceKpiStats";
+import {
+  getWorkspaceFollowupKpis,
+  getWorkspaceKpiStatsFromContacts,
+  type FollowupCompletionRate,
+} from "@/lib/workspaceKpiStats";
 import dashboardStyles from "../dashboard/dashboard.module.css";
 import {
   ORIGINAL_LINK_FALLBACK,
@@ -46,6 +50,8 @@ import {
 } from "@/lib/workspaceAuthorization";
 import { getPreActivationRedirect } from "@/lib/preActivation";
 
+export { generateAccountMetadata as generateMetadata } from "../settings/accountMetadata";
+
 type InboxPageProps = {
   searchParams?: Promise<{
     filter?: string | string[];
@@ -64,6 +70,7 @@ type InboxWorkspaceProps = {
   contactsError?: string;
   followups: FollowupRow[];
   followupsError?: string;
+  followupCompletionRate: FollowupCompletionRate | null;
   conversations: ConversationRow[];
   conversationsError?: string;
   activeFilter: InboxFilter;
@@ -91,30 +98,32 @@ const inboxTranslations: Record<string, string> = {
     "Direct messages and post comments stay separate. Reply opens the original channel; you send there manually.",
   Nutzer: "User",
   Aktiv: "Active",
+  "Zuständig": "Assigned to",
   "Priorisierte Arbeitsliste für eingehende Nachrichten, Follow-ups und KI-vorbereitete Antworten.":
     "Prioritized work queue for incoming messages, follow-ups, and AI-prepared replies.",
   "Suche nach Fan, Kanal, Nachricht, Segment …": "Search fan, channel, message, segment …",
   "Manuelle Arbeitsliste": "Manual work queue",
+  "Gespräche": "Conversations",
   "Workspace-Daten und verbundene Messenger-Eingänge": "Workspace data and connected messenger inboxes",
-  "Die Queue nutzt echte gespeicherte Conversations und ergänzt offene Follow-ups, die noch durch keine Conversation desselben Fans abgedeckt sind.":
+  "Die Arbeitsliste zeigt gespeicherte Gespräche und ergänzt offene Follow-ups von Fans, für die noch kein Gespräch aufgeführt ist.":
     "The queue uses stored conversations and adds open follow-ups that are not yet covered by a conversation for the same fan.",
   "Inbox Suche": "Inbox search",
   "Inbox Kennzahlen": "Inbox metrics",
   "Offene Konversationen": "Open conversations",
   "Kontakte konnten nicht geladen werden.": "Contacts could not be loaded.",
   "Follow-ups konnten nicht geladen werden.": "Follow-ups could not be loaded.",
-  "Conversations konnten nicht geladen werden.": "Conversations could not be loaded.",
+  "Gespräche konnten nicht geladen werden.": "Conversations could not be loaded.",
   "Inbox Filter": "Inbox filters",
   "Inbox Regeln": "Inbox rules",
-  "Queue-Regeln": "Queue rules",
+  "Regeln der Arbeitsliste": "Queue rules",
   "VIP zuerst": "VIP first",
   "Käufer priorisieren": "Prioritize buyers",
   "Negative Stimmung markieren": "Flag negative sentiment",
   "Antworten nie automatisch senden": "Never send replies automatically",
   Hinweis: "Note",
-  "FanMind zentralisiert Eingänge. Antworten werden manuell geprüft und erst nach Freigabe gesendet.":
-    "FanMind centralizes incoming messages. Replies are reviewed manually and sent only after approval.",
-  "Lokale Conversation Queue": "Local conversation queue",
+  "FanMind zentralisiert Eingänge. Du prüfst jede Antwort und sendest sie selbst im Originalkanal.":
+    "FanMind brings incoming messages together. You review every reply and send it yourself in the original channel.",
+  "Lokale Arbeitsliste der Gespräche": "Local conversation queue",
   Kanal: "Channel",
   "Letzte Nachricht": "Latest message",
   Typ: "Type",
@@ -126,14 +135,14 @@ const inboxTranslations: Record<string, string> = {
   "Für diesen Kontakt ist noch kein Original-Chat-Link gespeichert.":
     "No original chat link is stored for this contact yet.",
   "Original-Link noch nicht verfügbar": "Original link not available yet",
-  "Spätere Echt-Events können hier den Kommentar- oder Chat-Link liefern.":
-    "Future real events can provide the comment or chat link here.",
+  "Spätere Ereignisse können hier den Kommentar- oder Chat-Link liefern.":
+    "Future events can provide the comment or chat link here.",
   Übernehmen: "Claim",
   Freigeben: "Release",
   "Antwort vorbereiten": "Prepare reply",
   "Follow-up planen": "Plan follow-up",
   "Keine passenden Nachrichten gefunden.": "No matching messages found.",
-  "Keine Queue-Einträge für diesen Filter.": "No queue entries for this filter.",
+  "Keine Einträge für diesen Filter.": "No queue entries for this filter.",
   "Passe den Suchbegriff an oder lösche die Suche, um alle passenden Inbox-Einträge zu sehen.":
     "Change the search term or clear the search to see all matching inbox entries.",
   "Lege Fans oder offene Follow-ups an, um die manuelle Arbeitsliste zu füllen. Verbundene Messenger-Eingänge erscheinen hier, ohne dass Antworten automatisch gesendet werden.":
@@ -165,7 +174,7 @@ const inboxTranslations: Record<string, string> = {
   "Original öffnen": "Open original",
   "Unbenannter Fan": "Unnamed fan",
   "Kein Handle hinterlegt": "No handle stored",
-  "Conversation ohne gespeicherte Vorschau.": "Conversation without a stored preview.",
+  "Gespräch ohne gespeicherte Vorschau.": "Conversation without a stored preview.",
   "Noch keine gespeicherte Eingangsnachricht. Kontext manuell einfügen.":
     "No stored incoming message yet. Add context manually.",
   "Vorschlag laden": "Load suggestion",
@@ -178,12 +187,12 @@ const inboxTranslations: Record<string, string> = {
   "Kontext + Tags vorhanden": "Context and tags available",
   "Ø Antwortzeit": "Average response time",
   "lokal abgeleitet": "derived locally",
-  "Conversation wurde dir zugewiesen.": "Conversation assigned to you.",
-  "Conversation wurde für das Team freigegeben.": "Conversation released to the team.",
-  "Teamzugang im Nur-Lese-Modus: Zuweisen, Freigeben, Antworten vorbereiten und Follow-ups planen ist nur für den Workspace-Owner möglich.":
+  "Das Gespräch wurde dir zugewiesen.": "Conversation assigned to you.",
+  "Das Gespräch wurde für das Team freigegeben.": "Conversation released to the team.",
+  "Teamzugang im Nur-Lese-Modus: Zuweisen, Freigeben, Antworten vorbereiten und Follow-ups planen ist nur für den Workspace-Inhaber möglich.":
     "Read-only team access: assigning, releasing, preparing replies, and planning follow-ups is available only to the workspace owner.",
-  "Conversation konnte nicht eindeutig bestimmt werden.": "Conversation could not be identified unambiguously.",
-  "Conversation ist in diesem Workspace nicht verfügbar.": "Conversation is not available in this workspace.",
+  "Das Gespräch konnte nicht eindeutig bestimmt werden.": "Conversation could not be identified unambiguously.",
+  "Das Gespräch ist in diesem Workspace nicht verfügbar.": "Conversation is not available in this workspace.",
   "Zuweisung wurde nicht geändert. Bitte aktualisiere die Inbox und versuche es erneut.":
     "Assignment was not changed. Refresh the inbox and try again.",
 };
@@ -251,6 +260,7 @@ function InboxWorkspace({
   contactsError,
   followups,
   followupsError,
+  followupCompletionRate,
   conversations,
   conversationsError,
   activeFilter,
@@ -280,8 +290,8 @@ function InboxWorkspace({
   );
   const queueItems = buildUnifiedInboxQueue(
     {
-      conversations: buildConversationInboxQueue(activeConversations, contacts),
-      followups: buildInboxQueue(contacts, activeFollowups),
+      conversations: buildConversationInboxQueue(activeConversations, contacts, locale),
+      followups: buildInboxQueue(contacts, activeFollowups, locale),
     },
     (item) => ({
       dedupeKey: item.dedupeKey,
@@ -323,6 +333,7 @@ function InboxWorkspace({
       }}
       contactCount={getWorkspaceKpiStatsFromContacts(contacts).totalFans}
       openFollowupCount={activeFollowups.length}
+      followupCompletionRate={followupCompletionRate}
       logoutAction={logout}
       locale={locale}
     >
@@ -332,7 +343,7 @@ function InboxWorkspace({
             <p className={dashboardStyles.eyebrow}>{inboxText(locale, "Manuelle Arbeitsliste")}</p>
             <h2>{inboxText(locale, "Workspace-Daten und verbundene Messenger-Eingänge")}</h2>
             <p>
-              {inboxText(locale, "Die Queue nutzt echte gespeicherte Conversations und ergänzt offene Follow-ups, die noch durch keine Conversation desselben Fans abgedeckt sind.")}
+              {inboxText(locale, "Die Arbeitsliste zeigt gespeicherte Gespräche und ergänzt offene Follow-ups von Fans, für die noch kein Gespräch aufgeführt ist.")}
             </p>
           </div>
           <InboxSearchForm
@@ -351,7 +362,7 @@ function InboxWorkspace({
         ) : null}
         {memberReadOnly ? (
           <p className={styles.noticeCard} role="status">
-            {inboxText(locale, "Teamzugang im Nur-Lese-Modus: Zuweisen, Freigeben, Antworten vorbereiten und Follow-ups planen ist nur für den Workspace-Owner möglich.")}
+            {inboxText(locale, "Teamzugang im Nur-Lese-Modus: Zuweisen, Freigeben, Antworten vorbereiten und Follow-ups planen ist nur für den Workspace-Inhaber möglich.")}
           </p>
         ) : null}
 
@@ -369,10 +380,10 @@ function InboxWorkspace({
           <section className={styles.queueCard} aria-labelledby="queue-title">
             <div className={styles.queueHeader}>
               <div>
-                <p className={dashboardStyles.eyebrow}>Conversation Queue</p>
+                <p className={dashboardStyles.eyebrow}>{inboxText(locale, "Gespräche")}</p>
                 <h2 id="queue-title">
                   {inboxText(locale, "Offene Konversationen")}
-                  {activeChannel !== "all" ? ` · ${getChannelLabel(activeChannel)}` : null}
+                  {activeChannel !== "all" ? ` · ${inboxText(locale, getChannelLabel(activeChannel))}` : null}
                 </h2>
               </div>
               <Link className={styles.secondaryLink} href={fanListHref}>
@@ -388,19 +399,19 @@ function InboxWorkspace({
             {contactsError ? (
               <ErrorBox
                 title={inboxText(locale, "Kontakte konnten nicht geladen werden.")}
-                message={contactsError}
+                message={locale === "en" ? "" : contactsError}
               />
             ) : null}
             {followupsError ? (
               <ErrorBox
                 title={inboxText(locale, "Follow-ups konnten nicht geladen werden.")}
-                message={followupsError}
+                message={locale === "en" ? "" : followupsError}
               />
             ) : null}
             {conversationsError ? (
               <ErrorBox
-                title={inboxText(locale, "Conversations konnten nicht geladen werden.")}
-                message={conversationsError}
+                title={inboxText(locale, "Gespräche konnten nicht geladen werden.")}
+                message={locale === "en" ? "" : conversationsError}
               />
             ) : null}
 
@@ -452,7 +463,7 @@ function InboxWorkspace({
 
           <aside className={styles.sideRail} aria-label={inboxText(locale, "Inbox Regeln")}>
             <InfoCard
-              title={inboxText(locale, "Queue-Regeln")}
+              title={inboxText(locale, "Regeln der Arbeitsliste")}
               items={[
                 inboxText(locale, "VIP zuerst"),
                 inboxText(locale, "Käufer priorisieren"),
@@ -463,7 +474,7 @@ function InboxWorkspace({
             <div className={styles.noticeCard}>
               <h3>{inboxText(locale, "Hinweis")}</h3>
               <p>
-                {inboxText(locale, "FanMind zentralisiert Eingänge. Antworten werden manuell geprüft und erst nach Freigabe gesendet.")}
+                {inboxText(locale, "FanMind zentralisiert Eingänge. Du prüfst jede Antwort und sendest sie selbst im Originalkanal.")}
               </p>
             </div>
           </aside>
@@ -477,7 +488,7 @@ function ErrorBox({ title, message }: { title: string; message: string }) {
   return (
     <p className={dashboardStyles.error}>
       <strong>{title}</strong>
-      <span>{message}</span>
+      {message ? <span>{message}</span> : null}
     </p>
   );
 }
@@ -499,7 +510,7 @@ function QueueList({
     <div
       className={styles.queueTable}
       role="table"
-      aria-label={inboxText(locale, "Lokale Conversation Queue")}
+      aria-label={inboxText(locale, "Lokale Arbeitsliste der Gespräche")}
     >
       <div className={`${styles.queueRow} ${styles.queueHead}`} role="row">
         <span>Fan</span>
@@ -509,7 +520,7 @@ function QueueList({
         <span>Status</span>
         <span>{inboxText(locale, "Priorität")}</span>
         <span>{inboxText(locale, "Wartet seit")}</span>
-        <span>Owner</span>
+        <span>{inboxText(locale, "Zuständig")}</span>
         <span>{inboxText(locale, "KI-Status")}</span>
         <span>{inboxText(locale, "Nächster Schritt")}</span>
         <span>Original</span>
@@ -534,8 +545,12 @@ function QueueList({
               <b
                 className={`${styles.channelBadge} ${styles[item.channelClass]}`}
               >
-                <PlatformLogo platform={item.channelPlatform} size="sm" />
-                {item.channel}
+                <PlatformLogo
+                  label={wt(locale, getPlatformLogoLabel(item.channelPlatform))}
+                  platform={item.channelPlatform}
+                  size="sm"
+                />
+                {inboxText(locale, item.channel)}
               </b>
             </span>
             <span className={styles.messageCell}>
@@ -589,7 +604,7 @@ function QueueList({
             )}
             {!item.replyTargetUrl ? (
               <small>
-                {inboxText(locale, ORIGINAL_LINK_FALLBACK)}. {inboxText(locale, "Spätere Echt-Events können hier den Kommentar- oder Chat-Link liefern.")}
+                {inboxText(locale, ORIGINAL_LINK_FALLBACK)}. {inboxText(locale, "Spätere Ereignisse können hier den Kommentar- oder Chat-Link liefern.")}
               </small>
             ) : null}
             <div className={styles.rowActions}>
@@ -645,7 +660,7 @@ function EmptyState({ hasSearch, locale }: { hasSearch: boolean; locale: FanMind
       <strong>
         {hasSearch
           ? inboxText(locale, "Keine passenden Nachrichten gefunden.")
-          : inboxText(locale, "Keine Queue-Einträge für diesen Filter.")}
+          : inboxText(locale, "Keine Einträge für diesen Filter.")}
       </strong>
       <p>
         {hasSearch
@@ -672,6 +687,7 @@ function InfoCard({ title, items }: { title: string; items: string[] }) {
 function buildConversationInboxQueue(
   conversations: ConversationRow[],
   contacts: ContactRow[],
+  locale: FanMindLanguage,
 ): InboxQueueItem[] {
   const contactsById = new Map(
     contacts.map((contact) => [contact.id, contact]),
@@ -708,8 +724,8 @@ function buildConversationInboxQueue(
         assignedUserId: conversation.assigned_user_id ?? undefined,
         assignmentSupported: conversation.assignment_supported === true,
         contactId: contact.id,
-        fanName: contact.display_name || contact.handle || "Unbenannter Fan",
-        handle: contact.handle || "Kein Handle hinterlegt",
+        fanName: contact.display_name || contact.handle || inboxText(locale, "Unbenannter Fan"),
+        handle: contact.handle || inboxText(locale, "Kein Handle hinterlegt"),
         initials: getInitials(contact.display_name || contact.handle),
         tags,
         channel,
@@ -721,7 +737,7 @@ function buildConversationInboxQueue(
         conversationPlatform: conversation.source_platform,
         messagePreview:
           conversation.last_message_preview ||
-          "Conversation ohne gespeicherte Vorschau.",
+          inboxText(locale, "Gespräch ohne gespeicherte Vorschau."),
         conversationType: formatConversationType(conversation.source_type),
         segment: getSegment(contact),
         status: formatConversationStatus(conversation.status),
@@ -764,6 +780,7 @@ function getFanQueueHref(item: InboxQueueItem, locale: FanMindLanguage, focus?: 
 function buildInboxQueue(
   contacts: ContactRow[],
   followups: FollowupRow[],
+  locale: FanMindLanguage,
 ): InboxQueueItem[] {
   const followupsByContact = new Map<string, FollowupRow[]>();
 
@@ -783,7 +800,7 @@ function buildInboxQueue(
   for (const contact of contacts) {
     const contactFollowups = followupsByContact.get(contact.id) ?? [];
     if (!contactFollowups.length) continue;
-    const item = createQueueItem(contact, contactFollowups);
+    const item = createQueueItem(contact, contactFollowups, locale);
     const existing = itemsByFan.get(item.key);
 
     if (
@@ -804,6 +821,7 @@ function buildInboxQueue(
 function createQueueItem(
   contact: ContactRow,
   followups: FollowupRow[],
+  locale: FanMindLanguage,
 ): InboxQueueItem {
   const tags = contact.tags ?? [];
   const latestFollowup = followups[0];
@@ -823,8 +841,8 @@ function createQueueItem(
     key: getFanGroupKey(contact),
     dedupeKey: getFanGroupKey(contact),
     contactId: contact.id,
-    fanName: contact.display_name || contact.handle || "Unbenannter Fan",
-    handle: contact.handle || "Kein Handle hinterlegt",
+    fanName: contact.display_name || contact.handle || inboxText(locale, "Unbenannter Fan"),
+    handle: contact.handle || inboxText(locale, "Kein Handle hinterlegt"),
     initials: getInitials(contact.display_name || contact.handle),
     tags,
     channel: getChannelLabel(contact.source_platform),
@@ -832,7 +850,7 @@ function createQueueItem(
     channelPlatform: contact.source_platform,
     messagePreview:
       latestFollowup?.reason ||
-      "Noch keine gespeicherte Eingangsnachricht. Kontext manuell einfügen.",
+      inboxText(locale, "Noch keine gespeicherte Eingangsnachricht. Kontext manuell einfügen."),
     conversationType: getConversationType(
       contact.source_platform,
       latestFollowup,
@@ -1244,6 +1262,9 @@ export default async function InboxPage({ searchParams }: InboxPageProps) {
   const followupsResult = workspace
     ? await getWorkspaceOpenFollowups(workspace.id)
     : null;
+  const followupKpis = workspace
+    ? await getWorkspaceFollowupKpis(workspace.id)
+    : null;
   const conversationsResult = workspace
     ? await getWorkspaceConversations(workspace.id)
     : null;
@@ -1261,6 +1282,7 @@ export default async function InboxPage({ searchParams }: InboxPageProps) {
           contactsError={contactsResult?.error?.message}
           followups={followupsResult?.followups ?? []}
           followupsError={followupsResult?.error?.message}
+          followupCompletionRate={followupKpis?.followupCompletionRate ?? null}
           conversations={conversationsResult?.conversations ?? []}
           conversationsError={conversationsResult?.error?.message}
           activeFilter={normalizeFilter(normalizeParam(params?.filter))}
@@ -1279,14 +1301,15 @@ export default async function InboxPage({ searchParams }: InboxPageProps) {
 
 function getNoticeMessage(notice: string, locale: FanMindLanguage): string | null {
   const messages: Record<string, string> = {
-    conversation_claimed: "Conversation wurde dir zugewiesen.",
-    conversation_released: "Conversation wurde für das Team freigegeben.",
-    conversation_missing: "Conversation konnte nicht eindeutig bestimmt werden.",
-    conversation_forbidden: "Conversation ist in diesem Workspace nicht verfügbar.",
+    conversation_claimed: "Das Gespräch wurde dir zugewiesen.",
+    conversation_released: "Das Gespräch wurde für das Team freigegeben.",
+    conversation_missing: "Das Gespräch konnte nicht eindeutig bestimmt werden.",
+    conversation_forbidden: "Das Gespräch ist in diesem Workspace nicht verfügbar.",
     assignment_failed:
       "Zuweisung wurde nicht geändert. Bitte aktualisiere die Inbox und versuche es erneut.",
   };
 
-  const message = messages[notice];
-  return message ? inboxText(locale, message) : null;
+  return Object.hasOwn(messages, notice)
+    ? inboxText(locale, messages[notice])
+    : null;
 }

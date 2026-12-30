@@ -10,14 +10,19 @@ import { FACEBOOK_PAGE_SELECTION_COOKIE } from "@/lib/facebookPageSelectionPolic
 import { canManageMetaConnections } from "@/lib/metaIntegrationPolicy.mjs";
 import { requireActiveAuthorizedWorkspace } from "@/lib/workspaceAuthorization";
 import { FanMindLogo } from "@/components/FanMindLogo";
+import { DocumentLanguage } from "@/components/DocumentLanguage";
+import { wt } from "@/lib/workspaceCopy";
+import { resolveWorkspaceLocale } from "@/lib/workspaceLocale";
 import styles from "./page.module.css";
+
+export { generateAccountMetadata as generateMetadata } from "../../../settings/accountMetadata";
 
 export const dynamic = "force-dynamic";
 
 export default async function FacebookPageSelectionPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ error?: string }>;
+  searchParams?: Promise<{ error?: string | string[]; lang?: string | string[] }>;
 }) {
   let authorization;
   try {
@@ -51,30 +56,28 @@ export default async function FacebookPageSelectionPage({
   if (!pages.length) redirect("/channels?facebook_error=no_page");
 
   const params = (await searchParams) ?? {};
+  const locale = await resolveWorkspaceLocale({ user, lang: params.lang });
+  const t = (text: string) => wt(locale, text);
 
   return (
     <main className={styles.page}>
+      <DocumentLanguage language={locale} />
       <section className={styles.card} aria-labelledby="page-title">
         <FanMindLogo
           className={styles.logo}
           href="/channels"
-          ariaLabel="Zurück zu den FanMind Kanälen"
+          ariaLabel={t("Zurück zu den FanMind Kanälen")}
         />
-        <p className={styles.eyebrow}>Facebook · sichere Kontowahl</p>
-        <h1 id="page-title">Welche Seite gehört zu diesem Workspace?</h1>
+        <p className={styles.eyebrow}>{t("Facebook · sichere Kontowahl")}</p>
+        <h1 id="page-title">{t("Welche Seite gehört zu diesem Workspace?")}</h1>
         <p className={styles.intro}>
-          Diese Seiten konnten über deinen Meta-Zugriff abgerufen werden. Fehlt eine
-          bei Meta ausgewählte Seite, prüfe dort die Seitenrechte und starte die
-          Verbindung erneut. Die Meta-Auswahl allein garantiert keinen API-Zugriff. Wähle
-          ausdrücklich die Seite, die mit <strong>{workspace.name}</strong>
-          verbunden werden soll. FanMind übernimmt keine andere Seite
-          automatisch.
+          {t("Diese Seiten konnten über deinen Meta-Zugriff abgerufen werden. Fehlt eine bei Meta ausgewählte Seite, prüfe dort die Seitenrechte und starte die Verbindung erneut. Die Meta-Auswahl allein garantiert keinen API-Zugriff. Wähle ausdrücklich die Seite, die mit diesem Workspace verbunden werden soll:")}{" "}
+          <strong>{workspace.name}</strong>. {t("FanMind übernimmt keine andere Seite automatisch.")}
         </p>
 
-        {params.error ? (
+        {[params.error].flat()[0] === "invalid" ? (
           <p className={styles.notice} role="alert">
-            Die Auswahl konnte nicht bestätigt werden. Bitte prüfe die Seite
-            und versuche es erneut.
+            {t("Die Auswahl konnte nicht bestätigt werden. Bitte prüfe die Seite und versuche es erneut.")}
           </p>
         ) : null}
 
@@ -84,7 +87,7 @@ export default async function FacebookPageSelectionPage({
           className={styles.form}
         >
           <fieldset>
-            <legend>Verfügbare Facebook-Seiten</legend>
+            <legend>{t("Verfügbare Facebook-Seiten")}</legend>
             <div className={styles.options}>
               {pages.map((page) => (
                 <label key={page.id} className={styles.option}>
@@ -97,8 +100,8 @@ export default async function FacebookPageSelectionPage({
                   />
                   <span>
                     <strong>{page.name}</strong>
-                    <small>Meta-Seiten-ID: {page.id}</small>
-                    {!page.accessToken ? <small>Kein Seitentoken verfügbar. Bitte Seitenrechte bei Meta prüfen.</small> : null}
+                    <small>{t("Meta-Seiten-ID:")} {page.id}</small>
+                    {!page.accessToken ? <small>{t("Für diese Seite fehlt FanMind der Zugriff. Bitte prüfe die Seitenrechte bei Meta.")}</small> : null}
                   </span>
                 </label>
               ))}
@@ -106,15 +109,15 @@ export default async function FacebookPageSelectionPage({
           </fieldset>
 
           <div className={styles.actions}>
-            <button type="submit">Ausgewählte Seite verbinden</button>
-            <Link href="/channels">Abbrechen</Link>
+            <button type="submit">{t("Ausgewählte Seite verbinden")}</button>
+            <Link href="/channels">{t("Abbrechen")}</Link>
           </div>
         </form>
 
         <ul className={styles.securityNotes}>
-          <li>Kein Facebook-Passwort wird an FanMind übergeben.</li>
-          <li>Die Auswahl gilt nur für den aktuell angemeldeten Workspace.</li>
-          <li>Der kurzlebige OAuth-Zugriff bleibt verschlüsselt und serverseitig.</li>
+          <li>{t("Dein Facebook-Passwort wird nicht an FanMind übergeben.")}</li>
+          <li>{t("Die Auswahl gilt nur für den aktuell angemeldeten Workspace.")}</li>
+          <li>{t("Der kurzlebige Zugriff bei Meta bleibt verschlüsselt auf dem Server.")}</li>
         </ul>
       </section>
     </main>

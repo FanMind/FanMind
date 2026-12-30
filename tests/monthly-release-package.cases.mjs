@@ -153,7 +153,7 @@ test("only an executed automatic Staging deployment and exact postcondition are 
   }
 });
 
-test("explicit Support and media evidence requires the executed application exercise and cleanup", async () => {
+test("explicit Support requires exercise and cleanup; retired ChatAdmin evidence cannot approve FanMind", async () => {
   const cases = [
     ["support-customer-staging-acceptance", "acceptance", ["Test only synthetic customer sessions and prove cleanup"]],
     ["chat-admin-manual-flow-staging", "media", ["Exercise real synthetic media through application paths",
@@ -169,6 +169,10 @@ test("explicit Support and media evidence requires the executed application exer
     const steps = stepNames.map(name => ({ name, status: "completed", conclusion: "success" }));
     const job = { name, status: "completed", conclusion: "success", steps };
     payload["actions/runs/2/attempts/1/jobs?per_page=100"] = { total_count: 1, jobs: [job] };
+    if (workflow === "chat-admin-manual-flow-staging") {
+      await assert.rejects(collectEvidence(candidate, 1, [2], async key => payload[key]));
+      continue;
+    }
     assert.equal((await collectEvidence(candidate, 1, [2], async key => payload[key])).acceptances[0].id, 2);
     for (const step of steps) {
       step.conclusion = "skipped";

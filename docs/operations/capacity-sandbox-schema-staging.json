@@ -6,12 +6,12 @@
     ".github/workflows/capacity-sandbox-schema-staging.yml": "088c6b611ed8ae175e4d91eed5c1870a4994d350640b72fddc5dd84516c8a92d",
     "config/certificates/supabase-root-2021-ca.crt": "700723581420dd1ac98fd7e9ac529f0ef210eadcaf87fc868a3ad7d114c2f3b7",
     "scripts/operations/capacity-sandbox-schema-staging.mjs": "0a120ae467a079f2c4cac2b32c24527cc36e66d203ee8bac210ff0d3c6d104a8",
-    "scripts/operations/monthly-release-control.mjs": "dd2f323f255dd1b9bb3efddbcebe245cbb14cfce3a3cda8d703e4a3719900a08",
-    "scripts/operations/monthly-release-sql-verify.mjs": "1e480cfa561bff84de70f5533087989fe789e7801589a51167a3de355836fa98",
-    "scripts/operations/production-release-preflight.mjs": "59ba5bb53fe4e03be5ba76ac19aff6fa0b5e68fb7c242f5be553b640426fede7",
+    "scripts/operations/monthly-release-control.mjs": "a81b87c92e93e53b9d6e3d12be0aa6199130936aa2a68f2007d9afe64ea56c5f",
+    "scripts/operations/monthly-release-sql-verify.mjs": "aff83ac42936dc652c2e7fd07a48dcfb54bd86b8f775cf0f430827a47f88bafe",
+    "scripts/operations/production-release-preflight.mjs": "74acbd78a59da10953eed603cd75c61161c39d3419484591233570c3c367cc5e",
     "scripts/operations/website-chat-retention-staging-runner.mjs": "6c6904690ed071a629181fa78949bc520c46f1eea791331f7168d959b1290f80",
     "supabase/controlled/20260816210000_workspace_stripe_billing_event_ledger.sql": "2df73a07d9358d1465e900594eceb31123b7b5655e956c45a230386b895137cb",
     "supabase/controlled/ai_capacity_checkout_contracts.sql": "f5bb83e09443b1b2dcd4034e5288b1f6f5eb45abf53ddbf995641d4d5973e65d",
-    "supabase/controlled/ai_capacity_sandbox_customer_chain.sql": "a0d4d07794400e5cde052825ff628bcd1579ae72f283e92b6795defed6f13c53"
+    "supabase/controlled/ai_capacity_sandbox_customer_chain.sql": "a13cca5b7038a6cbeb2f75aa745700eb64139413001ccbb435b9bb27d5ee7ec2"
   }
 }

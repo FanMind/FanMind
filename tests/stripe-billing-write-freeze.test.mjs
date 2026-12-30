@@ -87,6 +87,8 @@ const compiledBilling = ts.default.transpileModule(
   { compilerOptions: { module: ts.default.ModuleKind.CommonJS, target: ts.default.ScriptTarget.ES2022 } },
 ).outputText;
 
+const paymentMethodPolicy = await import("../src/lib/stripePaymentMethodPolicy.mjs");
+
 function billingHarness(frozen) {
   const environment = {
     FANMIND_STRIPE_BILLING_WRITE_FREEZE: frozen,
@@ -121,6 +123,7 @@ function billingHarness(frozen) {
     "@/lib/internalDailyTestReadinessPolicy.mjs": {
       isInternalDailyTestBillingRuntimeReady: () => true,
     },
+    "@/lib/dailyAccess": { canBookDaily: () => true },
     "@/lib/runtimeProductSettings": {
       getPublicDailyTestPlanEnabled: async () => true,
     },
@@ -133,6 +136,7 @@ function billingHarness(frozen) {
     "@/lib/paymentTermsServerEvidence": unused,
     "@/lib/stagingStripeCatalogPolicy.mjs": unused,
     "@/lib/stripeIntegrationIdentifierPolicy.mjs": unused,
+    "@/lib/stripePaymentMethodPolicy.mjs": paymentMethodPolicy,
     "@/lib/supabase/config": unused,
     "@/lib/workspaceProvisioning": unused,
     "@/lib/stripeWebhookSignaturePolicy.mjs": unused,
@@ -174,6 +178,8 @@ for (const [planId, option] of [
     assert.equal(allowed.url, "https://checkout.invalid/synthetic");
     assert.equal(harness.calls.length, 1);
     assert.equal(harness.calls[0].metadata.commercial_option, option);
+    assert.deepEqual([...harness.calls[0].payment_method_types], ["card"]);
+    assert.equal(harness.calls[0].wallet_options.link.display, "never");
   });
 }
 

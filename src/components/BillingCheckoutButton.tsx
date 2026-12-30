@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { PlanId } from "@/config/plans";
+import type { FanMindLanguage } from "@/lib/fanmindCopy";
+import { st } from "@/lib/settingsCopy";
 import styles from "./BillingCheckoutButton.module.css";
 
 type CheckoutErrorKind = "session" | "payment" | "plan" | "generic";
@@ -35,7 +37,8 @@ function getCheckoutMessage(status: number, error?: string, code?: string): Chec
   return { kind: "generic", text: error ?? "Die Zahlung konnte nicht gestartet werden. Bitte kontaktiere FanMind." };
 }
 
-export function BillingCheckoutButton({ planId, commercialOption, label = "Weiter zur Zahlung", showHint = true, hint = "Du wirst zur sicheren Zahlungsseite weitergeleitet." }: { planId: PlanId; commercialOption: string; label?: string; showHint?: boolean; hint?: string }) {
+export function BillingCheckoutButton({ planId, commercialOption, label = "Weiter zur Zahlung", showHint = true, hint = "Du wirst zur sicheren Zahlungsseite weitergeleitet.", locale = "de" }: { planId: PlanId; commercialOption: string; label?: string; showHint?: boolean; hint?: string; locale?: FanMindLanguage }) {
+  const t = (text: string) => st(locale, text);
   const [message, setMessage] = useState<CheckoutMessage | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
@@ -68,13 +71,13 @@ export function BillingCheckoutButton({ planId, commercialOption, label = "Weite
   return (
     <div className={styles.wrap}>
       <button className={styles.button} type="button" onClick={startCheckout} disabled={isLoading}>
-        {isLoading ? "Zahlung wird vorbereitet …" : label}
+        {isLoading ? t("Zahlung wird vorbereitet …") : label}
       </button>
       {showHint ? <p className={styles.hint}>{hint}</p> : null}
       {message ? (
         <div className={styles.error} role="alert">
-          <p>{message.text}</p>
-          {message.kind === "session" ? <Link className={styles.loginLink} href="/login?returnTo=/billing/start">Erneut anmelden</Link> : null}
+          <p>{t(message.text)}</p>
+          {message.kind === "session" ? <Link className={styles.loginLink} href="/login?returnTo=/billing/start">{t("Erneut anmelden")}</Link> : null}
         </div>
       ) : null}
     </div>

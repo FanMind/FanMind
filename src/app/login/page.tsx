@@ -1,10 +1,14 @@
 "use client";
 
-import { FormEvent, use, useCallback, useEffect, useRef, useState } from "react";
+import { useEnglishDocumentTitle } from "@/components/EnglishDocumentTitle";
+import { FormEvent, use, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { PasswordEyeIcon } from "@/components/PasswordEyeIcon";
 import {
   createSupabaseBrowserClient,
   syncSupabaseSessionForServer,
 } from "@/lib/supabase/client";
+import { DocumentLanguage } from "@/components/DocumentLanguage";
+import { FanMindFunctionIcon } from "@/components/FanMindFunctionIcon";
 import { FanMindLogo } from "@/components/FanMindLogo";
 import { DemoTurnstile } from "@/components/DemoTurnstile";
 import {
@@ -14,6 +18,7 @@ import {
   localizedPath,
   type FanMindLanguage,
 } from "@/lib/fanmindCopy";
+import { demoStartErrorMessage, loginErrorMessage } from "./loginErrorMessage.mjs";
 import styles from "./login.module.css";
 
 type LoginPageProps = {
@@ -26,6 +31,13 @@ type LoginPageProps = {
 };
 
 const LOGIN_TARGET = "/dashboard";
+
+const subscribeToNothing = () => () => {};
+
+/** Redirects to the login carry no `lang`; the stored choice then applies. */
+function readLocaleCookie(): string | undefined {
+  return document.cookie.match(/(?:^|;\s*)fanmind_locale=(de|en)/)?.[1];
+}
 const DEMO_EMAIL = "sandra.m@fanmind.ch";
 const DEMO_PASSWORD =
   process.env.NEXT_PUBLIC_FANMIND_DEMO_PASSWORD ?? "FanMind-Demo-2026!";
@@ -74,7 +86,7 @@ function LanguageSwitch({
     >
       <a
         className={language === "de" ? styles.languageActive : undefined}
-        href={withReturnTo("/login", returnTo)}
+        href={withReturnTo(returnTo ? "/login?lang=de" : "/login", returnTo)}
         aria-current={language === "de" ? "true" : undefined}
       >
         DE
@@ -96,10 +108,16 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
   const isDemoMode = Array.isArray(params.demo)
     ? params.demo.includes("1")
     : params.demo === "1";
+  // "Try for free" links open the confirmation; the demo starts only there.
+  const isDemoStartRequested = [params.demo].flat().includes("start");
   const isDemoDeleted = Array.isArray(params.demo_deleted)
     ? params.demo_deleted.includes("1")
     : params.demo_deleted === "1";
-  const language = getFanMindLanguage(params.lang);
+  const storedLanguage = useSyncExternalStore(subscribeToNothing, readLocaleCookie, () => undefined);
+  // Only a redirect (returnTo) takes the cookie. A login address opened
+  // directly stays German unless it asks for English.
+  const language = getFanMindLanguage(params.lang ?? (params.returnTo ? storedLanguage : undefined));
+  useEnglishDocumentTitle(language === "en", "FanMind – AI CRM for fan communication");
   const returnTo = getSafeReturnTo(params.returnTo);
   const loginTarget = returnTo ?? LOGIN_TARGET;
   const copy = fanmindCopy[language].login;
@@ -114,18 +132,10 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
   const passwordInputRef = useRef<HTMLInputElement>(null);
   const demoConfirmStartRef = useRef<HTMLButtonElement>(null);
   const demoTriggerRef = useRef<HTMLButtonElement>(null);
-  const [isDemoConfirmOpen, setIsDemoConfirmOpen] = useState(false);
-
-  const invalidCredentialsMessage =
-    language === "en"
-      ? "Login failed. Please check your email, password, and whether your browser inserted old saved credentials. Delete saved credentials for fanmind.ch or type your email and password manually once."
-      : "Login nicht möglich. Bitte prüfe E-Mail, Passwort und ob dein Browser alte gespeicherte Zugangsdaten eingefügt hat. Lösche gespeicherte Zugangsdaten für fanmind.ch oder tippe E-Mail und Passwort einmal manuell ein.";
-
-  function normalizeLoginError(message: string) {
-    return message.toLowerCase().includes("invalid login credentials")
-      ? invalidCredentialsMessage
-      : message;
-  }
+  const [isDemoConfirmRequested, setIsDemoConfirmOpen] = useState(false);
+  const [isLinkedDemoDismissed, setIsLinkedDemoDismissed] = useState(false);
+  const isDemoConfirmOpen = isDemoConfirmRequested ||
+    (isDemoStartRequested && !isLinkedDemoDismissed && (!TURNSTILE_SITE_KEY || Boolean(turnstileToken)));
 
   useEffect(() => {
     if (!isDemoMode) return;
@@ -183,6 +193,7 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
   const closeDemoConfirm = useCallback(() => {
     if (isSubmitting) return;
     setIsDemoConfirmOpen(false);
+    setIsLinkedDemoDismissed(true);
     window.setTimeout(() => demoTriggerRef.current?.focus(), 0);
   }, [isSubmitting]);
 
@@ -232,7 +243,7 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
 
       if (!response.ok) {
         resetTurnstile();
-        setError(payload?.error ?? demoStartFallbackMessage);
+        setError(demoStartErrorMessage(payload, language, demoStartFallbackMessage));
         return;
       }
 
@@ -272,16 +283,12 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
       });
 
       if (authError) {
-        setError(normalizeLoginError(authError.message));
+        setError(loginErrorMessage(authError, language));
         return;
       }
 
       if (!data.session?.access_token) {
-        setError(
-          language === "en"
-            ? "Login failed: no valid session was returned. Please try again."
-            : "Login fehlgeschlagen: Es wurde keine gültige Sitzung zurückgegeben. Bitte versuche es erneut.",
-        );
+        setError(loginErrorMessage(null, language));
         return;
       }
 
@@ -293,13 +300,7 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
           : loginTarget;
       window.location.assign(target);
     } catch (authError) {
-      const message =
-        authError instanceof Error
-          ? authError.message
-          : language === "en"
-            ? "Unknown Supabase error."
-            : "Unbekannter Supabase-Fehler.";
-      setError(normalizeLoginError(message));
+      setError(loginErrorMessage(authError, language));
     } finally {
       setIsSubmitting(false);
     }
@@ -307,6 +308,7 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
 
   return (
     <main className={styles.page}>
+      <DocumentLanguage language={language} />
       <div className={styles.gridPattern} aria-hidden="true" />
       <section className={styles.shell} aria-label="FanMind Login">
         <header className={styles.header}>
@@ -329,18 +331,9 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
 
         <div className={styles.authGrid}>
           <aside className={styles.visualPanel} aria-label="Login Vorteile">
-            <div className={styles.orbit} aria-hidden="true">
-              <div className={styles.orbitRing} />
-              <div className={styles.orbitRingInner} />
-              <div className={styles.planetOne} />
-              <div className={styles.planetTwo} />
-              <div className={styles.planetThree} />
-              <div className={styles.lockShield}>▣</div>
-            </div>
-
             <div className={styles.benefitList}>
               <article>
-                <span className={styles.pinkIcon}>⚡</span>
+                <span className={styles.pinkIcon} aria-hidden="true"><FanMindFunctionIcon name="dashboard" /></span>
                 <div>
                   <h2>{language === "en" ? "Fast access" : "Schneller Zugriff"}</h2>
                   <p>
@@ -351,20 +344,7 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
                 </div>
               </article>
               <article>
-                <span className={styles.blueIcon}>♙</span>
-                <div>
-                  <h2>
-                    {language === "en" ? "Clear collaboration" : "Klare Zusammenarbeit"}
-                  </h2>
-                  <p>
-                    {language === "en"
-                      ? "Work transparently with clear responsibilities and manual approval."
-                      : "Arbeite nachvollziehbar mit klaren Zuständigkeiten und manueller Freigabe."}
-                  </p>
-                </div>
-              </article>
-              <article>
-                <span className={styles.greenIcon}>⌁</span>
+                <span className={styles.greenIcon} aria-hidden="true"><FanMindFunctionIcon name="ai" /></span>
                 <div>
                   <h2>{language === "en" ? "Real control" : "Echte Kontrolle"}</h2>
                   <p>
@@ -380,9 +360,9 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
           <form className={styles.formCard} onSubmit={handleLogin}>
             {isDemoDeleted && (
               <p className={styles.demoBadge} role="status">
-                Deine Demo-Zeit ist abgelaufen. Der temporäre Demo-Zugang wurde
-                gelöscht. Bitte starte eine neue Demo oder registriere einen
-                eigenen Workspace.
+                {language === "en"
+                  ? "Your demo time has expired. The temporary demo access has ended. Please start a new demo or register your own workspace."
+                  : "Deine Demo-Zeit ist abgelaufen. Der temporäre Demo-Zugang ist beendet. Bitte starte eine neue Demo oder registriere einen eigenen Workspace."}
               </p>
             )}
 
@@ -427,7 +407,7 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
             <label className={styles.field}>
               <span>{copy.password}</span>
               <div className={styles.inputWrap}>
-                <span aria-hidden="true">▣</span>
+                <span aria-hidden="true"><FanMindFunctionIcon name="security" /></span>
                 <input
                   ref={passwordInputRef}
                   type={showPassword ? "text" : "password"}
@@ -444,11 +424,13 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
                   className={styles.passwordToggle}
                   type="button"
                   aria-label={
-                    showPassword ? "Passwort verbergen" : "Passwort anzeigen"
+                    language === "en"
+                      ? showPassword ? "Hide password" : "Show password"
+                      : showPassword ? "Passwort verbergen" : "Passwort anzeigen"
                   }
                   onClick={() => setShowPassword((current) => !current)}
                 >
-                  {showPassword ? "◉" : "◌"}
+                  <PasswordEyeIcon crossed={showPassword} />
                 </button>
               </div>
             </label>
@@ -471,7 +453,7 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
               {isSubmitting
                 ? language === "en"
                   ? "Signing in…"
-                  : "Login läuft…"
+                  : "Anmeldung läuft…"
                 : copy.submit}{" "}
               <span>→</span>
             </button>
@@ -558,7 +540,7 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
             <p className={styles.notice}>{copy.notice}</p>
 
             <div className={styles.safetyCard}>
-              <span aria-hidden="true">🛡</span>
+              <span aria-hidden="true"><FanMindFunctionIcon name="security" /></span>
               <div>
                 <strong>
                   {language === "en"

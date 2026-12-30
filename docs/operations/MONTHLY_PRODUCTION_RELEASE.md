@@ -13,7 +13,7 @@ die Entscheidung `verified_staging_only_absent` mit einem frischen, auf
 Production, Basis, Kandidat und Git-Baum gebundenen `ABSENT`-Nachweis aus dem
 tatsächlich ausgeführten Verifier-Job. Vorhandene Fixture-Objekte, aktive
 Sandbox-Einstellungen oder widersprüchliche Belege sperren die Freigabe.
-Für die übrigen acht SQL-Pfade dieses Pakets gilt weiterhin der jeweilige
+Für die übrigen sieben SQL-Pfade dieses Pakets gilt weiterhin der jeweilige
 Installationsnachweis. Der identische SHA-gebundene Root-Verifier muss vor
 geschützter Release-Ausführung über die bestehende separate Zulassung aktualisiert
 werden.
@@ -58,7 +58,7 @@ Live-Webhookkonfiguration22/22 ist nach Owner-Freigabe unabhängig PASS.
 Billing bleibt BLOCKED: Production-Column-ACL-Abweichung,
 fehlende Ziel-Schemas/Capacity-RPCs, Paketcheckout-, Sandbox-/Steuer- und
 monetäre Lifecycle-Nachweise. Verbindungs-/Katalog-PASS ersetzt diese Gates
-nicht. Support/Recovery, Adminchat, Meta und SQL-Adapter bleiben bei ihren
+nicht. Support/Recovery, Meta und SQL-Adapter bleiben bei ihren
 bestehenden Sitzungen. Keine Production-/Zahlungsfreigabe entsteht hieraus.
 
 Die [vorbereitete Workspace-Berechtigungskorrektur](BILLING_WORKSPACE_ACL_PREPARATION_1518.md)
@@ -92,7 +92,7 @@ laufenden Releases. Main-Merge deployt nichts. Die bestehende isolierte
 Build/PM2/nginx/Smoke/Host-Installation bleibt einmal im Workflow definiert.
 Der Monatsadapter extrahiert genau diesen markierten Codeblock; es existiert
 keine zweite Deploymentimplementierung. Separat genehmigte Einzelreleases
-verwenden weiterhin `deploy-reviewed-chatadmin` mit explizitem Kandidat und
+verwenden weiterhin `deploy-reviewed-fanmind` mit explizitem Kandidat und
 Production-Basis.
 
 Vor dem ersten produktiven Gebrauch ist der feste read-only Evidence-Wrapper
@@ -383,10 +383,9 @@ The four earlier Production adapters keep their existing strict semantics.
 | SQL | Required installed state | Reused source contract |
 | --- | --- | --- |
 | `ai_capacity_entitlement_writer.sql` | Entire installed Capacity catalogue EXACT | `sourcePackage`, installed-reference and complete catalogue collector; writer alone never suffices |
-| `chat_admin_media_catalogue.sql` | Exact extended catalogue, including only the two pinned guard bodies | media source profile/classifier; initial, extended_legacy and drift reject |
-| `chat_admin_media_prices.sql` | Exact extended media prerequisite and full price postflight/structure | source-pinned function body/ACL/RLS checker plus strict columns, constraints, indexes, schema objects and grant-option checks |
+| `chat_admin_media_catalogue.sql` | Exact extended catalogue, including only the two pinned guard bodies | pinned read-only query `legacy-media-catalogue-state.sql`; initial and drift reject |
+| `chat_admin_media_storage_finalization.sql` | Exact ready post-repair catalogue | pinned read-only query `legacy-media-storage-state.sql`; pending rejects |
 | `support_ai_consent.sql` | Full source-reference EXACT | existing consent + base Support catalogue/classifier, role boundary, confirmed allowlisted Owner and disabled activation; ABSENT/DRIFT reject |
-| `chat_admin_media_storage_finalization.sql` | Exact ready post-repair catalogue | existing guard-state query; pending rejects |
 | `ai_capacity_checkout_contracts.sql` | Exact private RLS table and service-only Checkout read RPC | pinned function body, column/constraint catalogue and effective execution permissions |
 | `workspace_provisioning_existing_recovery.sql` | Exact existing-only provisioning RPC and both RLS relations | existing recovery postflight plus relation and function attributes |
 
@@ -452,8 +451,7 @@ CI/nativePG17 is required again because the verified code closure changed.
 The old candidate63e8 and earlier green adapter-only tree are historical,
 not substitute Production approvals. Source merge does not install the worker,
 create fresh backups, prove the independent Recovery route or approve the final
-expanded schema. Support still owns those operational prerequisites; Adminchat
-owns actual function installation and real media lifecycle acceptance.
+expanded schema. Support still owns those operational prerequisites.
 
 The adapters verify installed schema only. They neither provide missing
 Production apply controllers nor authorize those actions. Database action,

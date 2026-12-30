@@ -7,9 +7,6 @@ import {pathToFileURL} from 'node:url';
 import {parseEnv} from 'node:util';
 import {SQL_PROOFS,sha256} from './monthly-release-control.mjs';
 import {sourcePackage,catalogueSql as capacityCatalogueSql,REFERENCE} from './ai-capacity-install-contract.mjs';
-import {loadMediaSchemaProfile,mediaSchemaStateSql} from './chat-admin-media-schema-profile.mjs';
-import {storageGuardStateSql} from './chat-admin-media-storage-control.mjs';
-import {priceSchemaPostflight} from './chat-admin-media-prices-schema.mjs';
 import {consentCatalogueSql,classifyConsent} from './support-ai-consent-contract.mjs';
 import {assertReference,catalogueSql as supportCatalogueSql,roleBoundarySql,classify as classifySupport,REFERENCE_PATH as SUPPORT_REFERENCE} from './support-centre-schema.mjs';
 import {recoveryPostflightSql} from './workspace-provisioning-recovery.mjs';
@@ -25,6 +22,19 @@ function assertSandboxRuntimeDisabled(env) {
  if (sandboxRuntimeFlags.some(key=>![undefined,'','false'].includes(env[key]))) fail();
 }
 
+// Retained media data of the separated application: read-only catalogue queries,
+// generated from the reviewed sources and pinned here (LF line endings).
+const RETAINED_MEDIA_STATES=Object.freeze({
+ media_catalogue:{path:'scripts/operations/legacy-media-catalogue-state.sql',sha256:'c57e0d5c85fe22c51983ebc3ba0fc9e5c0c26c52956f8243f50db420a7200003',state:'extended'},
+ media_storage:{path:'scripts/operations/legacy-media-storage-state.sql',sha256:'03cd660d7c2ab744225d20177c989c8b9a363e826dd16645ae96d8a1b6937dec',state:'ready'},
+});
+function retainedMediaCheck(id){
+ const {path,sha256:digest,state}=RETAINED_MEDIA_STATES[id];
+ const query=readFileSync(path,'utf8').replace(/\r\n/gu,'\n');
+ if(sha256(query)!==digest)fail();
+ return {query,accept:raw=>raw===state};
+}
+
 export function sqlAdapter(id){const entry=Object.entries(SQL_PROOFS).find(([,a])=>a.evidenceVersion===2&&a.id===id);if(!entry)fail();return {path:entry[0],...entry[1]};}
 export function assertMonthlySqlRequest(e){
  const adapter=sqlAdapter(e.MONTHLY_SQL_ADAPTER);
@@ -36,40 +46,6 @@ export function assertMonthlySqlRequest(e){
  return {adapter,target};
 }
 
-// Reuse the existing price body/ACL/RLS postflight, then close its structural
-// gaps. This is a verifier only; no change to the specialist apply controller.
-export function monthlyPriceStructureSql(){
- const columns={
-  revisions:[['id','bigint',true,'a','',null],['workspace_id','uuid',true,'','',null],['character_id','uuid',true,'','',null],['actor_id','uuid',false,'','',null],['recorded_at','timestamp with time zone',true,'','','clock_timestamp()'],['previous_revision','integer',true,'','',null],['next_revision','integer',true,'','',null],['previous_playbook','jsonb',true,'','',null],['next_playbook','jsonb',true,'','',null]],
-  offers:[['workspace_id','uuid',true,'','',null],['character_id','uuid',true,'','',null],['generation_id','uuid',true,'','',null],['inbound_id','uuid',true,'','',null],['fan_id','uuid',true,'','',null],['conversation_id','uuid',true,'','',null],['character_revision','integer',true,'','',null],['actor_id','uuid',true,'','',null],['recorded_at','timestamp with time zone',true,'','','clock_timestamp()'],['binding','jsonb',true,'','',null],['playbook_offer','jsonb',true,'','',null]],
- };
- const functions=[...readFileSync('supabase/controlled/chat_admin_media_prices.sql','utf8').matchAll(/create function ((?:public|fanmind_media_price_evidence)\.\w+)\(([^]*?)\) returns (trigger|boolean|text\[\])\s+language plpgsql/gu)];
- if(functions.length!==4)fail();
- const functionShape=functions.map(([,name,args,result])=>`EXISTS(SELECT FROM pg_proc p WHERE p.oid=to_regprocedure('${name}(${args.trim()?args.trim().split(',').map(a=>a.trim().split(/\s+/u).slice(1).join(' ')).join(','):''})') AND pg_get_function_result(p.oid)='${result}' AND p.prolang=(SELECT oid FROM pg_language WHERE lanname='plpgsql') AND p.proargmodes IS NULL AND p.proallargtypes IS NULL AND NOT p.proleakproof AND p.prosupport=0 AND p.procost=100 AND p.prorows=0 AND coalesce(to_jsonb(p.proargnames),'[]'::jsonb)=${literal(args.trim()?args.trim().split(',').map(a=>a.trim().split(/\s+/u)[0]):[])})`).join(' AND ');
- const constraints={revisions:['PRIMARY KEY (id)','FOREIGN KEY (workspace_id, character_id) REFERENCES chat_characters(workspace_id, id) ON DELETE CASCADE'],offers:['PRIMARY KEY (workspace_id, character_id, generation_id)','FOREIGN KEY (inbound_id) REFERENCES chat_character_messages(id) ON DELETE CASCADE','FOREIGN KEY (workspace_id, character_id) REFERENCES chat_characters(workspace_id, id) ON DELETE CASCADE']};
- const clauses=Object.entries(columns).map(([table,expected])=>`(SELECT jsonb_agg(jsonb_build_array(a.attname,format_type(a.atttypid,a.atttypmod),a.attnotnull,a.attidentity,a.attgenerated,pg_get_expr(d.adbin,d.adrelid)) ORDER BY a.attnum) FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum WHERE a.attrelid=to_regclass('fanmind_media_price_evidence.${table}') AND a.attnum>0 AND NOT a.attisdropped)=${literal(expected)} AND (SELECT jsonb_agg(pg_get_constraintdef(oid) ORDER BY pg_get_constraintdef(oid)) FROM pg_constraint WHERE conrelid=to_regclass('fanmind_media_price_evidence.${table}'))=${literal([...constraints[table]].sort())}`);
- return `SELECT 1/(CASE WHEN ${clauses.join(' AND ')} AND ${functionShape}
- AND NOT EXISTS(SELECT FROM pg_attribute WHERE attrelid IN(to_regclass('fanmind_media_price_evidence.revisions'),to_regclass('fanmind_media_price_evidence.offers')) AND attnum>0 AND NOT attisdropped AND attacl IS NOT NULL)
- AND NOT EXISTS(SELECT FROM pg_index WHERE indrelid IN(to_regclass('fanmind_media_price_evidence.revisions'),to_regclass('fanmind_media_price_evidence.offers')) AND (NOT indisvalid OR NOT indisready))
- AND (SELECT array_agg(c.relname::text||':'||c.relkind::text ORDER BY c.relname) FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='fanmind_media_price_evidence' AND c.relkind NOT IN('i','I'))=ARRAY['offers:r','revisions:r','revisions_id_seq:S']
- AND (SELECT count(*)=4 AND bool_and(typname IN('offers','revisions','_offers','_revisions')) FROM pg_type WHERE typnamespace=to_regnamespace('fanmind_media_price_evidence'))
- AND pg_get_serial_sequence('fanmind_media_price_evidence.revisions','id')='fanmind_media_price_evidence.revisions_id_seq'
- AND EXISTS(SELECT FROM pg_sequence WHERE seqrelid=to_regclass('fanmind_media_price_evidence.revisions_id_seq') AND seqtypid='bigint'::regtype AND seqstart=1 AND seqincrement=1 AND seqmin=1 AND seqmax=9223372036854775807 AND seqcache=1 AND NOT seqcycle)
- AND NOT EXISTS(SELECT FROM pg_constraint WHERE conrelid IN(to_regclass('fanmind_media_price_evidence.revisions'),to_regclass('fanmind_media_price_evidence.offers')) AND (NOT convalidated OR condeferrable OR condeferred))
- AND (SELECT count(*)=3 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='fanmind_media_price_evidence' AND c.relkind NOT IN('i','I'))
- AND NOT EXISTS(SELECT FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='fanmind_media_price_evidence' AND (c.relowner<>to_regrole('postgres') OR c.relpersistence<>'p' OR c.reloptions IS NOT NULL OR c.relforcerowsecurity OR EXISTS(SELECT FROM aclexplode(coalesce(c.relacl,acldefault(CASE WHEN c.relkind='S' THEN 'S'::"char" ELSE 'r'::"char" END,c.relowner))) a WHERE a.grantee<>to_regrole('postgres'))))
- AND (SELECT count(*)=4 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='fanmind_media_price_evidence' OR n.nspname='public' AND (p.proname LIKE 'chat_admin_price_%' OR p.proname='persist_chat_admin_media_generation'))
- AND NOT EXISTS(SELECT FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE (n.nspname='fanmind_media_price_evidence' OR n.nspname='public' AND (p.proname LIKE 'chat_admin_price_%' OR p.proname='persist_chat_admin_media_generation')) AND (p.provolatile<>'v' OR p.proparallel<>'u' OR p.proisstrict OR p.proretset OR p.proargdefaults IS NOT NULL OR p.prokind<>'f' OR EXISTS(SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) a WHERE a.is_grantable AND a.grantee<>p.proowner)))
- AND NOT EXISTS(SELECT FROM pg_namespace n, LATERAL aclexplode(coalesce(n.nspacl,acldefault('n',n.nspowner))) a WHERE n.nspname='fanmind_media_price_evidence' AND a.grantee<>n.nspowner)
- AND (SELECT jsonb_agg(pg_get_indexdef(i.indexrelid) ORDER BY pg_get_indexdef(i.indexrelid)) FROM pg_index i WHERE i.indrelid IN(to_regclass('fanmind_media_price_evidence.revisions'),to_regclass('fanmind_media_price_evidence.offers')) AND i.indisvalid AND i.indisready)=${literal([
- 'CREATE UNIQUE INDEX revisions_pkey ON fanmind_media_price_evidence.revisions USING btree (id)',
- 'CREATE UNIQUE INDEX offers_pkey ON fanmind_media_price_evidence.offers USING btree (workspace_id, character_id, generation_id)',
- 'CREATE INDEX media_price_revision_character ON fanmind_media_price_evidence.revisions USING btree (workspace_id, character_id, next_revision)',
- 'CREATE INDEX media_price_offer_inbound ON fanmind_media_price_evidence.offers USING btree (inbound_id)',
- ].sort())}
- AND NOT EXISTS(SELECT FROM pg_trigger WHERE tgrelid IN(to_regclass('fanmind_media_price_evidence.revisions'),to_regclass('fanmind_media_price_evidence.offers')) AND NOT tgisinternal)
- THEN 1 ELSE 0 END);`;
-}
 // No application rows or RPCs: prove the complete effective field boundary.
 export function workspaceFieldProtectionStateSql(){
  const editable="ARRAY['name','organization_name','street_address','postal_code','city','country','vat_id','tax_number','company_register_number','company_register_court']::text[]";
@@ -211,12 +187,7 @@ export function monthlySqlQueries(id){
    {query:supportCatalogueSql(),accept:raw=>classifySupport(JSON.parse(raw),ref)==='EXACT'},
    {query:roleBoundarySql(),accept:raw=>raw==='t'}];
  }
- const catalogue={query:mediaSchemaStateSql(loadMediaSchemaProfile('extended')),accept:raw=>raw==='extended'};
- if(id==='media_catalogue')return [catalogue];
- if(id==='media_storage')return [{query:storageGuardStateSql(),accept:raw=>raw==='ready'}];
- if(id==='media_prices')return [catalogue,
-  {query:priceSchemaPostflight().replace('BEGIN READ ONLY;','').replace('ROLLBACK;',''),accept:raw=>raw==='1'},
-  {query:monthlyPriceStructureSql(),accept:raw=>raw==='1'}];
+ if(Object.hasOwn(RETAINED_MEDIA_STATES,id))return [retainedMediaCheck(id)];
  fail();
 }
 export async function collectMonthlySql(e,deps){

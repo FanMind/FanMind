@@ -211,6 +211,76 @@ Der Repository-Stand hat keinen dieser Workflows ausgeführt. Migration,
 Endpoint und Flag bleiben deshalb unverändert dormant/unapplied. Die Workflows
 enthalten weder Provider-Secrets noch Provider-, Outbound- oder Dispatch-Logik.
 
+## Staging: App-Abo ohne Dashboard-Eingabe (vorbereitet, nicht ausgeführt)
+
+Die Aktion `subscribe-whatsapp-webhook` in
+`.github/workflows/staging-meta-runtime.yml` setzt für die Test-App
+`1547928503809961` das App-Abo `object=whatsapp_business_account`, Callback
+`https://staging.fanmind.ch/api/webhooks/whatsapp`, Feld nur `messages`. Das
+Prüfwort kommt aus dem laufenden Staging-Server
+(`WHATSAPP_CLOUD_WEBHOOK_VERIFY_TOKEN`) und muss nicht von Hand bei Meta
+eingefügt werden. Eingaben: `action`, `reviewed_commit` (auf Staging laufender
+`main`-Commit), `app_id=1547928503809961` und
+`confirmation=staging-meta-subscribe-whatsapp-webhook`.
+
+Vor jedem Provider-Aufruf müssen erfüllt sein, sonst Abbruch ohne
+Schreibzugriff: WhatsApp eingeschaltet und Readiness vollständig
+(`configure-whatsapp`), WhatsApp- und Facebook-App-Geheimnis identisch, kein
+Konfigurationsdrift und die nginx-Loggrenze für `/api/webhooks/whatsapp` im
+aktiven Staging-vHost (Workflow
+`enable-staging-webhook-log-boundary.yml`). Vorhandene Abos `page` und
+`instagram` werden vor und nach dem Schreiben verglichen. Ein fremdes oder
+abweichendes Abo führt zum Abbruch. Ist das Abo bereits aktiv und richtig, wird
+nichts geschrieben; dabei ist das bei Meta gespeicherte Prüfwort nicht lesbar
+und wird nicht verglichen. Nach einem Timeout oder Abbruch ist ein neuer Lauf
+zulässig, weil er zuerst liest. Ein falsch gesetztes Abo wird nicht automatisch
+entfernt.
+
+Meta-Dokumentation:
+
+- [Create a webhook endpoint](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/create-webhook-endpoint):
+  Die Application Subscriptions API ist eine Alternative zum Dashboard, braucht
+  einen App-Token und `whatsapp_business_account` als `object`.
+- [App Subscriptions Referenz](https://developers.facebook.com/docs/graph-api/reference/app/subscriptions/):
+  `object`, `callback_url`, `fields`, `verify_token`. Die Aufzählung der
+  `object`-Werte dort nennt WhatsApp nicht; maßgeblich ist die Seite oben.
+- [Webhook overrides](https://developers.facebook.com/documentation/business-messaging/whatsapp/webhooks/override/):
+  Das WhatsApp-Business-Konto (WABA) muss zusätzlich über
+  `/<WABA_ID>/subscribed_apps` mit der App verbunden sein. Ein dort oder an der
+  Telefonnummer gesetzter Override hat Vorrang vor diesem App-Callback.
+
+Die Aktion verbindet keine WABA, legt keine `social_connections`-Zeile an und
+belegt keinen Nachrichteneingang.
+
+## Production: App-Abo ohne Dashboard-Eingabe (vorbereitet, nicht ausgeführt)
+
+Die Aktion `subscribe-whatsapp-webhook` in
+`.github/workflows/production-meta-runtime.yml` setzt ausschließlich für die App
+`2214477125984114` das App-Abo `object=whatsapp_business_account`, Callback
+`https://fanmind.ch/api/webhooks/whatsapp`, Feld nur `messages`. Eingaben:
+`action`, `reviewed_commit` (aktueller `main`-Commit), `live_commit` (laufendes
+Production-Release), `app_id=2214477125984114` und
+`confirmation=production-meta-subscribe-whatsapp-webhook`.
+
+Die Aussagen oben, Production sei technisch gesperrt, beschreiben den Stand vom
+17. August. Heute öffnet `FANMIND_WHATSAPP_ENABLED=true` den Endpoint auch in
+Production; das setzt `configure-whatsapp`.
+
+Vor jedem Provider-Aufruf müssen erfüllt sein, sonst Abbruch ohne Änderung:
+WhatsApp eingeschaltet und Readiness vollständig, WhatsApp- und
+Facebook-App-Geheimnis identisch und die nginx-Loggrenze für
+`/api/webhooks/whatsapp` in jedem HTTPS-Serverblock von `fanmind.ch`. Das
+Prüfwort kommt nur aus der Server-Umgebung (`.env.production`), nicht aus den
+Workflow-Werten. Danach wird das App-Geheimnis gegen die App geprüft.
+
+Ein vorhandenes Abo mit anderem Callback oder zusätzlichen Feldern führt zum
+Abbruch. Ist das Abo bereits aktiv und richtig, wird nichts geschrieben. Vor
+einem Schreibzugriff wird die bisherige Abo-Liste dauerhaft als
+`.env.production.meta-subscription-before-<run_id>` (Modus 0600) gesichert,
+danach zurückgelesen; die übrigen Abos müssen unverändert sein. Ein gesetztes
+Abo wird nicht automatisch entfernt. Die Aktion verbindet keine WABA und belegt
+keinen Nachrichteneingang.
+
 ## Diagnose und Disconnect
 
 Logs und `meta_webhook_events` erhalten nur feste Fehlerklassen, Zähler und

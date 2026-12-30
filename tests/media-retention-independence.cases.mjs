@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {SUPPORT_SQL_PATHS,catalogueSql} from '../scripts/operations/support-centre-schema.mjs';
 
-// Runs only in the disposable source-recreated media database. The source and
-// full Support catalogue are compared before/after the actual media extension.
+// Runs only in a disposable source-recreated database. The full Support
+// catalogue is compared before/after later, independent SQL sources.
 export async function installRetentionIndependenceFixture(sql){
  for(const path of SUPPORT_SQL_PATHS)await sql(readFileSync(path,'utf8'));
  return (await sql(catalogueSql())).trim();
 }
 export async function proveMediaRetentionIndependence(sql,expectedCatalogue){
- assert.equal((await sql(catalogueSql())).trim(),expectedCatalogue,'media SQL must preserve all Support bodies, ACLs, policies, triggers and relations');
+ assert.equal((await sql(catalogueSql())).trim(),expectedCatalogue,'later SQL must preserve all Support bodies, ACLs, policies, triggers and relations');
  const output=await sql(`BEGIN;
  INSERT INTO public.support_chat_threads(id,workspace_id,user_id,updated_at) VALUES
  ('10000000-0000-4000-8000-000000000001','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','11111111-1111-4111-8111-111111111111',clock_timestamp()),
@@ -28,7 +28,7 @@ export async function proveMediaRetentionIndependence(sql,expectedCatalogue){
 }
 
 // Countercheck the exact already-merged independent Capacity source. This only
-// runs in the disposable media PG17 fixture; never installs Capacity on Staging.
+// runs in the disposable PG17 fixture; never installs Capacity on Staging.
 export async function proveCapacityWriterRetentionIndependence(sql,expectedCatalogue){
  await proveMediaRetentionIndependence(sql,expectedCatalogue);
  await sql(`alter table public.workspaces add column billing_status text,add column workspace_access_mode text,

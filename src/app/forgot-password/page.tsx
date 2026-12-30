@@ -1,6 +1,9 @@
 "use client";
 
+import { useEnglishDocumentTitle } from "@/components/EnglishDocumentTitle";
 import { FormEvent, use, useState } from "react";
+import { DocumentLanguage } from "@/components/DocumentLanguage";
+import { FanMindFunctionIcon } from "@/components/FanMindFunctionIcon";
 import { FanMindLogo } from "@/components/FanMindLogo";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { buildWebPasswordResetRedirect } from "@/lib/webRecoveryPolicy.mjs";
@@ -16,6 +19,7 @@ export default function ForgotPasswordPage({ searchParams }: ForgotPasswordPageP
   const language = getFanMindLanguage(params.lang);
   const copy = fanmindCopy[language].login;
   const loginHref = localizedPath("/login", language);
+  useEnglishDocumentTitle(language === "en", "Reset password | FanMind");
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
@@ -47,6 +51,7 @@ export default function ForgotPasswordPage({ searchParams }: ForgotPasswordPageP
 
   return (
     <main className={styles.page}>
+      <DocumentLanguage language={language} />
       <div className={styles.gridPattern} aria-hidden="true" />
       <section className={styles.shell} aria-label={language === "en" ? "Reset password" : "Passwort zurücksetzen"}>
         <header className={styles.header}>
@@ -59,7 +64,7 @@ export default function ForgotPasswordPage({ searchParams }: ForgotPasswordPageP
 
         <div className={styles.authGrid}>
           <aside className={styles.visualPanel} aria-label={language === "en" ? "Security note" : "Sicherheitshinweis"}>
-            <div className={styles.orbit} aria-hidden="true"><div className={styles.orbitRing} /><div className={styles.orbitRingInner} /><div className={styles.planetOne} /><div className={styles.planetTwo} /><div className={styles.planetThree} /><div className={styles.lockShield}>▣</div></div>
+            <div className={styles.orbit} aria-hidden="true"><div className={styles.orbitRing} /><div className={styles.orbitRingInner} /><div className={styles.planetOne} /><div className={styles.planetTwo} /><div className={styles.planetThree} /><div className={styles.lockShield}><FanMindFunctionIcon name="security" /></div></div>
           </aside>
 
           <form className={styles.formCard} onSubmit={handleSubmit}>
@@ -74,7 +79,7 @@ export default function ForgotPasswordPage({ searchParams }: ForgotPasswordPageP
             <button className={styles.primaryButton} type="submit" disabled={isSubmitting}>{isSubmitting ? (language === "en" ? "Sending…" : "Link wird gesendet…") : (language === "en" ? "Send link" : "Link senden")} <span>→</span></button>
             {success && <p className={styles.success} role="status">{language === "en" ? "If an account with this email exists, a reset link has been sent." : "Falls ein Konto mit dieser E-Mail existiert, wurde ein Link zum Zurücksetzen gesendet."}</p>}
             {error && <p className={styles.error} role="alert">{error}</p>}
-            <div className={styles.footerLinks}><a href={loginHref}>{language === "en" ? "Back to login" : "Zurück zum Login"}</a></div>
+            <div className={styles.footerLinks}><a href={loginHref}>{language === "en" ? "Back to log in" : "Zurück zur Anmeldung"}</a></div>
           </form>
         </div>
       </section>

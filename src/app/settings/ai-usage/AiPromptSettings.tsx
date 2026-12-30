@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
+import { wt, wtError } from "@/lib/workspaceCopy";
 import styles from "./AiPromptSettings.module.css";
 
 type PromptProfile = {
@@ -92,12 +93,7 @@ export function AiPromptSettings({
           | null;
         if (!response.ok || !data?.settings) {
           throw new Error(
-            data?.error ??
-              text(
-                locale,
-                "KI-Prompts konnten nicht geladen werden.",
-                "AI prompts could not be loaded.",
-              ),
+            wtError(locale, data?.error, "KI-Prompts konnten nicht geladen werden."),
           );
         }
         if (!active) return;
@@ -223,12 +219,7 @@ export function AiPromptSettings({
         | null;
       if (!response.ok || !data?.settings) {
         throw new Error(
-          data?.error ??
-            text(
-              locale,
-              "KI-Prompts konnten nicht gespeichert werden.",
-              "AI prompts could not be saved.",
-            ),
+          wtError(locale, data?.error, "KI-Prompts konnten nicht gespeichert werden."),
         );
       }
       setSettings(data.settings);
@@ -327,7 +318,7 @@ export function AiPromptSettings({
                   onClick={() => addTemplate(template)}
                   type="button"
                 >
-                  + {template.name}
+                  + {wt(locale, template.name)}
                 </button>
               ))}
             </div>
@@ -419,7 +410,7 @@ export function AiPromptSettings({
                 <small>
                   {text(
                     locale,
-                    "Nur der Workspace-Owner oder ein FanMind-Admin kann diese Prompts ändern.",
+                    "Nur der Workspace-Inhaber oder ein FanMind-Admin kann diese Prompts ändern.",
                     "Only the workspace owner or a FanMind admin can edit these prompts.",
                   )}
                 </small>

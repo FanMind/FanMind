@@ -1,9 +1,12 @@
 "use client";
 
 import { useState } from "react";
+import type { FanMindLanguage } from "@/lib/fanmindCopy";
+import { st } from "@/lib/settingsCopy";
 import styles from "./BillingCheckoutButton.module.css";
 
-export function BillingPortalButton() {
+export function BillingPortalButton({ locale = "de" }: { locale?: FanMindLanguage }) {
+  const t = (text: string) => st(locale, text);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   async function openPortal() {
@@ -20,8 +23,8 @@ export function BillingPortalButton() {
   }
   return <div className={styles.wrap}>
     <button type="button" className={styles.button} onClick={openPortal} disabled={busy}>
-      {busy ? "Rechnungsportal wird geöffnet …" : "Rechnungsportal in der Stripe-Sandbox öffnen"}
+      {t(busy ? "Rechnungsportal wird geöffnet …" : "Rechnungsportal in der Stripe-Sandbox öffnen")}
     </button>
-    {error ? <p className={styles.error} role="alert">Das Rechnungsportal konnte nicht geöffnet werden. Bitte erneut versuchen.</p> : null}
+    {error ? <p className={styles.error} role="alert">{t("Das Rechnungsportal konnte nicht geöffnet werden. Bitte erneut versuchen.")}</p> : null}
   </div>;
 }

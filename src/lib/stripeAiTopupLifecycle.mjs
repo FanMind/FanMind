@@ -1,6 +1,7 @@
 import { STRIPE_AI_TOPUP_OPTIONS, stripeAiTopupGrantKey } from "./stripeAiTopupPolicy.mjs";
 import { STAGING_TOPUP_PRICE_CONTRACTS, validateStripeTestPrice } from "./stagingStripeCatalogPolicy.mjs";
 import { isStripeTestSecretKey } from "./stripeKeyPolicy.mjs";
+import { stripeCheckoutPaymentMethodParams } from "./stripePaymentMethodPolicy.mjs";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const id = (value, prefix) => typeof value === "string" && new RegExp(`^${prefix}[A-Za-z0-9]+$`, "u").test(value);
@@ -55,6 +56,7 @@ export async function createStripeTopupCheckout(input, deps, env = process.env) 
   const metadata = metadataFor(input.topupKey, input.workspaceId);
   const params = {
     mode: "payment", customer: input.customerId, client_reference_id: input.workspaceId,
+    ...stripeCheckoutPaymentMethodParams(),
     line_items: [{ price: contract.id, quantity: 1 }],
     metadata, payment_intent_data: { metadata },
     success_url: `${env.NEXT_PUBLIC_APP_URL}/settings/ai-usage?topup=return`,

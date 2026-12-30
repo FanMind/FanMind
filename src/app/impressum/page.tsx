@@ -4,7 +4,7 @@ import LegalTopHeader from "@/components/LegalTopHeader";
 import styles from "./impressum.module.css";
 
 export const metadata: Metadata = {
-  title: "Impressum / Offenlegung | FanMind",
+  title: "Impressum / Offenlegung",
   description: "Impressum, Offenlegung und rechtliche Hinweise für FanMind.",
 };
 
@@ -126,7 +126,7 @@ export default function ImpressumPage() {
             </h2>
             <p>
               Diese Website informiert über FanMind, die angebotenen
-              Funktionen, Pilotangebote, Produktentwicklung, Roadmap und
+              Funktionen, Produktangebote, Produktentwicklung, Roadmap und
               Kontaktmöglichkeiten.
             </p>
             <p>
@@ -142,7 +142,7 @@ export default function ImpressumPage() {
           <section className={styles.section} aria-labelledby="produktstatus">
             <h2 id="produktstatus">Produktstatus und Leistungsgrenzen</h2>
             <p>
-              FanMind befindet sich in einer Produkt- und Pilotphase. Der
+              FanMind wird laufend weiterentwickelt. Der
               aktuelle Funktionsumfang umfasst insbesondere Login, Dashboard,
               Kontaktverwaltung, Kontaktprofile, KI-gestützte
               Antwortvorschläge, Kontaktwissen, Follow-ups und

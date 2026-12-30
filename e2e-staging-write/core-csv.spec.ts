@@ -152,7 +152,7 @@ async function login(page: Page, fixture: Fixture): Promise<Session> {
         url.searchParams.get("grant_type") === "password"
       );
     }),
-    page.getByRole("button", { name: /Einloggen/u }).click(),
+    page.getByRole("button", { name: /^Anmelden/u }).click(),
   ]);
   expect(response.ok()).toBe(true);
   const body = (await response.json()) as { access_token?: unknown };
@@ -315,6 +315,7 @@ test("owner completes writes while member proves read-only Staging core and CSV 
       url.pathname === "/api/ai/reply-suggestions"
     );
   });
+  await page.getByText("Tonart: Freundlich").click();
   await page
     .getByLabel("Zusatzanweisung")
     .fill("Erzeuge bitte auch einen Kontaktwissen- und einen Follow-up-Vorschlag.");
@@ -391,7 +392,7 @@ test("owner completes writes while member proves read-only Staging core and CSV 
   await expect(
     page.getByText("Teamzugang im Nur-Lese-Modus.", { exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("button", { name: /Top Fan/u })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Top-Fan/u })).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "KI-Vorschläge erzeugen" }),
   ).toHaveCount(0);

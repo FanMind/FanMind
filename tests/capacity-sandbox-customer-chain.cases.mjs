@@ -276,9 +276,11 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
       update public.ai_capacity_admin_policy set runtime_activation_ready=true, package_sales_activation_ready=true,
         global_capacity_enabled=true, emergency_spend_freeze=false, fast_enabled=true, package_99_sales_enabled=true,
         package_199_sales_enabled=true,package_312_sales_enabled=true;`);
-    const prepare = user => `select public.prepare_capacity_sandbox_workspace('${user}','Sandbox','capacity_99','price_Sandbox99','2026-06-v1',null)`;
+    const prepare = user => `select public.prepare_capacity_sandbox_workspace('${user}','Sandbox','capacity_99','price_Sandbox99','2026-12-v1',null)`;
     assert.throws(() => sql(service(prepare(confirmedUser))));
     assert.throws(() => sql(`begin;set local role authenticated;${prepare(owner)};rollback;`));
+    // The application checks the exact displayed revision; the chain only accepts a well-formed one.
+    assert.throws(() => sql(service(prepare(owner).replace('2026-12-v1','draft'))),/capacity_sandbox_admission_denied/u);
     const w = sql(service(prepare(owner)));
     assert.equal(sql(service(prepare(owner))), w);
     assert.equal(sql(`select count(*) from public.workspace_members where workspace_id='${w}' and role='owner'`),'1');
@@ -463,7 +465,7 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
       const changesPackage=from!==to;
       const fixtureOwner=sql(`select gen_random_uuid()`);
       sql(`insert into auth.users values('${fixtureOwner}','${label}@example.invalid',now(),null,'{"capacity_checkout_synthetic":true}')`);
-      const workspace=sql(service(`select public.prepare_capacity_sandbox_workspace('${fixtureOwner}','${label}','capacity_${from}','price_Sandbox${from}','2026-06-v1',null)`));
+      const workspace=sql(service(`select public.prepare_capacity_sandbox_workspace('${fixtureOwner}','${label}','capacity_${from}','price_Sandbox${from}','2026-12-v1',null)`));
       const customer=`cus_${label}`;
       const sub=`sub_${label}`;
       const item=`si_${label}`;

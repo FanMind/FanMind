@@ -1,0 +1,43 @@
+name: FanMind Staging Disk Report
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_commit:
+        description: Exact current main commit
+        type: string
+        required: true
+      confirmation:
+        description: report-staging-disk
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: fanmind-staging-deploy
+  cancel-in-progress: false
+  queue: max
+jobs:
+  report:
+    name: Report disk usage without changing the host
+    if: >-
+      github.ref == 'refs/heads/main' && github.actor_id == '270165082' && github.run_attempt == 1 &&
+      inputs.reviewed_commit == github.sha && inputs.confirmation == 'report-staging-disk'
+    environment: staging
+    runs-on: [self-hosted, fanmind-staging, exoscale, linux, x64]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Read sizes and receipt states only
+        env:
+          REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          # Lowest priority: the same host serves the Production site.
+          low=(env)
+          if command -v nice >/dev/null; then low+=(nice -n 19); fi
+          if command -v ionice >/dev/null; then low+=(ionice -c 3); fi
+          "${low[@]}" timeout 600 node scripts/operations/staging-disk-report.mjs

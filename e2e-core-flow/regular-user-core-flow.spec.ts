@@ -177,7 +177,7 @@ test("regular Gerhard journey stays workspace-scoped and human controlled", asyn
       )
       .first(),
   ).toBeVisible();
-  await page.getByRole("link", { name: "Login" }).first().click();
+  await page.getByRole("link", { name: "Anmelden" }).first().click();
 
   await page
     .getByRole("textbox", { name: "E-Mail", exact: true })
@@ -185,7 +185,7 @@ test("regular Gerhard journey stays workspace-scoped and human controlled", asyn
   await page.locator('input[name="password"]').fill(PASSWORD);
   await Promise.all([
     page.waitForURL(`${APP_ORIGIN}/dashboard`),
-    page.getByRole("button", { name: /Einloggen/u }).click(),
+    page.getByRole("button", { name: /^Anmelden/u }).click(),
   ]);
 
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
@@ -211,6 +211,8 @@ test("regular Gerhard journey stays workspace-scoped and human controlled", asyn
     page.getByRole("heading", { name: "Sandra Synthetic" }).first(),
   ).toBeVisible();
   await expect(page.getByText(INBOUND_MESSAGE).first()).toBeVisible();
+  // Sandra is connected to Instagram, so messages cannot be added by hand.
+  await expect(page.getByText("Nachricht eintragen")).toHaveCount(0);
   await expect(
     page.getByText("Keine automatische Sendefunktion").first(),
   ).toBeVisible();
@@ -286,7 +288,7 @@ test("regular Gerhard journey stays workspace-scoped and human controlled", asyn
   await page.goto("/roadmap");
   await expect(
     page.getByRole("heading", {
-      name: "Was ist verfügbar, was kommt später?",
+      name: "Was ist verfügbar, was ist geplant?",
     }),
   ).toBeVisible();
   const integrationNotice = page
@@ -294,15 +296,32 @@ test("regular Gerhard journey stays workspace-scoped and human controlled", asyn
     .locator("xpath=..");
   await expect(
     integrationNotice.getByText(
-      /Weitere Phase-8-Kanäle.*Teamzugänge.*später geplant/u,
+      /Direkte Verbindungen.*erst nach technischer und rechtlicher Prüfung/u,
     ),
   ).toBeVisible();
   await expect(
-    integrationNotice.getByText(/keine Nachrichten automatisch/u),
+    integrationNotice.getByText(/keine Nachrichten automatisch gesendet/u),
   ).toBeVisible();
+  const laterColumn = page
+    .getByRole("heading", { name: "Geplant", exact: true })
+    .locator("..");
+  for (const [title, benefit] of [
+    [
+      "Website-Assistent & weitere Kanäle",
+      /LinkedIn, YouTube und Telegram sind für später geplant/u,
+    ],
+    ["Team, Rollen & Rechte", /mit klaren Rollen und Freigaben/u],
+  ] as const) {
+    const entry = laterColumn.getByRole("article").filter({
+      has: page.getByRole("heading", { name: title, exact: true }),
+    });
+    await expect(entry).toBeVisible();
+    await expect(entry.getByText(benefit)).toBeVisible();
+    await expect(entry.getByText(/^◇ Geplant$/u)).toBeVisible();
+  }
   await expect(
-    page.getByRole("heading", { name: "In Arbeit / Vorbereitung", exact: true })
-      .locator("..").getByRole("heading", { name: "Social-Kanäle & Creator Intelligence", exact: true }),
+    page.getByRole("heading", { name: "In Arbeit", exact: true })
+      .locator("..").getByRole("heading", { name: "Creator-Profile & weitere Social-Kanäle", exact: true }),
   ).toBeVisible();
 
   const stateResponse = await request.get(`${FIXTURE_ORIGIN}/__state`, {

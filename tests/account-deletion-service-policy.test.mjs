@@ -35,7 +35,7 @@ test("manual deletion processing is read-only by default and explicitly resumabl
   const processSection = source.slice(
     source.indexOf("export async function processAccountDeletion"),
     source.indexOf("async function main()"),
-  );
+  ).replace(/\r\n/gu, "\n");
 
   assert.match(
     source,

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { defaultCreatorBundle, type CreatorBundle, type CreatorOffer, type CreatorVoice } from "@/lib/creatorIntelligencePolicy.mjs";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
+import { wtError } from "@/lib/workspaceCopy";
 import styles from "./AiPromptSettings.module.css";
 
 const scales = [
@@ -19,7 +20,7 @@ const voiceTexts = [
 const voiceLists = [
   ["preferredEmojis", "Bevorzugte Emojis", "Preferred emojis"], ["greetings", "Begrüßungen", "Greetings"],
   ["closings", "Verabschiedungen", "Closings"], ["commonPhrases", "Typische Wörter und Phrasen", "Typical words and phrases"],
-  ["avoidedPhrases", "Nie verwenden", "Never use"], ["goodExamples", "Echte Beispielnachrichten – so schreiben", "Real message examples – write like this"],
+  ["avoidedPhrases", "Nie verwenden", "Never use"], ["goodExamples", "Beispielnachrichten – so schreiben", "Example messages – write like this"],
   ["badExamples", "So nicht schreiben", "Do not write like this"],
 ] as const;
 
@@ -59,7 +60,7 @@ export function CreatorSettings({ locale }: { locale: FanMindLanguage }) {
   const disabled = !canManage || saving;
   return <section className={styles.card} aria-labelledby="creator-settings-title">
     <div className={styles.header}><div>
-      <p className={styles.eyebrow}>{t("Creator Intelligence · Phase 7b", "Creator intelligence · Phase 7b")}</p>
+      <p className={styles.eyebrow}>{t("Creator Intelligence", "Creator intelligence")}</p>
       <h2 id="creator-settings-title">{t("Dein Creator-Profil und dein Schreibstil", "Your creator profile and writing style")}</h2>
       <p>{t("Ein Creator, ein Account, ein eigener Workspace. Fanwissen, Schreibstil und Angebote bleiben in diesem Account. Teamzugänge und die Verwaltung mehrerer Workspaces folgen später.", "One creator, one account, one dedicated workspace. Fan knowledge, writing style and offers stay in this account. Team access and managing multiple workspaces follow later.")}</p>
     </div></div>
@@ -126,7 +127,7 @@ export function CreatorSettings({ locale }: { locale: FanMindLanguage }) {
     try {
       const response = await fetch("/api/creators", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "save", bundle: snapshot }) });
       const data = await response.json() as { creators?: CreatorBundle[]; error?: string };
-      if (!response.ok || !data.creators?.[0]) throw new Error(data.error ?? t("Speichern nicht möglich.", "Could not save."));
+      if (!response.ok || !data.creators?.[0]) throw new Error(wtError(locale, data.error, "Speichern nicht möglich."));
       setBundle(data.creators[0]);
       setNotice(data.creators[0].approve ? t("Geprüfte Version gespeichert. Aktive Profile werden automatisch für diesen Account verwendet.", "Reviewed version saved. Active profiles are used automatically for this account.") : t("Entwurf gespeichert. Vor der KI-Nutzung bitte prüfen und freigeben.", "Draft saved. Review and approve before AI use."));
     } catch (caught) { setError(caught instanceof Error ? caught.message : t("Speichern nicht möglich.", "Could not save.")); }

@@ -295,7 +295,7 @@ test("selected browser and admin boundaries never forward provider error text", 
 });
 
 test("owner-enabled terms retain consent checks and server-owned checkout evidence", async () => {
-  assert.equal(CURRENT_PAYMENT_TERMS_VERSION, "2026-06-v1");
+  assert.equal(CURRENT_PAYMENT_TERMS_VERSION, "2026-12-v1");
   assert.equal(PAYMENT_TERMS_ACTIVATION_ENABLED, true);
   assert.equal(isPaymentTermsActivationEnabled(), true);
   assert.equal(PAYMENT_TERMS_ACTIVATION_BLOCK_CODE, "payment_terms_version_unresolved");

@@ -5,10 +5,9 @@ import { redirect } from "next/navigation";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { isPlatformAdminEmail } from "@/lib/admin";
 import { isWorkspaceBillingSuspended } from "@/lib/billing";
-import { getCommercialOptionLabel } from "@/lib/dashboardFeatures";
+import { getCustomerOptionLabel } from "@/lib/dashboardFeatures";
 import { getPreActivationRedirect } from "@/lib/preActivation";
 import {
-  getOpenFollowupCount,
   getSupabaseServerUser,
   getUserWorkspaceDashboard,
   getWorkspaceContacts,
@@ -22,16 +21,22 @@ import {
 import { getWorkspaceNavigation } from "@/lib/workspaceNavigation";
 import { getAiCapacityBalanceSnapshot } from "@/lib/aiCapacityLedger";
 import { AccountTabs } from "../AccountTabs";
+import { showUnfinished } from "@/lib/unfinishedFeatures";
 import { TopupPackages } from "./TopupPackages";
 import { isWorkspaceTopupAdmitted } from "@/lib/stripeAiTopup";
 import { stripeTopupSandboxReady } from "@/lib/stripeAiTopupLifecycle.mjs";
 import { STRIPE_AI_TOPUP_OPTIONS } from "@/lib/stripeAiTopupPolicy.mjs";
 import { resolveWorkspaceLocale } from "@/lib/workspaceLocale";
-import { getWorkspaceKpiStatsFromContacts } from "@/lib/workspaceKpiStats";
+import {
+  getWorkspaceFollowupKpis,
+  getWorkspaceKpiStatsFromContacts,
+} from "@/lib/workspaceKpiStats";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
 import dashboardStyles from "../../dashboard/dashboard.module.css";
 import { AiPromptSettings } from "./AiPromptSettings";
 import styles from "./ai-usage.module.css";
+
+export { generateAccountMetadata as generateMetadata } from "../accountMetadata";
 
 async function logout() {
   "use server";
@@ -166,9 +171,9 @@ export default async function AiUsageSettingsPage() {
   const showTopups = stripeTopupSandboxReady() && workspace.owner_user_id === data.user.id;
   const topupsEnabled = showTopups && await isWorkspaceTopupAdmitted(workspace);
 
-  const [contactsResult, followupResult, usageResult, capacitySnapshot] = await Promise.all([
+  const [contactsResult, followupKpis, usageResult, capacitySnapshot] = await Promise.all([
     getWorkspaceContacts(workspace.id),
-    getOpenFollowupCount(workspace.id),
+    getWorkspaceFollowupKpis(workspace.id),
     getWorkspaceAiUsageSummary(workspace.id),
     getAiCapacityBalanceSnapshot(workspace.id).catch(() => null),
   ]);
@@ -180,7 +185,7 @@ export default async function AiUsageSettingsPage() {
     getWorkspaceNavigation(
       "aiUsage",
       locale,
-      followupResult.count ?? 0,
+      followupKpis.openFollowupCount,
       isPlatformAdminEmail(data.user.email),
     );
   const displayName =
@@ -200,7 +205,7 @@ export default async function AiUsageSettingsPage() {
         workspaceName={workspace.name}
         userLabel={displayName}
         planLabel={workspace.plan_id}
-        planMeta={getCommercialOptionLabel(workspace.commercial_option)}
+        planMeta={getCustomerOptionLabel(workspace.commercial_option)}
         planStatus={workspace.billing_status ?? "—"}
         mainNavigation={mainNavigation}
         settingsNavigation={settingsNavigation}
@@ -221,7 +226,8 @@ export default async function AiUsageSettingsPage() {
           primaryActionHref: "/settings/package",
         }}
         contactCount={contactCount}
-        openFollowupCount={followupResult.count ?? 0}
+        openFollowupCount={followupKpis.openFollowupCount}
+        followupCompletionRate={followupKpis.followupCompletionRate}
         logoutAction={logout}
         locale={locale}
       >
@@ -235,7 +241,7 @@ export default async function AiUsageSettingsPage() {
             <section className={styles.thresholdCard} aria-labelledby="ai-capacity-title">
               <div className={styles.cardHeader}>
                 <div>
-                  <p className={styles.eyebrow}>{text(locale, "AI-Kapazität", "AI capacity")}</p>
+                  <p className={styles.eyebrow}>{text(locale, "KI-Kapazität", "AI capacity")}</p>
                   <h3 id="ai-capacity-title">{text(locale, "Verbleibendes Kontingent", "Remaining capacity")}</h3>
                 </div>
                 <strong>{capacitySnapshot.remainingPercent ?? 0} %</strong>
@@ -243,7 +249,7 @@ export default async function AiUsageSettingsPage() {
               <div
                 className={styles.progressTrack}
                 role="progressbar"
-                aria-label={text(locale, "Verbleibende AI-Kapazität", "Remaining AI capacity")}
+                aria-label={text(locale, "Verbleibende KI-Kapazität", "Remaining AI capacity")}
                 aria-valuemin={0}
                 aria-valuemax={100}
                 aria-valuenow={capacitySnapshot.remainingPercent ?? 0}
@@ -257,25 +263,25 @@ export default async function AiUsageSettingsPage() {
                 {(capacitySnapshot.remainingPercent ?? 0) === 0
                   ? text(
                       locale,
-                      "Die AI-Kapazität ist aufgebraucht. Es gibt keine kostenlose oder gedrosselte Reserve. Weitere KI-Aktionen sind erst nach zusätzlicher Kapazität oder im nächsten Abrechnungszeitraum möglich.",
+                      "Die KI-Kapazität ist aufgebraucht. Es gibt keine kostenlose oder gedrosselte Reserve. Weitere KI-Aktionen sind erst nach zusätzlicher Kapazität oder im nächsten Abrechnungszeitraum möglich.",
                       "AI capacity is exhausted. There is no free or throttled reserve. Further AI actions require additional capacity or the next billing period.",
                     )
                   : (capacitySnapshot.remainingPercent ?? 0) <= 10
                     ? text(
                         locale,
-                        "Nur noch höchstens 10 % AI-Kapazität verfügbar. Premium verbraucht die Kapazität deutlich schneller als Ausgewogen oder Schnell.",
-                        "At most 10% AI capacity remains. Premium consumes capacity significantly faster than Balanced or Fast.",
+                        "Nur noch höchstens 10 % KI-Kapazität verfügbar. Die Qualitätsstufen Schnell, Ausgewogen und Premium sind geplant und noch nicht aktiv.",
+                        "At most 10% AI capacity remains. The quality levels Fast, Balanced and Premium are planned and not active yet.",
                       )
                     : (capacitySnapshot.remainingPercent ?? 0) <= 25
                       ? text(
                           locale,
-                          "Weniger als ein Viertel der AI-Kapazität ist verfügbar. Die gewählte KI-Stufe bestimmt, wie schnell das Restkontingent sinkt.",
-                          "Less than one quarter of AI capacity remains. The selected AI quality level determines how quickly the remaining capacity is consumed.",
+                          "Weniger als ein Viertel der KI-Kapazität ist verfügbar. Jede KI-Aktion verbraucht einen Teil des Kontingents.",
+                          "Less than one quarter of AI capacity remains. Every AI action uses part of the capacity.",
                         )
                       : text(
                           locale,
-                          "Die Anzeige basiert auf dem tatsächlich noch verfügbaren AI-Kostenbudget. Schnell, Ausgewogen und Premium greifen auf dasselbe Kontingent zu und verbrauchen es entsprechend ihrer realen Providerkosten unterschiedlich schnell.",
-                          "The display is based on the actual remaining AI cost budget. Fast, Balanced and Premium share the same capacity and consume it at different rates according to their real provider cost.",
+                          "Die Anzeige zeigt, wie viel von deinem KI-Kontingent noch übrig ist. Die Qualitätsstufen Schnell, Ausgewogen und Premium sind geplant und noch nicht aktiv.",
+                          "The display shows how much of your AI capacity is left. The quality levels Fast, Balanced and Premium are planned and not active yet.",
                         )}
               </p>
             </section>
@@ -283,7 +289,7 @@ export default async function AiUsageSettingsPage() {
 
           {showTopups && <TopupPackages enabled={topupsEnabled} locale={locale} options={
             Object.entries(STRIPE_AI_TOPUP_OPTIONS).map(([key, option]) => ({ key,
-              label: `FanMind Datenpaket ${key.slice("topup_".length)}`, amountCents: option.saleAmountCents }))
+              label: `FanMind ${text(locale, "Datenpaket", "data package")} ${key.slice("topup_".length)}`, amountCents: option.saleAmountCents }))
           } />}
 
           {usageResult.error || !summary || !indicator || !indicatorText ? (
@@ -291,7 +297,7 @@ export default async function AiUsageSettingsPage() {
               <div>
                 <p className={styles.eyebrow}>{text(locale, "KI-Nutzung", "AI usage")}</p>
                 <h2 id="ai-usage-unavailable-title">{text(locale, "Auswertung momentan nicht verfügbar", "Usage summary currently unavailable")}</h2>
-                <p>{usageResult.error ?? text(locale, "Es liegen noch keine auswertbaren KI-Nutzungsdaten vor.", "No evaluable AI usage data is available yet.")}</p>
+                <p>{(locale === "en" ? null : usageResult.error) ?? text(locale, "Es liegen noch keine auswertbaren KI-Nutzungsdaten vor.", "No evaluable AI usage data is available yet.")}</p>
               </div>
             </section>
           ) : (
@@ -435,11 +441,19 @@ export default async function AiUsageSettingsPage() {
               </section>
 
               <section className={styles.noticeCard} aria-labelledby="ai-plan-title">
+                {showUnfinished.plannedAddOns ? (
                 <div>
                   <p className={styles.eyebrow}>{text(locale, "Paketlogik", "Package logic")}</p>
                   <h3 id="ai-plan-title">{text(locale, "KI Standard ist enthalten", "AI Standard is included")}</h3>
                   <p>{text(locale, "KI Plus und KI Ultra bleiben bis zur Freigabe von Preisen, Modellklassen, Kontingenten und Billing als Coming Soon gekennzeichnet. Für alle Stufen gilt: FanMind sendet nicht automatisch; der Mensch prüft und sendet final selbst.", "AI Plus and AI Ultra remain marked Coming Soon until pricing, model classes, quotas and billing are approved. For every tier, FanMind does not send automatically; a human reviews and sends the final message.")}</p>
                 </div>
+                ) : (
+                <div>
+                  <p className={styles.eyebrow}>{text(locale, "Paket", "Package")}</p>
+                  <h3 id="ai-plan-title">{text(locale, "Keine automatische Sendefunktion", "No automatic sending")}</h3>
+                  <p>{text(locale, "Du prüfst und sendest jede Antwort selbst.", "You review and send every reply yourself.")}</p>
+                </div>
+                )}
                 <Link className={styles.packageLink} href="/settings/package">{text(locale, "Paket ansehen", "View package")}</Link>
               </section>
             </>

@@ -48,8 +48,8 @@ Querlogo bleibt ausschließlich Wortmarke und Splashscreen. Reale Android-
 Masken und iOS-Icons werden erst im jeweiligen signierten Store-Build visuell
 abgenommen.
 
-`cd apps/mobile && npm run store:render` erzeugt die beiden Google-Play-
-Grafiken reproduzierbar. `npm run store:check` prüft die Unterlagen vor jedem
+`cd apps/mobile && npm run store:render` erzeugt das Google-Play-Symbol
+reproduzierbar; die Feature-Grafik ist die freigegebene Vorlage. `npm run store:check` prüft die Unterlagen vor jedem
 Mobile-Release fail-closed gegen die Apple-/Google-Zeichenlimits, App-IDs,
 sechs synthetische Screenshot-Slots, die bestätigte Wortmarke, nativen Icons,
 beiden Google-Play-Grafiken, iPhone-only-Grenze und sicheren EAS-Profile. Der

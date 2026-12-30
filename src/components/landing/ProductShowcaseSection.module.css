@@ -272,7 +272,7 @@
   border: 0;
   border-radius: 999px;
   color: white;
-  background: linear-gradient(135deg, #0b8cff, #9b55ff);
+  background: linear-gradient(135deg, #0a6aff, #8b43ff);
   font-weight: 800;
 }
 .approvalRow button { padding: 7px 10px; font-size: 11px; }
@@ -695,10 +695,40 @@
   }
 }
 
+/* Large desktops: the card keeps its height, tighter gaps keep the tag row inside. */
+@media (min-width: 1440px) {
+  .memoryCard .profileRow {
+    margin-top: 10px;
+  }
+
+  .memoryCard .tabRow {
+    margin-top: 8px;
+  }
+
+  .memoryCard .tagCloud {
+    margin-top: 7px;
+  }
+}
+
+/* Small desktops: the tags wrap into a second row and need a taller first card. */
+@media (max-width: 1439px) and (min-width: 1181px) {
+  .stage {
+    height: 636px;
+  }
+
+  .memoryCard {
+    height: 196px;
+  }
+
+  .dashboardImage {
+    object-position: left top;
+  }
+}
+
 @media (max-width: 1320px) and (min-width: 1181px) {
   .stage {
     width: calc(100% - 48px);
-    grid-template-columns: minmax(320px, 340px) minmax(0, 1fr);
+    grid-template-columns: 370px minmax(0, 1fr);
     gap: 24px;
   }
 
@@ -720,8 +750,11 @@
     width: calc(100% - 32px);
   }
 
+  /* One column, otherwise the wide left column squeezes image and benefit cards to zero. */
   .stage {
     height: auto;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
   }
 
   .leftColumn {
@@ -741,7 +774,7 @@
 
   .dashboardImage {
     height: auto;
-    aspect-ratio: 16 / 9;
+    aspect-ratio: 2250 / 1233;
   }
 }
 
@@ -750,5 +783,24 @@
   .benefitGrid,
   .featureStrip {
     grid-template-columns: 1fr;
+  }
+}
+
+/* The frame has a fixed height here: scale the capture into it instead of cutting its edge off. */
+@media (min-width: 1181px) {
+  .dashboardShell {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    place-items: center;
+  }
+
+  .dashboardShell::before {
+    content: none;
+  }
+
+  .dashboardImage {
+    width: min(100%, calc(446px * 2250 / 1233));
+    height: auto;
+    aspect-ratio: 2250 / 1233;
   }
 }

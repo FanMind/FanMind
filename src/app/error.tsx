@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useBrowserLanguage } from "@/components/useBrowserLanguage";
+import { wt } from "@/lib/workspaceCopy";
 
 export default function ErrorPage({
   reset,
@@ -8,8 +10,11 @@ export default function ErrorPage({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const locale = useBrowserLanguage();
+  const t = (text: string) => wt(locale, text);
   return (
     <main
+      lang={locale}
       style={{
         minHeight: "100vh",
         display: "grid",
@@ -32,10 +37,9 @@ export default function ErrorPage({
         <p style={{ color: "#72e6ff", fontWeight: 800, letterSpacing: "0.08em" }}>
           FANMIND
         </p>
-        <h1>Diese Ansicht konnte gerade nicht geladen werden.</h1>
+        <h1>{t("Diese Ansicht konnte gerade nicht geladen werden.")}</h1>
         <p style={{ color: "#c7d5e8", lineHeight: 1.6 }}>
-          Es wurden keine technischen Details oder Inhalte angezeigt. Versuche es erneut oder
-          kehre zum Dashboard zurück.
+          {t("Versuche es erneut oder kehre zum Dashboard zurück.")}
         </p>
         <div style={{ display: "flex", gap: "0.75rem", justifyContent: "center", flexWrap: "wrap" }}>
           <button
@@ -49,7 +53,7 @@ export default function ErrorPage({
               cursor: "pointer",
             }}
           >
-            Erneut versuchen
+            {t("Erneut versuchen")}
           </button>
           <Link
             href="/dashboard"
@@ -62,7 +66,7 @@ export default function ErrorPage({
               fontWeight: 800,
             }}
           >
-            Zum Dashboard
+            {t("Zum Dashboard")}
           </Link>
         </div>
       </section>

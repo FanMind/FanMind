@@ -39,8 +39,6 @@ jobs:
       STAGING_STRIPE_PRICE_AI_ULTRA: ${{ vars.FANMIND_STAGING_STRIPE_PRICE_AI_ULTRA }}
       STAGING_STRIPE_TAX_REGISTRATION_CONFIRMED: ${{ vars.FANMIND_STAGING_STRIPE_TAX_REGISTRATION_CONFIRMED }}
       STAGING_ADMIN_EMAILS: ${{ vars.FANMIND_STAGING_ADMIN_EMAILS }}
-      STAGING_CHAT_ADMIN_PREVIEW_WORKSPACE_ID: ${{ vars.FANMIND_CHAT_ADMIN_PREVIEW_WORKSPACE_ID }}
-      STAGING_CHAT_ADMIN_PREVIEW_USER_ID: ${{ vars.FANMIND_CHAT_ADMIN_PREVIEW_USER_ID }}
       STAGING_OPENAI_API_KEY: ${{ secrets.FANMIND_STAGING_OPENAI_API_KEY }}
       STAGING_RUNNER_REGISTRATION_TOKEN: ${{ secrets.FANMIND_STAGING_RUNNER_REGISTRATION_TOKEN }}
 
@@ -218,8 +216,6 @@ jobs:
             ["FANMIND_SERVER_ERROR_TRACKING_ENABLED", "false"],
             ["FANMIND_SERVER_ERROR_EMAIL_ENABLED", "false"],
             ["FANMIND_ADMIN_EMAILS", adminEmails("STAGING_ADMIN_EMAILS")],
-            ["FANMIND_CHAT_ADMIN_PREVIEW_WORKSPACE_ID", required("STAGING_CHAT_ADMIN_PREVIEW_WORKSPACE_ID")],
-            ["FANMIND_CHAT_ADMIN_PREVIEW_USER_ID", required("STAGING_CHAT_ADMIN_PREVIEW_USER_ID")],
             ["NEXT_PUBLIC_META_PIXEL_ID", ""],
             ["FANMIND_ENABLE_ISOLATED_RELEASE_DEPLOY", "false"],
           ];
@@ -320,7 +316,7 @@ jobs:
               -f scripts/operations/verify-staging-nginx-whatsapp-boundary.awk \
               "$STAGING_NGINX_CONFIG")"
             if [ "$WHATSAPP_TLS_BOUNDARY" != "valid" ]; then
-              echo "Existing staging TLS virtual host lacks the exact WhatsApp query-redaction boundary." >&2
+              echo "Existing staging TLS virtual host lacks the exact WhatsApp query-redaction boundary. The Meta route, the webhook variant location and the silent port 80 server are required too. Add the three webhook locations by hand: docs/operations/STAGING_PROVISIONING.md, section Handschritt." >&2
               exit 1
             fi
             echo "STAGING_NGINX_TLS=preserved"

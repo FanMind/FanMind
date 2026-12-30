@@ -1617,3 +1617,36 @@ All product workstreams remain tracked in `STARTED_WORK.md`; new locks must be a
 - Recovery: source revert; missing explicit test portal configuration keeps the feature closed.
 
 - Portal source validation: full Next build/TypeScript and focused ESLint PASS; 56 focused/regression tests and 123 governance tests PASS. Intentionally removing the actual route Owner guard turns its negative test red; guard restored and portal tests PASS. No hosted-session evidence or independent external acceptance inferred.
+
+## LOCK-FM-STAGING-WEBHOOK-LOG-BOUNDARY-20261230
+- Task: FM-STAGING-WEBHOOK-LOG-BOUNDARY-20261230. Status: RELEASED_FOR_PR; R3 repository source only, no external lock retained.
+- Baseline: 607babde.
+- Boundary: new workflow, insert script, tests, test registration and Staging runbook. No Staging, Production, environment, SQL or nginx action.
+- Recovery: source revert; the workflow only runs on explicit manual dispatch.
+
+## LOCK-FM-STAGING-WHATSAPP-SUBSCRIPTION-20261230
+- Task: FM-STAGING-WHATSAPP-SUBSCRIPTION-20261230. Status: RELEASED_FOR_PR; R3 repository source only, no external lock retained.
+- Baseline: 3a5ceb96.
+- Boundary: Staging Meta controller, its workflow option, tests and WhatsApp runbook. No Staging, Meta, Production, environment, SQL or nginx action.
+- Recovery: source revert; the action only runs on explicit manual dispatch.
+
+## LOCK-FM-OPS-STAGING-DISK-20261230
+
+- Task: FM-OPS-STAGING-DISK-20261230. Status: RELEASED_FOR_PR; R3 repository source only, no external lock retained.
+- Baseline: 3b36f2f482e70f4b011a5eb98320cf2c530e9075
+- Boundary: no workflow dispatch, host access, deletion, deployment or Production change.
+- Recovery: revert the branch commits.
+
+## LOCK-FM-OPS-STAGING-AUTO-CLEANUP-20261230
+
+- Task: FM-OPS-STAGING-AUTO-CLEANUP-20261230. Status: RELEASED_FOR_PR; R3 repository source only, no external lock retained.
+- Baseline: 1ca061af666d561f7796ad7264e9d85ad1b9367c
+- Boundary: draft PR 1662 only; no merge, workflow dispatch, host access or Production change.
+- Recovery: revert the branch commits.
+
+## LOCK-FM-PRODUCTION-META-RUNTIME-IMPORTS-20261230
+
+- Task: FM-PRODUCTION-META-RUNTIME-IMPORTS-20261230. Status: RELEASED_FOR_PR; R3 repository source only, no external lock retained.
+- Baseline: 78f125bdf489f0e89fec5150b7b90a5ec48ea779
+- Boundary: Production Meta workflow and controller, their tests and two documents. No workflow dispatch, merge, Meta, Staging, Production, environment, SQL or nginx action.
+- Recovery: revert the branch commits.

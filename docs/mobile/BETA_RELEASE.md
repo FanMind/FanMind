@@ -559,7 +559,8 @@ Der exakte Android-Portal-Handoff nach der Google-Kontofreigabe steht in
 Review- und Screenshot-Handoff ohne iOS-Build steht in
 `docs/mobile/APP_STORE_HANDOFF.md`.
 
-`npm run store:render` erzeugt die Google-Play-Grafiken deterministisch.
+`npm run store:render` erzeugt das Google-Play-Symbol deterministisch; die
+Feature-Grafik ist die freigegebene Vorlage.
 `npm run store:check` prüft die Store-Texte vor jedem Release zusätzlich gegen
 die aktuellen Zeichenlimits, die sechs synthetischen Screenshot-Slots, die
 bestätigte Wortmarke, beide Iconverträge, native App-IDs, exakt EAS CLI

@@ -1,20 +1,10 @@
 "use client";
 
-import { ComingSoonMark } from "@/components/ComingSoonMark";
+import { StatusPill } from "@/components/StatusPill";
+import type { PublicRoadmapPhase } from "@/config/publicRoadmap";
+import type { FanMindLanguage } from "@/lib/fanmindCopy";
 import styles from "./landing-v2.module.css";
 import fitStyles from "./roadmap-card-fit.module.css";
-
-type RoadmapPhase = {
-  number: string;
-  phase: string;
-  icon: string;
-  title: string;
-  status: string;
-  statusIcon: string;
-  tone: string;
-  availability: "done" | "upcoming" | "later";
-  items: Array<{ label: string; state: string; status?: string }>;
-};
 
 function RoadmapLineIcon({ icon }: { icon: string }) {
   const common = {
@@ -42,6 +32,12 @@ function RoadmapLineIcon({ icon }: { icon: string }) {
           <path {...common} d="M20 43h-3a10 10 0 0 1 0-20 15 15 0 0 1 28-3 11 11 0 0 1 3 22h-4" />
           <path {...common} d="M32 50V28" />
           <path {...common} d="M22 38 32 28l10 10" />
+        </>
+      )}
+      {icon === "invoices" && (
+        <>
+          <path {...common} d="M18 10h28v44l-7-5-7 5-7-5-7 5Z" />
+          <path {...common} d="M26 22h12M26 30h12M26 38h7" />
         </>
       )}
       {icon === "campaign" && (
@@ -80,7 +76,7 @@ function RoadmapLineIcon({ icon }: { icon: string }) {
   );
 }
 
-export default function RoadmapShowcase({ phases, ariaLabel }: { phases: RoadmapPhase[]; ariaLabel: string }) {
+export default function RoadmapShowcase({ phases, ariaLabel, language }: { phases: PublicRoadmapPhase[]; ariaLabel: string; language: FanMindLanguage }) {
   function scrollToPhase(number: string) {
     document.getElementById(`roadmap-phase-${number}`)?.scrollIntoView({
       behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
@@ -112,11 +108,11 @@ export default function RoadmapShowcase({ phases, ariaLabel }: { phases: Roadmap
       <div className={styles.roadmapMarquee} aria-label={ariaLabel}>
         <div className={styles.roadmapGrid}>
           {phases.map((phase) => {
-            const contentFitPhase = ["05", "06", "07", "08", "10"].includes(phase.number);
+            const contentFitPhase = ["03", "04", "05", "06", "07", "08", "10"].includes(phase.sourceNumber);
 
             return (
               <article
-                className={`${styles.roadmapCard} ${phase.availability === "upcoming" ? styles.cardWithComingSoon : ""} ${contentFitPhase ? fitStyles.contentFitCard : ""}`}
+                className={`${styles.roadmapCard} ${contentFitPhase ? fitStyles.contentFitCard : ""}`}
                 data-tone={phase.tone}
                 key={phase.phase}
                 id={`roadmap-phase-${phase.number}`}
@@ -127,24 +123,10 @@ export default function RoadmapShowcase({ phases, ariaLabel }: { phases: Roadmap
                   <RoadmapLineIcon icon={phase.icon} />
                 </div>
                 <h3 className={contentFitPhase ? fitStyles.contentFitTitle : undefined}>{phase.title}</h3>
-                <div className={`${styles.roadmapStatus} ${contentFitPhase ? fitStyles.contentFitStatus : ""}`}>
-                  <span>{phase.statusIcon}</span> {phase.status}
+                <div className={contentFitPhase ? fitStyles.contentFitStatus : undefined}>
+                  <StatusPill status={phase.state} language={language} />
                 </div>
-                <ul>
-                  {phase.items.map((item) => (
-                    <li
-                      className={contentFitPhase ? fitStyles.contentFitItem : undefined}
-                      data-state={item.state}
-                      key={item.label}
-                    >
-                      <span className={contentFitPhase ? fitStyles.contentFitItemLabel : undefined}>{item.label}</span>
-                      {item.status ? (
-                        <em className={contentFitPhase ? fitStyles.contentFitItemStatus : undefined}>{item.status}</em>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-                {phase.availability === "upcoming" ? <ComingSoonMark size="medium" className={styles.comingSoonImage} /> : null}
+                <p className={fitStyles.benefit}>{phase.benefit}</p>
               </article>
             );
           })}

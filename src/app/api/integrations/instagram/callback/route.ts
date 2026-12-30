@@ -1,4 +1,4 @@
-import { instagramUnifiedEnabled, assertUnifiedOperator, instagramUnifiedContinuation } from "@/lib/instagramUnifiedPolicy.mjs";
+import { instagramUnifiedEnabled, assertUnifiedOperator, stagingInstagramOAuthContinuation } from "@/lib/instagramUnifiedPolicy.mjs";
 import { runMetaInitialImport } from "@/lib/metaInitialImport";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -35,7 +35,7 @@ export async function GET(request: Request) {
 
   const { data } = await getSupabaseServerUser();
   if (!data.user) {
-    const continuation = instagramUnifiedContinuation(request,process.env,state);
+    const continuation = stagingInstagramOAuthContinuation(request,process.env,state);
     if (continuation) return continuation;
     redirect("/login");
   }

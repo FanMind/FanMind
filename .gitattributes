@@ -3,3 +3,6 @@
 
 # Preserve whitespace in the byte-pinned upstream SQL statement.
 scripts/operations/creator-foundation-reconciliation-artifacts/provider-auth-uid.sql -whitespace
+
+# Preserve the byte-pinned database authorization contract across checkout platforms.
+scripts/operations/database-authorization-contract.mjs -text

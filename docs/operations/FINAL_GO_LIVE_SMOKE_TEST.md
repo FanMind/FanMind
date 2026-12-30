@@ -19,7 +19,7 @@ synthetische Konten und Stripe-Testmodus verwenden.
 | Ablauf | Erforderlicher Nachweis auf dem Pilot-Commit |
 | --- | --- |
 | Registrierung und Zugriff | Bestätigungs-E-Mail, erster Login, Workspace-Erstellung und abgewiesener Zugriff aus einem zweiten synthetischen Workspace |
-| Creator, CRM und ChatAdmin | Gebundener Creator-Kontext, Kontaktdetail, KI-Antwortvorschlag, manuelles Kopieren, gespeichertes Follow-up und private Medien im vorgesehenen Dienstkontext |
+| Creator und CRM | Gebundener Creator-Kontext, Kontaktdetail, KI-Antwortvorschlag, manuelles Kopieren, gespeichertes Follow-up und private Medien im vorgesehenen Dienstkontext |
 | Billing und Rechnungen | Testzahlung, Webhook und Freischaltung, KI-Kontingent und Verbrauch, richtige Rechnung im Testportal, Paketwechsel zum Periodenwechsel, Verlängerung, fehlgeschlagene Zahlung und Wiederherstellung, Kündigung und Rücknahme |
 | Datenschutz und Betrieb | Löschpfade einschließlich physischer Medienbereinigung, gesunder Zielstand, verlinkte Backup- und Restore-Belege |
 

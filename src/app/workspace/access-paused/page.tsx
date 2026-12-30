@@ -34,7 +34,7 @@ export default async function WorkspaceMemberAccessPausedPage() {
         CRM-Bereich automatisch wieder zur Verfügung.
       </p>
       <p>
-        <Link href="/logout">Abmelden</Link>
+        <Link href="/logout" prefetch={false}>Abmelden</Link>
       </p>
     </main>
   );

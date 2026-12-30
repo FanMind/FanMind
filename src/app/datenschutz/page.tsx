@@ -4,7 +4,7 @@ import LegalTopHeader from "@/components/LegalTopHeader";
 import styles from "./datenschutz.module.css";
 
 export const metadata: Metadata = {
-  title: "Datenschutzerklärung | FanMind",
+  title: "Datenschutzerklärung",
   description:
     "Transparenz zur Verarbeitung personenbezogener Daten bei FanMind.",
 };
@@ -47,7 +47,7 @@ const sections: PrivacySection[] = [
           aus dem <Link href="/impressum">Impressum</Link>.
         </p>
         <p>
-          Datenschutzanfragen können an <a href="mailto:fanmind@fanmind.ch">fanmind@fanmind.ch</a>
+          Datenschutzanfragen können an <a href="mailto:fanmind@fanmind.ch">fanmind@fanmind.ch</a>{" "}
           gerichtet werden.
         </p>
       </>
@@ -71,8 +71,9 @@ const sections: PrivacySection[] = [
           verwalten, Kontextinformationen zu speichern, KI-gestützte Antwortvorschläge zu erstellen
           und Follow-ups manuell zu organisieren. FanMind ist kein Bot und versendet keine
           Nachrichten automatisch. Antwortvorschläge werden vom Menschen geprüft, kopiert,
-          angepasst oder verworfen; der finale Versand erfolgt manuell außerhalb von FanMind oder
-          über den jeweils genutzten Kanal, soweit ein Kanal produktiv verbunden ist.
+          angepasst oder verworfen. Den Versand löst immer ein Mensch aus: in der Regel im
+          jeweiligen Kanal außerhalb von FanMind, bei verbundenem WhatsApp auch durch Klick auf
+          den Sendeknopf in FanMind.
         </p>
       </>
     ),
@@ -264,6 +265,11 @@ const sections: PrivacySection[] = [
           verantwortlich, dass sie dafür eine Rechtsgrundlage haben und betroffene Personen
           ordnungsgemäß informieren.
         </p>
+        <p>
+          Bei aktiviertem WhatsApp kann zu einem Kontakt eine Telefonnummer gespeichert werden, von
+          dir eingetragen oder aus einer eingehenden WhatsApp-Nachricht übernommen. Sie dient dazu,
+          Nachrichten diesem Kontakt zuzuordnen und darauf zu antworten.
+        </p>
       </>
     ),
   },
@@ -307,7 +313,7 @@ const sections: PrivacySection[] = [
       <>
         <p>
           FanMind nutzt OpenAI über serverseitige API-Aufrufe, soweit eine KI-Funktion ausgelöst
-          wird. Bei KI-Antwortvorschlägen können Kontakt-ID, Anzeigename, Handle, Quelle,
+          wird. Bei KI-Antwortvorschlägen können Kontakt-ID, Anzeigename, Quelle,
           Plattform, Sprache, Status, Tags, Zusammenfassung, relevante interne Fan-Notizen,
           eingefügter Chat-Kontext, eine begrenzte Auswahl der vorhandenen Nachrichtenhistorie, eingehende
           Nachricht, gewünschter Antwortmodus und vorhandener Analysebericht verarbeitet werden.
@@ -316,6 +322,11 @@ const sections: PrivacySection[] = [
           Bei Kontaktanalysen können Kontaktdaten, interne Notizen, Kontaktwissen, gespeicherte
           Nachrichten oder Kontexte, ausgewählte Nachrichtenhistorie, Anhänge nur als Hinweis und
           ein generierter Analysebericht verarbeitet werden. Es wird keine Bildanalyse behauptet.
+        </p>
+        <p>
+          Das Handle eines Kontakts wird nicht als eigenes Feld an OpenAI übermittelt.
+          Telefonnummern, E-Mail-Adressen oder Kennungen können dennoch enthalten sein, wenn sie in
+          Nachrichtentexten, Namen, Notizen, Kontaktwissen oder Analyseberichten stehen.
         </p>
         <p>
           Der öffentliche Informationschat auf der Landingpage ist ohne Anmeldung nutzbar.
@@ -376,22 +387,56 @@ const sections: PrivacySection[] = [
     content: (
       <>
         <p>
-          FanMind kann Kanäle und Integrationen anzeigen, vorbereiten oder — soweit produktiv
-          freigegeben und vom Nutzer verbunden — verarbeiten. Manuelle Eingaben sind
-          live nutzbar. Instagram, TikTok, WhatsApp, Facebook, X/Twitter, Discord, Telegram und
-          weitere Kanäle werden nicht pauschal als produktiv aktive Synchronisierung dargestellt.
+          <strong>Facebook und Instagram.</strong> Nutzer mit freigeschaltetem Konto können ihre
+          eigene Facebook-Seite oder ihr eigenes Instagram-Profikonto verbinden. Die Anmeldung
+          erfolgt bei Meta; FanMind erhält kein Passwort. Je nach erteilter Berechtigung verarbeitet
+          FanMind ID und Name der Seite bzw. des Kontos, erteilte Berechtigungen und verschlüsselt
+          gespeicherte Zugriffstoken (dazu deren letzte vier Zeichen); Nachrichten an und von der
+          Seite bzw. dem Konto einschließlich
+          bereits vorhandener Unterhaltungen; Kommentare unter eigenen Beiträgen samt Angaben zu
+          diesen Beiträgen; Name und plattformbezogene ID der schreibenden Personen, Zeitstempel,
+          Nachrichten- und Kommentar-IDs, Links und Angaben zu Anhängen. FanMind sendet über
+          Facebook und Instagram nicht; Antworten sendest du selbst im Kanal.
         </p>
         <p>
-          Wenn Facebook/Meta, Telegram, WhatsApp oder andere Anbieter produktiv aktiviert sind,
-          können je nach Verbindung Plattform, Account- oder Page-ID, Page-Name, externe Thread-,
-          Message- oder Comment-IDs, Sender-/Recipient-ID, Nachrichteninhalte, Kommentartexte,
-          Event- oder Webhook-Daten, Zeitstempel, Scope-Informationen, Verbindungsstatus,
-          Token-Metadaten wie <code>token_last_four</code> und verschlüsselt gespeicherte Access
-          Tokens verarbeitet werden, soweit erforderlich.
+          <strong>WhatsApp.</strong> Nutzer mit freigeschaltetem Konto können eine eigene
+          WhatsApp-Business-Nummer über die WhatsApp Cloud API von Meta verbinden. Dafür trägst du
+          Konto-ID, Nummer-ID und einen bei Meta erzeugten Zugriffstoken in FanMind ein, bei Bedarf
+          auch die PIN zur Registrierung der Nummer. FanMind speichert die Kennungen, die angezeigte
+          Nummer, den Kontonamen und den Zugriffstoken (verschlüsselt, dazu dessen letzte vier
+          Zeichen). Die PIN wird an Meta weitergegeben und nicht gespeichert. Von Personen, die an
+          diese Nummer schreiben, verarbeitet FanMind Telefonnummer, Profilname, Textnachrichten,
+          Nachrichten-ID und Zeitstempel. Bilder, Sprachnachrichten und Dateien werden nicht
+          übernommen. Eine Antwort wird nur gesendet, wenn du den Sendeknopf drückst, und nur
+          innerhalb von 24 Stunden nach der letzten Nachricht der Person; dabei gehen
+          Empfängernummer und Text an Meta. Damit nichts doppelt ankommt oder gesendet wird,
+          speichert FanMind technische Quittungen und Prüfwerte ohne Nachrichtentext.
         </p>
         <p>
-          FanMind behauptet kein Scraping, keine autonome Kommunikation und keine automatische
-          Versendung über diese Kanäle.
+          <strong>KI.</strong> Löst du eine KI-Funktion aus, werden die dafür nötigen Ausschnitte
+          auch aus diesen Kanälen an OpenAI übermittelt.
+        </p>
+        <p>
+          <strong>Rollen.</strong> Für die Daten der Personen, die schreiben oder kommentieren, ist
+          verantwortlich, wer die Seite, das Konto oder die Nummer betreibt; FanMind verarbeitet sie
+          in dessen Auftrag. Anfragen dieser Personen, die bei uns eingehen, leiten wir an den
+          Betreiber weiter und unterstützen ihn bei der Bearbeitung. Für die Verarbeitung bei Meta
+          und WhatsApp gelten deren Datenschutzrichtlinien.
+        </p>
+        <p>
+          <strong>Trennen und Löschen.</strong> Beim Trennen entfernt FanMind den gespeicherten
+          Zugriffstoken. Angaben zur Verbindung und bereits übernommene Kontakte, Nachrichten und
+          Kommentare bleiben gespeichert, bis sie im Workspace oder mit dem Konto gelöscht werden.
+          Die Berechtigung bzw. den Token kannst du zusätzlich bei Meta entziehen. Auch wer nur an
+          eine verbundene Seite oder Nummer geschrieben hat, kann die Löschung verlangen:{" "}
+          <a href="mailto:fanmind@fanmind.ch">fanmind@fanmind.ch</a>. Anleitung:{" "}
+          <Link href="/account-deletion">https://fanmind.ch/account-deletion</Link>
+        </p>
+        <p>
+          <strong>Weitere Kanäle.</strong> Wenn Telegram oder andere Anbieter produktiv aktiviert
+          sind, können je nach Verbindung Konto- und Chat-Kennungen, Namen, Nachrichteninhalte,
+          Zeitstempel und Zugriffstoken verarbeitet werden. Manuelle Eingaben bleiben möglich.
+          FanMind betreibt kein Scraping und versendet nichts automatisch.
         </p>
       </>
     ),
@@ -410,10 +455,10 @@ const sections: PrivacySection[] = [
         </p>
         <p>
           Mögliche Daten sind Nutzer-ID, Workspace-ID, E-Mail-Adresse, Plan, Paket, Commercial
-          Option, Preis-ID, Setup-Gebühr, monatliche Gebühr, Laufzeit, Commitment, Stripe Checkout
+          Option, Preis-ID, monatliche Gebühr, Laufzeit, Commitment, Stripe Checkout
           Session ID, Stripe Customer ID, Stripe Subscription ID, Zahlungsstatus, Rechnungsstatus,
           Rechnungsbetrag, Link zu Rechnung oder PDF, Rechnungsadresse, Steuer-ID oder UID sowie
-          SEPA-Lastschriftmandat und Zahlungsdaten, soweit bei Stripe eingegeben.
+          Zahlungsdaten, soweit bei Stripe eingegeben.
         </p>
         <p>
           FanMind speichert keine vollständigen Bankdaten oder IBAN im Klartext in der Anwendung.
@@ -427,15 +472,15 @@ const sections: PrivacySection[] = [
   {
     id: "support",
     icon: "?",
-    title: "Kontakt, Support und Pilot-/Demo-Anfragen",
+    title: "Kontakt, Support und Demo-Anfragen",
     content: (
       <>
         <p>
-          Bei Kontakt-, Support-, Pilot- oder Demo-Anfragen können Name, E-Mail-Adresse,
+          Bei Kontakt-, Support- oder Demo-Anfragen können Name, E-Mail-Adresse,
           Unternehmen, Organisation, Rolle, Nachricht, Kommunikationsverlauf, technische Metadaten
           und Supportanliegen verarbeitet werden. Zwecke sind Beantwortung der Anfrage, Vorbereitung
-          von Demo oder Pilot, Vertragsanbahnung, Support und Nachweisführung. Rechtsgrundlagen sind
-          Art. 6 Abs. 1 lit. b DSGVO bei Vertrags- oder Pilotbezug und Art. 6 Abs. 1 lit. f DSGVO
+          von Demo, Vertragsanbahnung, Support und Nachweisführung. Rechtsgrundlagen sind
+          Art. 6 Abs. 1 lit. b DSGVO bei Vertragsbezug und Art. 6 Abs. 1 lit. f DSGVO
           bei allgemeiner Kommunikation.
         </p>
         <p>
@@ -474,7 +519,7 @@ const sections: PrivacySection[] = [
         <p>
           Für transaktionale E-Mails und Benachrichtigungen können E-Mail-Dienstleister eingesetzt
           werden, soweit dies für Betrieb, Registrierung, Support oder Benachrichtigungen
-          erforderlich ist. Im Code ist Resend als optionaler Dienst für Pilot-Anfragen vorbereitet.
+          erforderlich ist. Im Code ist Resend als optionaler Dienst für Anfragen vorbereitet.
         </p>
         <p>
           Soweit Resend tatsächlich konfiguriert ist, kann die Versandregion der Domain gewählt
@@ -538,6 +583,7 @@ const sections: PrivacySection[] = [
         <li>Temporäre öffentliche Demo-Zugänge laufen nach einer Stunde ab und werden zur Bereinigung vorgemerkt. Der pseudonyme Browser-Schutz-Cookie bleibt höchstens 30 Tage bestehen.</li>
         <li>Account- und Workspace-Daten werden für die Dauer des Nutzerkontos, Vertrags oder freigegebenen Zugangs gespeichert. Bestätigte Account-Löschanfragen haben ein reguläres Bearbeitungsziel von höchstens 30 Tagen; laufende Verträge, notwendige Eigentumsübertragung oder gesetzliche Pflichten können einzelne Schritte begründet blockieren.</li>
         <li>Kontakt-, Fan-, Nachrichten-, Kontaktwissen- und Follow-up-Daten bleiben für die Dauer des Workspace oder bis zur Löschung durch Nutzer oder Kunde gespeichert, soweit keine Pflichten entgegenstehen.</li>
+        <li>Verbindungsdaten zu Facebook, Instagram und WhatsApp bleiben auch nach dem Trennen bis zur Löschung des Workspace gespeichert; der Zugriffstoken wird beim Trennen entfernt. Technische WhatsApp-Empfangsquittungen ohne Nachrichtentext (Kennungen der Nummer und der Nachricht, Prüfwert, Status und Zeitpunkte) bleiben auch nach Löschung eines Kontakts gespeichert, damit erneut zugestellte Nachrichten erkannt werden; sie werden mit der Löschung des Workspace gelöscht.</li>
         <li>KI-Ausgaben und Analyseberichte werden gespeichert, solange sie im Workspace vorhanden sind oder für Nachvollziehbarkeit, Support und Produktfunktion erforderlich sind.</li>
         <li>Die verschlüsselte Mobile-Offline-Kontaktübersicht ist auf 50 Einträge und 24 Stunden begrenzt. Die vorbereitete, noch zustellungsfreie Mobile-Push-Registrierung läuft 30 Tage nach der letzten bestätigten Aktivität ab.</li>
         <li>Zahlungs- und Rechnungsdaten werden gemäß gesetzlichen Aufbewahrungspflichten gespeichert.</li>
@@ -669,7 +715,7 @@ export default function DatenschutzPage() {
         <section className={styles.hero} aria-labelledby="privacy-title">
           <h1 id="privacy-title">Datenschutzerklärung</h1>
           <p>Transparenz zur Verarbeitung personenbezogener Daten bei FanMind</p>
-          <span className={styles.statusPill}>▣ Stand: 6. November 2026</span>
+          <span className={styles.statusPill}>▣ Stand: 29. Dezember 2026</span>
         </section>
 
         <article className={styles.timeline} aria-label="Datenschutzerklärung Inhalt">

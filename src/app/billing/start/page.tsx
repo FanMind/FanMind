@@ -6,11 +6,19 @@ import { FanMindLogo } from "@/components/FanMindLogo";
 import { isUnpaidAccountWorkspace } from "@/lib/accountWorkspace";
 import { canPrepareCapacitySandboxWorkspace, prepareCapacitySandboxWorkspace } from "@/lib/capacitySandboxWorkspace";
 import { capacityChainLivemode } from "@/lib/stripeCapacityCheckout";
+import { PaidOrderConsent } from "@/components/PaidOrderConsent";
+import {
+  CURRENT_PAYMENT_TERMS_VERSION,
+  evaluatePaymentTermsSubmission,
+  isPaymentTermsActivationEnabled,
+} from "@/lib/paymentTermsActivationPolicy.mjs";
+import { recordWorkspacePaymentTermsAcceptance } from "@/lib/paymentTermsAcceptanceRecord";
+import { resolveWorkspaceLocale } from "@/lib/workspaceLocale";
 import { shouldShowBillingCheckoutAction } from "@/lib/billing";
 import { isPlatformAdminEmail } from "@/lib/admin";
 import { isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
 import { isDemoWorkspace, isTemporaryDemoUser } from "@/lib/demoMode";
-import { PAYMENT_TERMS_ACTIVATION_BLOCK_CODE } from "@/lib/paymentTermsActivationPolicy.mjs";
+import { canBookDaily } from "@/lib/dailyAccess";
 import { hasCurrentWorkspacePaymentTermsEvidence } from "@/lib/paymentTermsServerEvidence";
 import { getPreActivationRedirect } from "@/lib/preActivation";
 import { getSupabaseServerUser, getUserWorkspaceDashboard } from "@/lib/supabase/server";
@@ -37,7 +45,7 @@ type BillingPlanSummary = {
 function getBillingPlanSummary(planId?: string | null, commercialOption?: string | null): BillingPlanSummary {
   if (planId === "pilot" && commercialOption === "internal_daily_test") {
     return {
-      name: "Daily · 0 € Setup + 1 €/Tag",
+      name: "Daily · 1 €/Tag",
       dueToday: "1 €/Tag",
       term: "Tägliche Abrechnung · täglich kündbar",
       status: "Zahlung offen",
@@ -56,7 +64,7 @@ function getBillingPlanSummary(planId?: string | null, commercialOption?: string
   if (planId === "starter" && commercialOption === "starter_no_setup_commitment") {
     return {
       name: "Starter 12 Monate",
-      dueToday: "0 € Setup",
+      dueToday: "312 € netto",
       monthly: "312 €/Monat",
       term: "12 Monate Mindestlaufzeit · danach monatlich",
       status: "Zahlung offen",
@@ -66,7 +74,7 @@ function getBillingPlanSummary(planId?: string | null, commercialOption?: string
   if (planId === "starter" && commercialOption === "starter_paid_setup") {
     return {
       name: "Starter Flex",
-      dueToday: "990 € Setup",
+      dueToday: "312 € netto",
       monthly: "312 €/Monat",
       term: "zum Ende des bezahlten Monats kündbar",
       status: "Zahlung offen",
@@ -95,14 +103,63 @@ async function choosePackage(formData: FormData) {
   redirect(prepared ? "/billing/start" : "/billing/start?error=package-selection");
 }
 
+// Only the codes this page sends itself; any other value shows no message.
+const termsErrorCodes = ["terms-version_unresolved", "terms-not_accepted", "terms-version_mismatch", "terms-save"];
+
 const checkoutSteps = ["Konto erstellt", "Zahlung", "Freischaltung"];
 
-export default async function BillingStartPage({ searchParams }: { searchParams?: Promise<{ error?: string }> }) {
-  const params = await searchParams;
+// Accounts without consent to the current version confirm it here. Without the
+// stored evidence no checkout route creates a Stripe session.
+async function acceptPaymentTerms(formData: FormData) {
+  "use server";
+
   const { data } = await getSupabaseServerUser();
   if (!data.user) redirect("/login?returnTo=/billing/start");
-  if (isPlatformAdminEmail(data.user.email)) redirect("/dashboard");
+  if (isTemporaryDemoUser(data.user)) redirect("/dashboard");
 
+  const submission = evaluatePaymentTermsSubmission({
+    paymentTermsAccepted: formData.get("paymentTermsAccepted") === "on",
+    paymentTermsVersion: formData.get("paymentTermsVersion"),
+  });
+  if (!submission.ready) redirect(`/billing/start?error=terms-${submission.code}`);
+
+  const { workspace } = await getUserWorkspaceDashboard(data.user);
+  if (!workspace || workspace.owner_user_id !== data.user.id ||
+    isDemoWorkspace(workspace) || isAdminCrmAccessWorkspace(workspace)) redirect("/billing/start");
+
+  if (!(await recordWorkspacePaymentTermsAcceptance(workspace.id, data.user.id))) {
+    redirect("/billing/start?error=terms-save");
+  }
+  redirect("/billing/start");
+}
+
+function PaymentTermsForm({ language, error }: { language: "de" | "en"; error?: string }) {
+  return (
+    <form action={acceptPaymentTerms}>
+      <input type="hidden" name="paymentTermsVersion" value={CURRENT_PAYMENT_TERMS_VERSION} />
+      <PaidOrderConsent language={language} />
+      {error ? (
+        <p role="alert">
+          {error === "terms-save"
+            ? language === "en" ? "Your confirmation could not be saved. Please try again." : "Deine Bestätigung konnte nicht gespeichert werden. Bitte versuche es erneut."
+            : language === "en" ? "Please tick the box for the current version." : "Bitte bestätige das Häkchen für den aktuellen Stand."}
+        </p>
+      ) : null}
+      <button className={buttonStyles.button} type="submit">
+        {language === "en" ? "Confirm and continue" : "Bestätigen und weiter"}
+      </button>
+    </form>
+  );
+}
+
+export default async function BillingStartPage({ searchParams }: { searchParams?: Promise<{ error?: string | string[]; lang?: string | string[] }> }) {
+  const params = await searchParams;
+  // A repeated parameter arrives as a list; the first value counts.
+  const errorCode = [params?.error].flat()[0];
+  const termsError = errorCode && termsErrorCodes.includes(errorCode) ? errorCode : undefined;
+  const { data } = await getSupabaseServerUser();
+  // Only an explicit English request is carried along; returnTo stays unchanged.
+  if (!data.user) redirect([params?.lang].flat()[0] === "en" ? "/login?returnTo=/billing/start&lang=en" : "/login?returnTo=/billing/start");
   const workspaceResult = await getUserWorkspaceDashboard(data.user);
   if (workspaceResult.error?.message === "TEMPORARY_DEMO_DELETED") redirect("/login?demo_deleted=1");
   const workspace = workspaceResult.workspace;
@@ -111,6 +168,31 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
   if (isDemo) redirect("/dashboard");
 
   const redirectTarget = getPreActivationRedirect(workspace, data.user.email);
+  // An active owner without consent to the current version stays here and
+  // confirms it. No checkout session is created for this view.
+  if (
+    isPaymentTermsActivationEnabled() &&
+    workspace?.billing_status === "active" &&
+    workspace.owner_user_id === data.user.id &&
+    !isAdminCrmAccessWorkspace(workspace) &&
+    (redirectTarget === null || redirectTarget === "/dashboard") &&
+    !(await hasCurrentWorkspacePaymentTermsEvidence(workspace.id, data.user.id))
+  ) {
+    const language = await resolveWorkspaceLocale({ lang: undefined, user: data.user });
+    return (
+      <main className={styles.shell}>
+        <section className={styles.overlay} aria-label={language === "en" ? "Confirm terms" : "Bedingungen bestätigen"}>
+          <header className={styles.header}>
+            <h1>{language === "en" ? "Please confirm the current terms" : "Bitte bestätige die aktuellen Bedingungen"}</h1>
+            <p>{language === "en" ? "Your subscription stays unchanged. No payment is started." : "Dein Abo bleibt unverändert. Es wird keine Zahlung gestartet."}</p>
+          </header>
+          <PaymentTermsForm language={language} error={termsError} />
+          <Link className={styles.logout} href="/dashboard">{language === "en" ? "Back to dashboard" : "Zurück zum Dashboard"}</Link>
+        </section>
+      </main>
+    );
+  }
+  if (isPlatformAdminEmail(data.user.email)) redirect("/dashboard");
   if (isAdminCrmAccessWorkspace(workspace)) {
     redirect(redirectTarget ?? "/dashboard");
   }
@@ -124,7 +206,7 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
     : false;
   const resolvedCheckoutPlan = workspace ? await resolveWorkspaceCheckoutPlan(workspace, data.user.id) : null;
   const checkoutPaymentMethodText =
-    "Stripe zeigt die für diese Zahlung verfügbaren Zahlarten";
+    "Zahlung per Kreditkarte";
 
   const hasUnclearPaymentOption = Boolean(workspace && !resolvedCheckoutPlan && !isDemo);
   let checkoutFrozen = isStripeBillingWriteFrozen();
@@ -136,9 +218,12 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
     : capacityPlan
       ? stripe.readyForWebhook && stripe.readyForTax && stripe.hasAppUrl
       : stripe.readyForCheckout;
+  const dailyAccessDenied = workspace?.commercial_option === "internal_daily_test" && !capacityPlan &&
+    !canBookDaily(data.user);
   const canStartCheckout = Boolean(
     workspace &&
       !checkoutFrozen &&
+      !dailyAccessDenied &&
       dailyAdmissionReady &&
       paymentTermsReady &&
       (capacityPlan || shouldShowBillingCheckoutAction(workspace)) &&
@@ -150,8 +235,6 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
   const packageMissing = isUnpaidAccountWorkspace(workspace) && !capacityPlan;
   const packageSelectable = isUnpaidAccountWorkspace(workspace) && !checkoutFrozen &&
     canPrepareCapacitySandboxWorkspace(data.user);
-  const packageForm = <CapacityPurchaseForm action={choosePackage} buttonClassName={buttonStyles.button} live={capacityChainLivemode()}
-    preference={capacityPlan?.planId ?? data.user.user_metadata?.registration_plan_preference} />;
   let checkoutUrl: string | undefined;
   let checkoutPreparationFailed = false;
 
@@ -162,6 +245,7 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
         userId: data.user.id,
         workspaceId: workspace.id,
         userEmail: data.user.email,
+        actor: data.user,
       });
       checkoutFrozen = session.code === STRIPE_BILLING_WRITE_FREEZE_CODE;
       checkoutUrl = session.url;
@@ -182,16 +266,20 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
     term: "Monatliche Abrechnung",
     status: "Zahlung offen",
   } : workspace ? getBillingPlanSummary(workspace.plan_id, workspace.commercial_option) : null;
-  const paymentTermsBlocked =
-    !paymentTermsReady || params?.error === PAYMENT_TERMS_ACTIVATION_BLOCK_CODE;
+  const paymentTermsBlocked = !paymentTermsReady;
+  const canAcceptPaymentTerms = isPaymentTermsActivationEnabled() &&
+    Boolean(workspace && workspace.owner_user_id === data.user.id);
+  const language = await resolveWorkspaceLocale({ lang: undefined, user: data.user });
+  const packageForm = <CapacityPurchaseForm action={choosePackage} buttonClassName={buttonStyles.button} language={language} live={capacityChainLivemode()}
+    preference={capacityPlan?.planId ?? data.user.user_metadata?.registration_plan_preference} />;
 
   return (
     <main className={styles.shell}>
       <section className={styles.overlay} aria-label="FanMind freischalten">
         <div className={styles.topbar}>
           <div className={styles.brandBlock}>
-            <FanMindLogo className={styles.logo} compact href="/" ariaLabel="FanMind Startseite öffnen" />
-            <p>Setup &amp; Zahlung</p>
+            <FanMindLogo className={styles.logo} compact href="/" ariaLabel={language === "en" ? "Open FanMind homepage" : "FanMind Startseite öffnen"} />
+            <p>Einrichtung &amp; Zahlung</p>
           </div>
           <ol className={styles.progress} aria-label="Checkout-Fortschritt">
             {checkoutSteps.map((step, index) => (
@@ -233,7 +321,7 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
                 <div><dt>Workspace</dt><dd>{workspace.name}</dd></div>
                 <div><dt>Zahlungsabwicklung</dt><dd>Sichere Zahlung</dd></div>
                 <div><dt>Zahlart</dt><dd>{checkoutPaymentMethodText}</dd></div>
-                <div><dt>Datenerfassung</dt><dd>Stripe kümmert sich um die Abbuchungen.</dd></div>
+                <div><dt>Zahlungsdaten</dt><dd>Stripe erfasst sie und führt die Abbuchung durch.</dd></div>
                 <div><dt>Steuer</dt><dd>Nettopreis · Stripe Tax berechnet den anwendbaren Steuersatz oder Reverse Charge.</dd></div>
               </dl>
             </section>
@@ -247,21 +335,25 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
             <li>Sichere Zahlung</li>
             <li>{checkoutPaymentMethodText}</li>
             <li>Keine Bankdaten in FanMind</li>
-            <li>Rechnungs- und Zahlungsdaten werden von FanMind nicht gespeichert</li>
+            <li>Kartendaten werden von FanMind nicht gespeichert</li>
           </ul>
           <div className={styles.actions}>
-            {params?.error === "package-selection" ? (
+            {errorCode === "package-selection" ? (
               <div className={styles.infoBox} role="alert">Das Paket konnte nicht übernommen werden. Bitte versuche es erneut oder kontaktiere FanMind.</div>
             ) : null}
             {packageMissing ? null : checkoutFrozen ? (
               <div className={styles.infoBox}>{STRIPE_BILLING_WRITE_FREEZE_MESSAGE}</div>
+            ) : dailyAccessDenied ? (
+              <div className={styles.infoBox}>{language === "en" ? "This offer is not available for your account. Please contact FanMind." : "Dieses Angebot ist für dein Konto nicht verfügbar. Bitte kontaktiere FanMind."}</div>
+            ) : paymentTermsBlocked && canAcceptPaymentTerms ? (
+              <PaymentTermsForm language={language} error={termsError} />
             ) : paymentTermsBlocked ? (
               <div className={styles.infoBox}>Die verbindliche Version der Zahlungsbedingungen ist noch nicht serverseitig bestätigt. Bis dahin wird keine Stripe-Zahlungssitzung erzeugt.</div>
             ) : !checkoutReady && !isDemo ? (
               <div className={styles.infoBox}>Die Zahlung ist aktuell noch nicht vollständig konfiguriert. Bitte kontaktiere FanMind.</div>
-            ) : hasUnclearPaymentOption || params?.error === "payment-option" ? (
+            ) : hasUnclearPaymentOption || errorCode === "payment-option" ? (
               <div className={styles.infoBox}>Deine Zahlungsoption konnte nicht eindeutig zugeordnet werden. Bitte kontaktiere FanMind.</div>
-            ) : checkoutPreparationFailed || params?.error === "payment-start" ? (
+            ) : checkoutPreparationFailed || errorCode === "payment-start" ? (
               <div className={styles.infoBox}>Die Zahlung konnte aktuell nicht vorbereitet werden. Bitte versuche es erneut oder kontaktiere FanMind.</div>
             ) : capacityPlan && canStartCheckout ? (
               <form action="/billing/checkout" method="post">
@@ -278,11 +370,11 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
         </div>
         {capacityPlan && packageSelectable ? (
           <details>
-            <summary>Anderes Paket wählen</summary>
+            <summary>{language === "en" ? "Choose another package" : "Anderes Paket wählen"}</summary>
             {packageForm}
           </details>
         ) : null}
-        <Link className={styles.logout} href="/logout">Abmelden</Link>
+        <Link className={styles.logout} href="/logout" prefetch={false}>Abmelden</Link>
       </section>
     </main>
   );

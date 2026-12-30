@@ -223,18 +223,23 @@ export function getCommercialOptionLabel(commercialOption: CommercialOption | Pr
     case "pilot_only":
       return "Interner Legacy-/Demo-Zugang · nicht öffentlich buchbar";
     case "starter_paid_setup":
-      return "Starter Flex · 990 € Einrichtung + 312 €/Monat · monatlich kündbar";
+      return "Starter Flex · 312 €/Monat · monatlich kündbar";
     case "starter_no_setup_commitment":
-      return "Starter 12 Monate · 0 € Einrichtung + 312 €/Monat · 12 Monate Bindung";
+      return "Starter 12 Monate · 312 €/Monat · 12 Monate Bindung";
     case "growth_preview":
       return "Growth Vorschau";
     case "agency_preview":
       return "Agency Demo / Erstgespräch";
     case "internal_daily_test":
-      return "Daily · 0 € Setup + 1 €/Tag · täglich kündbar";
+      return "Daily · 1 €/Tag · täglich kündbar";
     default:
       return commercialOption;
   }
+}
+
+/** The monthly packages are stored like the demo, so customers see a neutral name. The admin area keeps the internal one. */
+export function getCustomerOptionLabel(commercialOption: CommercialOption | ProductiveCommercialOption | string): string {
+  return commercialOption === "pilot_only" ? "FanMind-Paket" : getCommercialOptionLabel(commercialOption);
 }
 
 type WorkspacePlanDisplayInput = {
@@ -245,15 +250,15 @@ type WorkspacePlanDisplayInput = {
 };
 
 export function getWorkspacePlanLabel(workspace: WorkspacePlanDisplayInput): string {
-  const labels = { daily: "Daily", pilot: "Pilot / Setup", starter: "Starter", growth: "Growth", agency: "Agency", member: "Teamzugang", unknown: "Paket nicht zugeordnet" };
+  const labels = { daily: "Daily", pilot: "FanMind-Paket", starter: "Starter", growth: "Growth", agency: "Agency", member: "Teamzugang", unknown: "Paket nicht zugeordnet" };
   return labels[resolvePublicWorkspacePlanId(workspace)];
 }
 
 export function getWorkspacePlanStatus(workspace: WorkspacePlanDisplayInput): string {
   const plan = resolvePublicWorkspacePlanId(workspace);
-  if (plan === "daily") return getBillingStatusLabel(workspace.billing_status);
+  if (plan === "daily" || plan === "pilot") return getBillingStatusLabel(workspace.billing_status);
   if (plan === "member") return "Teamzugang";
-  return plan === "starter" ? "Aktiv" : plan === "pilot" ? "Demo" : "Vorschau";
+  return plan === "starter" ? "Aktiv" : "Vorschau";
 }
 
 export function resolveDashboardFeatures(

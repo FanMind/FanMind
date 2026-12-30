@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FanMindFunctionIcon } from "@/components/FanMindFunctionIcon";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
 import styles from "./AccountTabs.module.css";
 
@@ -12,6 +13,9 @@ export type SettingsAccountTab = {
   meta: string;
   metaEn: string;
 };
+
+// The referral programme is hidden until further notice; its page and data stay.
+const REFERRAL_PROGRAM_VISIBLE: boolean = false;
 
 export const SETTINGS_ACCOUNT_TABS: SettingsAccountTab[] = [
   {
@@ -69,7 +73,7 @@ export function AccountTabs({
       aria-label={locale === "en" ? "Account areas" : "Kontobereiche"}
       data-account-tabs="settings"
     >
-      {SETTINGS_ACCOUNT_TABS.map((tab) => {
+      {SETTINGS_ACCOUNT_TABS.filter((tab) => tab.key !== "referral" || REFERRAL_PROGRAM_VISIBLE).map((tab) => {
         const active = activePage === tab.key;
         return (
           <Link
@@ -78,7 +82,10 @@ export function AccountTabs({
             href={tab.href}
             aria-current={active ? "page" : undefined}
           >
-            <span>{locale === "en" ? tab.labelEn : tab.label}</span>
+            <span>
+              <FanMindFunctionIcon className={styles.accountTabIcon} name={tab.key === "aiUsage" ? "usage" : tab.key} />
+              {locale === "en" ? tab.labelEn : tab.label}
+            </span>
             <small>{locale === "en" ? tab.metaEn : tab.meta}</small>
           </Link>
         );

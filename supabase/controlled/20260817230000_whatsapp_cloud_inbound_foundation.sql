@@ -382,7 +382,8 @@ alter table public.conversation_messages
       and whatsapp_phone_number_id ~ '^[1-9][0-9]{5,31}$'
       and external_message_id = btrim(external_message_id)
       and external_message_id !~ '[[:cntrl:]]'
-      and external_message_id ~ '^wamid\.[A-Za-z0-9+/_=-]{1,505}$'
+      and external_message_id ~ '^wamid\.[A-Za-z0-9+/_=-]+$'
+      and char_length(external_message_id) <= 512
       and whatsapp_payload_fingerprint is not null
       and whatsapp_payload_fingerprint ~ '^[0-9a-f]{64}$'
       else true
@@ -481,7 +482,7 @@ create table public.whatsapp_cloud_webhook_receipts (
     char_length(external_message_id) between 1 and 512
     and external_message_id = btrim(external_message_id)
     and external_message_id !~ '[[:cntrl:]]'
-    and external_message_id ~ '^wamid\.[A-Za-z0-9+/_=-]{1,505}$'
+    and external_message_id ~ '^wamid\.[A-Za-z0-9+/_=-]+$'
   ),
   constraint whatsapp_cloud_receipt_payload_fingerprint_check check (
     payload_fingerprint ~ '^[0-9a-f]{64}$'
@@ -1073,7 +1074,7 @@ as $function$
          )
     )
     and (
-      select array_agg(constraint_definition.conname order by constraint_definition.conname)
+      select array_agg(constraint_definition.conname::text order by constraint_definition.conname)
         from pg_constraint as constraint_definition
        where constraint_definition.conrelid =
              'public.whatsapp_cloud_webhook_receipts'::regclass
@@ -1093,7 +1094,7 @@ as $function$
       'whatsapp_cloud_webhook_receipts_pkey'
     ]::text[]
     and (
-      select array_agg(constraint_definition.conname order by constraint_definition.conname)
+      select array_agg(constraint_definition.conname::text order by constraint_definition.conname)
         from pg_constraint as constraint_definition
        where constraint_definition.conrelid =
              'public.conversation_messages'::regclass
@@ -1102,7 +1103,7 @@ as $function$
            'conversation_messages_whatsapp_identity_check'
          )
          and constraint_definition.convalidated
-         and not constraint_definition.connoinherit
+         and (constraint_definition.contype <> 'c' or not constraint_definition.connoinherit)
     ) = array[
       'conversation_messages_whatsapp_connection_workspace_fk',
       'conversation_messages_whatsapp_identity_check'
@@ -1215,7 +1216,7 @@ as $function$
            not constraint_definition.convalidated
            or not constraint_definition.conislocal
            or constraint_definition.coninhcount <> 0
-           or constraint_definition.connoinherit
+           or (constraint_definition.contype = 'c' and constraint_definition.connoinherit)
            or constraint_definition.conparentid <> 0
            or constraint_definition.condeferrable
            or constraint_definition.condeferred
@@ -1361,6 +1362,7 @@ as $function$
         ) as table_acl
        where receipt_table.oid =
              'public.whatsapp_cloud_webhook_receipts'::regclass
+         and table_acl.privilege_type <> 'MAINTAIN'
     ), false)
     and not exists (
       select 1
@@ -1610,7 +1612,7 @@ begin
   if normalized_phone_number_id !~ '^[1-9][0-9]{5,31}$'
      or char_length(normalized_message_id) not between 1 and 512
      or normalized_message_id ~ '[[:cntrl:]]'
-     or normalized_message_id !~ '^wamid\.[A-Za-z0-9+/_=-]{1,505}$'
+     or normalized_message_id !~ '^wamid\.[A-Za-z0-9+/_=-]+$'
      or normalized_payload_fingerprint !~ '^[0-9a-f]{64}$'
      or p_lease_seconds not between 30 and 300 then
     raise exception 'whatsapp_cloud_claim_input_invalid' using errcode = '22023';
@@ -1763,7 +1765,7 @@ begin
      or normalized_sender_id !~ '^[1-9][0-9]{5,31}$'
      or char_length(normalized_message_id) not between 1 and 512
      or normalized_message_id ~ '[[:cntrl:]]'
-     or normalized_message_id !~ '^wamid\.[A-Za-z0-9+/_=-]{1,505}$'
+     or normalized_message_id !~ '^wamid\.[A-Za-z0-9+/_=-]+$'
      or normalized_thread_id <> (normalized_phone_number_id || ':' || normalized_sender_id)
      or char_length(normalized_author_label) not between 1 and 160
      or normalized_author_label ~ '[[:cntrl:]]'

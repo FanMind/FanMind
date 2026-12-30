@@ -192,7 +192,7 @@
 @media (max-width: 700px) {
   .shell {
     width: min(100% - 28px, 1020px);
-    padding-top: 30px;
+    padding-top: calc(var(--legal-header-height, 178px) + 16px);
   }
 
   .hero h1 {
@@ -218,5 +218,29 @@
 @media (max-width: 820px) {
   .page {
     --legal-header-height: 178px;
+  }
+}
+
+/* Impressum and AVV: keep headline and long subline inside narrow screens. */
+@media (max-width: 420px) {
+  /* The fixed legal header wraps to three rows here. */
+  .page {
+    --legal-header-height: 224px;
+  }
+
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hero h1 {
+    font-size: 9vw;
+    letter-spacing: 0.02em;
+  }
+
+  .hero h1,
+  .hero p {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
 }

@@ -56,7 +56,7 @@ function planFocus(planId: PlanId) {
       profile: "Beispieldaten mit Sandra M.",
       copy: "Teste den echten Produktkern sicher mit Beispieldaten. Externe Integrationen und automatisches Senden sind nicht aktiv.",
       next: "Kostenlos testen",
-      hint: "Pilot ist ein Testmodus, kein produktiver Workspace.",
+      hint: "Die Demo ist ein Testmodus, kein produktiver Workspace.",
     };
   }
 
@@ -66,26 +66,26 @@ function planFocus(planId: PlanId) {
       profile: "1 Profil",
       copy: "Richte ein produktives Profil ein, lege Kontakte an und nutze Memory, Follow-ups sowie limitierte KI-Antwortvorschläge.",
       next: "Ersten Fan anlegen",
-      hint: "Upgrade auf Growth sichtbar für mehrere Profile, Basis-Segmente und erweiterte Auswertung.",
+      hint: "Mehrere Profile, Segmente und erweiterte Auswertung sind noch nicht verfügbar.",
     };
   }
 
   if (planId === "growth") {
     return {
-      title: "Growth Vorschau prüfen",
+      title: "Vorschau ansehen",
       profile: "Coming Soon / Vorschau",
-      copy: "Growth bleibt aktuell eine Roadmap-Vorschau. Mehrere Profile, Segmente und höhere Nutzung werden nicht als produktive Funktionen freigeschaltet.",
-      next: "Mit Pilot / Setup oder Starter starten",
-      hint: "Growth ist Coming Soon und wird nicht als aktive Vollversion verkauft.",
+      copy: "Das ist aktuell nur eine Vorschau. Mehrere Profile, Segmente und höhere Nutzung werden nicht als produktive Funktionen freigeschaltet.",
+      next: "Mit einem FanMind-Paket starten",
+      hint: "Die Vorschau ist nicht buchbar.",
     };
   }
 
   return {
-    title: "Agency Roadmap prüfen",
+    title: "Vorschau ansehen",
     profile: "Coming Soon / Roadmap",
-    copy: "Agency bleibt aktuell eine Demo-/Roadmap-Vorschau. Multi-Client, Teamstruktur, Analytics und Kampagnen werden nicht produktiv freigeschaltet.",
-    next: "Zugang anfragen oder mit Starter starten",
-    hint: "Agency zeigt Roadmap-Funktionen transparent, ohne sie als aktive Produkt-Funktionen zu behaupten.",
+    copy: "Das ist aktuell nur eine Vorschau. Multi-Client, Teamstruktur, Analytics und Kampagnen werden nicht produktiv freigeschaltet.",
+    next: "Zugang anfragen oder mit einem FanMind-Paket starten",
+    hint: "Die Vorschau ist nicht buchbar.",
   };
 }
 
@@ -105,7 +105,7 @@ function FeatureCard({ featureKey, planId }: { featureKey: FeatureKey; planId: P
       <div>
         <h4>{locked ? "🔒 " : ""}{getFeatureLabel(featureKey)}</h4>
         {locked && upgradeTarget ? (
-          <p>Zielpaket: {upgradeTarget.name}</p>
+          <p>Noch nicht verfügbar.</p>
         ) : isComingSoon(planId, featureKey) ? (
           <p>Auf der Roadmap, aktuell nicht produktiv nutzbar.</p>
         ) : displayStatus === "preview" ? (
@@ -195,7 +195,7 @@ export default function OnboardingMaster({ planId, isDemoMode = false }: Onboard
 
         <section className={styles.panel}>
           <span className={styles.panelEyebrow}>Workspace konfigurieren</span>
-          <h2>{plan.name} Setup</h2>
+          <h2>Workspace einrichten</h2>
           <div className={styles.setupCard}>
             <div>
               <strong>{focus.profile}</strong>
@@ -226,11 +226,11 @@ export default function OnboardingMaster({ planId, isDemoMode = false }: Onboard
                 <li key={featureKey}>✓ {getFeatureLabel(featureKey)}</li>
               ))
             ) : (
-              <li>Growth und Agency bleiben Coming Soon / Roadmap-Vorschau.</li>
+              <li>Noch nichts freigeschaltet, das ist nur eine Vorschau.</li>
             )}
           </ul>
 
-          <h3>Später / Upgrade</h3>
+          <h3>Später</h3>
           <div className={styles.featureStack}>
             {laterFeatures.map((featureKey) => (
               <FeatureCard featureKey={featureKey} planId={planId} key={featureKey} />

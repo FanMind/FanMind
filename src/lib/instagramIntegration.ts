@@ -183,12 +183,15 @@ export async function exchangeInstagramCode(
       cache: "no-store",
     },
   );
-  const payload = (await response.json().catch(() => null)) as {
+  const raw = (await response.json().catch(() => null)) as {
+    data?: Array<{ access_token?: string; user_id?: string | number }>;
     access_token?: string;
     user_id?: string | number;
     error_message?: string;
     error?: { message?: string; code?: number; type?: string };
   } | null;
+  // Meta documents { data: [ {...} ] }; the flat form is accepted as well.
+  const payload = Array.isArray(raw?.data) ? { ...raw, ...raw.data[0] } : raw;
   const userId = stringValue(payload?.user_id);
   if (!response.ok || !payload?.access_token || !userId) {
     logInstagramApiError("Instagram OAuth code exchange failed", payload);
@@ -242,17 +245,27 @@ export async function fetchInstagramProfile(
   url.searchParams.set("access_token", token.accessToken);
 
   const response = await fetch(url, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000) });
-  const payload = (await response.json().catch(() => null)) as {
+  type ProfileFields = {
     id?: string | number;
     user_id?: string | number;
     username?: string;
     name?: string;
     profile_picture_url?: string;
+  };
+  const raw = (await response.json().catch(() => null)) as (ProfileFields & {
+    data?: ProfileFields[];
     error?: { message?: string; code?: number; type?: string };
-  } | null;
-  const userId = stringValue(payload?.user_id) ?? stringValue(payload?.id);
+  }) | null;
+  // Meta documents /me as { data: [ {...} ] }; the flat form is accepted as well.
+  const payload = Array.isArray(raw?.data) ? { ...raw, ...raw.data[0] } : raw;
+  // Outside Unified only user_id is the professional account ID that webhooks
+  // carry. `id` is app-scoped and must never be stored in its place.
+  const userId = stringValue(payload?.user_id) ?? (unified ? stringValue(payload?.id) : null);
   const username = stringValue(payload?.username);
-  if (!response.ok || !userId || !username || userId !== token.userId || (unified && username !== "fanmind.crm")) {
+  // Instagram Login: the code exchange returns an app-scoped user ID, while
+  // /me.user_id is the professional account ID used by webhooks. Both belong to
+  // the same token, so only Unified (assigned account ID) may compare them.
+  if (!response.ok || !userId || !username || (unified && (userId !== token.userId || username !== "fanmind.crm"))) {
     logInstagramApiError("Instagram profile fetch failed", payload);
     throw new Error("Instagram-Professional-Konto konnte nicht bestätigt werden.");
   }

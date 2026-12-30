@@ -40,7 +40,7 @@ begin
     into owner_email, scope from auth.users
    where id = p_user and email_confirmed_at is not null and deleted_at is null for share;
   if not found or owner_email is null or lower(owner_email) = 'sandra.m@fanmind.ch'
-     or (scope = 'synthetic' and p_terms <> '2026-06-v1') then
+     or (scope = 'synthetic' and p_terms !~ '^20[0-9]{2}-(0[1-9]|1[0-2])-v[1-9][0-9]{0,2}$') then
     raise exception 'capacity_sandbox_admission_denied';
   end if;
   if scope = 'public' then

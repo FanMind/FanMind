@@ -39,7 +39,7 @@
 }
 
 .searchLabel {
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 11px;
   font-weight: 900;
   letter-spacing: 0.12em;
@@ -53,6 +53,10 @@
   color: #f8fafc;
   background: rgba(2, 6, 23, 0.64);
   outline: none;
+}
+
+.searchForm input::placeholder {
+  color: #9fb0c7;
 }
 
 .searchForm input:focus {
@@ -75,7 +79,7 @@
 .kpiCard span,
 .kpiCard small {
   display: block;
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 11px;
   font-weight: 850;
   display: -webkit-box;
@@ -173,7 +177,7 @@
 
 .queueHead {
   padding: 0 10px 10px;
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 10px;
   font-weight: 950;
   letter-spacing: 0.08em;
@@ -217,7 +221,7 @@
 }
 
 .originalCell small {
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 10px;
   line-height: 1.25;
 }
@@ -252,7 +256,7 @@
 }
 
 .originalLinkDisabled {
-  color: #94a3b8;
+  color: #a8b6c9;
   cursor: not-allowed;
   background: rgba(15, 23, 42, 0.58);
 }
@@ -291,7 +295,7 @@
 
 .fanCell small,
 .fanCell em {
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 11px;
   font-style: normal;
 }

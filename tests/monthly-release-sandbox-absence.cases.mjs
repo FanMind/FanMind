@@ -48,7 +48,7 @@ test('sandbox verifier binds a separate absence result to the protected Producti
   assert.deepEqual(calls, ['source', 'live', 'runtime', 'database', 'live', 'source', 'runtime']);
   assert.deepEqual(out, {
     ADAPTER: id, PATH: 'supabase/controlled/ai_capacity_sandbox_customer_chain.sql',
-    SHA256: 'a0d4d07794400e5cde052825ff628bcd1579ae72f283e92b6795defed6f13c53',
+    SHA256: 'a13cca5b7038a6cbeb2f75aa745700eb64139413001ccbb435b9bb27d5ee7ec2',
     TARGET: 'production', PROJECT: project, BASE: base, LIVE: base, CANDIDATE: candidate,
     TREE: tree, ACTION: 'verify', STATE: 'ABSENT', RESULT: 'verified',
   });

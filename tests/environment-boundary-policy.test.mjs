@@ -242,3 +242,13 @@ test("staging template starts with all dangerous switches disabled", () => {
   assert.match(stagingTemplate, /FANMIND_SERVER_ERROR_TRACKING_ENABLED=false/);
   assert.doesNotMatch(stagingTemplate, /sk_live_/);
 });
+
+test("unknown runtime and missing or insecure targets each stop the preflight", () => {
+  for (const [patch, expected] of [
+    [{ FANMIND_RUNTIME_ENVIRONMENT: "unexpected" }, /FANMIND_RUNTIME_ENVIRONMENT muss/u],
+    [{ NEXT_PUBLIC_APP_URL: "" }, /gültige FanMind-Ziel-URL fehlt/u],
+    [{ NEXT_PUBLIC_APP_URL: "http://staging.fanmind.example" }, /FanMind-Ziel-URLs müssen HTTPS/u],
+    [{ NEXT_PUBLIC_SUPABASE_URL: "" }, /NEXT_PUBLIC_SUPABASE_URL fehlt/u],
+    [{ NEXT_PUBLIC_SUPABASE_URL: "http://stagingref12345.supabase.co" }, /Supabase-Ziel-URLs müssen HTTPS/u],
+  ]) assert.match(evaluateEnvironmentBoundary({ ...stagingEnvironment, ...patch }).errors.join(" "), expected);
+});

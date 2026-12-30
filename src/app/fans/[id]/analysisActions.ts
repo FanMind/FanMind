@@ -445,7 +445,6 @@ export async function analyzeFanCommunication(
       additionalInstruction: instruction,
       contact: {
         displayName: contact.display_name,
-        handle: contact.handle,
         sourcePlatform: contact.source_platform,
         contactLanguage: contact.language,
         status: contact.status,

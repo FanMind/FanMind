@@ -32,6 +32,7 @@ export const roadmapPhases: RoadmapPhase[] = [
       { label: "KI-Antwortvorschläge", state: "done" },
       { label: "Follow-ups", state: "done" },
       { label: "Kommunikationsübersicht", state: "done" },
+      { label: "Manuelle Freigabe vor Versand", state: "done", status: "Versand nur durch dich" },
     ],
   },
 
@@ -78,12 +79,12 @@ export const roadmapPhases: RoadmapPhase[] = [
     tone: "green",
     availability: "done",
     items: [
-      { label: "Stripe-Live-Schritte", state: "done", status: "Erledigt" },
-      { label: "Abrechnung & Admin-Basis", state: "done", status: "Erledigt" },
-      { label: "Profil/Paket/Rechnungen", state: "done", status: "Erledigt" },
+      { label: "Stripe-Grundeinrichtung", state: "done", status: "Preise und Statusmeldungen eingerichtet · Zahlungsabnahme offen" },
+      { label: "Admin-Bereich für Abrechnung", state: "done", status: "Ansichten vorhanden" },
+      { label: "Seiten für Profil, Paket und Rechnungen", state: "done", status: "Im Konto vorhanden" },
       { label: "Sales-Unterlagen", state: "done", status: "Vorbereitet" },
-      { label: "Produktionsfreigabe", state: "done", status: "Erledigt" },
-      { label: "Finaler Go-Live-Smoke-Test", state: "done", status: "Erledigt" },
+      { label: "Veröffentlichung auf fanmind.ch", state: "done", status: "Seite ist online" },
+      { label: "Öffentlicher Go-Live-Smoke-Test", state: "done", status: "18 Lese-Prüfungen bestanden (06.12.2026)" },
     ],
   },
 
@@ -104,7 +105,7 @@ export const roadmapPhases: RoadmapPhase[] = [
       { label: "KI-/Billing-Gesamtabnahme", state: "partial", status: "Technische Nachweise vorhanden · Gesamtabnahme offen" },
       { label: "Security- und Meta-Abnahme", state: "partial", status: "Trigger/Passwortschutz aktiv · Gesamtabnahme offen" },
       { label: "Release-Checks", state: "done", status: "Automatisch aktiv" },
-      { label: "Umgebungs-Governance", state: "done", status: "Fail-closed aktiv" },
+      { label: "Umgebungs-Governance", state: "done", status: "Schutz aktiv" },
     ],
   },
 
@@ -120,7 +121,7 @@ export const roadmapPhases: RoadmapPhase[] = [
     items: [
       { label: "Eigenständiger Expo-/React-Native-App-Kern", state: "done", status: "Vorhanden" },
       { label: "Login, Dashboard, Kontakte, Kontaktwissen, KI und Follow-ups", state: "done", status: "Phase A erledigt" },
-      { label: "Web-/Mobile-Follow-up-Status synchronisiert", state: "done", status: "completed + Legacy done" },
+      { label: "Web-/Mobile-Follow-up-Status synchronisiert", state: "done", status: "Abgeglichen" },
       { label: "Passwort-Reset und Kontaktbearbeitung", state: "done", status: "Im App-Kern vorhanden" },
       { label: "Antwort kopieren und nativ teilen", state: "done", status: "Nur gewählter Text · Versand manuell" },
       { label: "Verschlüsselte Offline-Kontaktübersicht", state: "done", status: "24 h · maximal 50 · nur lesen" },
@@ -216,7 +217,6 @@ export const roadmapPhases: RoadmapPhase[] = [
       { label: "Geprüfte Kampagnen-Entwürfe", state: "planned", status: "Geplant" },
       { label: "Vorlagen", state: "later", status: "Später geplant" },
       { label: "Manuelle Freigabe", state: "planned", status: "Pflicht" },
-      { label: "Kein Auto-Senden", state: "planned", status: "Guardrail" },
     ],
   },
 
@@ -240,7 +240,6 @@ export const roadmapPhases: RoadmapPhase[] = [
         status:
           "Später · abhängig von kanonischen Analytics-Daten, Tenant/AuthZ, Datenminimierung, Audit, Capacity/Kosten und Providerfreigaben",
       },
-      { label: "Keine Vollanalytics als Live-Suite", state: "planned", status: "Ehrlich" },
     ],
   },
 
@@ -286,8 +285,8 @@ export const roadmapPhases: RoadmapPhase[] = [
     tone: "violet",
     availability: "later",
     items: [
-      { label: "KI-Pakete 99 / 199 / 312", state: "later", status: "Geplant, noch nicht aktiv" },
-      { label: "Qualitätsstufen – Fast / Balanced / Premium", state: "later", status: "Geplant, noch nicht aktiv" },
+      { label: "KI-Pakete 99 / 199 / 312", state: "later", status: "Aktivierung in Vorbereitung" },
+      { label: "Qualitätsstufen – Schnell / Ausgewogen / Premium", state: "later", status: "Geplant, noch nicht aktiv" },
       { label: "Prompt-Bibliothek", state: "later", status: "Roadmap" },
       { label: "Fan-spezifische Prompts", state: "later", status: "Roadmap" },
       { label: "Automationen nur als geprüfte Erinnerungen", state: "later", status: "Kein Auto-Senden" },
@@ -308,7 +307,6 @@ export const roadmapPhases: RoadmapPhase[] = [
       { label: "Rollen & Rechte", state: "later", status: "Roadmap" },
       { label: "Audit-Log", state: "later", status: "Roadmap" },
       { label: "Do-not-push-Regeln", state: "later", status: "Roadmap" },
-      { label: "Manuelle Freigabe vor Versand", state: "later", status: "Kontrollprinzip" },
       { label: "EU-Datenfokus", state: "later", status: "Produktprinzip" },
     ],
   },
@@ -332,19 +330,19 @@ export const roadmapPhases: RoadmapPhase[] = [
 
 export const roadmapNotes = [
   {
-    icon: "♢",
+    icon: "security" as const,
     title: "Mensch prüft und sendet final selbst",
     text: "FanMind bleibt ein manueller Copy-&-Open-Workflow: KI bereitet Antworten vor, der Mensch prüft und sendet final selbst.",
     tone: "blue",
   },
   {
-    icon: "▣",
+    icon: "security" as const,
     title: "Keine automatischen Nachrichten",
     text: "Keine Bots. Keine Massenmails. Kein Spam.",
     tone: "purple",
   },
   {
-    icon: "ϟ",
+    icon: "channels" as const,
     title: "Integrationen nach Prüfung",
     text: "Externe Kanalverbindungen sind geplant, in der Demo blockiert und werden erst nach technischer und rechtlicher Prüfung aktiviert.",
     tone: "cyan",

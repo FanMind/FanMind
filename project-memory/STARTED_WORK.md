@@ -1656,3 +1656,21 @@ receipts/capacity-v2-safe-block-diagnostics-20261017.md.
 - Locks: LOCK-FM-STRIPE-PORTAL-20261108; does not overlap Support, Capacity SQL/budgets/reserve-settle, identity or Tax changes.
 
 - Portal source validation: full Next build/TypeScript and focused ESLint PASS; 56 focused/regression tests and 123 governance tests PASS. Intentionally removing the actual route Owner guard turns its negative test red; guard restored and portal tests PASS. No hosted-session evidence or independent external acceptance inferred.
+
+## STARTED-FM-STAGING-WEBHOOK-LOG-BOUNDARY-20261230
+- Task: FM-STAGING-WEBHOOK-LOG-BOUNDARY-20261230. Status: STAGING_EXECUTED (run 52770944857); branch `fix/staging-webhook-log-boundary`, PR 1659, baseline 607babde. Lock: LOCK-FM-STAGING-WEBHOOK-LOG-BOUNDARY-20261230. Receipt: `project-memory/receipts/staging-webhook-log-boundary-20261230.md`.
+
+## STARTED-FM-STAGING-WHATSAPP-SUBSCRIPTION-20261230
+- Task: FM-STAGING-WHATSAPP-SUBSCRIPTION-20261230. Risk: R3 source; running the action is a separate protected provider step. Status: SOURCE_PREPARED_NOT_EXECUTED; local branch `fix/staging-whatsapp-webhook-subscription`, baseline 3a5ceb96. Lock: LOCK-FM-STAGING-WHATSAPP-SUBSCRIPTION-20261230. Receipt: `project-memory/receipts/staging-whatsapp-subscription-20261230.md`.
+
+## STARTED-FM-OPS-STAGING-DISK-20261230
+
+- Task: FM-OPS-STAGING-DISK-20261230. Risk: R3 source; host-independent audit test, manual disk report and manual recovery-copy cleanup. Status: SOURCE_PREPARED_NOT_EXECUTED; local branch `fix/staging-disk-space`, baseline 3b36f2f4. Lock: LOCK-FM-OPS-STAGING-DISK-20261230. Receipt: `project-memory/receipts/FM-OPS-STAGING-DISK-20261230.md`.
+
+## STARTED-FM-OPS-STAGING-AUTO-CLEANUP-20261230
+
+- Task: FM-OPS-STAGING-AUTO-CLEANUP-20261230. Risk: R3 source; automatic cleanup and space limit in the Staging deployment. Status: DRAFT_PR_1662_IN_REVIEW; branch `fix/staging-auto-cleanup`, baseline 1ca061af. Lock: LOCK-FM-OPS-STAGING-AUTO-CLEANUP-20261230. Receipt: `project-memory/receipts/FM-OPS-STAGING-AUTO-CLEANUP-20261230.md`.
+
+## STARTED-FM-PRODUCTION-META-RUNTIME-IMPORTS-20261230
+
+- Task: FM-PRODUCTION-META-RUNTIME-IMPORTS-20261230. Risk: R3 source; running any action is a separate protected Production step. Status: SOURCE_PREPARED_NOT_EXECUTED; branch `fix/production-meta-runtime-imports`, baseline 78f125bd. Lock: LOCK-FM-PRODUCTION-META-RUNTIME-IMPORTS-20261230. Receipt: `project-memory/receipts/production-meta-runtime-imports-20261230.md`.

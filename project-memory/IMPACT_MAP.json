@@ -36,7 +36,7 @@
         "suggestion count/context tests"
       ],
       "docs": [
-        "docs/operations/CHAT_ADMIN_STAGING_ROLLOUT.md"
+        "project-memory/DECISIONS.md"
       ],
       "gates": [
         "FM-IGATE-CHATADMIN-AI-001"
@@ -54,7 +54,7 @@
         "cross-workspace negatives"
       ],
       "docs": [
-        "docs/operations/CHAT_ADMIN_STAGING_ROLLOUT.md"
+        "project-memory/DECISIONS.md"
       ],
       "gates": [
         "FM-IGATE-CHATADMIN-STORAGE-001"

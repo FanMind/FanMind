@@ -929,9 +929,11 @@ Billing-Felder liegen aktuell primär auf `workspaces`.
 
 Aktiv verwendete Logik:
 
-- `Pilot / Setup = 990 € einmalig`
-- `Starter Flex = 990 € Setup + 312 €/Monat`
-- `Starter 12 Monate = 0 € Setup + 312 €/Monat`
+- aktuelles Angebot: FanMind 99, 199 und 312 zu 99, 199 und 312 €/Monat ohne Einrichtungsgebühr
+- frühere Verträge, nicht mehr angeboten; gespeicherte Werte bleiben unverändert:
+  - `Pilot / Setup = 990 € einmalig`
+  - `Starter Flex = 990 € Setup + 312 €/Monat`
+  - `Starter 12 Monate = 0 € Setup + 312 €/Monat`
 - Stripe Checkout / SEPA Setup, sofern ENV vollständig gesetzt ist
 - Demo-User dürfen Checkout nicht starten
 - Growth/Agency nicht produktiv buchbar
@@ -1173,7 +1175,10 @@ Aktivierung:
 - Code bleibt ohne `FANMIND_SERVER_ERROR_TRACKING_ENABLED=true` inaktiv.
 - Kritische E-Mails bleiben zusätzlich über `FANMIND_SERVER_ERROR_EMAIL_ENABLED=false` gesperrt, bis ein kontrollierter Test abgeschlossen ist.
 
-## Controlled, not applied: ChatAdmin multi-character contract (2026-09-20)
+## Retained data tables: ChatAdmin multi-character contract (2026-09-20)
+
+ChatAdmin is no longer part of FanMind. These tables stay documented only for
+data disclosure, account deletion and schema checks of retained records.
 
 `supabase/controlled/20260920230000_chat_admin_multi_character.sql` prepares
 `workspace_chat_admin_capabilities`, `chat_characters`,

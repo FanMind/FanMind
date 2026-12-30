@@ -699,6 +699,8 @@
 .loginButton {
   min-width: 98px;
   height: 43px;
+  /* The header sits outside .page and would inherit the OS-dependent body color. */
+  color: #ededed;
   border: 1px solid rgba(196, 65, 255, 0.76);
   background: rgba(16, 13, 37, 0.72);
   box-shadow: inset 0 0 20px rgba(112, 37, 188, 0.16);
@@ -1837,6 +1839,8 @@
 }
 
 .solutionFunctionCard {
+  display: flex;
+  flex-direction: column;
   min-height: 202px;
   padding: 15px 17px 13px;
   border-radius: 13px;
@@ -1921,9 +1925,10 @@
 }
 
 .solutionFunctionCard a {
-  position: absolute;
-  left: 18px;
-  bottom: 14px;
+  position: relative;
+  align-self: flex-start;
+  margin-top: auto;
+  padding-top: 12px;
   z-index: 1;
   color: #16b8ff;
   font-size: 13px;
@@ -2999,7 +3004,7 @@
     display: none;
   }
   .heroBottomCta {
-    grid-template-columns: 60px 1fr;
+    grid-template-columns: max-content 1fr;
     padding: 24px;
   }
   .heroBottomCta .accessButton,
@@ -3821,7 +3826,7 @@
 }
 
 .sandraActionPanel > div::before {
-  content: "☆";
+  content: "→";
   display: grid;
   flex: 0 0 28px;
   width: 28px;
@@ -4451,7 +4456,7 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
-.integrationSourcePanel span {
+.integrationSourcePanel > div > span {
   display: grid;
   position: relative;
   grid-template-columns: 30px minmax(0, 1fr);
@@ -4495,10 +4500,15 @@
   transform: translateY(-50%);
 }
 
-.integrationSourcePanel span > svg {
-  width: 26px;
-  height: 26px;
+.integrationSourcePanel > div > span > span:not([data-status]) {
+  --platform-logo-size: 26px;
+  grid-row: span 2;
   justify-self: center;
+}
+
+.integrationSourcePanel > div > span > [data-status] {
+  grid-column: 2;
+  justify-self: start;
 }
 
 .integrationSourcePanel i {
@@ -4607,7 +4617,7 @@
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.14);
 }
 
-.integrationActionPanel article > span {
+.integrationActionPanel article > span:first-child {
   color: #d981ff;
   font-size: 27px;
   text-shadow: 0 0 11px rgba(197, 84, 255, 0.38);
@@ -4973,11 +4983,11 @@
 .roadmapTimeline {
   position: relative;
   display: grid;
-  grid-template-columns: repeat(12, 1fr);
+  grid-template-columns: repeat(15, 1fr);
   align-items: end;
-  gap: 34px;
+  gap: 8px;
   margin: 36px 0 0;
-  padding-inline: 122px;
+  padding-inline: 24px;
 }
 
 .roadmapTimelineNode {
@@ -5015,7 +5025,7 @@
   height: 60px;
   border: 1px solid var(--phase);
   border-radius: 50%;
-  background: radial-gradient(circle at 48% 30%, color-mix(in srgb, var(--phase) 26%, transparent), rgba(4, 15, 39, 0.94) 66%);
+  background: radial-gradient(circle at 48% 30%, color-mix(in srgb, var(--phase) 26%, transparent), rgba(4, 15, 39, 0.94) 66%), #040f27;
   box-shadow: 0 0 0 8px color-mix(in srgb, var(--phase) 8%, transparent), 0 0 28px color-mix(in srgb, var(--phase) 54%, transparent);
   font-size: 24px;
   font-weight: 900;
@@ -5087,7 +5097,7 @@
 
 .roadmapCard {
   --phase: #168cff;
-  flex: 0 0 336px;
+  flex: 0 0 min(336px, calc(100vw - 64px));
   display: grid;
   justify-items: center;
   align-content: start;
@@ -5130,7 +5140,7 @@
 }
 
 .roadmapCard[data-tone="green"] { --phase: #16df99; }
-.roadmapCard[data-tone="purple"] { --phase: #8e5cff; }
+.roadmapCard[data-tone="purple"] { --phase: #a07dff; }
 .roadmapCard[data-tone="violet"] { --phase: #b864ff; }
 .roadmapCard[data-tone="gold"] { --phase: #ffb21e; }
 
@@ -6579,38 +6589,10 @@
   line-height: 1.42;
 }
 
-.pricingMarquee {
-  max-width: 100%;
-  margin-top: 18px;
-  overflow: hidden;
-  mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent);
-}
-
-.pricingGrid {
-  display: flex;
-  width: max-content;
-  gap: 24px;
-  animation: pricingMarqueeScroll 54s linear infinite;
-  will-change: transform;
-}
-
-.pricingMarquee:hover .pricingGrid,
-.pricingMarquee:focus-within .pricingGrid {
-  animation-play-state: paused;
-}
-
-@keyframes pricingMarqueeScroll {
-  from { transform: translate3d(0, 0, 0); }
-  to { transform: translate3d(calc(-50% - 12px), 0, 0); }
-}
-
 .pricingPlanCard {
   --pricing-accent: #b94dff;
   position: relative;
   display: flex;
-  width: clamp(292px, 27vw, 382px);
-  min-height: 515px;
-  flex: 0 0 clamp(292px, 27vw, 382px);
   flex-direction: column;
   padding: 26px 26px 24px;
   border: 1px solid color-mix(in srgb, var(--pricing-accent) 46%, rgba(31, 125, 255, 0.28));
@@ -6648,7 +6630,7 @@
   place-items: center;
   padding: 0 14px;
   border-radius: 0 0 8px 8px;
-  background: linear-gradient(135deg, #177bff, #0f55ff);
+  background: linear-gradient(135deg, #0a6aff, #0f55ff);
   color: #fff;
   font-size: 12px;
   font-weight: 900;
@@ -6812,6 +6794,7 @@
   gap: 14px;
   min-height: 47px;
   margin-top: auto;
+  padding-inline: 18px;
   border: 1px solid color-mix(in srgb, var(--pricing-accent) 72%, rgba(255,255,255,0.14));
   border-radius: 7px;
   background: rgba(7, 20, 47, 0.72);
@@ -6823,24 +6806,11 @@
 
 .pricingPlanCard[data-featured="true"] > a {
   border-color: rgba(22, 105, 255, 0.95);
-  background: linear-gradient(135deg, #137aff, #0d57ff);
+  background: linear-gradient(135deg, #0a6aff, #0d57ff);
   color: #fff;
   box-shadow: 0 0 30px rgba(18, 95, 255, 0.46);
 }
 
-
-@media (prefers-reduced-motion: reduce) {
-  .pricingGrid {
-    width: auto;
-    overflow-x: auto;
-    scroll-snap-type: x mandatory;
-    animation: none;
-  }
-
-  .pricingPlanCard {
-    scroll-snap-align: center;
-  }
-}
 
 .pricingProofBar {
   display: grid;
@@ -6972,10 +6942,6 @@
     width: min(100% - 48px, 1040px);
   }
 
-  .pricingGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
 
 
 .pricingProofBar {
@@ -7020,7 +6986,6 @@
     letter-spacing: -1.7px;
   }
 
-  .pricingGrid,
   .pricingProofBar,
   .pricingCtaActions {
     grid-template-columns: 1fr;
@@ -7208,16 +7173,6 @@
   box-shadow: inset 0 0 34px rgba(255, 255, 255, 0.06);
 }
 
-.privacyControlImage {
-  position: relative;
-  z-index: 0;
-  display: block;
-  width: 100%;
-  height: auto;
-  border-radius: 24px;
-  object-fit: cover;
-}
-
 .privacyOrbit {
   position: relative;
   min-height: 360px;
@@ -7366,6 +7321,12 @@
   overflow: hidden;
 }
 
+@media (min-width: 821px) {
+  .privacyControlCard {
+    padding-bottom: clamp(54px, 4vw, 72px);
+  }
+}
+
 .privacyControlCard[data-tone="purple"] { --privacy-accent: #925cff; }
 .privacyControlCard[data-tone="green"] { --privacy-accent: #00e099; }
 .privacyControlCard[data-tone="amber"] { --privacy-accent: #ffa51f; }
@@ -7422,36 +7383,12 @@
 }
 
 .privacyControlStatus {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-start;
+  display: flex;
   justify-self: start;
   align-self: end;
-  width: auto;
-  max-width: calc(100% - 86px);
-  min-height: 38px;
+  max-width: 100%;
   margin-top: auto;
-  padding: 0 14px;
-  border: 1px solid color-mix(in srgb, var(--privacy-accent) 45%, rgba(255, 255, 255, 0.16));
-  border-radius: 999px;
-  background:
-    linear-gradient(135deg, color-mix(in srgb, var(--privacy-accent) 18%, rgba(4, 18, 40, 0.9)), rgba(4, 18, 40, 0.74));
-  color: #dfe6f1;
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.04em;
-  line-height: 1;
-  text-transform: uppercase;
-  white-space: nowrap;
-  box-shadow:
-    inset 0 0 20px color-mix(in srgb, var(--privacy-accent) 10%, transparent),
-    0 10px 22px rgba(0, 0, 0, 0.18);
-}
-
-.privacyControlStatus span {
-  display: inline-flex;
-  align-items: center;
-  color: var(--privacy-accent);
+  padding-top: 12px;
 }
 
 .privacyControlCard .comingSoonImage {
@@ -7676,8 +7613,7 @@
     border-radius: 24px;
   }
 
-  .privacyImageFrame::before,
-  .privacyControlImage {
+  .privacyImageFrame::before {
     border-radius: 18px;
   }
 
@@ -8645,6 +8581,24 @@
   width: 110px;
 }
 
+/* The text fills these cards down to the edge, the area beside the icon stays free. */
+.heroFeatureCard .comingSoonImage {
+  top: 8px;
+  bottom: auto;
+}
+
+@media (max-width: 720px) {
+  .heroFeatureCard .comingSoonImage {
+    top: 6px;
+    right: 6px;
+    width: 54px;
+  }
+}
+
+.roadmapCard.cardWithComingSoon {
+  padding-bottom: 64px;
+}
+
 .integrationSourcePanel .comingSoonImage {
   right: 8px;
   bottom: 6px;
@@ -8654,7 +8608,7 @@
 
 .integrationSourcePanel .cardWithComingSoon {
   padding-right: 12px;
-  padding-bottom: 22px;
+  padding-bottom: 30px;
 }
 
 .integrationActionPanel .comingSoonImage {
@@ -8679,7 +8633,7 @@
 
 @media (max-width: 1500px) and (min-width: 1281px) {
   .integrationFlowPanel {
-    grid-template-columns: minmax(210px, 280px) minmax(22px, 38px) minmax(145px, 165px) minmax(22px, 38px) minmax(0, 1fr);
+    grid-template-columns: 370px minmax(22px, 38px) minmax(145px, 165px) minmax(22px, 38px) minmax(0, 1fr);
   }
 
   .integrationActionPanel > div {
@@ -8792,10 +8746,12 @@
   border-radius: 999px;
 }
 
+/* White label on a deeper blue keeps at least 4.5:1 across the whole gradient, in the header too. */
 .accessButton,
 .demoButton {
+  color: #ffffff;
   border: 1px solid rgba(126, 196, 255, 0.54);
-  background: linear-gradient(135deg, #0b8cff 0%, #2366ff 56%, #8b43ff 100%);
+  background: linear-gradient(135deg, #0a6aff 0%, #2366ff 56%, #8b43ff 100%);
   box-shadow: 0 16px 38px rgba(14, 107, 255, 0.34), inset 0 1px 0 rgba(255,255,255,0.18);
 }
 
@@ -8869,14 +8825,17 @@
   overflow: hidden;
 }
 
-.pricingGrid {
-  grid-template-columns: repeat(4, minmax(260px, 1fr));
-  align-items: stretch;
+.pricingPlanCard {
+  padding: 28px 24px 24px;
 }
 
-.pricingPlanCard {
-  min-height: 640px;
-  padding: 28px 24px 24px;
+/* Keep the reserved space below the button, so the sticker never covers the label. */
+.pricingPlanCard.cardWithComingSoon {
+  padding-bottom: 62px;
+}
+
+.pricingPlanCard .comingSoonImage {
+  width: 68px;
 }
 
 .pricingAmount {
@@ -9066,6 +9025,14 @@
 .badge span {
   height: 20px;
   font-size: 10px;
+}
+
+@media (max-width: 390px) {
+  .badge {
+    height: auto;
+    min-height: 30px;
+    padding-block: 5px;
+  }
 }
 
 .hero h1 {
@@ -10225,7 +10192,7 @@
   padding: 0 18px;
   border: 1px solid rgba(147, 202, 255, 0.36);
   border-radius: 999px;
-  background: linear-gradient(135deg, #0b8cff 0%, #2467ff 55%, #8b43ff 100%);
+  background: linear-gradient(135deg, #0a6aff 0%, #2467ff 55%, #8b43ff 100%);
   color: #fff;
   font-size: 14px;
   font-weight: 850;
@@ -10846,4 +10813,37 @@
   .landingHeaderRoot .header {
     min-height: 0;
   }
+}
+
+/* On narrow screens the decorative dots sit inside the price headline. */
+@media (max-width: 900px) {
+  .pricingConstellation {
+    display: none;
+  }
+}
+
+/* Narrow phones (320px): one column and a smaller headline, so no word is cut off. */
+@media (max-width: 360px) {
+  .heroFeatureGrid,
+  .problemHeader {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .problemHeader h2 {
+    font-size: 30px;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Phones: long German words in the small feature cards wrap instead of being cut off. */
+@media (max-width: 430px) {
+  .heroFeatureCard h3 {
+    hyphens: auto;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* The status sign moves below the title when the step card is too narrow. */
+.sandraAiHeader {
+  flex-wrap: wrap;
 }

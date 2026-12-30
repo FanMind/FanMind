@@ -10,7 +10,7 @@ on:
       confirmation:
         type: string
         required: true
-        description: Prepared monthly approval token (legacy individual release uses deploy-reviewed-chatadmin)
+        description: Prepared monthly approval token (legacy individual release uses deploy-reviewed-fanmind)
       expected_current_release:
         type: string
         required: false
@@ -79,7 +79,7 @@ jobs:
             [[ "$candidate" == "$GITHUB_SHA" && "$base" != "$candidate" && "$GITHUB_RUN_ATTEMPT" == 1 ]]
             [[ -z "$REVIEWED_MAIN_COMMIT" && -z "$EXPECTED_CURRENT_RELEASE" ]]
             [[ "$SUPPORT_DISABLED" == false && "$SUPPORT_HELP" == false ]]
-            export REVIEWED_MAIN_COMMIT="$candidate" CONFIRMATION='deploy-reviewed-chatadmin'
+            export REVIEWED_MAIN_COMMIT="$candidate" CONFIRMATION='deploy-reviewed-fanmind'
           else
             [[ "$EXPECTED_CURRENT_RELEASE" =~ ^[a-f0-9]{40}$ ]]
             base="$EXPECTED_CURRENT_RELEASE"
@@ -195,8 +195,6 @@ jobs:
           fi
           RELEASE_COMMIT="$EXPECTED_RELEASE_COMMIT"
           export FANMIND_RELEASE_COMMIT="$RELEASE_COMMIT"
-          # ChatAdmin fan runtime is still capability-gated in the database; Production has exactly one enabled workspace.
-          export FANMIND_CHAT_ADMIN_CHARACTER_FANS_ENABLED=true
 
           # Recheck the runtime opt-in just before the isolated switch path.
           grep -Eq '^[[:space:]]*FANMIND_ENABLE_ISOLATED_RELEASE_DEPLOY[[:space:]]*=[[:space:]]*true[[:space:]]*$' .env.production
@@ -298,6 +296,10 @@ jobs:
           sudo install -o root -g root -m 0750 scripts/operations/process-account-deletion.mjs /usr/local/lib/fanmind-ops/process-account-deletion.mjs
           monthly_host_boundary
           sudo install -o root -g root -m 0644 src/lib/confirmedChatLearningDeletionVerification.mjs /usr/local/src/lib/confirmedChatLearningDeletionVerification.mjs
+          monthly_host_boundary
+          sudo install -o root -g root -m 0644 src/lib/chatAdminMediaDeletion.mjs /usr/local/src/lib/chatAdminMediaDeletion.mjs
+          monthly_host_boundary
+          sudo install -o root -g root -m 0644 src/lib/chatAdminStorageAbsence.mjs /usr/local/src/lib/chatAdminStorageAbsence.mjs
           monthly_host_boundary
           sudo install -o root -g root -m 0750 scripts/operations/deploy-isolated-release.sh /usr/local/lib/fanmind-ops/deploy-isolated-release.sh
           monthly_host_boundary

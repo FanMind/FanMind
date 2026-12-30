@@ -231,7 +231,7 @@ test("channel phases stay unique and selected handoff development retains extern
     sourceOfTruth,
     /Issue #1259[\s\S]*spätere read-only KI-Analyse[\s\S]*Tenant-Isolation und AuthZ[\s\S]*Datenminimierung[\s\S]*Auditierbarkeit[\s\S]*Capacity-\/Kostenkontrolle[\s\S]*Providerfreigaben[\s\S]*aktiviert aktuell keine Funktion/u,
   );
-  assert.match(publicRoadmap, /import \{ roadmapPhases, type RoadmapPhase \} from "@\/config\/roadmap"/u);
+  assert.match(publicRoadmap, /import \{ roadmapPhases(?:, type RoadmapPhase)? \} from "@\/config\/roadmap"/u);
   assert.doesNotMatch(publicRoadmap, /const available:|const inProgress:|const comingSoon:/u);
   assert.match(adminRoadmap, /Alle Phasen sind fortlaufend nummeriert/u);
   assert.doesNotMatch(adminRoadmap, /01 bis 13/u);
@@ -289,4 +289,13 @@ test("Capacity selections retain exact amounts without granting payment authorit
   assert.deepEqual(STAGING_TOPUP_PRICE_CONTRACTS.map(p => p.unitAmount), [1499, 3749, 7499, 14900]);
   assert.ok(STAGING_TOPUP_PRICE_CONTRACTS.every(p => p.type === "one_time" && p.interval === null));
   assert.ok(capacityDataPackages().every(p => p.type === "one_time"));
+});
+
+test("registration offers exactly one package choice bound to the signup form", async () => {
+  const client = await source("src/app/register/RegisterClient.tsx");
+  assert.equal(client.match(/type="radio"/gu)?.length, 1);
+  assert.match(client, /name="commercialOption"\s+form=\{REGISTER_FORM_ID\}/u);
+  assert.match(client, /<form id=\{REGISTER_FORM_ID\}/u);
+  assert.match(client, /planSelectionCopy\.filter\(\(plan\) => !monthlyPackageSelected \|\| !plan\.packageId\)/u);
+  assert.doesNotMatch(client, /\? "99" : /u);
 });

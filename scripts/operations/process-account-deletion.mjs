@@ -1,6 +1,10 @@
 #!/usr/bin/env node
 
-import { deleteOwnedChatAdminMedia } from "../../src/lib/chatAdminMediaDeletion.mjs";
+import {
+  deleteOwnedCharacterImages,
+  deleteOwnedChatAdminMedia,
+  listOwnedCharacterImages,
+} from "../../src/lib/chatAdminMediaDeletion.mjs";
 import { createHmac } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
@@ -15,12 +19,59 @@ const REQUEST_ID_PATTERN =
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const PROCESSABLE_STATUSES = new Set(["pending", "blocked", "processing"]);
+const NOTIFICATION_PENDING_STATUS = "completed_notification_pending";
+const NOTIFICATION_ACTIONS = new Set(["retry", "close"]);
+const VALUE_ARGUMENTS = new Set(["--env-file", "--request-id", "--confirm"]);
+const FLAG_ARGUMENTS = new Set([
+  "--execute",
+  "--resume",
+  "--retry-notification",
+  "--close-without-notification",
+]);
 
 export class AccountDeletionProcessorError extends Error {
   constructor(code) {
     super(code);
     this.name = "AccountDeletionProcessorError";
     this.code = code;
+  }
+}
+
+// Only these fixed codes of the media module may reach the output.
+const CHARACTER_IMAGE_ERRORS = new Set([
+  "character_image_storage_failed",
+  "character_image_inventory_failed",
+  "character_image_delete_failed",
+  "character_image_absence_failed",
+  "character_image_binding_invalid",
+]);
+
+async function withImageErrorCode(work) {
+  try {
+    return await work;
+  } catch (error) {
+    if (CHARACTER_IMAGE_ERRORS.has(error?.message)) {
+      throw new AccountDeletionProcessorError(error.message);
+    }
+    throw error;
+  }
+}
+
+// A mistyped switch must never fall through to the deletion path.
+export function assertValidArguments(args) {
+  const seen = new Set();
+  for (let index = 0; index < args.length; index += 1) {
+    const [name, ...inline] = args[index].split("=");
+    const takesValue = VALUE_ARGUMENTS.has(name);
+    let valid = !seen.has(name);
+    if (takesValue) {
+      const value = inline.length ? inline.join("=") : args[(index += 1)];
+      valid &&= Boolean(value?.trim()) && !value.startsWith("--");
+    } else {
+      valid &&= FLAG_ARGUMENTS.has(name) && inline.length === 0;
+    }
+    if (!valid) throw new AccountDeletionProcessorError("arguments_invalid");
+    seen.add(name);
   }
 }
 
@@ -232,6 +283,113 @@ export async function persistOwnedWorkspaceInventory(
   };
 }
 
+// Legacy RESTRICT keys would stop the Auth deletion only after private media is
+// already gone. Refuse before anything is changed unless the controlled release
+// SQL is in place or no row that could block exists. Unknown answers fail closed.
+export async function assertNoBlockingDependencies(
+  fetchImpl,
+  config,
+  userId,
+  workspaceIds,
+) {
+  const released = await requestJson(
+    fetchImpl,
+    `${config.supabaseUrl}/rest/v1/rpc/account_deletion_dependencies_released`,
+    { method: "POST", headers: serviceHeaders(config.serviceKey), body: "{}" },
+    "dependency_check_failed",
+  );
+  if (released.response.ok && released.payload === true) return;
+
+  const checks = [
+    ["chat_characters", "id", "created_by_user_id", `eq.${userId}`],
+    [
+      "workspace_chat_admin_capabilities",
+      "workspace_id",
+      "granted_to_user_id",
+      `eq.${userId}`,
+    ],
+    // Its consent CHECK rejects clearing confirmed_by while anything is enabled.
+    [
+      "workspace_analysis_settings",
+      "workspace_id",
+      "confirmed_by",
+      `eq.${userId}`,
+      {
+        or: "(fan_analysis_enabled.is.true,conversation_analysis_enabled.is.true,user_voice_analysis_enabled.is.true,content_insights_enabled.is.true)",
+      },
+    ],
+  ];
+  if (workspaceIds.length > 0) {
+    checks.push([
+      "ai_capacity_workspace_entitlements",
+      "workspace_id",
+      "workspace_id",
+      `in.(${workspaceIds.join(",")})`,
+    ]);
+  }
+  for (const [table, select, column, filter, extra] of checks) {
+    const { response, payload } = await requestJson(
+      fetchImpl,
+      `${config.supabaseUrl}/rest/v1/${table}?${new URLSearchParams({
+        select,
+        [column]: filter,
+        ...extra,
+        limit: "1",
+      })}`,
+      { headers: serviceHeaders(config.serviceKey) },
+      "dependency_check_failed",
+    );
+    if (!response.ok) {
+      // The optional table is not installed, so it cannot block.
+      if (["42P01", "PGRST205"].includes(payload?.code)) continue;
+      throw new AccountDeletionProcessorError("dependency_check_failed");
+    }
+    if (!Array.isArray(payload)) {
+      throw new AccountDeletionProcessorError("dependency_check_failed");
+    }
+    if (payload.length > 0) {
+      throw new AccountDeletionProcessorError("database_dependency_release_required");
+    }
+  }
+}
+
+// Workspaces of others that keep their data but lose the author reference, the
+// permission or the enabled analysis of this account. Only the number is logged.
+async function countAffectedForeignWorkspaces(fetchImpl, config, userId, ownedIds) {
+  const lookups = [
+    ["chat_characters", { created_by_user_id: `eq.${userId}` }],
+    ["workspace_chat_admin_capabilities", { granted_to_user_id: `eq.${userId}` }],
+    [
+      "workspace_analysis_settings",
+      {
+        confirmed_by: `eq.${userId}`,
+        or: "(fan_analysis_enabled.is.true,conversation_analysis_enabled.is.true,user_voice_analysis_enabled.is.true,content_insights_enabled.is.true)",
+      },
+    ],
+  ];
+  const affected = new Set();
+  let truncated = false;
+  for (const [table, filter] of lookups) {
+    const { response, payload } = await requestJson(
+      fetchImpl,
+      `${config.supabaseUrl}/rest/v1/${table}?${new URLSearchParams({
+        select: "workspace_id",
+        ...filter,
+        limit: "1000",
+      })}`,
+      { headers: serviceHeaders(config.serviceKey) },
+      "dependency_check_failed",
+    ).catch(() => ({ response: { ok: false }, payload: null }));
+    if (["42P01", "PGRST205"].includes(payload?.code)) continue;
+    if (!response.ok || !Array.isArray(payload)) return "unknown";
+    truncated ||= payload.length === 1000;
+    for (const row of payload) {
+      if (row.workspace_id && !ownedIds.includes(row.workspace_id)) affected.add(row.workspace_id);
+    }
+  }
+  return truncated ? `at_least_${affected.size}` : String(affected.size);
+}
+
 export async function recoverWorkspaceIdsForResume(fetchImpl, config, request) {
   const { response, payload } = await requestJson(
     fetchImpl,
@@ -262,7 +420,7 @@ async function getDeletionRequest(fetchImpl, config, requestId) {
     "account_deletion_requests",
     new URLSearchParams({
       select:
-        "id,user_id,workspace_id,notification_email,request_source,status,requires_ownership_transfer,requires_subscription_resolution,requested_at,processing_deadline_at,processing_started_at,completion_notification_sent_at",
+        "id,user_id,workspace_id,notification_email,request_source,status,requires_ownership_transfer,requires_subscription_resolution,requested_at,processing_deadline_at,processing_started_at,completed_at,user_reference_hash,completion_notification_sent_at",
       id: `eq.${requestId}`,
       limit: "1",
     }).toString(),
@@ -479,6 +637,8 @@ const WORKSPACE_DELETION_TABLES = [
   "chat_character_current_facts",
   "chat_character_conversations",
   "chat_character_messages",
+  "whatsapp_cloud_send_requests",
+  "whatsapp_cloud_webhook_receipts",
 ];
 
 const OPTIONAL_WORKSPACE_DELETION_TABLES = new Set([
@@ -497,10 +657,43 @@ const OPTIONAL_WORKSPACE_DELETION_TABLES = new Set([
   "chat_character_current_facts",
   "chat_character_conversations",
   "chat_character_messages",
+  "whatsapp_cloud_send_requests",
+  "whatsapp_cloud_webhook_receipts",
 ]);
+
+// Closed to service_role by its migration, which also rejects a column grant,
+// so its rows cannot be read over REST. They cannot outlive their Workspace:
+// workspace_id is NOT NULL with ON DELETE CASCADE, and verifyWorkspaceDataDeleted
+// first proves that the Workspace row itself is gone.
+const CASCADE_PROVEN_WORKSPACE_DELETION_TABLES = new Set([
+  "whatsapp_cloud_webhook_receipts",
+]);
+
+function deniedCascadeProvenTable(table, response, payload) {
+  return (
+    CASCADE_PROVEN_WORKSPACE_DELETION_TABLES.has(table) &&
+    response.status === 403 &&
+    payload?.code === "42501" &&
+    String(payload.message ?? "") === `permission denied for table ${table}`
+  );
+}
 
 async function verifyWorkspaceDataDeleted(fetchImpl, config, workspaceIds) {
   for (const workspaceId of workspaceIds) {
+    const remainingWorkspace = await restSelect(
+      fetchImpl,
+      config,
+      "workspaces",
+      new URLSearchParams({
+        select: "id",
+        id: `eq.${workspaceId}`,
+        limit: "1",
+      }).toString(),
+      "deletion_verification_failed",
+    );
+    if (remainingWorkspace.length > 0) {
+      throw new AccountDeletionProcessorError("deletion_verification_failed");
+    }
     for (const table of WORKSPACE_DELETION_TABLES) {
       const { response, payload } = await requestJson(
         fetchImpl,
@@ -520,6 +713,7 @@ async function verifyWorkspaceDataDeleted(fetchImpl, config, workspaceIds) {
           errorText.includes("does not exist") ||
           errorText.includes("could not find");
         if (OPTIONAL_WORKSPACE_DELETION_TABLES.has(table) && missingSchema) continue;
+        if (deniedCascadeProvenTable(table, response, payload)) continue;
         throw new AccountDeletionProcessorError("deletion_verification_failed");
       }
       if (!Array.isArray(payload) || payload.length > 0) {
@@ -529,12 +723,33 @@ async function verifyWorkspaceDataDeleted(fetchImpl, config, workspaceIds) {
   }
 }
 
+// A send log row outlives its author when the Workspace changed owner.
+async function verifyAuthorReferencesCleared(fetchImpl, config, userId) {
+  const { response, payload } = await requestJson(
+    fetchImpl,
+    `${config.supabaseUrl}/rest/v1/whatsapp_cloud_send_requests?${new URLSearchParams({
+      select: "id",
+      created_by: `eq.${userId}`,
+      limit: "1",
+    })}`,
+    { headers: serviceHeaders(config.serviceKey) },
+    "deletion_verification_failed",
+  );
+  const tableMissing =
+    response.status === 404 && ["PGRST205", "42P01"].includes(payload?.code);
+  if (tableMissing) return;
+  if (!response.ok || !Array.isArray(payload) || payload.length > 0) {
+    throw new AccountDeletionProcessorError("deletion_verification_failed");
+  }
+}
+
 async function verifyDeletion(
   fetchImpl,
   config,
   userId,
   workspaceIds = [],
   environment = {},
+  { checkImages = true } = {},
 ) {
   const checks = await Promise.all([
     restSelect(
@@ -566,6 +781,13 @@ async function verifyDeletion(
     throw new AccountDeletionProcessorError("deletion_verification_failed");
   }
   await verifyWorkspaceDataDeleted(fetchImpl, config, workspaceIds);
+  await verifyAuthorReferencesCleared(fetchImpl, config, userId);
+  if (
+    checkImages &&
+    (await withImageErrorCode(listOwnedCharacterImages({ fetchImpl, config, workspaceIds }))).length > 0
+  ) {
+    throw new AccountDeletionProcessorError("deletion_verification_failed");
+  }
 
   const learningVerification = await verifyConfirmedChatLearningAccountDeletion({
     fetchImpl,
@@ -591,6 +813,9 @@ async function sendCompletionEmail(fetchImpl, env, email, requestId) {
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
+      // The provider rejects a reused key with a different payload, so the
+      // body below must stay free of timestamps and other varying values.
+      "Idempotency-Key": `account-deletion-completion/${requestId}`,
     },
     body: JSON.stringify({
       from,
@@ -745,6 +970,104 @@ async function finalizeDeletedAccount({
   return finalStatus;
 }
 
+async function patchPendingNotification(fetchImpl, config, requestId, body) {
+  return restPatch(
+    fetchImpl,
+    config,
+    "account_deletion_requests",
+    new URLSearchParams({
+      id: `eq.${requestId}`,
+      status: `eq.${NOTIFICATION_PENDING_STATUS}`,
+      user_id: "is.null",
+      select: "id,status",
+    }).toString(),
+    body,
+    "notification_record_failed",
+  );
+}
+
+// Works only on a request whose account deletion is already finished. It never
+// reads or deletes Auth, Workspace or media data; it only settles the
+// remaining completion mail and removes the stored address.
+export async function resolvePendingCompletionNotification({
+  env,
+  requestId,
+  action,
+  execute = false,
+  confirmation = null,
+  fetchImpl = fetch,
+  log = console.log,
+}) {
+  if (!REQUEST_ID_PATTERN.test(requestId)) {
+    throw new AccountDeletionProcessorError("request_id_invalid");
+  }
+  if (!NOTIFICATION_ACTIONS.has(action)) {
+    throw new AccountDeletionProcessorError("notification_action_invalid");
+  }
+  const config = {
+    supabaseUrl: normalizeSupabaseUrl(
+      requireValue(env, "NEXT_PUBLIC_SUPABASE_URL", 12),
+    ),
+    serviceKey: requireValue(env, "SUPABASE_SERVICE_ROLE_KEY", 20),
+  };
+  const request = await getDeletionRequest(fetchImpl, config, requestId);
+  if (
+    request.status !== NOTIFICATION_PENDING_STATUS ||
+    request.user_id ||
+    !request.user_reference_hash ||
+    !request.completed_at
+  ) {
+    throw new AccountDeletionProcessorError("notification_not_pending");
+  }
+
+  log(`ACCOUNT_DELETION_MODE=${execute ? "execute" : "dry_run"}`);
+  log(`ACCOUNT_DELETION_REQUEST_STATUS=${request.status}`);
+  log(`ACCOUNT_DELETION_NOTIFICATION_ACTION=${action}`);
+  if (!execute) {
+    log("ACCOUNT_DELETION_RESULT=dry_run_notification_ready");
+    return { executed: false, finalStatus: request.status };
+  }
+  enforceExecutionGates(env, requestId, confirmation);
+
+  let sentAt = request.completion_notification_sent_at || null;
+  let errorCode = null;
+  if (action === "close") {
+    if (!sentAt) errorCode = "completion_notification_abandoned";
+  } else if (!sentAt) {
+    const email = String(request.notification_email ?? "").trim().toLowerCase();
+    if (!email) {
+      throw new AccountDeletionProcessorError("completion_email_missing");
+    }
+    const completion = await sendCompletionEmail(
+      fetchImpl,
+      env,
+      email,
+      request.id,
+    );
+    if (!completion.sent) {
+      await patchPendingNotification(fetchImpl, config, request.id, {
+        last_error_code: completion.errorCode,
+      });
+      log("ACCOUNT_DELETION_COMPLETION_NOTIFICATION_SENT=false");
+      log(`ACCOUNT_DELETION_RESULT=${NOTIFICATION_PENDING_STATUS}`);
+      return { executed: true, finalStatus: NOTIFICATION_PENDING_STATUS };
+    }
+    sentAt = new Date().toISOString();
+  }
+
+  // Address removal and completion are one write, so no completed request can
+  // keep the address.
+  await patchPendingNotification(fetchImpl, config, request.id, {
+    status: "completed",
+    notification_email: null,
+    completion_notification_sent_at: sentAt,
+    last_error_code: errorCode,
+  });
+  log(`ACCOUNT_DELETION_COMPLETION_NOTIFICATION_SENT=${Boolean(sentAt)}`);
+  log("ACCOUNT_DELETION_RESULT=completed");
+  return { executed: true, finalStatus: "completed" };
+}
+
 export async function processAccountDeletion({
   env,
   requestId,
@@ -797,7 +1120,14 @@ export async function processAccountDeletion({
         request.user_id,
         resumeWorkspaceIds,
         env,
+        { checkImages: false },
       );
+      const pendingImages = await withImageErrorCode(listOwnedCharacterImages({
+        fetchImpl,
+        config,
+        workspaceIds: resumeWorkspaceIds,
+      }));
+      log(`ACCOUNT_DELETION_CHARACTER_IMAGE_COUNT=${pendingImages.length}`);
       log("ACCOUNT_DELETION_RESULT=dry_run_resume_ready");
       return {
         executed: false,
@@ -806,6 +1136,24 @@ export async function processAccountDeletion({
       };
     }
     const hashSecret = enforceExecutionGates(env, requestId, confirmation);
+    // Images may have survived an earlier run. Only for Workspaces that are gone.
+    const goneWorkspaceIds = [];
+    for (const workspaceId of resumeWorkspaceIds) {
+      const rows = await restSelect(
+        fetchImpl,
+        config,
+        "workspaces",
+        new URLSearchParams({ select: "id", id: `eq.${workspaceId}`, limit: "1" }).toString(),
+        "deletion_verification_failed",
+      );
+      if (rows.length === 0) goneWorkspaceIds.push(workspaceId);
+    }
+    const resumedImages = await withImageErrorCode(deleteOwnedCharacterImages({
+      fetchImpl,
+      config,
+      workspaceIds: goneWorkspaceIds,
+    }));
+    log(`ACCOUNT_DELETION_CHARACTER_IMAGES_REMOVED=${resumedImages}`);
     const finalStatus = await finalizeDeletedAccount({
       fetchImpl,
       env,
@@ -840,9 +1188,26 @@ export async function processAccountDeletion({
   );
   log(`ACCOUNT_DELETION_ELIGIBLE=${eligibility.eligible}`);
 
+  const ownedIds = workspaces.map((workspace) => workspace.id);
   if (!execute) {
     log("ACCOUNT_DELETION_RESULT=dry_run_success");
-    return { executed: false, resumeRequired: resuming, eligibility };
+    let dependencies = "clear";
+    try {
+      await assertNoBlockingDependencies(fetchImpl, config, request.user_id, ownedIds);
+    } catch (error) {
+      if (!(error instanceof AccountDeletionProcessorError)) throw error;
+      dependencies =
+        error.code === "database_dependency_release_required"
+          ? "release_required"
+          : "check_failed";
+    }
+    log(`ACCOUNT_DELETION_DATABASE_DEPENDENCIES=${dependencies}`);
+    log(`ACCOUNT_DELETION_FOREIGN_WORKSPACE_AFFECTED_COUNT=${await countAffectedForeignWorkspaces(fetchImpl, config, request.user_id, ownedIds)}`);
+    const images = await withImageErrorCode(
+      listOwnedCharacterImages({ fetchImpl, config, workspaceIds: ownedIds }),
+    );
+    log(`ACCOUNT_DELETION_CHARACTER_IMAGE_COUNT=${images.length}`);
+    return { executed: false, resumeRequired: resuming, eligibility, dependencies };
   }
 
   const hashSecret = enforceExecutionGates(env, requestId, confirmation);
@@ -853,6 +1218,9 @@ export async function processAccountDeletion({
     throw new AccountDeletionProcessorError("request_blocked");
   }
 
+  await assertNoBlockingDependencies(fetchImpl, config, request.user_id, ownedIds);
+  log(`ACCOUNT_DELETION_FOREIGN_WORKSPACE_AFFECTED_COUNT=${await countAffectedForeignWorkspaces(fetchImpl, config, request.user_id, ownedIds)}`);
+
   const processingRequest = await persistOwnedWorkspaceInventory(
     fetchImpl,
     config,
@@ -862,6 +1230,8 @@ export async function processAccountDeletion({
   log(`ACCOUNT_DELETION_ATOMIC_WORKSPACE_COUNT=${workspaceIds.length}`);
 
   await deleteOwnedChatAdminMedia({fetchImpl,config,workspaceIds});
+  const removedImages = await withImageErrorCode(deleteOwnedCharacterImages({fetchImpl,config,workspaceIds}));
+  log(`ACCOUNT_DELETION_CHARACTER_IMAGES_REMOVED=${removedImages}`);
   await deleteAuthUser(fetchImpl, config, request.user_id);
   const finalStatus = await finalizeDeletedAccount({
     fetchImpl,
@@ -877,6 +1247,7 @@ export async function processAccountDeletion({
 }
 
 async function main() {
+  assertValidArguments(process.argv.slice(2));
   const envFile =
     parseArgument("--env-file") ||
     process.env.FANMIND_ENV_FILE ||
@@ -885,7 +1256,28 @@ async function main() {
   const execute = hasFlag("--execute");
   const resume = hasFlag("--resume");
   const confirmation = parseArgument("--confirm");
+  const retryNotification = hasFlag("--retry-notification");
+  const closeWithoutNotification = hasFlag("--close-without-notification");
+  if (
+    [retryNotification, closeWithoutNotification, resume].filter(Boolean)
+      .length > 1
+  ) {
+    throw new AccountDeletionProcessorError("arguments_conflict");
+  }
   const env = parseEnvText(await readFile(envFile, "utf8"));
+  if (retryNotification || closeWithoutNotification) {
+    const result = await resolvePendingCompletionNotification({
+      env,
+      requestId,
+      action: retryNotification ? "retry" : "close",
+      execute,
+      confirmation,
+    });
+    if (result.executed && result.finalStatus === NOTIFICATION_PENDING_STATUS) {
+      process.exitCode = 1;
+    }
+    return;
+  }
   await processAccountDeletion({
     env,
     requestId,

@@ -81,6 +81,18 @@ const checkedFiles = [
   "tests/whatsapp-cloud-inbound.test.mjs",
   "tests/whatsapp-cloud-inbound-staging.test.mjs",
   "tests/staging-deploy-policy.test.mjs",
+  "tests/staging-webhook-log-boundary.test.mjs",
+  "tests/staging-disk-report.cases.mjs",
+  ".github/workflows/staging-disk-report.yml",
+  "scripts/operations/staging-disk-report.mjs",
+  "tests/staging-recovery-cleanup.cases.mjs",
+  ".github/workflows/staging-recovery-cleanup.yml",
+  "scripts/operations/staging-recovery-cleanup.mjs",
+  "docs/operations/STAGING_DISK_SPACE.md",
+  "tests/staging-deploy-space.cases.mjs",
+  "scripts/operations/staging-deploy-space.mjs",
+  ".github/workflows/enable-staging-webhook-log-boundary.yml",
+  "scripts/operations/insert-staging-nginx-webhook-locations.awk",
   "tests/webhook-security-policy.test.mjs",
   "docs/integrations/WHATSAPP_CLOUD_INBOUND.md",
   "docs/operations/STAGING_PROVISIONING.md",
@@ -1229,7 +1241,7 @@ requireText(
 );
 requireText(
   "src/app/admin/settings/page.tsx",
-  "Daily · 0 € Setup + 1 €/Tag",
+  "Daily · 1 €/Tag",
   "Der Adminbereich muss die manuelle Daily-Beta und ihre Aktivierungsbereitschaft zeigen.",
 );
 requireText(
@@ -2177,15 +2189,15 @@ requireText(
   'href="/referral-bedingungen"',
   "Die geschützte Referral-Seite muss auf die vollständigen Teilnahmebedingungen verlinken.",
 );
-requireText(
+forbidIn(
   "src/components/LegalTopHeader.tsx",
-  'href: "/referral-bedingungen"',
-  "Die Rechtsnavigation muss die Referral-Teilnahmebedingungen enthalten.",
+  /referral-bedingungen/u,
+  "Das Empfehlungsprogramm ist vorerst ausgeblendet; die Rechtsnavigation darf nicht darauf verlinken.",
 );
-requireText(
+forbidIn(
   "src/app/landing-v2/page.tsx",
-  '{ label: "Referral-Bedingungen", href: "/referral-bedingungen" }',
-  "Der öffentliche Footer muss die Referral-Teilnahmebedingungen verlinken.",
+  /referral-bedingungen/u,
+  "Das Empfehlungsprogramm ist vorerst ausgeblendet; die Startseite darf nicht darauf verlinken.",
 );
 
 // Betreiber, B2B und Steuerdarstellung.
@@ -2251,10 +2263,32 @@ requireText(
 );
 
 // README und Source of Truth müssen synchron sein.
+for (const file of ["README.md", "docs/SOURCE_OF_TRUTH.md"]) {
+  const rows = content(file).split(/\r?\n/u);
+  for (const price of [99, 199, 312]) {
+    const offers = rows.filter((row) => row.startsWith(`| FanMind ${price} |`));
+    if (
+      offers.length !== 1 ||
+      !offers[0].startsWith(`| FanMind ${price} | aktuelles Angebot`) ||
+      !offers[0].endsWith(`| ${price} €/Monat; keine Einrichtungsgebühr; monatlich zum Ende des bezahlten Monats kündbar; Zahlung nur mit Kreditkarte |`)
+    ) {
+      errors.push(`${file}: FanMind ${price} muss genau einmal mit Preis, ohne Einrichtungsgebühr, monatlicher Kündigung und Kreditkarte dokumentiert sein.`);
+    }
+  }
+  for (const contract of ["Starter Flex", "Starter 12 Monate"]) {
+    const contracts = rows.filter((row) => row.startsWith(`| ${contract} |`));
+    if (
+      contracts.length !== 1 ||
+      !contracts[0].startsWith(`| ${contract} | früherer Vertrag, nicht mehr angeboten |`)
+    ) {
+      errors.push(`${file}: ${contract} darf nur als früherer Vertrag dokumentiert sein.`);
+    }
+  }
+}
 requireText(
   "README.md",
-  "Starter Flex: `990 € einmalige Einrichtung + 312 €/Monat`",
-  "README muss Starter Flex korrekt dokumentieren.",
+  "Kommerzielle Wahrheit: FanMind 99, 199 und 312 zu `99 €/Monat`, `199 €/Monat` und `312 €/Monat`; keine Einrichtungsgebühr; monatlich zum Ende des bezahlten Monats kündbar; Zahlung nur mit Kreditkarte.",
+  "README muss das geltende Angebot vollständig nennen.",
 );
 requireText(
   "README.md",
@@ -2369,7 +2403,7 @@ requireText(
 );
 requireText(
   "src/components/WorkspaceShell.tsx",
-  "icon?: FanMindFunctionIconKey",
+  "icon: FanMindFunctionIconKey",
   "Die Workspace-Navigation muss die gemeinsame Symbol-Registry verwenden.",
 );
 requireText(

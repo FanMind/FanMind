@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { redirectWithQuery, type RedirectSearchParams } from "../redirectWithQuery";
 
-export default function PlanSettingsPage() {
-  redirect("/settings/package");
+export default async function PlanSettingsPage({ searchParams }: { searchParams?: RedirectSearchParams }) {
+  await redirectWithQuery("/settings/package", searchParams);
 }

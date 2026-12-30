@@ -116,13 +116,11 @@ test("English inbox navigation preserves locale and renders localized workspace 
   assert.match(actions, /params\.set\("lang", "en"\)/u);
 });
 
-test("ChatAdmin opens only the selected Meta provider in the existing authenticated workspace inbox", async () => {
-  const chatAdminPage = new URL("../src/app/chatadmin/page.tsx", import.meta.url);
-  const [chatAdmin, inbox, searchForm, actions] = await Promise.all(
-    [chatAdminPage, pagePath, searchFormPath, actionsPath].map((path) => readFile(path, "utf8")),
+test("FanMind inbox preserves authenticated channel filtering after ChatAdmin separation", async () => {
+  const [inbox, searchForm, actions] = await Promise.all(
+    [pagePath, searchFormPath, actionsPath].map((path) => readFile(path, "utf8")),
   );
-  assert.match(chatAdmin, /requireChatAdminCapability\(\)[\s\S]*href="\/inbox\?channel=facebook"/u);
-  assert.match(chatAdmin, /href="\/inbox\?channel=instagram"/u);
+  await assert.rejects(readFile(new URL("../src/app/chatadmin/page.tsx", import.meta.url), "utf8"), { code: "ENOENT" });
   assert.match(inbox, /requireAuthorizedWorkspaceMember\(\)[\s\S]*getWorkspaceConversations\(workspace\.id\)/u);
   assert.match(inbox, /conversationPlatform: conversation\.source_platform/u);
   assert.match(searchForm, /params\.set\("channel", activeChannel\)/u);
