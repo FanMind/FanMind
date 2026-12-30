@@ -400,6 +400,12 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+      - name: Prove contact reference Workspace binding and rollback in PostgreSQL 17
+        env:
+          FANMIND_CREATOR_PG17_REQUIRED: "true"
+          FANMIND_CREATOR_PG17_CONTAINER_ID: ${{ job.services.pg17_integrations.id }}
+        run: node --test --test-concurrency=1 tests/contact-reference-binding-pg17.cases.mjs
+
   pg17_result:
     name: PostgreSQL 17 authorization roundtrip
     needs: [pg17_authorization_roundtrip, workspace_release_fixtures, creator_isolation]
