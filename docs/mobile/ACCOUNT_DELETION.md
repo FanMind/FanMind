@@ -76,7 +76,12 @@ Der Dry-Run gibt ausschließlich aus:
 - Anzahl eigener Workspaces;
 - Anzahl anderer Workspace-Mitglieder;
 - Subscription-Blocker als Boolean;
-- Eignung als Boolean.
+- Eignung als Boolean;
+- `ACCOUNT_DELETION_DATABASE_DEPENDENCIES`: `clear`, `release_required` (Zeilen würden die Auth-Löschung blockieren und die Freigabe-SQL fehlt) oder `check_failed` (Prüfung nicht möglich);
+- `ACCOUNT_DELETION_FOREIGN_WORKSPACE_AFFECTED_COUNT`: Anzahl fremder Workspaces mit Bezügen auf das Konto (Zahl, `at_least_<n>` oder `unknown`);
+- `ACCOUNT_DELETION_CHARACTER_IMAGE_COUNT`: Anzahl der Charakterbilder in den eigenen Workspaces.
+
+`ACCOUNT_DELETION_RESULT=dry_run_success` allein ist keine Freigabe. Die Zeile bedeutet nur, dass der Probelauf gestartet ist; er kann danach noch mit einem Fehlercode abbrechen. Vor `--execute` müssen zusätzlich `ACCOUNT_DELETION_ELIGIBLE=true`, `ACCOUNT_DELETION_DATABASE_DEPENDENCIES=clear` und eine Bildanzahl ohne nachfolgendes `ACCOUNT_DELETION_FATAL` vorliegen. Die Zahl fremder Workspaces ist vor der Freigabe zu bewerten.
 
 Er gibt keine E-Mail-Adresse, User-ID, Tokens, Schlüssel, Workspace-ID, Providerantwort oder Kundendaten aus.
 
@@ -98,9 +103,11 @@ sudo -n env FANMIND_ENV_FILE=/var/www/fanmind/.env.production \
   --request-id=<UUID> \
   --execute \
   --confirm=<dieselbe UUID>
-
-Bei einem unterbrochenen Lauf mit Status `processing` ist zusätzlich `--resume` erforderlich. Der Resume-Pfad prüft zuerst, ob der Auth-User noch existiert. Ist er bereits gelöscht, werden ausschließlich die Post-Delete-Verifikation, die Abschlussbenachrichtigung und die Pseudonymisierung sicher fortgesetzt.
 ```
+
+Bei einem unterbrochenen Lauf mit Status `processing` ist zusätzlich `--resume` erforderlich. Der Resume-Pfad prüft zuerst, ob der Auth-User noch existiert. Ist er noch vorhanden, läuft die normale Verarbeitung mit allen Sperren erneut. Ist er bereits gelöscht, werden verbliebene Charakterbilder ausschließlich für nicht mehr vorhandene Workspaces entfernt und danach die Post-Delete-Verifikation, die Abschlussbenachrichtigung und die Pseudonymisierung fortgesetzt. Ein `--resume` ohne `--execute` meldet nur die verbliebene Bildanzahl und löscht nichts.
+
+Ein ausführender Lauf meldet die entfernten Bilder als `ACCOUNT_DELETION_CHARACTER_IMAGES_REMOVED=<Anzahl>`. Gelöschte Bilder lassen sich nicht wiederherstellen, auch wenn ein späterer Schritt scheitert.
 
 Der Processor:
 
@@ -110,13 +117,31 @@ Der Processor:
 4. blockiert bei anderen Workspace-Mitgliedern;
 5. blockiert bei aktivem oder ungeklärtem Stripe-Abo;
 6. setzt den Request erst danach auf `processing`;
-7. löscht den Auth-User ausschließlich über die Supabase Admin API;
-8. verifiziert, dass Profil, Mitgliedschaften und eigene Workspaces nicht mehr im aktiven System vorhanden sind;
-9. versendet eine Abschlussbestätigung, sofern der Mailprovider verfügbar ist;
-10. entfernt User-ID, Workspace-ID und nach erfolgreicher Zustellung auch die E-Mail aus der Request-Zeile;
-11. behält ausschließlich die HMAC-Referenz und technische Abschlussmetadaten.
+7. entfernt die Chat-Medien und die Charakterbilder (Bucket `chat-characters`) der eigenen Workspaces; bei einem Fehler bleibt der Auth-User bestehen;
+8. löscht den Auth-User ausschließlich über die Supabase Admin API;
+9. verifiziert, dass Profil, Mitgliedschaften, eigene Workspaces und deren Charakterbilder nicht mehr im aktiven System vorhanden sind;
+10. versendet eine Abschlussbestätigung, sofern der Mailprovider verfügbar ist;
+11. entfernt User-ID, Workspace-ID und nach erfolgreicher Zustellung auch die E-Mail aus der Request-Zeile;
+12. behält ausschließlich die HMAC-Referenz und technische Abschlussmetadaten.
 
 Eine fehlgeschlagene Zustellung verändert die abgeschlossene Kontolöschung nicht. Der Request bleibt dann als `completed_notification_pending` mit der minimal notwendigen E-Mail-Adresse für einen kontrollierten Zustellversuch sichtbar.
+
+### Datenbankfreigabe vor der ersten Löschung
+
+Zeilen in `chat_characters.created_by_user_id`, `workspace_chat_admin_capabilities.granted_to_user_id`, `ai_capacity_workspace_entitlements` und `workspace_analysis_settings.confirmed_by` können die Auth-Löschung verhindern. Die Freigabe liegt als kontrollierte SQL-Datei vor, die kein Deployment anwendet:
+
+```text
+supabase/controlled/20261230120000_account_deletion_restrict_release.sql
+supabase/controlled/20261230120000_account_deletion_restrict_release_rollback.sql
+```
+
+Sie wird nur nach dokumentierter Freigabe und frischem Backup mit `psql -v ON_ERROR_STOP=1` angewendet. Fehlt sie und gibt es blockierende Zeilen, endet `--execute` mit `database_dependency_release_required`, bevor etwas gelöscht wird. Der Rückweg bricht ab, wenn inzwischen Charaktere ohne Ersteller existieren.
+
+Zusätzlich beschränkt `supabase/controlled/20261230130000_chat_characters_folder_rule_lowercase.sql` (Rückweg: `..._rollback.sql`) die Ordnerregel des Buckets auf kleingeschriebene UUIDs. Sie wird nur angewendet, wenn `20260920231000_chat_admin_profile_image_storage.sql` eingespielt ist, und immer nach dieser Datei.
+
+### Fehler bei der Bildlöschung
+
+`ACCOUNT_DELETION_FATAL` nennt einen festen Code: `character_image_storage_failed` (Storage nicht erreichbar oder unerwartete Antwort), `character_image_inventory_failed` (Bildliste nicht vollständig lesbar), `character_image_delete_failed` (Löschen abgelehnt), `character_image_absence_failed` (Bilder nach dem Löschen noch vorhanden) oder `character_image_binding_invalid` (ungültige Workspace-ID). Tritt der Fehler vor der Auth-Löschung auf, bleibt der Auth-User bestehen und der Antrag in `processing`; nach Behebung der Ursache mit `--resume` fortsetzen. Ein fehlender Bucket gilt als nichts zu löschen.
 
 ### Offene Abschlussmail erledigen
 
