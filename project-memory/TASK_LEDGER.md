@@ -1281,6 +1281,6 @@ Fresh exact-head CI and a separate exact-head merge/Staging decision required.
 
 ## FM-OPS-STAGING-AUTO-CLEANUP-20261230
 
-- Risk: R3 source preparation. Status: IMPLEMENTED_AWAITING_LINUX_TESTS_AND_REVIEW; not merged, not executed.
+- Risk: R3 source preparation. Status: DRAFT_PR_1662_IN_REVIEW; not merged, not executed.
 - Scope: cleanup and free-space limit before a Staging deployment; follow-up findings on report and manual cleanup.
-- Open: Linux test run, review, PR and merge after the channel test; `main` stays unchanged until then.
+- Open: review of the reworked draft PR 1662 and merge after the channel test; `main` stays unchanged until then.

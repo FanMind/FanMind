@@ -1639,7 +1639,7 @@ All product workstreams remain tracked in `STARTED_WORK.md`; new locks must be a
 
 ## LOCK-FM-OPS-STAGING-AUTO-CLEANUP-20261230
 
-- Task: FM-OPS-STAGING-AUTO-CLEANUP-20261230. Status: HELD_FOR_REVIEW; R3 repository source only, no external lock retained.
+- Task: FM-OPS-STAGING-AUTO-CLEANUP-20261230. Status: RELEASED_FOR_PR; R3 repository source only, no external lock retained.
 - Baseline: 1ca061af666d561f7796ad7264e9d85ad1b9367c
-- Boundary: branch push only; no PR, merge, workflow dispatch, host access or Production change.
+- Boundary: draft PR 1662 only; no merge, workflow dispatch, host access or Production change.
 - Recovery: revert the branch commits.
