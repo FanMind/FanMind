@@ -633,6 +633,14 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: no Staging or Production SQL, deployment, data deletion or message. No protected workflow or runner exists for these files yet; every apply needs its own exact authorization.
 - Recovery: revert the merge commit.
 
+## FM-CR-STAGING-E2E-LOG-REDACTION-20261230 — Keep passwords and tokens out of Staging test failure output
+- Date: 2026-12-30
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R3 (credential exposure in CI logs; test code only)
+- Scope: the Staging write and authenticated read-only specs run with a redacting test fixture that removes call logs, page snapshots, passwords (including the admin password) and session tokens from failure records; token response parse errors no longer quote the body. Contract tests updated.
+- Boundary: test code only; assertions unchanged. No Staging run, workflow dispatch, SQL, deployment or credential change.
+- Recovery: revert the merge commit.
+
 ## FM-CR-FOOTER-EN-20261231 — English footer and contact links on the English landing page
 - Date: 2026-12-30
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
