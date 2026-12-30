@@ -32,7 +32,7 @@ import { isHandledStripeWebhookEventType } from "@/lib/stripeWebhookEventPolicy.
 import { processStripeTopupEvent } from "@/lib/stripeAiTopup";
 import { getStripeClient } from "@/lib/stripeClient";
 import { capacitySandboxRpc } from "@/lib/capacitySandboxWorkspace";
-import { capacitySandboxCustomerChainEnabled } from "@/lib/stripeCapacityCheckout";
+import { capacityChainLivemode, capacitySandboxCustomerChainEnabled } from "@/lib/stripeCapacityCheckout";
 import { processCapacitySandboxBilling } from "@/lib/capacitySandboxBilling.mjs";
 
 type StripeObject = Record<string, unknown>;
@@ -261,6 +261,7 @@ async function updateOrWarn(input: {
         }),
         stripe: getStripeClient(),
         testSecretKey: process.env.STRIPE_SECRET_KEY,
+        livemode: capacityChainLivemode(),
         finishAllowed: () => !isStripeBillingWriteFrozen(),
       });
       if (capacity.status === "handled") return;
@@ -452,8 +453,8 @@ export async function POST(request: NextRequest) {
   if (!isHandledStripeWebhookEventType(event.type)) {
     return NextResponse.json({ received: true });
   }
-  if (capacitySandboxCustomerChainEnabled() && event.livemode !== false) {
-    return NextResponse.json({ error: "stripe_test_event_required" }, { status: 400 });
+  if (capacitySandboxCustomerChainEnabled() && event.livemode !== capacityChainLivemode()) {
+    return NextResponse.json({ error: "stripe_event_mode_mismatch" }, { status: 400 });
   }
   // Preserve durable capture during cutover; freeze only the legacy path.
   if (isStripeBillingWriteFrozen() && !isStripeBillingEventLedgerCaptureEnabled()) {

@@ -1,6 +1,8 @@
 import { DocumentLanguage } from "@/components/DocumentLanguage";
 import { CapacityPackageSelection } from "@/components/CapacityPackageSelection";
+import { CapacityPurchaseForm } from "@/components/CapacityPurchaseForm";
 import { PaidOrderConsent } from "@/components/PaidOrderConsent";
+import { ensureAccountWorkspace } from "@/lib/accountWorkspace";
 import { recordWorkspacePaymentTermsAcceptance } from "@/lib/paymentTermsAcceptanceRecord";
 import { canPrepareCapacitySandboxWorkspace, prepareCapacitySandboxWorkspace } from "@/lib/capacitySandboxWorkspace";
 import Link from "next/link";
@@ -18,6 +20,7 @@ import {
 import { getPublicDailyTestPlanEnabled } from "@/lib/runtimeProductSettings";
 import { canBookDaily } from "@/lib/dailyAccess";
 import { getStripeConfigStatus } from "@/lib/stripeBilling";
+import { capacityChainLivemode } from "@/lib/stripeCapacityCheckout";
 import {
   buildTrustedProvisioningUser,
   parseTrustedProvisioningSelection,
@@ -53,6 +56,15 @@ async function prepareCapacityWorkspace(formData: FormData) {
     paymentTermsVersion: formData.get("paymentTermsVersion"),
   });
   if (!prepared) redirect("/workspace/setup?error=capacity_sandbox_unavailable");
+  redirect("/billing/start");
+}
+
+async function createAccountWorkspace() {
+  "use server";
+
+  const { data } = await getSupabaseServerUser();
+  if (!data.user) redirect("/login?returnTo=/workspace/setup");
+  if (!(await ensureAccountWorkspace(data.user))) redirect("/workspace/setup?error=workspace_setup_failed");
   redirect("/billing/start");
 }
 
@@ -157,6 +169,8 @@ export default async function WorkspaceSetupPage({
   const errorCode = Array.isArray(params?.error) ? params.error[0] : params?.error;
   const capacityPackages = <CapacityPackageSelection language={locale} preference={data.user.user_metadata?.registration_plan_preference} />;
 
+  const purchaseAvailable = canPrepareCapacitySandboxWorkspace(data.user);
+
   return (
     <main className={styles.page}>
       <DocumentLanguage language={locale} />
@@ -170,19 +184,26 @@ export default async function WorkspaceSetupPage({
             {locale === "en" ? "Your account is ready" : "Dein Konto ist bereit"}
           </h1>
           <p>
-            {locale === "en"
+            {purchaseAvailable
+              ? locale === "en"
+                ? "Your registration is complete. Choose your package. No subscription has started."
+                : "Deine Registrierung ist abgeschlossen. Wähle dein Paket. Es wurde kein Abo gestartet."
+              : locale === "en"
                 ? "Your registration is complete. Paid package activation is still being prepared. Your account remains available, and you can return here after signing in. No subscription has started."
                 : "Deine Registrierung ist abgeschlossen. Die Aktivierung kostenpflichtiger Pakete wird noch vorbereitet. Dein Konto bleibt erhalten; du kannst nach der Anmeldung hier fortfahren. Es wurde kein Abo gestartet."}
           </p>
         </div>
 
         <div className={styles.emptyState} aria-label={locale === "en" ? "Monthly packages" : "Monatspakete"}>
-          {canPrepareCapacitySandboxWorkspace(data.user) ? <form action={prepareCapacityWorkspace}>
-            {capacityPackages}
-            <input type="hidden" name="paymentTermsVersion" value={CURRENT_PAYMENT_TERMS_VERSION} />
-            <PaidOrderConsent language={locale} />
-            <button type="submit" className={styles.primaryButton}>{locale === "en" ? "Continue to Sandbox checkout" : "Weiter zum Sandbox-Checkout"}</button>
-          </form> : capacityPackages}
+          {purchaseAvailable
+            ? <CapacityPurchaseForm action={prepareCapacityWorkspace} buttonClassName={styles.primaryButton} language={locale} live={capacityChainLivemode()} preference={data.user.user_metadata?.registration_plan_preference} />
+            : <>
+              <form action={createAccountWorkspace}>
+                <p>{locale === "en" ? "Create your Workspace now, free of charge. You can choose a package once activation is available." : "Lege deinen Workspace jetzt kostenlos an. Ein Paket kannst du wählen, sobald die Aktivierung verfügbar ist."}</p>
+                <button type="submit" className={styles.primaryButton}>{locale === "en" ? "Create free Workspace" : "Kostenlosen Workspace anlegen"}</button>
+              </form>
+              {capacityPackages}
+            </>}
           <p>{locale === "en" ? "Your account is free. No paid package is activated here and no subscription has started." : "Dein Konto ist kostenlos. Hier wird kein kostenpflichtiges Paket aktiviert und es wurde kein Abo gestartet."}</p>
           {!activationEnabled && <Link className={styles.primaryButton} href={locale === "en" ? "/login?demo=1&lang=en" : "/login?demo=1"}>
             {locale === "en" ? "Start free demo" : "Kostenlose Demo starten"}

@@ -24,7 +24,8 @@ const digest = /^[a-f0-9]{64}$/u;
 const fail = () => { throw Error('capacity_sandbox_schema_blocked'); };
 
 const rpc = [
-  ['prepare_capacity_sandbox_workspace', 'uuid,text,text,text,text', 'p_user,p_name,p_package,p_price,p_terms', 'uuid', true, 'v'],
+  ['prepare_capacity_sandbox_workspace', 'uuid,text,text,text,text,text', 'p_user,p_name,p_package,p_price,p_terms,p_released_session', 'uuid', true, 'v'],
+  ['capacity_checkout_session', 'uuid,uuid,text,timestamptz', 'p_user,p_workspace,p_session,p_admitted_until', 'text', true, 'v'],
   ['read_capacity_sandbox_billing_context', 'uuid,text,text,jsonb', 'p_workspace,p_customer,p_subscription,p_references', 'jsonb', true, 's'],
   ['finish_capacity_sandbox_billing', 'text,text', 'p_snapshot,p_envelope', 'bigint', true, 'v'],
   ['capacity_sandbox_package_change','uuid,uuid,text,text,uuid,text','p_workspace,p_user,p_action,p_price,p_request,p_schedule','jsonb',true,'v'],
@@ -110,7 +111,10 @@ const triggers = `SELECT * FROM pg_trigger WHERE NOT tgisinternal AND tgrelid='p
 const checkoutAbsent = `to_regclass('public.workspace_capacity_checkout_contracts') IS NULL AND (${definedFunctions(['read_ai_capacity_checkout_contract'])})=0`;
 const changesRelation = `to_regclass('public.workspace_capacity_package_changes')`;
 const cancellationsRelation = `to_regclass('public.workspace_capacity_cancellation_requests')`;
-const chainAbsent = `(${definedFunctions(rpc.map(([name]) => name))})=0 AND NOT EXISTS(${triggers}) AND ${changesRelation} IS NULL AND ${cancellationsRelation} IS NULL`;
+const sessionsRelation = `to_regclass('public.workspace_capacity_checkout_sessions')`;
+const publicCheckoutRelation = `to_regclass('public.capacity_public_checkout')`;
+const chainAbsent = `(${definedFunctions(rpc.map(([name]) => name))})=0 AND NOT EXISTS(${triggers}) AND ${changesRelation} IS NULL AND ${cancellationsRelation} IS NULL
+  AND ${sessionsRelation} IS NULL AND ${publicCheckoutRelation} IS NULL`;
 
 function exactChangesRelation() {
   const columns = [
@@ -149,6 +153,25 @@ function exactCancellationsRelation() {
   ],['CREATE UNIQUE INDEX workspace_capacity_cancellation_requests_pkey ON public.workspace_capacity_cancellation_requests USING btree (workspace_id)']);
 }
 
+function exactCheckoutRelations() {
+  const sessions = exactPrivateRelation(sessionsRelation,[['workspace_id','uuid',true,null],['session_id','text',true,null]],[
+    "CHECK ((session_id ~ '^cs_(test|live)_[A-Za-z0-9]+$'::text))",
+    'FOREIGN KEY (workspace_id) REFERENCES workspace_capacity_checkout_contracts(workspace_id) ON DELETE CASCADE',
+    'PRIMARY KEY (workspace_id)','UNIQUE (session_id)',
+  ],[
+    'CREATE UNIQUE INDEX workspace_capacity_checkout_sessions_pkey ON public.workspace_capacity_checkout_sessions USING btree (workspace_id)',
+    'CREATE UNIQUE INDEX workspace_capacity_checkout_sessions_session_id_key ON public.workspace_capacity_checkout_sessions USING btree (session_id)',
+  ]);
+  const admission = exactPrivateRelation(publicCheckoutRelation,[
+    ['singleton_id','smallint',true,'1'],['terms_version','text',true,null],['enabled','boolean',true,'false'],
+  ],[
+    'CHECK ((singleton_id = 1))',
+    "CHECK (((terms_version <> ''::text) AND (terms_version <> '2026-06-v1'::text)))",
+    'PRIMARY KEY (singleton_id)',
+  ].sort(),['CREATE UNIQUE INDEX capacity_public_checkout_pkey ON public.capacity_public_checkout USING btree (singleton_id)']);
+  return `${sessions} AND ${admission}`;
+}
+
 function exactPrivateRelation(relation,columns,constraints,indexes) {
   return `EXISTS(SELECT FROM pg_class c WHERE c.oid=${relation} AND c.relkind='r' AND c.relowner=to_regrole('postgres')
     AND c.relrowsecurity AND NOT c.relforcerowsecurity AND c.relpersistence='p' AND NOT c.relispartition AND c.reloptions IS NULL
@@ -177,7 +200,7 @@ export function sandboxSchemaQueries(marker) {
   if (hash(JSON.stringify(reference.catalogue)) !== reference.catalogue_sha256) fail();
   const [checkoutProof] = monthlySqlQueries('checkout_contract');
   const checkoutExact = statement(checkoutProof.query);
-  const exact = `(${checkoutExact}) AND ${exactChangesRelation()} AND ${exactCancellationsRelation()} AND (${definedFunctions(rpc.map(([name]) => name))})=${rpc.length}
+  const exact = `(${checkoutExact}) AND ${exactChangesRelation()} AND ${exactCancellationsRelation()} AND ${exactCheckoutRelations()} AND (${definedFunctions(rpc.map(([name]) => name))})=${rpc.length}
     AND ${chainExactSql(chain)} AND EXISTS(SELECT FROM (${triggers}) t
       WHERE t.tgenabled='O' AND pg_get_triggerdef(t.oid,true)=${literal(triggerShape)})`;
   const state = `SELECT CASE WHEN ${exact} THEN 'EXACT' WHEN ${chainAbsent} AND (${checkoutExact}) THEN 'CHECKOUT_ONLY'

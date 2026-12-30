@@ -188,6 +188,13 @@ RLS-Erwartung:
 - Neue öffentliche Starter-Workspaces und die Owner-Membership entstehen
   atomar über `ensure_current_user_workspace(...)`; Plan, Preis, Billing und
   Zahlungsannahme werden dort serverseitig abgeleitet.
+- Source-vorbereitet, noch nicht angewendet
+  (`20261228220000_account_workspace_provisioning.sql`):
+  `ensure_current_user_account_workspace(text)` legt für ein bestätigtes Konto
+  einmalig einen unbezahlten Workspace samt Owner-Membership an (nur
+  `authenticated`, Identität aus dem JWT). `prepare_account_workspace_for_admin_crm(uuid)`
+  (nur `service_role`) überführt einen unberührten unbezahlten Workspace in die
+  gesperrte Form, die der bestehende Admin-CRM-RPC anschließend freigeben kann.
 - Vorbereiteter Daily-Provisioning-Rollout (noch nicht als Production-Stand
   abgenommen): Die manuell gesteuerte interne Daily-Beta (FM-DEC-019) nutzt separat
   `ensure_internal_daily_test_workspace(...)`. Dieser atomare RPC nimmt nur

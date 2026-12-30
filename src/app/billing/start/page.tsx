@@ -1,7 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import buttonStyles from "@/components/BillingCheckoutButton.module.css";
+import { CapacityPurchaseForm } from "@/components/CapacityPurchaseForm";
 import { FanMindLogo } from "@/components/FanMindLogo";
+import { isUnpaidAccountWorkspace } from "@/lib/accountWorkspace";
+import { canPrepareCapacitySandboxWorkspace, prepareCapacitySandboxWorkspace } from "@/lib/capacitySandboxWorkspace";
+import { capacityChainLivemode } from "@/lib/stripeCapacityCheckout";
 import { PaidOrderConsent } from "@/components/PaidOrderConsent";
 import {
   CURRENT_PAYMENT_TERMS_VERSION,
@@ -84,6 +88,19 @@ function getBillingPlanSummary(planId?: string | null, commercialOption?: string
     term: "gemäß Auswahl",
     status: "Zahlung offen",
   };
+}
+
+async function choosePackage(formData: FormData) {
+  "use server";
+
+  const { data } = await getSupabaseServerUser();
+  if (!data.user) redirect("/login?returnTo=/billing/start");
+  const prepared = await prepareCapacitySandboxWorkspace(data.user, {
+    planId: formData.get("capacityPackagePreference"),
+    paymentTermsAccepted: formData.get("paymentTermsAccepted") === "on",
+    paymentTermsVersion: formData.get("paymentTermsVersion"),
+  });
+  redirect(prepared ? "/billing/start" : "/billing/start?error=package-selection");
 }
 
 // Only the codes this page sends itself; any other value shows no message.
@@ -214,6 +231,10 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
       !isDemo &&
       resolvedCheckoutPlan,
   );
+  // An account Workspace without a current admission has no package to pay for yet.
+  const packageMissing = isUnpaidAccountWorkspace(workspace) && !capacityPlan;
+  const packageSelectable = isUnpaidAccountWorkspace(workspace) && !checkoutFrozen &&
+    canPrepareCapacitySandboxWorkspace(data.user);
   let checkoutUrl: string | undefined;
   let checkoutPreparationFailed = false;
 
@@ -249,6 +270,8 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
   const canAcceptPaymentTerms = isPaymentTermsActivationEnabled() &&
     Boolean(workspace && workspace.owner_user_id === data.user.id);
   const language = await resolveWorkspaceLocale({ lang: undefined, user: data.user });
+  const packageForm = <CapacityPurchaseForm action={choosePackage} buttonClassName={buttonStyles.button} language={language} live={capacityChainLivemode()}
+    preference={capacityPlan?.planId ?? data.user.user_metadata?.registration_plan_preference} />;
 
   return (
     <main className={styles.shell}>
@@ -270,10 +293,14 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
 
         <header className={styles.header}>
           <h1>FanMind freischalten</h1>
-          <p>Schließe deine Zahlung ab, damit dein Workspace aktiviert werden kann.</p>
+          <p>{packageMissing ? "Dein Workspace ist angelegt. Es wurde kein Abo gestartet." : "Schließe deine Zahlung ab, damit dein Workspace aktiviert werden kann."}</p>
         </header>
 
-        {workspace && plan ? (
+        {packageMissing ? (
+          packageSelectable ? packageForm : (
+            <div className={styles.infoBox}>Die Pakete sind noch nicht buchbar. Dein Workspace bleibt erhalten; du kannst nach der Freischaltung hier ein Paket wählen.</div>
+          )
+        ) : workspace && plan ? (
           <div className={styles.grid}>
             <section className={styles.panel} aria-labelledby="billing-plan-title">
               <p className={styles.panelKicker}>Ausgewähltes Angebot</p>
@@ -311,7 +338,10 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
             <li>Kartendaten werden von FanMind nicht gespeichert</li>
           </ul>
           <div className={styles.actions}>
-            {checkoutFrozen ? (
+            {errorCode === "package-selection" ? (
+              <div className={styles.infoBox} role="alert">Das Paket konnte nicht übernommen werden. Bitte versuche es erneut oder kontaktiere FanMind.</div>
+            ) : null}
+            {packageMissing ? null : checkoutFrozen ? (
               <div className={styles.infoBox}>{STRIPE_BILLING_WRITE_FREEZE_MESSAGE}</div>
             ) : dailyAccessDenied ? (
               <div className={styles.infoBox}>{language === "en" ? "This offer is not available for your account. Please contact FanMind." : "Dieses Angebot ist für dein Konto nicht verfügbar. Bitte kontaktiere FanMind."}</div>
@@ -338,6 +368,12 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
             ) : null}
           </div>
         </div>
+        {capacityPlan && packageSelectable ? (
+          <details>
+            <summary>{language === "en" ? "Choose another package" : "Anderes Paket wählen"}</summary>
+            {packageForm}
+          </details>
+        ) : null}
         <Link className={styles.logout} href="/logout" prefetch={false}>Abmelden</Link>
       </section>
     </main>

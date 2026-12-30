@@ -1,3 +1,4 @@
+import "./account-workspace-pg17.cases.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
