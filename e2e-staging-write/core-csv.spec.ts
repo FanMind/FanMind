@@ -1,4 +1,5 @@
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { expect, type BrowserContext, type Page } from "@playwright/test";
+import { registerSecret, test } from "./redact-failures.mjs";
 
 const APP_ORIGIN = new URL(
   process.env.FANMIND_E2E_STAGING_URL?.trim() || "",
@@ -155,9 +156,13 @@ async function login(page: Page, fixture: Fixture): Promise<Session> {
     page.getByRole("button", { name: /^Anmelden/u }).click(),
   ]);
   expect(response.ok()).toBe(true);
-  const body = (await response.json()) as { access_token?: unknown };
+  // A JSON parse error quotes the body, which holds the not yet known token.
+  const body = (await response.json().catch(() => {
+    throw new Error("staging_core_csv_token_response_invalid");
+  })) as { access_token?: unknown };
   const accessToken =
     typeof body.access_token === "string" ? body.access_token : "";
+  registerSecret(accessToken);
   const anonKey = response.request().headers().apikey || "";
   expect(accessToken).not.toBe("");
   expect(anonKey).not.toBe("");

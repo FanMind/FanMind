@@ -615,6 +615,14 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: ChatAdmin Fan classification only; no automatic tier inference, billing/entitlement change, external-platform send, provider action, Production activation or unrelated customer migration.
 - Acceptance: exact-head CI/security/governance pass, customer tier remains independent from technical active/inactive status, existing Fan behavior stays compatible, and the Project Memory guard recognizes this bounded change.
 
+## FM-CR-WEBSITE-HANDOFF-MERGE-20261230 — Website-chat handoff after a contact merge
+- Date: 2026-12-30
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 source (controlled SQL, contact data); nothing applied.
+- Scope: controlled SQL `20261230160000_website_chat_handoff_after_merge.sql` with rollback replaces only `request_website_chat_handoff`: the conversation's current contact is used and an existing handle stays, the new address going to the internal notes. PostgreSQL 17 proof added to CI; website-chat operations document updated.
+- Boundary: controlled SQL, not applied. No migration, Staging or Production SQL, deployment, data change or message. Every apply needs its own exact authorization.
+- Recovery: revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
+
 ## FM-CR-060 — Website support confirmed message-sync repair
 - Date: 2026-10-22; Updated: 2026-10-25
 - Status: IMPLEMENTED_NOT_VERIFIED; repository preflight complete, protected Staging runtime not executed
@@ -641,6 +649,14 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: no Staging or Production SQL, deployment, data deletion or message. No protected workflow or runner exists for these files yet; every apply needs its own exact authorization.
 - Recovery: revert the merge commit.
 
+## FM-CR-STAGING-E2E-LOG-REDACTION-20261230 — Keep passwords and tokens out of Staging test failure output
+- Date: 2026-12-30
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R3 (credential exposure in CI logs; test code only)
+- Scope: the Staging write and authenticated read-only specs run with a redacting test fixture that removes call logs, page snapshots, passwords (including the admin password) and session tokens from failure records; token response parse errors no longer quote the body. Contract tests updated.
+- Boundary: test code only; assertions unchanged. No Staging run, workflow dispatch, SQL, deployment or credential change.
+- Recovery: revert the merge commit.
+
 ## FM-CR-FOOTER-EN-20261231 — English footer and contact links on the English landing page
 - Date: 2026-12-30
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
@@ -659,3 +675,11 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: no Production SQL, grant, Stripe or ChatAdmin change. Staging apply is a separate step after merge.
 - Staging evidence: rollback-only synthetic permanent/temporary/blocked database reads and isolation of the four existing owners passed; read-only runs 52850594920 and 52850598269 passed on `ba74d72a`. Browser login, member writes/deletes and expiry are not accepted on Staging.
 - Recovery: `20261230220000_admin_crm_access_staging_rollback.sql`, then revert the merge commit.
+
+## FM-CR-CONTACT-REFERENCE-BINDING-20261230 — Bind contact and conversation references to their Workspace
+- Date: 2026-12-30
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 source (database integrity, controlled SQL); nothing applied.
+- Scope: controlled SQL `20261230140000_contact_reference_workspace_binding.sql` with rollback, not applied: composite foreign keys for `conversations`, `conversation_messages`, `memories`, `followups` and, where present, `website_chat_message_receipts`. PostgreSQL 17 proof `tests/contact-reference-binding-pg17.cases.mjs` added to CI; schema document updated.
+- Boundary: controlled SQL, not applied. No Staging or Production SQL, deployment or data change; RLS policies unchanged. Every apply needs its own exact authorization.
+- Recovery: revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.

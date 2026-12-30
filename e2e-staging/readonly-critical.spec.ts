@@ -1,4 +1,8 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import {
+  registerSecret,
+  test,
+} from "../e2e-staging-write/redact-failures.mjs";
 
 type SyntheticFixture = {
   email: string;
@@ -161,9 +165,16 @@ async function login(
   ]);
   expect(response.ok()).toBe(true);
   expect(new URL(response.url()).origin).toBe(supabaseOrigin);
-  const payload = (await response.json()) as { access_token?: unknown };
+  // A JSON parse error quotes the body, which holds the not yet known tokens.
+  const payload = (await response.json().catch(() => {
+    throw new Error("staging_e2e_token_response_invalid");
+  })) as { access_token?: unknown; refresh_token?: unknown };
   const accessToken =
     typeof payload.access_token === "string" ? payload.access_token : "";
+  registerSecret(accessToken);
+  registerSecret(
+    typeof payload.refresh_token === "string" ? payload.refresh_token : "",
+  );
   const anonKey = response.request().headers().apikey || "";
   if (!accessToken || !anonKey) {
     throw new Error("staging_e2e_session_boundary_missing");

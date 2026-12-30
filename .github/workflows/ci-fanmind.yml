@@ -383,7 +383,7 @@ jobs:
           creator_pid=$!
 
           FANMIND_CREATOR_PG17_CONTAINER_ID="$INTEGRATION_CONTAINER_ID" \
-            node --test --test-concurrency=1 tests/social-provider-pg17.test.mjs tests/social-provider-schema-pg17.test.mjs tests/support-retention-pg17.test.mjs &
+            node --test --test-concurrency=1 tests/social-provider-pg17.test.mjs tests/social-provider-schema-pg17.test.mjs tests/support-retention-pg17.test.mjs tests/website-chat-handoff-merge-pg17.cases.mjs &
           integration_pid=$!
 
           result=0
@@ -399,6 +399,12 @@ jobs:
           path: ${{ runner.temp }}/fanmind-creator-foundation-reference-${{ github.run_id }}-${{ github.run_attempt }}/*.json
           if-no-files-found: error
           retention-days: 90
+
+      - name: Prove contact reference Workspace binding and rollback in PostgreSQL 17
+        env:
+          FANMIND_CREATOR_PG17_REQUIRED: "true"
+          FANMIND_CREATOR_PG17_CONTAINER_ID: ${{ job.services.pg17_integrations.id }}
+        run: node --test --test-concurrency=1 tests/contact-reference-binding-pg17.cases.mjs
 
   pg17_result:
     name: PostgreSQL 17 authorization roundtrip
