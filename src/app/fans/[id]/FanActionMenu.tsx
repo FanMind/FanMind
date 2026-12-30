@@ -1,13 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { FanMindLanguage } from "@/lib/fanmindCopy";
+import { wt } from "@/lib/workspaceCopy";
 import styles from "./fan-detail.module.css";
 
 type FanActionMenuProps = {
   fanName: string;
+  locale: FanMindLanguage;
 };
 
-export function FanActionMenu({ fanName }: FanActionMenuProps) {
+export function FanActionMenu({ fanName, locale }: FanActionMenuProps) {
   const [open, setOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -39,7 +42,11 @@ export function FanActionMenu({ fanName }: FanActionMenuProps) {
   }, [open]);
 
   function handlePreparedAction(label: string) {
-    setNotice(`${label} ist im Demo-Modus vorbereitet und sendet nichts automatisch.`);
+    setNotice(
+      locale === "en"
+        ? `${wt(locale, label)} is prepared in demo mode and sends nothing automatically.`
+        : `${label} ist im Demo-Modus vorbereitet und sendet nichts automatisch.`,
+    );
     setOpen(false);
     buttonRef.current?.focus();
   }
@@ -53,7 +60,11 @@ export function FanActionMenu({ fanName }: FanActionMenuProps) {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls="fan-action-menu"
-        aria-label={`Aktionen für ${fanName} öffnen`}
+        aria-label={
+          locale === "en"
+            ? `Open actions for ${fanName}`
+            : `Aktionen für ${fanName} öffnen`
+        }
         onClick={() => setOpen((current) => !current)}
       >
         <span aria-hidden="true">•••</span>
@@ -65,17 +76,13 @@ export function FanActionMenu({ fanName }: FanActionMenuProps) {
             role="menuitem"
             className={styles.actionMenuItem}
             onClick={() => handlePreparedAction("Fan bearbeiten")}
-          >
-            Fan bearbeiten
-          </button>
+          >{wt(locale, "Fan bearbeiten")}</button>
           <button
             type="button"
             role="menuitem"
             className={styles.actionMenuItem}
             onClick={() => handlePreparedAction("Fans zusammenführen")}
-          >
-            Fans zusammenführen
-          </button>
+          >{wt(locale, "Fans zusammenführen")}</button>
         </div>
       ) : null}
       {notice ? (

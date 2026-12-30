@@ -406,7 +406,7 @@ test("member navigation and CRM surfaces omit every owner-only mutation", async 
   );
   assert.match(
     detail,
-    /memberReadOnly[\s\S]*readOnly=\{memberReadOnly\}[\s\S]*readOnly \? null[\s\S]*TopFanToggleForm[\s\S]*!readOnly && shouldShowFacebookHelpers[\s\S]*readOnly \? null[\s\S]*AiReplySuggestions/u,
+    /memberReadOnly[\s\S]*readOnly=\{memberReadOnly\}[\s\S]*readOnly \? null[\s\S]*TopFanToggleForm[\s\S]*readOnly \? null[\s\S]*<AiReplySuggestions[\s\S]*!readOnly &&\s+!demoConnectionsDisabled &&\s+\(showFacebookHelpers \|\| showInstagramHelpers\)/u,
   );
   assert.match(
     detail,

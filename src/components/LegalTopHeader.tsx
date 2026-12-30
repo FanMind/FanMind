@@ -27,11 +27,6 @@ const legalNavigation: Array<{
     label: "Zahlungsbedingungen",
     key: "zahlungsbedingungen",
   },
-  {
-    href: "/referral-bedingungen",
-    label: "Referral",
-    key: "referral",
-  },
 ];
 
 export default function LegalTopHeader({ active }: LegalTopHeaderProps) {
@@ -43,7 +38,7 @@ export default function LegalTopHeader({ active }: LegalTopHeaderProps) {
           href="/"
           aria-label="Zur FanMind Startseite"
         >
-          <span>Fan</span>Mind
+          Fan<span>Mind</span>
         </Link>
         <nav className={styles.nav} aria-label="Rechtsseiten Navigation">
           {legalNavigation.map((item) => {

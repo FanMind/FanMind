@@ -365,7 +365,7 @@ export async function POST(request: NextRequest) {
         demo_started_at: now.toISOString(),
         demo_expires_at: expiresAt.toISOString(),
         demo_workspace_name: "FanMind Demo Workspace",
-        display_name: locale === "en" ? "Demo User" : "Demo Nutzer",
+        display_name: locale === "en" ? "Demo User" : "Demo-Nutzer",
         fanmind_locale: locale,
         locale,
       },

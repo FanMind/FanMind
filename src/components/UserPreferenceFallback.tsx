@@ -19,7 +19,6 @@ export function UserPreferenceFallback({
     const normalized = normalizeFanMindBrightness(brightness);
     localStorage.setItem(LOCALE_STORAGE_KEY, locale);
     localStorage.setItem(BRIGHTNESS_STORAGE_KEY, String(normalized));
-    document.documentElement.lang = locale;
     document.documentElement.classList.remove(
       "fanmind-theme-standard",
       "fanmind-theme-brighter",

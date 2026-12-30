@@ -30,6 +30,7 @@ for (const language of ["de", "en"]) {
       await page.locator('input[name="password"]').fill("Synthetic-password-2026!");
       await page.locator('input[name="organisation"]').fill("Synthetic Team");
       await page.locator('select[name="rolle"]').selectOption("Creator");
+      await page.locator('input[name="paymentTermsAccepted"]').check();
       await page.locator('button[type="submit"]').click();
       await expect.poll(() => signup?.data.registration_plan_preference).toBe(`capacity_${amount}`);
       expect(signup?.data.registration_option_preference).toBe("capacity_v2");

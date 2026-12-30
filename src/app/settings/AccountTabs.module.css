@@ -44,9 +44,16 @@
   line-height: 1.15;
 }
 
+.accountTabIcon {
+  margin-right: 6px;
+  color: #67e8f9;
+  font-size: 16px;
+  vertical-align: -3px;
+}
+
 .accountTab small {
   overflow-wrap: anywhere;
-  color: #94a3b8;
+  color: #aebdd1;
   font-size: 10px;
   font-weight: 750;
   letter-spacing: 0.02em;

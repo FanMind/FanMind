@@ -42,7 +42,7 @@ const sections: TermsSection[] = [
       <>
         <p>
           Diese Bedingungen gelten für die Nutzung von FanMind durch geschäftliche Nutzer,
-          Creator-Teams, Agenturen, Clubs, Vereine, Organisationen und Pilotkunden.
+          Creator-Teams, Agenturen, Clubs, Vereine und Organisationen.
         </p>
         <p>
           FanMind richtet sich ausschließlich an Unternehmer, Unternehmen, Vereine, Organisationen, Creator-Teams und selbstständig beruflich Tätige. Ein Vertragsabschluss durch Verbraucher ist nicht vorgesehen.
@@ -146,9 +146,10 @@ const sections: TermsSection[] = [
           angepasst oder als Entwurf übernommen.
         </p>
         <p>
-          Der finale Versand erfolgt manuell durch Nutzerinnen und Nutzer im jeweiligen Kanal.
-          Kunden bleiben für Inhalt, Tonalität, Timing und Rechtmäßigkeit ihrer Kommunikation
-          verantwortlich.
+          Der Versand wird immer von Nutzerinnen und Nutzern selbst ausgelöst: in der Regel manuell
+          im jeweiligen Kanal außerhalb von FanMind, bei freigeschaltetem und verbundenem WhatsApp
+          auch durch Klick auf den Sendeknopf in FanMind. Kunden bleiben für Inhalt, Tonalität,
+          Timing und Rechtmäßigkeit ihrer Kommunikation verantwortlich.
         </p>
       </>
     ),
@@ -195,11 +196,11 @@ const sections: TermsSection[] = [
     ),
   },
   {
-    title: "Demo, Pilot und Testzugänge",
+    title: "Demo und Testzugänge",
     content: (
       <>
         <p>
-          Demo- und Pilotzugänge dienen der Prüfung und Demonstration von FanMind. Öffentliche
+          Demo- und Testzugänge dienen der Prüfung und Demonstration von FanMind. Öffentliche
           Demo-Zugänge dürfen nicht mit echten personenbezogenen Daten befüllt werden.
         </p>
         <p>
@@ -207,7 +208,7 @@ const sections: TermsSection[] = [
           Demo-Modus verwendet wird. FanMind kann Demo- oder Testzugänge zeitlich beschränken,
           ändern oder deaktivieren.
         </p>
-        <p>{capacityRegistrationPackages().map(plan => `${plan.name}: ${plan.price}, ${plan.setup}`).join("; ")}. Nettopreise. Registrierung kostenlos; Paket- und Vertragsbestätigung erfolgen gesondert vor kostenpflichtiger Aktivierung. Laufzeit und Kündigungsbedingungen werden nicht aus dem monatlichen Preis abgeleitet.</p><p>{capacityDataPackages().map(plan => `${plan.name}: ${plan.price} einmalig`).join("; ")}. Keine monatlichen Abonnements; Verkauf in Vorbereitung. Bestehende Vertrags- und Zahlungszustimmungen werden nicht umgeschrieben.</p>
+        <p>{capacityRegistrationPackages().map(plan => `${plan.name}: ${plan.price}, ${plan.setup}`).join("; ")}. Nettopreise. Registrierung kostenlos; Paket- und Vertragsbestätigung erfolgen gesondert vor kostenpflichtiger Aktivierung. FanMind 99, FanMind 199 und FanMind 312 sind monatlich zum Ende des bezahlten Monats kündbar.</p><p>{capacityDataPackages().map(plan => `${plan.name}: ${plan.price} einmalig`).join("; ")}. Keine monatlichen Abonnements; Verkauf in Vorbereitung. Bestehende Vertrags- und Zahlungszustimmungen werden nicht umgeschrieben.</p>
         <p>Der kostenlose Demo-Zugang löst keine Zahlung aus. Für neue Registrierungen werden die FanMind-Monatspakete vorgemerkt; die kostenpflichtige Aktivierung wird vorbereitet. Die nachfolgenden Starter-Konditionen gelten ausschließlich für Bestandsverträge oder ausdrücklich individuell vereinbarte Sonderbedingungen. Eine Kontoerstellung startet noch kein Abo. Bedingungen bestehender oder ausdrücklich intern zugelassener Daily-Verträge bleiben davon unberührt.</p>
       </>
     ),
@@ -226,9 +227,9 @@ const sections: TermsSection[] = [
           Rechnungsadresse und des steuerlichen Kundenstatus.
         </p>
         <ul>
-          <li><strong>Starter Flex:</strong> 990 € einmalige Einrichtung + 312 €/Monat; jederzeit zum Ende des laufenden, bereits bezahlten Abrechnungsmonats kündbar.</li>
-          <li><strong>Starter 12 Monate:</strong> 0 € Setup + 312 €/Monat; 12 Monate Mindestlaufzeit, danach Verlängerung um jeweils einen Monat.</li>
-          <li><strong>Bestehende Daily-Verträge:</strong> 0 € Setup + 1 €/Tag; tägliche Abrechnung, täglich zum Ende des bereits bezahlten Abrechnungstags kündbar; kein Referral-Rabatt. Dies ist kein öffentliches Angebot.</li>
+          <li><strong>Starter Flex:</strong> (Bestandsvertrag, wird nicht mehr angeboten) 312 €/Monat ohne Einrichtungsgebühr; jederzeit zum Ende des laufenden, bereits bezahlten Abrechnungsmonats kündbar.</li>
+          <li><strong>Starter 12 Monate:</strong> (Bestandsvertrag, wird nicht mehr angeboten) 312 €/Monat ohne Einrichtungsgebühr; 12 Monate Mindestlaufzeit, danach Verlängerung um jeweils einen Monat.</li>
+          <li><strong>Bestehende Daily-Verträge:</strong> 0 € Setup + 1 €/Tag; tägliche Abrechnung, täglich zum Ende des bereits bezahlten Abrechnungstags kündbar. Dies ist kein öffentliches Angebot.</li>
           <li><strong>KI Standard:</strong> in der Starter-Grundgebühr enthalten.</li>
           <li><strong>KI Plus:</strong> zusätzlich 100 €/Monat.</li>
           <li><strong>KI Ultra:</strong> zusätzlich 200 €/Monat.</li>
@@ -247,7 +248,7 @@ const sections: TermsSection[] = [
     content: (
       <>
         <p>
-          Die Laufzeit richtet sich nach dem gebuchten Paket oder individuellen Angebot. Starter Flex kann jederzeit gekündigt werden; die Kündigung wirkt zum Ende des laufenden, vollständig zu bezahlenden Abrechnungsmonats. Starter 12 Monate hat eine Mindestlaufzeit von zwölf Monaten und verlängert sich danach jeweils um einen Monat, sofern nicht gekündigt wird.
+          Die Laufzeit richtet sich nach dem gebuchten Paket oder individuellen Angebot. FanMind 99, FanMind 199 und FanMind 312 sind monatlich zum Ende des bezahlten Monats kündbar. Starter Flex kann jederzeit gekündigt werden; die Kündigung wirkt zum Ende des laufenden, vollständig zu bezahlenden Abrechnungsmonats. Starter 12 Monate hat eine Mindestlaufzeit von zwölf Monaten und verlängert sich danach jeweils um einen Monat, sofern nicht gekündigt wird.
         </p>
         <p>
           Kündigungen müssen in Textform erfolgen, sofern kein anderer Prozess bereitgestellt wird.
@@ -419,10 +420,10 @@ export default function AgbPage() {
         <header className={styles.hero}>
           <h1>AGB / VERTRAGSBEDINGUNGEN</h1>
           <p className={styles.subtitle}>für die Nutzung von FanMind</p>
-          <p className={styles.stand}>Stand: 6. November 2026</p>
+          <p className={styles.stand}>Stand: 29. Dezember 2026</p>
           <p className={styles.intro}>
             Diese Vertragsbedingungen regeln das Vertragsverhältnis zwischen FanMind und Kundinnen
-            und Kunden, Pilotkunden sowie registrierten Nutzerinnen und Nutzern, soweit keine
+            und Kunden sowie registrierten Nutzerinnen und Nutzern, soweit keine
             abweichende individuelle Vereinbarung getroffen wurde. Abweichende Angebote,
             Auftragsbestätigungen oder Einzelvereinbarungen gehen diesen Bedingungen vor.
           </p>

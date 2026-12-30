@@ -1090,3 +1090,98 @@
     flex-direction: column;
   }
 }
+
+/* Package choice of the registration page only; the Workspace setup shares
+   .commercialOptions and .optionCard and stays unchanged. */
+.commercialOptions.packageOptions {
+  grid-template-columns: 1fr;
+  gap: 8px;
+  max-width: 760px;
+  margin: 0;
+}
+
+.packageOptions legend {
+  margin-bottom: 6px;
+}
+
+.packageOptions .optionCard {
+  align-content: start;
+  padding: 10px;
+}
+
+.packageOptions .optionCard small,
+.packageOptions .optionCard ul {
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.packageOptions .optionCard:not(.optionCardSelected) .optionMarker {
+  box-sizing: border-box;
+  border: 2px solid #75e8ff;
+  background: transparent;
+}
+
+.packageOptions .optionCard:has(input:focus-visible) {
+  outline-color: #ffffff;
+}
+
+@media (min-width: 681px) and (max-width: 1050px), (min-width: 1200px) {
+  .commercialOptions.packageOptions {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* The package choice inside the workspace (settings, onboarding, setup). */
+.capacitySelection {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  color: #c8d4e7;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: left;
+}
+
+.capacitySelection p,
+.capacitySelection ul,
+.capacitySelection h3 {
+  margin: 0;
+}
+
+.capacitySelection h3 {
+  color: #ffffff;
+  font-size: 14px;
+}
+
+.capacitySelection ul {
+  display: grid;
+  gap: 4px;
+  padding-left: 18px;
+}
+
+.capacitySelection .commercialOptions {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.capacitySelection legend {
+  margin-bottom: 8px;
+}
+
+.capacitySelection .optionCard {
+  align-content: start;
+  padding: 10px;
+}
+
+.capacitySelection .optionCard strong {
+  color: #ffffff;
+  font-size: 13px;
+}
+
+.capacitySelection .optionCard:not(.optionCardSelected) .optionMarker {
+  box-sizing: border-box;
+  border: 2px solid #75e8ff;
+  color: transparent;
+  background: transparent;
+}

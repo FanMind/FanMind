@@ -121,12 +121,12 @@ test("capacity percentage snapshot is server-only and counts held reservations a
 
 test("capacity usage UI exposes only percentage and explicitly has no free reserve", () => {
   const page = fs.readFileSync("src/app/settings/ai-usage/page.tsx", "utf8");
-  assert.match(page, /AI-Kapazität/u);
+  assert.match(page, /KI-Kapazität/u);
   assert.match(page, /Verbleibendes Kontingent/u);
   assert.match(page, /remainingPercent/u);
   assert.match(page, /hasCapacityHistory/u);
   assert.match(page, /keine kostenlose oder gedrosselte Reserve/u);
-  assert.match(page, /Premium verbraucht die Kapazität deutlich schneller/u);
+  assert.match(page, /Schnell, Ausgewogen und Premium sind geplant und noch nicht aktiv/u);
   assert.doesNotMatch(page, /kostenlose Reserve verfügbar/u);
 });
 

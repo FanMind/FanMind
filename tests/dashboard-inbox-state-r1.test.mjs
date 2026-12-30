@@ -29,12 +29,14 @@ async function render(lang, { contacts = { contacts: [] }, tasks = { followups: 
   const { default: page } = loadModule("src/app/dashboard/page.tsx", {
     "react/jsx-runtime": jsx, "next/link": { default: "a" }, "next/navigation": {},
     "./dashboard.module.css": { default: {} },
+    "../settings/accountMetadata": {},
     "@/components/WorkspaceShell": { WorkspaceShell: ({ children }) => children },
-    "@/components/PlatformLogo": { PlatformLogo: () => null },
+    "@/components/FanMindFunctionIcon": { FanMindFunctionIcon: () => null },
+    "@/components/PlatformLogo": { PlatformLogo: () => null, getPlatformLogoLabel: () => "Fixture" },
     "@/lib/supabase/server": {
       getSupabaseServerUser: () => ({ data: { user: {} } }),
       getWorkspaceContacts: () => contacts, getWorkspaceOpenFollowups: () => tasks,
-      getWorkspaceUnseenInboundMessages: () => messages, getFollowupCompletionCounts: () => null,
+      getWorkspaceUnseenInboundMessages: () => messages,
     },
     "@/lib/workspaceAuthorization": { getUserAuthorizedWorkspaceDashboard: () => ({ workspace: { id: "fixture", member_safe_projection: true } }) },
     "@/lib/preActivation": { getPreActivationRedirect: () => null },
@@ -42,10 +44,9 @@ async function render(lang, { contacts = { contacts: [] }, tasks = { followups: 
     "@/lib/workspaceLocale": { resolveWorkspaceLocale: ({ lang }) => lang },
     "@/lib/workspaceNavigation": { getWorkspaceNavigation: () => ({}) },
     "@/lib/workspaceCopy": loadModule("src/lib/workspaceCopy.ts"),
-    "@/lib/workspaceKpiStats": { getWorkspaceKpiStatsFromContacts: () => ({}) },
+    "@/lib/workspaceKpiStats": { getWorkspaceKpiStatsFromContacts: () => ({}), getWorkspaceFollowupKpis: () => null },
     "@/lib/fanIdentity": loadModule("src/lib/fanIdentity.ts"),
     "@/lib/sourceContext": { getMessageSourceContext: () => ({ contextKey: "all", contextLabel: "Chat" }) },
-    "@/lib/chatAdmin": { hasChatAdminCapability: () => false },
     "@/lib/admin": { isPlatformAdminEmail: () => false },
     "@/lib/adminCrmAccessPolicy.mjs": {}, "@/lib/publicDailyPlanPolicy.mjs": {},
   });

@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 };
 
 const avvMailto =
-  "mailto:fanmind@fanmind.ch?subject=AVV%20f%C3%BCr%20FanMind%20anfordern&body=Bitte%20sendet%20mir%20die%20aktuelle%20Auftragsverarbeitungsvereinbarung%20f%C3%BCr%20meinen%20FanMind-Workspace.%0A%0AUnternehmen%20%2F%20Organisation%3A%0AAnsprechperson%3A%0AWorkspace%20oder%20Pilot%3A%0AGew%C3%BCnschter%20Starttermin%3A";
+  "mailto:fanmind@fanmind.ch?subject=AVV%20f%C3%BCr%20FanMind%20anfordern&body=Bitte%20sendet%20mir%20die%20aktuelle%20Auftragsverarbeitungsvereinbarung%20f%C3%BCr%20meinen%20FanMind-Workspace.%0A%0AUnternehmen%20%2F%20Organisation%3A%0AAnsprechperson%3A%0AWorkspace%3A%0AGew%C3%BCnschter%20Starttermin%3A";
 
 export default function AvvPage() {
   return (
@@ -51,7 +51,7 @@ export default function AvvPage() {
           <section className={styles.section} aria-labelledby="avv-wann">
             <h2 id="avv-wann">Wann wird eine AVV benötigt?</h2>
             <p>
-              Eine AVV ist insbesondere vor einem Pilot- oder Produktivbetrieb
+              Eine AVV ist insbesondere vor einem Produktivbetrieb
               mit echten Kontakt-, Nachrichten- oder Follow-up-Daten zu prüfen,
               wenn FanMind diese Daten im Auftrag des jeweiligen Kunden
               verarbeitet.

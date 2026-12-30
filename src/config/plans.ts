@@ -165,7 +165,7 @@ export const PLANS: Record<PlanId, PlanConfig> = {
     maxContacts: null,
     contactsLabel: "Demo-Daten",
     description:
-      "Interner Demo-/Legacy-Zugang. Kein öffentlich buchbares Paket; produktive Kunden wählen Starter Flex oder Starter 12 Monate.",
+      "Interner Demo-/Legacy-Zugang. Kein öffentlich buchbares Paket; produktive Kunden wählen FanMind 99, 199 oder 312.",
     primaryAction: "Demo starten",
     upgradePlan: "starter",
     featureConfig: featureConfig({
@@ -195,14 +195,14 @@ export const PLANS: Record<PlanId, PlanConfig> = {
     id: "starter",
     name: "Starter",
     badge: "Produktiver MVP-Workspace",
-    priceLabel: "Legacy Starter: 0 € Setup + 312 €/Monat · Capacity-v2 Ziel: 99 / 199 / 312 €/Monat, jeweils ohne Einrichtungsgebühr",
+    priceLabel: "99 / 199 / 312 €/Monat · ohne Einrichtungsgebühr",
     mode: "production",
     maxProfiles: 1,
     maxContacts: 1000,
     contactsLabel: "bis 1.000 Kontakte",
     description:
-      "Produktiver Workspace für ein Profil. Neue Capacity-v2 Pakete kosten 99 / 199 / 312 € pro Monat und haben keine Einrichtungsgebühr. Der bestehende Starter-Pfad bleibt nur als Legacy-/Migrationsbasis erhalten, bis Capacity-v2 kontrolliert aktiviert ist.",
-    primaryAction: "Starter wählen",
+      "Produktiver Workspace für ein Profil. FanMind 99, 199 und 312 kosten 99, 199 bzw. 312 € pro Monat ohne Einrichtungsgebühr. Die bezahlte Aktivierung wird vorbereitet.",
+    primaryAction: "FanMind-Paket wählen",
     upgradePlan: "growth",
     featureConfig: featureConfig({
       login: "active",

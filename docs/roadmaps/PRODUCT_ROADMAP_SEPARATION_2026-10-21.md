@@ -2,7 +2,7 @@
 
 ## Verbindliche Abgrenzung
 - **Öffentliche FanMind-Roadmap**: ausschließlich FanMind-Produktfunktionen. Quelle: `src/config/roadmap.ts`; dargestellt auf Landingpage, /roadmap und in der Admin-Roadmap. Kein ChatAdmin-Entwicklungsstatus, keine ChatAdmin-Hakerl auf der Landingpage.
-- **Interne ChatAdmin-Roadmap**: eigenständiger Entwicklungsstrang, siehe unten. Nicht in die öffentliche FanMind-Roadmap einspeisen.
+- **ChatAdmin**: eigene Anwendung im Repository `Bernds-tech/ChatAdmin`, seit 28.12.2026 nicht mehr Teil von FanMind.
 - Geteilte technische Komponenten bleiben möglich, erzeugen aber keine pauschale gegenseitige Release-Abhängigkeit. Echte technische Abhängigkeiten ausdrücklich dokumentieren.
 - Keine Umbenennung einer ChatAdmin-Funktion in eine angebliche FanMind-Funktion; keine Verkaufs-/Live-Freigabe aus bloßer CI ableiten.
 
@@ -22,16 +22,6 @@
 - Phasen 8 ff.: als später/teilweise begonnen kennzeichnen, keine vorgezogene Freigabe.
 
 Quellen: #874 (Finishline), #492 (Roadmap-Status), `src/config/roadmap.ts`. Alte Issue-Checklisten und aktuellere Runtime-/Owner-Entscheidungen sind bei Widerspruch getrennt zu prüfen; kein automatisches Grün.
-
-## ChatAdmin — ausschließlich interne Entwicklungsroadmap
-| Arbeitspaket | Code/CI | Produktionsstand | Beleg |
-| --- | --- | --- | --- |
-| Kommunikationspräferenzen nach Dimension | DONE (gemergt) | keine separate Live-Abnahme aus Merge abgeleitet | PR #1339, #1340 |
-| Angebots-/Preis- und Negationsprüfungen | DONE (gemergt) | Ziel-/Modellqualität gesondert prüfen | PR #1335–#1338 |
-| Fragen nach bereits bekannten Fan-Fakten vermeiden | diagnostiziert, NICHT behoben | OPEN | PR #1341 (Draft) |
-| Widerruf aktueller Interessen im bestehenden Notizspeicher | PARTIAL, Tests grün | nicht gemergt / nicht live | PR #1342 (Draft) |
-| Dedizierter aktueller Fan-Wissensspeicher | OFFLINE_PROFILE_READY | BLOCKED, nicht installiert / nicht aktiviert | PR #1345 (Draft) |
-| Host-/Environment-Evidence für Installation | BLOCKED | keine reale Host-Attestierung | PR #1347 (Draft) |
 
 ## Ausführung und Schutzgrenzen
 Dieser Roadmap-Abgleich ist Dokumentation, **kein** Merge, Deploy, Schema-Apply, Checkout, Provider- oder Host-Eingriff. Bestehende produktive Funktionen bleiben unverändert. Eine neue Roadmap-Markierung benötigt ihren konkreten Nachweis und den richtigen Produktbereich.

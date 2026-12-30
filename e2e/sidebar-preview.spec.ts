@@ -7,7 +7,7 @@ const NAVIGATION_LABELS = [
   "Kanäle",
   "Profil & Konto",
   "Adminbereich",
-  "Top Fans",
+  "Top-Fans",
   "Reaktivierung",
 ] as const;
 
@@ -43,7 +43,9 @@ async function sidebarGeometry(page: Page) {
       sidebarPosition: sidebarStyle.position,
       sidebarBackgroundColor: sidebarStyle.backgroundColor,
       sidebarBackgroundImage: sidebarStyle.backgroundImage,
+      sidebarHeight: sidebar.getBoundingClientRect().height,
       contentLeft: content?.getBoundingClientRect().left ?? -1,
+      contentTop: content?.getBoundingClientRect().top ?? -1,
       pageScrollWidth: document.documentElement.scrollWidth,
       pageClientWidth: document.documentElement.clientWidth,
       consentPresent: Boolean(consent),
@@ -71,17 +73,31 @@ test.describe("FanMind workspace sidebar visual contract", () => {
     page,
   }, testInfo) => {
     await page.goto("/sidebar-preview-e2e", { waitUntil: "networkidle" });
-    await expect(page.locator('[data-sidebar-state="expanded"]')).toBeVisible();
-    await expect(page.getByTestId("sidebar-preview-content")).toBeVisible();
-
     const viewport = page.viewportSize();
     if (!viewport) throw new Error("viewport_missing");
     const narrowViewport = viewport.width <= 960;
+    const phone = viewport.width <= 720;
+    const openName = phone ? /^Menü, / : "Sidebar ausklappen";
+    const closeName = phone ? "Menü schließen" : "Sidebar einklappen";
+
+    // Narrow viewports always start closed, phones with a bar instead of the rail.
+    if (narrowViewport) {
+      await expect(page.locator('[data-sidebar-state="collapsed"]')).toBeVisible();
+      await page.getByRole("button", { name: openName }).click();
+      await page.waitForTimeout(240);
+    }
+    await expect(page.locator('[data-sidebar-state="expanded"]')).toBeVisible();
+    await expect(page.getByTestId("sidebar-preview-content")).toBeVisible();
 
     const expanded = await sidebarGeometry(page);
     expect(expanded.state).toBe("expanded");
-    if (narrowViewport) {
-      const expectedExpandedWidth = Math.min(320, viewport.width - (viewport.width <= 520 ? 32 : 48));
+    if (phone) {
+      expect(expanded.sidebarWidth).toBeCloseTo(viewport.width, 0);
+      expect(expanded.sidebarHeight).toBeCloseTo(viewport.height, 0);
+      expect(expanded.contentLeft).toBeCloseTo(0, 0);
+      expect(expanded.contentTop).toBeCloseTo(56, 0);
+    } else if (narrowViewport) {
+      const expectedExpandedWidth = Math.min(320, viewport.width - 48);
       expect(expanded.sidebarWidth).toBeCloseTo(expectedExpandedWidth, 0);
       expect(expanded.contentLeft).toBeCloseTo(0, 0);
     } else {
@@ -95,17 +111,31 @@ test.describe("FanMind workspace sidebar visual contract", () => {
     expect(expanded.pageScrollWidth).toBeLessThanOrEqual(expanded.pageClientWidth + 1);
     expect(expanded.consentPresent).toBe(false);
     await expect(page.locator('img[src*="fanmind-social-avatar"]')).toBeHidden();
+    const counter = page.locator('[data-sidebar-link="Follow-ups"] [data-badge-kind="count"]');
+    const status = page.locator('[data-sidebar-link="Reaktivierung"] [data-badge-kind="status"]');
+    await expect(counter).toHaveText("3");
+    await expect(counter).toBeVisible();
+    await expect(status).toHaveText("Neu");
+    await expect(status).toBeVisible();
+    await expect(page.locator('[data-sidebar-link="Kanäle"] [data-badge-kind]')).toHaveCount(0);
     await saveEvidence(page, testInfo, "sidebar-expanded");
 
-    await page.getByRole("button", { name: "Sidebar einklappen" }).click();
+    await page.getByRole("button", { name: closeName }).click();
     await expect(page.locator('[data-sidebar-state="collapsed"]')).toBeVisible();
     await page.waitForTimeout(240);
 
     const collapsed = await sidebarGeometry(page);
     expect(collapsed.state).toBe("collapsed");
-    expect(collapsed.sidebarWidth).toBeGreaterThanOrEqual(75);
-    expect(collapsed.sidebarWidth).toBeLessThanOrEqual(77);
-    expect(collapsed.contentLeft).toBeGreaterThanOrEqual(75);
+    if (phone) {
+      expect(collapsed.sidebarWidth).toBeCloseTo(viewport.width, 0);
+      expect(collapsed.sidebarHeight).toBeCloseTo(56, 0);
+      expect(collapsed.contentLeft).toBeCloseTo(0, 0);
+      expect(collapsed.contentTop).toBeCloseTo(56, 0);
+    } else {
+      expect(collapsed.sidebarWidth).toBeGreaterThanOrEqual(75);
+      expect(collapsed.sidebarWidth).toBeLessThanOrEqual(77);
+      expect(collapsed.contentLeft).toBeGreaterThanOrEqual(75);
+    }
     expect(collapsed.sidebarPosition).toBe("fixed");
     expect(collapsed.sidebarBackgroundColor).not.toBe("rgba(0, 0, 0, 0)");
     expect(collapsed.pageScrollWidth).toBeLessThanOrEqual(collapsed.pageClientWidth + 1);
@@ -129,38 +159,54 @@ test.describe("FanMind workspace sidebar visual contract", () => {
     expect(avatarSize.width).toBeGreaterThanOrEqual(48);
     expect(avatarSize.height).toBe(avatarSize.width);
 
-    for (const expandedLink of expanded.links) {
-      const collapsedLink = collapsed.links.find(
-        (candidate) => candidate.label === expandedLink.label,
-      );
-      expect(collapsedLink, `${expandedLink.label} must remain present`).toBeDefined();
-      expect(
-        Math.abs((collapsedLink?.iconCenterX ?? 0) - expandedLink.iconCenterX),
-        `${expandedLink.label} icon moved horizontally`,
-      ).toBeLessThanOrEqual(0.75);
-      expect(
-        Math.abs((collapsedLink?.iconCenterY ?? 0) - expandedLink.iconCenterY),
-        `${expandedLink.label} icon moved vertically`,
-      ).toBeLessThanOrEqual(0.75);
-      expect(
-        Math.abs((collapsedLink?.linkTop ?? 0) - expandedLink.linkTop),
-        `${expandedLink.label} row moved vertically`,
-      ).toBeLessThanOrEqual(0.75);
-      expect(collapsedLink?.linkHeight).toBeCloseTo(expandedLink.linkHeight, 0);
-    }
+    if (phone) {
+      // The closed menu leaves only the bar: nothing of it is visible or reachable.
+      for (const label of NAVIGATION_LABELS) {
+        await expect(page.locator(`[data-sidebar-link="${label}"]`)).toBeHidden();
+      }
+      await expect(page.getByRole("button", { name: "Abmelden" })).toBeHidden();
+    } else {
+      for (const expandedLink of expanded.links) {
+        const collapsedLink = collapsed.links.find(
+          (candidate) => candidate.label === expandedLink.label,
+        );
+        expect(collapsedLink, `${expandedLink.label} must remain present`).toBeDefined();
+        expect(
+          Math.abs((collapsedLink?.iconCenterX ?? 0) - expandedLink.iconCenterX),
+          `${expandedLink.label} icon moved horizontally`,
+        ).toBeLessThanOrEqual(0.75);
+        expect(
+          Math.abs((collapsedLink?.iconCenterY ?? 0) - expandedLink.iconCenterY),
+          `${expandedLink.label} icon moved vertically`,
+        ).toBeLessThanOrEqual(0.75);
+        expect(
+          Math.abs((collapsedLink?.linkTop ?? 0) - expandedLink.linkTop),
+          `${expandedLink.label} row moved vertically`,
+        ).toBeLessThanOrEqual(0.75);
+        expect(collapsedLink?.linkHeight).toBeCloseTo(expandedLink.linkHeight, 0);
+      }
 
-    for (const label of NAVIGATION_LABELS) {
-      const link = page.locator("[data-sidebar-link]").filter({ hasText: label }).first();
-      const labelElement = link.locator("span").last();
-      await expect(labelElement).toHaveCSS("opacity", "0");
-      await expect(link).toHaveAttribute("aria-label", label);
-    }
+      for (const label of NAVIGATION_LABELS) {
+        const link = page.locator("[data-sidebar-link]").filter({ hasText: label }).first();
+        const labelElement = link.locator("span").last();
+        await expect(labelElement).toHaveCSS("opacity", "0");
+        await expect(link).toHaveAttribute("aria-label", label);
+      }
 
-    await expect(page.getByRole("link", { name: "Nutzerprofil öffnen" })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Abmelden" })).toBeVisible();
+      // Collapsed, the counter keeps its number and the status text becomes a dot.
+      await expect(counter).toBeVisible();
+      await expect(counter).toHaveCSS("width", "19px");
+      await expect(status).toBeVisible();
+      await expect(status).toHaveCSS("width", "8px");
+      await expect(status).toHaveCSS("font-size", "0px");
+      await expect(status).toHaveAccessibleName("Reaktivierung: Neu");
+
+      await expect(page.getByRole("link", { name: "Nutzerprofil öffnen" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Abmelden" })).toBeVisible();
+    }
     await saveEvidence(page, testInfo, "sidebar-collapsed");
 
-    await page.getByRole("button", { name: "Sidebar ausklappen" }).click();
+    await page.getByRole("button", { name: openName }).click();
     await expect(page.locator('[data-sidebar-state="expanded"]')).toBeVisible();
     await page.waitForTimeout(240);
     const expandedAgain = await sidebarGeometry(page);

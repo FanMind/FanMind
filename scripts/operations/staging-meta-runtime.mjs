@@ -8,6 +8,7 @@ import { pathToFileURL } from "node:url";
 import { buildSupabaseApiKeyHeaders } from "../../src/lib/supabase/apiKeyPolicy.mjs";
 import { META_GRAPH_API_VERSION } from "../../src/lib/metaIntegrationPolicy.mjs";
 import { changeStagingRuntime, waitForStagingRelease } from "./staging-support-media-runtime.mjs";
+import { CHANNEL_ACTIONS, channelInput, channelPlan, instagramReadiness, renderChannelConfiguration, whatsappReadiness } from "./channel-runtime-policy.mjs";
 
 const ROOT = "/var/www/fanmind-staging";
 const ENV = ROOT + "/.env.production";
@@ -33,7 +34,7 @@ export function metaReadiness(values) {
     webhook: usable(values.FACEBOOK_WEBHOOK_VERIFY_TOKEN ?? values.META_WEBHOOK_VERIFY_TOKEN) };
 }
 export function assertMetaTarget(values, control, action) {
-  if (!["inspect", "configure", "rebind", "subscribe-webhook", "configure-instagram", "subscribe-instagram-webhook"].includes(action) || control.GITHUB_REPOSITORY !== "FanMind/FanMind" ||
+  if (!["inspect", "configure", "rebind", "subscribe-webhook", "configure-instagram", "subscribe-instagram-webhook", ...CHANNEL_ACTIONS].includes(action) || control.GITHUB_REPOSITORY !== "FanMind/FanMind" ||
       control.GITHUB_EVENT_NAME !== "workflow_dispatch" || control.GITHUB_REF !== "refs/heads/main" ||
       !/^[a-f0-9]{40}$/u.test(control.GITHUB_SHA ?? "") || control.REVIEWED_COMMIT !== control.GITHUB_SHA ||
       control.CONFIRMATION !== `staging-meta-${action}` || !/^\d{1,20}$/u.test(control.GITHUB_RUN_ID ?? "")) fail("control_binding");
@@ -213,6 +214,8 @@ export async function runMetaRuntime(action, control = process.env) {
   const runningBefore = runningValues();
   if (action === "inspect") {
     console.log(`STAGING_META_READINESS=${JSON.stringify(metaReadiness(runningBefore))}`);
+    console.log(`STAGING_INSTAGRAM_LOGIN_READINESS=${JSON.stringify(instagramReadiness(runningBefore, ORIGIN))}`);
+    console.log(`STAGING_WHATSAPP_READINESS=${JSON.stringify(whatsappReadiness(runningBefore))}`);
     return;
   }
   if (action === "subscribe-webhook" || action === "subscribe-instagram-webhook") {
@@ -233,8 +236,11 @@ export async function runMetaRuntime(action, control = process.env) {
     if (!Array.isArray(rows) || rows.length > 1) fail("token_inventory_invalid");
     tokensPresent = rows.length > 0;
   }
-  const managedNames = action === "configure-instagram" ? INSTAGRAM_FIELDS : FIELDS;
-  const after = action === "configure-instagram" ? renderInstagramUnifiedConfiguration(before,overrides,control.META_INSTAGRAM_CONFIG_ID) : renderMetaConfiguration(before, overrides, requested, { tokensPresent, ...(rebind ? { expectedPreviousAppId: rebind.expectedPreviousAppId } : {}) });
+  const channel = CHANNEL_ACTIONS.includes(action);
+  if (channel && effective.FACEBOOK_APP_ID !== control.META_SETUP_APP_ID) fail("existing_app_conflict");
+  const plan = channel ? channelPlan(action, effective, channelInput(control), { origin: ORIGIN, replaceUnified: true, encryptionValid: validMetaKey(effective.FANMIND_TOKEN_ENCRYPTION_KEY) }) : undefined;
+  const managedNames = channel ? Object.keys(plan) : action === "configure-instagram" ? INSTAGRAM_FIELDS : FIELDS;
+  const after = channel ? renderChannelConfiguration(before, overrides, plan) : action === "configure-instagram" ? renderInstagramUnifiedConfiguration(before,overrides,control.META_INSTAGRAM_CONFIG_ID) : renderMetaConfiguration(before, overrides, requested, { tokensPresent, ...(rebind ? { expectedPreviousAppId: rebind.expectedPreviousAppId } : {}) });
   const desired = Object.assign({}, parseEnv(after), ...overrides.map(parseEnv));
   const unchangedNames = [...new Set([...Object.keys(effective), ...Object.keys(desired)])].filter(name => !managedNames.includes(name));
   if (unchangedNames.some(name => effective[name] !== desired[name])) fail("unrelated_configuration_changed");
@@ -258,6 +264,10 @@ export async function runMetaRuntime(action, control = process.env) {
     } });
   console.log("STAGING_META_CONFIGURATION=PASS");
   console.log(`STAGING_META_READINESS=${JSON.stringify(metaReadiness(runningValues()))}`);
+  if (channel) {
+    console.log(`STAGING_INSTAGRAM_LOGIN_READINESS=${JSON.stringify(instagramReadiness(runningValues(), ORIGIN))}`);
+    console.log(`STAGING_WHATSAPP_READINESS=${JSON.stringify(whatsappReadiness(runningValues()))}`);
+  }
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try { await runMetaRuntime(process.argv[2]); }

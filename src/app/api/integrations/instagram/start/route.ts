@@ -12,6 +12,7 @@ import {
   getSupabaseServerUser,
 } from "@/lib/supabase/server";
 import { requireActiveAuthorizedWorkspace } from "@/lib/workspaceAuthorization";
+import { showUnfinished } from "@/lib/unfinishedFeatures";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +25,8 @@ export async function GET(request: Request) {
       : "instagram_messages";
   const { data } = await getSupabaseServerUser();
   if (!data.user) redirect("/login");
+  if (connectionType === "instagram_insights" && !showUnfinished.insightsPermissions)
+    redirect("/channels");
 
   let activeContext;
   try {

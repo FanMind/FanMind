@@ -118,6 +118,39 @@ Der Processor:
 
 Eine fehlgeschlagene Zustellung verändert die abgeschlossene Kontolöschung nicht. Der Request bleibt dann als `completed_notification_pending` mit der minimal notwendigen E-Mail-Adresse für einen kontrollierten Zustellversuch sichtbar.
 
+### Offene Abschlussmail erledigen
+
+Nur für Requests mit `completed_notification_pending`. Beide Befehle löschen kein Konto und keine Workspace-Daten. Ohne `--execute` sind sie ein Dry-Run, für die Ausführung gelten dieselben Sperren wie oben (`--execute`, `--confirm=<Request-ID>`, Freigabeschalter, Hash-Secret).
+
+- `--retry-notification`: versendet die Abschlussmail erneut. Bei Erfolg wird der Request `completed` und die Adresse im selben Schreibvorgang entfernt. Bei einem Fehler bleibt er offen, und der Befehl endet mit Exit-Code 1.
+- `--close-without-notification`: schließt den Request bewusst ohne Mail ab, wenn die Zustellung dauerhaft scheitert. Die Adresse wird entfernt, `completion_notification_sent_at` bleibt leer und `last_error_code` wird `completion_notification_abandoned`.
+
+```bash
+sudo -n env FANMIND_ENV_FILE=/var/www/fanmind/.env.production \
+  /usr/bin/node /usr/local/lib/fanmind-ops/process-account-deletion.mjs \
+  --request-id=<UUID> \
+  --retry-notification \
+  --execute \
+  --confirm=<dieselbe UUID>
+```
+
+Unbekannte, doppelte oder falsch geschriebene Argumente (zum Beispiel `--retry-notification=true`) brechen mit `arguments_invalid` ab, bevor etwas gelesen oder geändert wird.
+
+Doppelter Versand: Bei `mail_delivery_failed` (auch bei Zeitüberschreitung) und bei `notification_record_failed` kann die Mail trotzdem zugestellt sein. Deshalb:
+
+- Vor jedem weiteren Versuch den Requeststatus und das Versandprotokoll des Mailanbieters prüfen. Ist die Mail dort zugestellt, nicht nach Ablauf der 24 Stunden erneut senden.
+- Pro Request nie zwei Läufe gleichzeitig starten.
+- Der feste `Idempotency-Key` je Request verhindert einen Doppelversand beim Anbieter nur 24 Stunden lang und nur bei unverändertem Inhalt. Wird in dieser Zeit `FANMIND_NOTIFICATION_FROM` oder der Mailtext geändert, lehnt der Anbieter den Versuch ab (`mail_delivery_failed`).
+
+Es gibt keine automatische Frist. Offene Requests bleiben, bis einer der beiden Befehle ausgeführt wird, und müssen deshalb regelmäßig geprüft werden. Eine Höchstfrist für die Adresse ist noch nicht festgelegt. Offene Fälle ohne Personenbezug auflisten (nur lesend):
+
+```sql
+select id, completed_at, processing_deadline_at, last_error_code
+from public.account_deletion_requests
+where status = 'completed_notification_pending'
+order by completed_at;
+```
+
 ## Workspace-Grenzen
 
 ### Alleiniger Owner

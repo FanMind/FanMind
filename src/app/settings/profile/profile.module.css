@@ -46,7 +46,7 @@
 }
 
 .profileTab small {
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 10px;
   font-weight: 750;
   letter-spacing: 0.02em;
@@ -80,7 +80,7 @@
 .headerCopy {
   max-width: 620px;
   margin: 0;
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 12px;
   line-height: 1.45;
 }
@@ -145,7 +145,7 @@
 .billingItem dt,
 .invoiceLabel {
   margin: 0;
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 10px;
   font-weight: 900;
   letter-spacing: 0.075em;
@@ -355,7 +355,7 @@
 }
 
 .invoiceTable th {
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 10px;
   font-weight: 900;
   letter-spacing: 0.075em;
@@ -381,7 +381,7 @@
 
 .invoiceTable td small {
   margin-top: 2px;
-  color: #64748b;
+  color: #a8b6c9;
   font-size: 10px;
   font-weight: 750;
 }
@@ -411,7 +411,7 @@
 }
 
 .invoiceTableActions span {
-  color: #64748b;
+  color: #a8b6c9;
   border-color: rgba(148, 163, 184, 0.12);
   background: rgba(15, 23, 42, 0.24);
 }
@@ -429,7 +429,7 @@
 }
 
 .invoiceEmptyCell {
-  color: #94a3b8;
+  color: #a8b6c9;
   font-weight: 750;
   text-align: center !important;
 }
@@ -438,7 +438,7 @@
   margin: 0;
   border-top: 1px solid rgba(148, 163, 184, 0.1);
   padding: 8px 10px;
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 11px;
   line-height: 1.4;
   background: rgba(2, 6, 23, 0.2);
@@ -534,7 +534,7 @@
 .packageDescription,
 .addOnPrice {
   margin: 0;
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 11px;
   line-height: 1.42;
 }
@@ -595,7 +595,7 @@
 
 .packageButtonDisabled {
   border: 1px solid rgba(148, 163, 184, 0.14);
-  color: #94a3b8;
+  color: #a8b6c9;
   background: rgba(15, 23, 42, 0.42);
 }
 
@@ -616,7 +616,7 @@
 
 .cancelBox p {
   margin: 0;
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 10.5px;
   line-height: 1.4;
 }
@@ -704,7 +704,7 @@
 }
 
 .crmRow dt {
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 10px;
   font-weight: 900;
   letter-spacing: 0.065em;
@@ -827,7 +827,7 @@
 }
 
 .formField span {
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 10px;
   font-weight: 900;
   letter-spacing: 0.075em;
@@ -854,7 +854,7 @@
 }
 
 .formField input[readonly] {
-  color: #94a3b8;
+  color: #a8b6c9;
   border-style: dashed;
   cursor: not-allowed;
 }
@@ -900,12 +900,20 @@
 }
 
 .managementCard {
-  border: 1px solid rgba(15, 23, 42, 0.12);
+  border: 1px solid rgba(148, 163, 184, 0.15);
   border-radius: 24px;
   padding: 1.25rem;
-  background: rgba(255, 255, 255, 0.88);
-  box-shadow: 0 18px 50px rgba(15, 23, 42, 0.08);
+  background:
+    linear-gradient(135deg, rgba(15, 23, 42, 0.82), rgba(2, 6, 23, 0.74)),
+    rgba(15, 23, 42, 0.74);
+  box-shadow: 0 18px 52px rgba(0, 0, 0, 0.2);
   margin-bottom: 1.25rem;
+}
+
+/* Stays above 4.5:1 at the darkest brightness setting (50). */
+.managementCard .headerCopy,
+.managementCard .cancelBox p {
+  color: #a3b1c5;
 }
 
 .subscriptionGrid {
@@ -916,14 +924,14 @@
 }
 
 .subscriptionGrid div {
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  border: 1px solid rgba(148, 163, 184, 0.12);
   border-radius: 16px;
   padding: 0.85rem;
-  background: rgba(248, 250, 252, 0.78);
+  background: rgba(2, 6, 23, 0.3);
 }
 
 .subscriptionGrid dt {
-  color: #64748b;
+  color: #a3b1c5;
   font-size: 0.78rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -932,6 +940,39 @@
 
 .subscriptionGrid dd {
   margin: 0.35rem 0 0;
-  color: #0f172a;
+  color: #f8fafc;
   font-weight: 800;
+}
+
+/* Without rows the wide columns would push the empty state out of the card. */
+.invoiceTable.invoiceTableEmpty {
+  min-width: 0;
+}
+
+.invoiceTableEmpty thead {
+  display: none;
+}
+
+.supportLink {
+  justify-self: start;
+  border: 1px solid rgba(103, 232, 249, 0.34);
+  border-radius: 999px;
+  padding: 8px 14px;
+  color: #e2f6ff;
+  background: rgba(15, 23, 42, 0.6);
+  font-size: 12px;
+  font-weight: 800;
+  text-decoration: none;
+}
+
+.supportLink:hover,
+.supportLink:focus-visible {
+  border-color: #67e8f9;
+}
+
+.supportHint {
+  margin: 0;
+  color: #b8c6dc;
+  font-size: 12px;
+  line-height: 1.45;
 }

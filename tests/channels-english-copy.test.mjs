@@ -1,0 +1,236 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import test from "node:test";
+import ts from "typescript";
+
+const require = createRequire(import.meta.url);
+const React = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
+
+const read = async (path) =>
+  (await readFile(new URL(`../${path}`, import.meta.url), "utf8")).replace(/\r\n/gu, "\n");
+
+function run(code, imports = {}) {
+  const { outputText } = ts.transpileModule(code, {
+    compilerOptions: {
+      jsx: ts.JsxEmit.ReactJSX,
+      module: ts.ModuleKind.CommonJS,
+      target: ts.ScriptTarget.ES2022,
+    },
+  });
+  const exports = {};
+  new Function("exports", "require", outputText)(exports, (name) => {
+    if (name === "react/jsx-runtime") return require(name);
+    return imports[name] ?? { default: new Proxy({}, { get: (_, key) => String(key) }) };
+  });
+  return exports;
+}
+
+const copy = run(await read("src/lib/workspaceCopy.ts"));
+const channel = (file) => read(`src/app/channels/${file}.tsx`);
+
+/** Renders the real channel components with the given states and server data. */
+async function setUp() {
+  let states = [];
+  const react = {
+    ...React,
+    useState: (initial) => {
+      const [forced] = states.splice(0, 1);
+      return [forced === undefined ? initial : forced, () => {}];
+    },
+    useActionState: () => [states.shift() ?? null, "", states.shift() ?? false],
+    useEffect() {},
+    useRef: () => ({ current: null }),
+    useCallback: (callback) => callback,
+  };
+  const shared = {
+    react,
+    "@/lib/workspaceCopy": copy,
+    // The whole catalogue is rendered here, also the planned channels.
+    "@/lib/unfinishedFeatures": { showUnfinished: { plannedChannels: true } },
+    "react-dom": { createPortal: (children) => children },
+    "next/link": { default: (props) => React.createElement("a", props) },
+    "@/components/ComingSoonMark": { ComingSoonMark: ({ alt = "" }) => React.createElement("i", { title: alt }) },
+    "@/components/PlatformLogo": {
+      PlatformLogo: ({ label = "Manuell" }) => React.createElement("i", { title: label }),
+      getPlatformLogoLabel: () => "Manuell",
+    },
+    "./metaSyncActions": {},
+    "./stagingFacebookIngressActions": {},
+    "./stagingInstagramIngressActions": {},
+    "./WhatsAppConnectionBox": { WhatsAppConnectionBox: () => null },
+  };
+  for (const file of ["ChannelConnectionSteps", "FacebookCommentSyncForm", "SocialProviderConnection", "StagingFacebookIngressControls", "StagingInstagramIngressControls"]) {
+    shared[`./${file}`] = run(await channel(file), shared);
+  }
+  const source = `${await channel("ChannelsGrid")}\nexport { channelGroups };`;
+  const grid = run(source, shared);
+  const render = (component, props, ...values) => {
+    states = values;
+    return renderToStaticMarkup(React.createElement(component, props));
+  };
+  return { grid, shared, render };
+}
+
+const ready = {
+  facebookAppIdConfigured: true,
+  facebookAppSecretConfigured: true,
+  redirectUriConfigured: false,
+  tokenEncryptionConfigured: true,
+  stagingIngressEnabled: true,
+};
+const connected = {
+  facebookConnection: {
+    page_id: "1208778912321696",
+    page_name: "Bäckerei Übermut",
+    webhook_subscribed: true,
+    scopes: [],
+    last_messenger_sync_at: "2026-08-10T08:00:00Z",
+    last_messenger_sync_error: "Interner Übertragungsfehler",
+    last_comment_fetch_error: "Interner Übertragungsfehler",
+  },
+  instagramConnection: { unified: true, account_name: "bäckerei", scopes: [], last_messenger_sync_error: "Interner Übertragungsfehler" },
+};
+
+const facebookErrors = [
+  "disconnect_unconfirmed", "page_selection_required", "workspace_inactive", "config", "page_permissions",
+  "page_discovery_token_debug_http_400_190", "no_page", "no_page_token", "page_selection_fetch", "comment_review", "other",
+];
+
+/** German words that must not reach an English page. */
+const german = /[äöüßÄÖÜ„]|\b(?:und|oder|nicht|noch|wird|werden|der|die|das|den|ein|eine|einen|kein|keine|für|mit|ist|bei|als|zur|Eingang|Eingänge|Kanal|Kanäle|Nachrichten|Kommentare|Verbindung|Sicherheit|Zweck|Kategorie|vormerken|vorbereitet|geplant|bereit|fehlt|aktiv|aus|ja|nein|Manuell|jetzt)\b/u;
+
+test("every card and dialog of the channels page is English in the English view", async () => {
+  const { grid, render } = await setUp();
+  const { ChannelsGrid, channelGroups } = grid;
+  const pages = [];
+  const previous = globalThis.document;
+  globalThis.document = { body: {} };
+  try {
+    for (const group of channelGroups) {
+      for (const active of group.channels) {
+        const props = { facebookLiveSetupStatus: ready, facebookConnection: null, instagramConnection: null };
+        for (const demo of [false, true]) {
+          pages.push([{ ...props, demoConnectionsDisabled: demo }, active, group.id]);
+        }
+        if (active.key === "facebook" || active.key === "instagram") {
+          pages.push([{ ...props, ...connected }, active, group.id]);
+          for (const code of facebookErrors) {
+            pages.push([{ ...props, facebookError: code, instagramError: code }, active, group.id]);
+          }
+        }
+      }
+    }
+    assert.ok(pages.length > 100);
+    for (const [props, active, groupId] of pages) {
+      const text = (locale) =>
+        render(ChannelsGrid, { ...props, locale }, groupId, active, "")
+          .replaceAll("Bäckerei Übermut", "")
+          .replaceAll("bäckerei", "")
+          .replace(/ (?!title=|alt=|aria-label=)[\w-]+="[^"]*"/gu, "")
+          .replace(/<\/?\w+|>/gu, " | ");
+      const english = text("en");
+      assert.equal(english.match(german)?.[0], undefined, `${active.key}: ${english.match(new RegExp(`.{60}(?:${german.source}).{60}`, "u"))?.[0]}`);
+      assert.match(text("de"), /Kein Scraping, kein automatisches Senden, kein Payment\./u);
+    }
+  } finally {
+    globalThis.document = previous;
+  }
+});
+
+test("stored names stay, a stored German sync error becomes a general English text", async () => {
+  const { grid, render } = await setUp();
+  const { ChannelsGrid, channelGroups } = grid;
+  const facebook = channelGroups[0].channels.find(({ key }) => key === "facebook");
+  globalThis.document = { body: {} };
+  try {
+    const page = (locale) => render(ChannelsGrid, { facebookLiveSetupStatus: ready, ...connected, locale }, "global", facebook, "");
+    assert.match(page("en"), /Connected page: Bäckerei Übermut/u);
+    assert.match(page("en"), /Last sync error: The last sync failed\./u);
+    assert.match(page("de"), /Verbundene Seite: Bäckerei Übermut/u);
+    assert.match(page("de"), /Letzter Sync-Fehler: Interner Übertragungsfehler/u);
+    // Connected Facebook and Instagram dialogs keep the other permissions, but offer no insights permission.
+    const instagram = channelGroups[0].channels.find(({ key }) => key === "instagram");
+    for (const channel of [facebook, instagram]) {
+      const dialog = render(ChannelsGrid, { facebookLiveSetupStatus: ready, ...connected, locale: "de" }, "global", channel, "");
+      assert.match(dialog, /Kommentare freigeben/u, channel.key);
+      assert.doesNotMatch(dialog, /Insights freigeben/u, channel.key);
+    }
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test("connection steps and the social provider panel name the platform in both languages", async () => {
+  const { shared, render } = await setUp();
+  const { SocialProviderConnection } = shared["./SocialProviderConnection"];
+  const status = { available: true, connected: true, accountName: "Bäckerei" };
+  const messages = [{ id: "1", senderId: "456", text: "Schöne Grüße" }];
+  const panel = (locale) => render(SocialProviderConnection, { provider: "x", demo: false, locale }, status, "", false, messages);
+  const english = panel("en");
+  assert.match(english, /aria-label="Connect X \/ Twitter"/u);
+  assert.match(english, /Log in on the official X \/ Twitter page and confirm access\./u);
+  assert.match(english, /Schöne Grüße/u, "message texts are not changed");
+  assert.equal(english.replaceAll("Schöne Grüße", "").replaceAll("Bäckerei", "").match(german)?.[0], undefined);
+  assert.match(panel("de"), /aria-label="X \/ Twitter verbinden"/u);
+  assert.match(panel("de"), /Melde dich auf der offiziellen Seite von X \/ Twitter an und bestätige den Zugriff\./u);
+});
+
+test("every text of the channel files and the admin link has an English version", async () => {
+  const files = ["page", "ChannelsGrid", "ChannelConnectionSteps", "FacebookCommentSyncForm", "SocialProviderConnection", "StagingFacebookIngressControls", "StagingInstagramIngressControls"];
+  let checked = 0;
+  for (const file of files) {
+    const source = await channel(file);
+    for (const [, text] of source.matchAll(/\bwt\(\s*locale,\s*"((?:[^"\\]|\\.)*)"/gu)) {
+      checked += 1;
+      if (text !== "Details") assert.notEqual(copy.wt("en", text), text, text);
+    }
+  }
+  assert.ok(checked > 150);
+  const navigation = run(await read("src/lib/workspaceNavigation.ts"), {
+    "@/lib/workspaceCopy": copy,
+    "@/lib/admin": {},
+    "@/lib/unfinishedFeatures": { showUnfinished: {} },
+  });
+  const label = (locale) => navigation.getWorkspaceNavigation("dashboard", locale, 0, true).settingsNavigation.at(-1).label;
+  assert.equal(label("en"), "Admin area");
+  assert.equal(label("de"), "Adminbereich");
+});
+
+test("account pages pass on the shared follow-up rate and the AI usage page has an English title", async () => {
+  for (const file of ["page", "accountPages", "referral/page"]) {
+    const source = await read(`src/app/settings/${file}.tsx`);
+    assert.match(source, /getWorkspaceFollowupKpis\(workspace\.id\)/u, file);
+    assert.match(source, /<WorkspaceShell[\s\S]*?followupCompletionRate=\{/u, file);
+    assert.doesNotMatch(source, /getOpenFollowupCount/u, file);
+  }
+  assert.match(
+    await read("src/app/settings/ai-usage/page.tsx"),
+    /export \{ generateAccountMetadata as generateMetadata \} from "\.\.\/accountMetadata";/u,
+  );
+});
+
+test("with the switch on, the WhatsApp card and dialog show the real connection state", async () => {
+  const { grid, render } = await setUp();
+  const { ChannelsGrid, channelGroups } = grid;
+  const group = channelGroups.find(({ channels }) => channels.some(({ key }) => key === "whatsapp"));
+  const whatsapp = group.channels.find(({ key }) => key === "whatsapp");
+  globalThis.document = { body: {} };
+  try {
+    for (const [connection, label] of [
+      [null, "Nicht verbunden"],
+      [{ display_name: "Test", has_access_token: true }, "Verbunden"],
+      [{ display_name: "Test", has_access_token: false }, "Erneut verbinden nötig"],
+    ]) {
+      const html = render(ChannelsGrid, {
+        facebookLiveSetupStatus: ready, facebookConnection: null, instagramConnection: null,
+        whatsappEnabled: true, whatsappConnection: connection, locale: "de",
+      }, group.id, whatsapp, "");
+      assert.ok(html.includes(`Status: ${label}</li>`), label);
+      assert.doesNotMatch(html, /Status: Beta</u);
+    }
+  } finally {
+    delete globalThis.document;
+  }
+});

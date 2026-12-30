@@ -248,7 +248,7 @@ export function validateCreatorReplyOptions(options, context) {
       requireCondition(!value.toLocaleLowerCase().includes(phrase.toLocaleLowerCase()), "creator_voice_violation");
     }
     // Prices/offers are displayed from the approved server record, outside free text.
-    try { assertReplyPrices([value], null); } catch (error) {
+    try { assertReplyPrices([value]); } catch (error) {
       if (error instanceof Error && error.message === "reply_price_not_permitted") {
         throw new CreatorPolicyError("creator_price_in_free_text");
       }

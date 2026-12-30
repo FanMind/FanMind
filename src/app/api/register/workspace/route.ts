@@ -10,11 +10,13 @@ import {
   evaluatePaymentTermsSubmission,
   PAYMENT_TERMS_ACTIVATION_BLOCK_CODE,
 } from "@/lib/paymentTermsActivationPolicy.mjs";
+import { recordWorkspacePaymentTermsAcceptance } from "@/lib/paymentTermsAcceptanceRecord";
 import {
   buildTrustedProvisioningUser,
   parseTrustedProvisioningSelection,
 } from "@/lib/trustedWorkspaceProvisioning";
 import {
+  DAILY_ACCESS_DENIED_ERROR,
   ensureUserWorkspace,
   getSupabaseServerUser,
   PUBLIC_DAILY_TEST_BILLING_UNAVAILABLE_ERROR,
@@ -122,6 +124,9 @@ export async function POST(request: NextRequest) {
 
   const result = await ensureUserWorkspace(trustedUser);
   if (result.error || !result.workspace) {
+    if (result.error?.message === DAILY_ACCESS_DENIED_ERROR) {
+      return jsonNoStore({ ok: false, code: DAILY_ACCESS_DENIED_ERROR }, 403);
+    }
     const dailyWindowClosed =
       result.error?.message === PUBLIC_DAILY_TEST_PLAN_UNAVAILABLE_ERROR;
     const dailyProvisioningUnavailable =
@@ -145,5 +150,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  // If this write fails, checkout stays closed until it is confirmed again.
+  await recordWorkspacePaymentTermsAcceptance(result.workspace.id, data.user.id);
   return jsonNoStore({ ok: true }, 200);
 }

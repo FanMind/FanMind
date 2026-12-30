@@ -3,6 +3,7 @@ import { resolveWorkspaceLocale } from "@/lib/workspaceLocale";
 import { wt } from "@/lib/workspaceCopy";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { DocumentLanguage } from "@/components/DocumentLanguage";
 import { BillingCheckoutButton } from "@/components/BillingCheckoutButton";
 import { getBillingCheckoutActionLabel, shouldShowBillingCheckoutAction } from "@/lib/billing";
 import { isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
@@ -21,6 +22,7 @@ export default async function BillingCancelPage({ searchParams }: { searchParams
   const t = (value: string) => wt(locale, value);
   return (
     <main className={styles.page}>
+      <DocumentLanguage language={locale} />
       <section className={styles.fallbackCard}>
         <p className={styles.eyebrow}>{t("Sichere Zahlungsseite")}</p>
         <h1>{t("Zahlung nicht abgeschlossen")}</h1>

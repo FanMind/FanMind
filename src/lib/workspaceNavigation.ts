@@ -1,6 +1,7 @@
 import { type WorkspaceNavLink } from "@/components/WorkspaceShell";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
 import { isPlatformAdminEmail } from "@/lib/admin";
+import { showUnfinished } from "@/lib/unfinishedFeatures";
 import { wt } from "@/lib/workspaceCopy";
 
 export type WorkspaceRouteKey =
@@ -75,7 +76,7 @@ export function getWorkspaceNavigation(
       {
         label: locale === "en" ? "Inbox" : "Posteingang",
         href: localizedWorkspaceHref("/inbox", locale),
-        icon: "channels",
+        icon: "inbox",
         active: activeRoute === "inbox",
       },
       {
@@ -98,7 +99,6 @@ export function getWorkspaceNavigation(
               href: "/channels",
               icon: "channels" as const,
               active: activeRoute === "channels",
-              badge: "Sync",
             },
           ]
         : []),
@@ -118,7 +118,7 @@ export function getWorkspaceNavigation(
       ...(showAdminArea
         ? [
             {
-              label: "Adminbereich",
+              label: wt(locale, "Adminbereich"),
               href: "/admin/billing",
               icon: "admin" as const,
               active: activeRoute === "admin",
@@ -129,17 +129,21 @@ export function getWorkspaceNavigation(
     savedViews: showOwnerArea
       ? [
           {
-            label: wt(locale, "Top Fans"),
+            label: wt(locale, "Top-Fans"),
             href: "/top-fans",
             icon: "topFans",
             active: activeRoute === "top-fans",
           },
-          {
-            label: wt(locale, "Reaktivierung"),
-            href: "/reactivation",
-            icon: "reactivation",
-            active: activeRoute === "reactivation",
-          },
+          ...(showUnfinished.reactivationNavigation
+            ? [
+                {
+                  label: wt(locale, "Reaktivierung"),
+                  href: "/reactivation",
+                  icon: "reactivation" as const,
+                  active: activeRoute === "reactivation",
+                },
+              ]
+            : []),
         ]
       : [],
   };

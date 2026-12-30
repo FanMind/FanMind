@@ -196,7 +196,7 @@ export function DemoTurnstile({
           : "Bitte bestätige den Bot-Schutz vor dem Demo-Start.";
 
   return (
-    <section className={styles.card} aria-label="Cloudflare Turnstile Bot-Schutz">
+    <section className={styles.card} aria-label={language === "en" ? "Cloudflare Turnstile bot protection" : "Cloudflare Turnstile Bot-Schutz"}>
       <div className={styles.heading}>
         <strong>{language === "en" ? "Bot protection" : "Bot-Schutz"}</strong>
         <span data-state={state}>{statusText}</span>

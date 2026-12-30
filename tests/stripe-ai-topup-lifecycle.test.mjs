@@ -15,7 +15,8 @@ for (const value of [10,25,50,100]) {
     assert.equal(params.metadata.fanmind_topup_key, `fanmind_topup_${value}`);
     assert.equal(params.customer, "cus_Synthetic");
     assert.equal(params.subscription_data, undefined);
-    assert.equal(params.payment_method_types, undefined);
+    assert.deepEqual(params.payment_method_types, ["card"]);
+    assert.deepEqual(params.wallet_options, { link: { display: "never" } });
     assert.equal(params.allow_promotion_codes, false);
     await createStripeTopupCheckout(f.input, f.deps, f.env);
     assert.equal(f.calls.creates[1][1].idempotencyKey, options.idempotencyKey);

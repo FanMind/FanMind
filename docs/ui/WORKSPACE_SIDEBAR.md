@@ -37,8 +37,10 @@ Gemeinsame Layoutkonstanten:
 
 ```text
 expanded width desktop: 236px
-expanded width narrow: maximal 320px
+expanded width narrow (721 bis 960px): maximal 320px
+expanded width phone (bis 720px): volle Breite
 collapsed width: 76px
+collapsed phone: Leiste mit 56px Höhe statt Schiene
 left/right gutter: 14px
 icon rail: 44px
 ```
@@ -47,15 +49,28 @@ Da der seitliche Gutter in beiden Zuständen gleich bleibt, springt die Icon-Ach
 
 ## Schmale Viewports
 
-Bis 960 Pixel bleibt die Sidebar eine feste vertikale Navigation wie in der bereitgestellten Instagram-Webreferenz:
+### Bis 720 Pixel: Leiste mit Menüknopf
+
+- geschlossen ist die Navigation eine 56 Pixel hohe Leiste über dem Inhalt, mit rundem Avatar und Menüknopf; eine Icon-Schiene gibt es hier nicht;
+- der Inhalt beginnt unter der Leiste und nutzt die volle Breite;
+- der Menüknopf zeigt den Zähler fälliger Follow-ups, weil die Einträge im geschlossenen Menü verborgen sind;
+- geöffnet füllt das Menü mit allen Beschriftungen den ganzen Bildschirm; der Knopf behält seinen Platz und heißt dann `Menü schließen`.
+
+### 721 bis 960 Pixel: Icon-Schiene
+
+Die Sidebar bleibt eine feste vertikale Navigation wie in der bereitgestellten Instagram-Webreferenz:
 
 - expanded liegt sie als deckendes dunkles Overlay über dem Inhalt;
 - collapsed reserviert das Layout exakt für die 76-Pixel-Icon-Schiene;
 - der Inhaltsbereich beginnt collapsed rechts neben der Schiene und liegt nicht darunter;
-- expanded ist maximal 320 Pixel breit und lässt auf kleinen Geräten einen schmalen Teil des Inhalts als Kontext sichtbar;
+- expanded ist maximal 320 Pixel breit und lässt einen Teil des Inhalts als Kontext sichtbar;
 - Icons, Gruppen, Badge-Anker und Zeilenpositionen bleiben zwischen expanded und collapsed unverändert.
 
-Die Sidebar wird deshalb nicht in eine zweite mobile Top-Navigation umgebaut. Web und Mobile-App bleiben getrennte Oberflächen; die native App unter `apps/mobile` verwendet ihre eigene Navigation.
+### Gemeinsam bis 960 Pixel
+
+Die Sidebar startet immer eingeklappt und schließt mit `Escape`. Das Öffnen wird dort nicht gespeichert; die gespeicherte Wahl gilt nur über 960 Pixel. Über 960 Pixel bleibt das Verhalten unverändert.
+
+Leiste und Menü auf dem Handy sind derselbe Sidebar-DOM-Baum, keine zweite Navigation. Web und Mobile-App bleiben getrennte Oberflächen; die native App unter `apps/mobile` verwendet ihre eigene Navigation.
 
 ## Branding
 

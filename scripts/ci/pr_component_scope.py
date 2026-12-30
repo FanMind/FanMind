@@ -15,28 +15,6 @@ MOBILE_STORE_DOCUMENTS = {
 }
 
 
-# App-facing request handlers for other products do not participate in codec
-# normalization or host-readiness probes. Shared libraries are always tested.
-UNRELATED_API_ROUTE = re.compile(
-    rb"src/app/api/(?:stripe/webhook|public-support|"
-    rb"integrations/(?:facebook|instagram)/(?:start|callback|disconnect))/route\.ts"
-)
-PRESENTATION_PATH = re.compile(
-    rb"docs/(sales|roadmaps)/[A-Za-z0-9_.-]+\.md|"
-    rb"src/app/(?:[A-Za-z0-9_/-]+/)?[A-Za-z0-9_.-]+\.css"
-)
-
-
-def video_required(paths):
-    return not paths or any(
-        path not in MOBILE_STORE_DOCUMENTS
-        and path != b"tests/chat-admin-media-pg17.test.mjs"
-        and not UNRELATED_API_ROUTE.fullmatch(path)
-        and not PRESENTATION_PATH.fullmatch(path)
-        for path in paths
-    )
-
-
 def mobile_build_required(paths):
     return not paths or not set(paths).issubset(MOBILE_STORE_DOCUMENTS)
 
@@ -61,7 +39,7 @@ if __name__ == "__main__":
     import sys
 
     component = sys.argv[1]
-    classifier = {"video": video_required, "mobile_build": mobile_build_required}[component]
+    classifier = {"mobile_build": mobile_build_required}[component]
     paths = changed_paths(os.environ["GITHUB_EVENT_NAME"], os.environ["BASE_SHA"], os.environ["GITHUB_SHA"])
     required = classifier(paths)
     with open(os.environ["GITHUB_OUTPUT"], "a") as output, open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:

@@ -1,4 +1,5 @@
 import "./instagram-unified.cases.mjs";
+import "./instagram-login.cases.mjs";
 import './facebook-staging-ingress.cases.mjs';
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -505,7 +506,8 @@ test("Instagram Business Login is workspace-bound and subscribes only authorized
       source("src/app/api/webhooks/meta/route.ts"),
     ]);
 
-  assert.match(integration, /https:\/\/www\.instagram\.com\/oauth\/authorize/u);
+  const authorizeUrl = integration.match(/new URL\("([^"]+\/oauth\/authorize)"\)/u);
+  assert.equal(authorizeUrl?.[1], "https://www.instagram.com/oauth/authorize");
   assert.match(integration, /enable_fb_login", "0"/u);
   assert.match(integration, /force_authentication", "1"/u);
   assert.match(integration, /https:\/\/api\.instagram\.com\/oauth\/access_token/u);

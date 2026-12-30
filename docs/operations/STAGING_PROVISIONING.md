@@ -19,9 +19,12 @@ Eine klar abgegrenzte Nicht-Production-Umgebung für schreibende Stripe-, Referr
 - separater manueller Workflow `Enable FanMind Staging TLS`, der erst nach
   erfolgreicher DNS-Bindung das vorhandene Certbot-Konto für
   `staging.fanmind.ch` verwendet;
-- versionierte nginx-Grenze für exakt `/api/webhooks/whatsapp`: wegen des von
-  Meta unvermeidlich als Query übertragenen `hub.verify_token` gelten dort
-  `access_log off` und route-lokal `error_log /dev/null crit`;
+- versionierte nginx-Grenze für `/api/webhooks/whatsapp` und
+  `/api/webhooks/meta`: wegen des von Meta unvermeidlich als Query
+  übertragenen `hub.verify_token` gelten dort (auch für Schreibvarianten)
+  `access_log off` und route-lokal `error_log /dev/null crit`; der
+  Port-80-Weiterleitungsserver ist vollständig protokollfrei, weil er vor der
+  Location-Auswahl weiterleitet;
 - Policy-Tests, die Production-Ziele und unvollständige Freigaben blockieren.
 - ein getrennter, commit-genauer und read-only Workflow
   `FanMind Staging Stripe Webhook Readiness`, der URL, Testmodus, Aktivstatus,
@@ -169,6 +172,42 @@ oder bereits vorhandener Stand erzeugt keinen neuen Nachweis für Production.
    - temporärer Secret `FANMIND_STAGING_RUNNER_REGISTRATION_TOKEN` nur für
      die erste Runner-Registrierung; niemals in Runtime-ENV oder Git schreiben.
 
+## Handschritt: Webhook-Blöcke in einer bestehenden TLS-Datei ergänzen
+
+Weder Provisionierung noch TLS-Workflow schreiben Location-Blöcke in eine
+vorhandene TLS-Datei. Stoppt einer von beiden mit `lacks the exact WhatsApp
+query-redaction boundary`, ergänzt eine Person mit Root-Recht auf dem
+Staging-Host die Blöcke selbst (erst nach Freigabe):
+
+1. Sicherung anlegen:
+   `sudo cp -p /etc/nginx/sites-available/fanmind-staging /etc/nginx/sites-available/fanmind-staging.before-webhook-blocks`
+2. Die drei Blöcke aus dem geprüften Stand von
+   `ops/nginx/fanmind-staging.http.conf` ausgeben (Ausführung im Repository):
+   `sed -n '/location = \/api\/webhooks\/whatsapp/,/location \/ {/p' ops/nginx/fanmind-staging.http.conf | sed '$d'`
+3. Mit `sudoedit /etc/nginx/sites-available/fanmind-staging` im Server mit
+   `listen 443 ssl` vorhandene Webhook-Locations entfernen und die Ausgabe aus
+   Schritt 2 unverändert direkt vor `location / {` einfügen. Andere Locations
+   mit `~`, `~*` oder `^~` lehnt der Verifier in diesem Server ab.
+4. Prüfen und laden; bei einem Fehler wird die Sicherung zurückgespielt:
+   `if sudo nginx -t; then sudo systemctl reload nginx; else sudo cp -p /etc/nginx/sites-available/fanmind-staging.before-webhook-blocks /etc/nginx/sites-available/fanmind-staging; fi`
+5. `Enable FanMind Staging TLS` starten. Der Workflow schaltet die
+   Protokollierung im Port-80-Server ab und führt den Verifier aus; er muss mit
+   `STAGING_TLS=enabled` enden.
+
+Rückweg nach dem Laden: die Sicherung aus Schritt 1 zurückkopieren,
+`sudo nginx -t`, dann `sudo systemctl reload nginx`.
+
+### Bekannte Ausnahme: unverschlüsseltes HTTP an Port 443
+
+Schickt ein Client `http://staging.fanmind.ch:443/...`, antwortet nginx mit
+`400`, bevor eine Location gewählt wird. Die Anfragezeile samt
+`hub.verify_token` steht dann im Access-Log. Das betrifft nur fehlerhaft
+konfigurierte Clients; die bei Meta hinterlegte Callback-URL muss mit
+`https://` ohne Portangabe beginnen. Eine Abschaltung würde das Access-Log des
+gesamten TLS-Servers ändern und wird deshalb nicht automatisch vorgenommen.
+Ist der Prüfwert so ins Log gelangt, wird er bei Meta und in der Staging-ENV
+neu gesetzt.
+
 ## Sichere Reihenfolge
 
 1. externe Ressourcen erstellen;
@@ -192,7 +231,9 @@ oder bereits vorhandener Stand erzeugt keinen neuen Nachweis für Production.
    bindet sie die eindeutige exakte Direktive `listen 443 ssl;`, höchstens
    einen zusätzlichen SSL-geschützten IPv6-Listener, den exakten
    `server_name staging.fanmind.ch`, beide exakten Zertifikatdirektiven sowie
-   genau eine Location `= /api/webhooks/whatsapp` mit exakt einem
+   je genau eine Location `= /api/webhooks/whatsapp`,
+   `= /api/webhooks/meta` und
+   `~* ^/api/webhooks/(whatsapp|meta)(/|$)`, jede mit exakt einem
    `access_log off`, einem route-lokalen `error_log /dev/null crit` und dem
    Upstream `127.0.0.1:3001`. In dieser Location sind ausschließlich die zehn
    versionierten Log-, Proxy- und Headerdirektiven zulässig; zusätzliche

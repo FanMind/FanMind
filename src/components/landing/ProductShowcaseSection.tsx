@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { FanMindFunctionIcon, type FanMindFunctionIconKey } from "@/components/FanMindFunctionIcon";
 import FeatureStatusLabel from "@/components/FeatureStatusLabel";
 import {
   createFanMindTranslator,
@@ -6,93 +7,95 @@ import {
 } from "@/lib/fanmindCopy";
 import styles from "./ProductShowcaseSection.module.css";
 
-const benefits = [
+type ShowcaseCard = [icon: FanMindFunctionIconKey, title: string, text: string];
+
+const benefits: ShowcaseCard[] = [
   [
-    "♙",
+    "knowledge",
     "Persönlicher Kontaktkontext",
-    "Interaktionen, Tags und Notizen bleiben sichtbar, bevor dein Team antwortet.",
+    "Interaktionen, Tags und Notizen bleiben sichtbar, bevor du antwortest.",
   ],
   [
-    "☆",
+    "followups",
     "Geprüfte Aufgaben",
     "Priorisierte Aufgaben zeigen, welcher manuelle Schritt als Nächstes geprüft werden sollte.",
   ],
   [
-    "▤",
+    "notes",
     "Notizen",
     "Bestehende Kontakte können in den aktuellen Workflow übernommen und ergänzt werden.",
   ],
   [
-    "↗",
+    "followups",
     "Geprüfte nächste Schritte",
     "Follow-ups und vorbereitete Entwürfe bleiben transparent nachvollziehbar.",
   ],
 ];
 
-const benefitsEn = [
+const benefitsEn: ShowcaseCard[] = [
   [
-    "♙",
+    "knowledge",
     "Personal contact context",
-    "Interactions, tags and notes stay visible before your team replies.",
+    "Interactions, tags and notes stay visible before you reply.",
   ],
   [
-    "☆",
+    "followups",
     "Reviewed tasks",
     "Prioritized tasks show which manual step should be reviewed next.",
   ],
   [
-    "▤",
     "notes",
+    "Notes",
     "Existing contacts can be imported into the current workflow and supplemented.",
   ],
   [
-    "↗",
+    "followups",
     "Reviewed next steps",
     "Follow-ups and prepared drafts remain transparently traceable.",
   ],
 ];
 
-const featureCards = [
+const featureCards: ShowcaseCard[] = [
   [
-    "🧠",
+    "knowledge",
     "Kontaktwissen",
     "Speichert Kaufhistorie, Interessen, Notizen und Interaktionsverlauf pro Kontakt.",
   ],
   [
-    "✦",
+    "ai",
     "KI-Antwortvorschläge",
     "Liefert passende Entwürfe – Mensch prüft, editiert und gibt frei.",
   ],
   [
-    "▣",
+    "roadmap",
     "Roadmap sauber markiert",
     "Kampagnen, Analytics und externe Kanäle bleiben als Roadmap/Beta getrennt.",
   ],
   [
-    "☑",
-    "Follow-up Queue",
-    "Bündelt fällige Aktionen nach Priorität, Owner und nächstem Schritt.",
+    "followups",
+    "Follow-up-Warteschlange",
+    "Bündelt fällige Aktionen nach Priorität, Zuständigkeit und nächstem Schritt.",
   ],
 ];
 
-const featureCardsEn = [
+const featureCardsEn: ShowcaseCard[] = [
   [
-    "🧠",
+    "knowledge",
     "Contact knowledge",
     "Stores purchase history, interests, notes and interaction history for each contact.",
   ],
   [
-    "✦",
+    "ai",
     "AI reply suggestions",
     "Provides suitable drafts – a human reviews, edits and approves them.",
   ],
   [
-    "▣",
+    "roadmap",
     "Clearly marked roadmap",
     "Campaigns, analytics and external channels remain separated as roadmap or beta items.",
   ],
   [
-    "☑",
+    "followups",
     "Follow-up queue",
     "Groups due actions by priority, owner and next step.",
   ],
@@ -171,7 +174,7 @@ export default function ProductShowcaseSection({
               className={`${styles.card} ${styles.memoryCard}`}
             >
               <div className={styles.cardTop}>
-                <span className={styles.iconBubble}>🧠</span>
+                <span className={styles.iconBubble}><FanMindFunctionIcon name="knowledge" size={20} /></span>
                 <strong>{language === "en" ? "Contact knowledge" : "Kontaktwissen"}</strong>
                 <em>{t("Buyer")}</em>
               </div>
@@ -201,7 +204,7 @@ export default function ProductShowcaseSection({
 
             <article id="ki" className={`${styles.card} ${styles.aiCard}`}>
               <div className={styles.cardTop}>
-                <span className={styles.iconBubble}>✦</span>
+                <span className={styles.iconBubble}><FanMindFunctionIcon name="ai" size={20} /></span>
                 <strong>{t("KI-Antwortvorschläge")}</strong>
                 <em>{t("Entwurf")}</em>
               </div>
@@ -223,7 +226,7 @@ export default function ProductShowcaseSection({
               className={`${styles.card} ${styles.campaignCard} ${styles.cardWithComingSoon}`}
             >
               <div className={styles.cardTop}>
-                <span className={styles.iconBubble}>📣</span>
+                <span className={styles.iconBubble}><FanMindFunctionIcon name="campaigns" size={20} /></span>
                 <strong>{t("Sommer-Event Early Bird")}</strong>
                 <FeatureStatusLabel variant="roadmap">
                   {t("Roadmap")}
@@ -258,12 +261,14 @@ export default function ProductShowcaseSection({
               aria-label={t("FanMind Fan-Dashboard mit Beispieldaten")}
             >
               <Image
-                src="/assets/Landingpage-Fans.png"
-                alt={t(
-                  "FanMind Fan-Management Vorschau mit Fans, Kanälen und Follow-ups",
-                )}
-                width={2400}
-                height={1350}
+                src={`/landing/fans-desktop-${language}.webp`}
+                alt={
+                  language === "en"
+                    ? "FanMind fan list with sample data: channels, tags and next follow-ups"
+                    : "FanMind-Fanliste mit Beispieldaten: Kanäle, Tags und nächste Follow-ups"
+                }
+                width={2250}
+                height={1233}
                 sizes="(max-width: 768px) calc(100vw - 64px), (max-width: 1180px) calc(100vw - 64px), 880px"
                 className={styles.dashboardImage}
               />
@@ -272,7 +277,7 @@ export default function ProductShowcaseSection({
             <div className={styles.benefitGrid}>
               {localizedBenefits.map(([icon, title, text]) => (
                 <article key={title}>
-                  <span>{icon}</span>
+                  <span><FanMindFunctionIcon name={icon} size={20} /></span>
                   <div>
                     <h3>{title}</h3>
                     <p>{text}</p>
@@ -295,7 +300,7 @@ export default function ProductShowcaseSection({
                 }
                 key={title}
               >
-                <span>{icon}</span>
+                <span><FanMindFunctionIcon name={icon} size={20} /></span>
                 <h3>{title}</h3>
                 <p>{text}</p>
                 {hasComingSoon ? <ComingSoonImage size="small" /> : null}

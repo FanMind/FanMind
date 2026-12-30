@@ -9,12 +9,15 @@ import {
 } from "@/lib/metaPixelPolicy.mjs";
 import { FANMIND_LOCALE_COOKIE, normalizeWorkspaceLocale } from "@/lib/workspaceLocale";
 import { FANMIND_BRIGHTNESS_COOKIE, getThemeClass, normalizeFanMindBrightness } from "@/lib/userPreferences";
-import { fanMindDescription, fanMindOgAlt, fanMindSiteUrl, fanMindTitle } from "./brandMetadata";
+import { fanMindDescription, fanMindOgAlt, fanMindOgImage, fanMindSiteUrl, fanMindTitle } from "./brandMetadata";
 import "./globals.css";
 import "./landing-header-visibility.css";
 
-const browserIconRevision = "fanmind-social-avatar-exact-20260725";
-const browserIconAsset = `/assets/fanmind-social-avatar.png?v=${browserIconRevision}`;
+const browserIconRevision = "fanmind-zeichen-a-20261229";
+const faviconIco = `/favicon.ico?v=${browserIconRevision}`;
+const faviconSvg = `/favicon.svg?v=${browserIconRevision}`;
+const faviconPng = `/favicon-32.png?v=${browserIconRevision}`;
+const appleTouchIcon = `/apple-touch-icon.png?v=${browserIconRevision}`;
 
 export const metadata: Metadata = {
   metadataBase: new URL(fanMindSiteUrl),
@@ -34,7 +37,7 @@ export const metadata: Metadata = {
     locale: "de_CH",
     images: [
       {
-        url: "/opengraph-image",
+        url: fanMindOgImage,
         width: 1200,
         height: 630,
         alt: fanMindOgAlt,
@@ -47,33 +50,19 @@ export const metadata: Metadata = {
     description: fanMindDescription,
     images: [
       {
-        url: "/twitter-image",
+        url: fanMindOgImage,
         alt: fanMindOgAlt,
       },
     ],
   },
   icons: {
     icon: [
-      {
-        url: browserIconAsset,
-        type: "image/png",
-        sizes: "96x96",
-      },
+      { url: faviconIco, sizes: "16x16 32x32 48x48" },
+      { url: faviconSvg, type: "image/svg+xml" },
+      { url: faviconPng, type: "image/png", sizes: "32x32" },
     ],
-    shortcut: [
-      {
-        url: browserIconAsset,
-        type: "image/png",
-        sizes: "96x96",
-      },
-    ],
-    apple: [
-      {
-        url: browserIconAsset,
-        type: "image/png",
-        sizes: "96x96",
-      },
-    ],
+    shortcut: [{ url: faviconIco }],
+    apple: [{ url: appleTouchIcon, type: "image/png", sizes: "180x180" }],
   },
 };
 
@@ -91,12 +80,12 @@ export default async function RootLayout({
   const metaPixelId = process.env.NEXT_PUBLIC_META_PIXEL_ID?.trim() ?? "";
 
   return (
-    <html lang={locale} className={getThemeClass(brightness)} style={{ "--fanmind-brightness-filter": String(brightness / 80), "--fanmind-dimmer": String(brightness), "--fanmind-dimmer-bg-lift": String(Math.max(0, (brightness - 80) / 40)) } as Record<string, string>} suppressHydrationWarning>
+    <html lang="de" className={getThemeClass(brightness)} style={{ "--fanmind-brightness-filter": String(brightness / 80), "--fanmind-dimmer": String(brightness), "--fanmind-dimmer-bg-lift": String(Math.max(0, (brightness - 80) / 40)) } as Record<string, string>} suppressHydrationWarning>
       <body>
         <RegistrationCallbackRedirect />
         <script
           dangerouslySetInnerHTML={{
-            __html: `try{var b=localStorage.getItem("fanmind_brightness");var l=localStorage.getItem("fanmind_locale");if(l==="de"||l==="en")document.documentElement.lang=l;var n=b==="standard"?80:b==="brighter"?100:b==="light"?120:parseInt(b||"80",10);if(!isFinite(n))n=80;n=Math.max(50,Math.min(120,n));document.documentElement.classList.remove("fanmind-theme-standard","fanmind-theme-brighter","fanmind-theme-light");document.documentElement.classList.add(n>=115?"fanmind-theme-light":n>=95?"fanmind-theme-brighter":"fanmind-theme-standard");document.documentElement.style.setProperty("--fanmind-dimmer",String(n));document.documentElement.style.setProperty("--fanmind-brightness-filter",String(n/80));document.documentElement.style.setProperty("--fanmind-dimmer-bg-lift",String(Math.max(0,(n-80)/40)));}catch(e){}`,
+            __html: `try{var b=localStorage.getItem("fanmind_brightness");var n=b==="standard"?80:b==="brighter"?100:b==="light"?120:parseInt(b||"80",10);if(!isFinite(n))n=80;n=Math.max(50,Math.min(120,n));document.documentElement.classList.remove("fanmind-theme-standard","fanmind-theme-brighter","fanmind-theme-light");document.documentElement.classList.add(n>=115?"fanmind-theme-light":n>=95?"fanmind-theme-brighter":"fanmind-theme-standard");document.documentElement.style.setProperty("--fanmind-dimmer",String(n));document.documentElement.style.setProperty("--fanmind-brightness-filter",String(n/80));document.documentElement.style.setProperty("--fanmind-dimmer-bg-lift",String(Math.max(0,(n-80)/40)));}catch(e){}`,
           }}
         />
         {children}

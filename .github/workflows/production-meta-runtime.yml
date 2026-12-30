@@ -9,7 +9,7 @@ on:
     inputs:
       action:
         type: choice
-        options: [inspect, configure, subscribe-webhook]
+        options: [inspect, configure, subscribe-webhook, subscribe-instagram-webhook, configure-instagram-login, remove-instagram-login, configure-whatsapp, disable-whatsapp]
         required: true
       reviewed_commit:
         description: Exact reviewed current main source
@@ -57,10 +57,14 @@ jobs:
           META_SETUP_APP_ID: ${{ inputs.app_id }}
           CONFIRMATION: ${{ inputs.confirmation }}
           META_SETUP_APP_SECRET: ${{ secrets.FANMIND_PRODUCTION_META_APP_SECRET }}
+          CHANNEL_INSTAGRAM_APP_ID: ${{ vars.FANMIND_PRODUCTION_INSTAGRAM_APP_ID }}
+          CHANNEL_INSTAGRAM_APP_SECRET: ${{ secrets.FANMIND_PRODUCTION_INSTAGRAM_APP_SECRET }}
+          CHANNEL_WHATSAPP_VERIFY_TOKEN: ${{ secrets.FANMIND_PRODUCTION_WHATSAPP_VERIFY_TOKEN }}
+          CHANNEL_WHATSAPP_WORKSPACE_ID: ${{ vars.FANMIND_PRODUCTION_WHATSAPP_WORKSPACE_ID }}
         run: |
           set -euo pipefail
           [[ "$REVIEWED_COMMIT" == "$GITHUB_SHA" && "$LIVE_COMMIT" =~ ^[a-f0-9]{40}$ ]]
-          case "$ACTION" in inspect|configure|subscribe-webhook) ;; *) exit 1 ;; esac
+          case "$ACTION" in inspect|configure|subscribe-webhook|subscribe-instagram-webhook|configure-instagram-login|remove-instagram-login|configure-whatsapp|disable-whatsapp) ;; *) exit 1 ;; esac
           cd /var/www/fanmind
           case "$(git remote get-url origin)" in
             git@github.com:FanMind/FanMind.git|https://github.com/FanMind/FanMind.git|git@github.com:Bernds-tech/FanMind.git|https://github.com/Bernds-tech/FanMind.git) ;;
@@ -74,11 +78,12 @@ jobs:
           trap 'sudo -n rm -rf -- "$ROOT_SOURCE"' EXIT
           git archive "$REVIEWED_COMMIT" \
             scripts/operations/production-meta-runtime.mjs \
+            scripts/operations/channel-runtime-policy.mjs \
             scripts/operations/staging-meta-runtime.mjs \
             scripts/operations/staging-support-media-runtime.mjs \
             src/lib/supabase/apiKeyPolicy.mjs src/lib/metaIntegrationPolicy.mjs \
             | sudo -n tar -xf - -C "$ROOT_SOURCE"
-          sudo -n --preserve-env=META_SETUP_APP_SECRET /usr/bin/env \
+          sudo -n --preserve-env=META_SETUP_APP_SECRET,CHANNEL_INSTAGRAM_APP_ID,CHANNEL_INSTAGRAM_APP_SECRET,CHANNEL_WHATSAPP_VERIFY_TOKEN,CHANNEL_WHATSAPP_WORKSPACE_ID /usr/bin/env \
             GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" \
             GITHUB_SHA="$GITHUB_SHA" GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" \
             GITHUB_ACTOR_ID="$GITHUB_ACTOR_ID" GITHUB_RUN_ID="$GITHUB_RUN_ID" \

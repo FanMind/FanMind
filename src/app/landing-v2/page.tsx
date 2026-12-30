@@ -2,11 +2,13 @@ import { capacityDataPackages, capacityLandingPlans } from "@/lib/capacityRegist
 import type { Metadata } from "next";
 import Image from "next/image";
 import { roadmapNotes, roadmapPhases } from "@/config/roadmap";
+import { toPublicRoadmapPhase } from "@/config/publicRoadmap";
 import { createFanMindTranslator, getFanMindLanguage, landingPath, localizedPath, localizeFanMindValue, type FanMindLanguage } from "@/lib/fanmindCopy";
+import { DocumentLanguage } from "@/components/DocumentLanguage";
 import { FanMindLogo } from "@/components/FanMindLogo";
 import { ComingSoonMark } from "@/components/ComingSoonMark";
 import { PlatformLogo } from "@/components/PlatformLogo";
-import { FanMindFunctionIcon, resolveFanMindFunctionIcon } from "@/components/FanMindFunctionIcon";
+import { FanMindFunctionIcon, resolveFanMindFunctionIcon, type FanMindFunctionIconKey } from "@/components/FanMindFunctionIcon";
 import ProductShowcaseSection from "@/components/landing/ProductShowcaseSection";
 import LandingLanguageSwitch from "./LandingLanguageSwitch";
 import RoadmapShowcase from "./RoadmapShowcase";
@@ -14,7 +16,10 @@ import FaqAccordion from "./FaqAccordion";
 import FeatureStatusLabel, { type FeatureStatusLabelVariant } from "@/components/FeatureStatusLabel";
 import { FooterInquiryForm } from "@/components/landing/FooterInquiryForm";
 import styles from "./landing-v2.module.css";
-import { getPublicDailyTestPlanEnabled } from "@/lib/runtimeProductSettings";
+import stepStyles from "./six-steps.module.css";
+import priceStyles from "./pricing-grid.module.css";
+import heroStyles from "./hero-mobile.module.css";
+import visualStyles from "./landing-visuals.module.css";
 
 export const metadata: Metadata = {
   title: "FanMind | KI-CRM für Creator, Clubs und Events",
@@ -23,6 +28,14 @@ export const metadata: Metadata = {
 };
 
 const LANDING_ROADMAP_HREF = "#roadmap";
+
+/** A card names its app icon directly. `glyph` is only for signs without an app term. */
+type SymbolCard = { icon: FanMindFunctionIconKey } & Record<string, unknown>;
+type SignedCard = ({ icon: FanMindFunctionIconKey; glyph?: undefined } | { icon?: undefined; glyph: string }) & Record<string, unknown>;
+
+function LandingSign({ icon, glyph, size }: { icon?: FanMindFunctionIconKey; glyph?: string; size?: number }) {
+  return icon ? <FanMindFunctionIcon className={visualStyles.sign} name={icon} size={size} /> : <span aria-hidden="true" className={visualStyles.sign}>{glyph}</span>;
+}
 
 function statusVariantFromLabel(status?: string): FeatureStatusLabelVariant | undefined {
   if (!status) return undefined;
@@ -34,7 +47,7 @@ function statusVariantFromLabel(status?: string): FeatureStatusLabelVariant | un
   return undefined;
 }
 
-const comingSoonIntegrationPlatforms = new Set(["email", "discord", "whatsapp", "tiktok", "instagram", "x", "facebook"]);
+const comingSoonIntegrationPlatforms = new Set(["email", "discord", "whatsapp", "tiktok", "instagram", "x", "facebook", "webform"]);
 
 const navItems = [
   { label: "Produkt", href: "#produkt-showcase" },
@@ -47,38 +60,38 @@ const navItems = [
 
 const features = [
   {
-    icon: "✉",
+    icon: "kontakt",
     title: "Kontakte / Fans",
     text: "Profile, Gesprächsnotizen, Tags und Kontaktverlauf werden zentral und nachvollziehbar gepflegt.",
     tone: "blue",
   },
   {
-    icon: "🧠",
+    icon: "antwort",
     title: "KI-Antwortvorschläge",
-    text: "FanMind erstellt passende Entwürfe aus Kontext und Kontaktwissen. Du prüfst, kopierst und sendest selbst.",
+    text: "FanMind erstellt passende Entwürfe aus dem Gesprächsverlauf. Du prüfst, kopierst und sendest selbst.",
     tone: "purple",
   },
   {
-    icon: "♙",
+    icon: "kontaktwissen",
     title: "Kontaktwissen",
     text: "Kontakte anlegen, Details speichern und Follow-ups aus dem Kontext vorbereiten.",
     tone: "green",
   },
   {
-    icon: "📣",
+    icon: "follow-up",
     title: "Manuelle Follow-ups",
     text: "Nächste Schritte bleiben sichtbar, priorisiert und bewusst manuell steuerbar.",
     tone: "orange",
   },
   {
-    icon: "▥",
+    icon: "roadmap",
     title: "Roadmap",
     status: "Roadmap",
     text: "Kampagnen, Reichweiten-Analytics und Rollen/Rechte sind klar als spätere Ausbaustufen markiert.",
     tone: "cyan",
   },
   {
-    icon: "⬟",
+    icon: "sicherheit",
     title: "Kontrolle & Sicherheit",
     text: "Keine automatische Sendefunktion, keine Bankdaten in FanMind und sichere Zahlung über den Zahlungsanbieter.",
     tone: "violet",
@@ -87,44 +100,44 @@ const features = [
 
 const problemCards = [
   {
-    icon: "⌘",
+    icon: "channels",
     title: "Zu viele Kanäle",
     text: "E-Mails, Chats, Socials, WhatsApp und Formulare laufen parallel – aber nichts ist wirklich zentralisiert.",
     detail: "Informationen gehen verloren und Doppelarbeit entsteht.",
   },
   {
-    icon: "🧠",
+    icon: "knowledge",
     title: "Zu wenig Gedächtnis",
     text: "Wichtige Details, Vorlieben und bisherige Interaktionen gehen unter. Jeder Kontakt fühlt sich wieder wie der erste an.",
     detail: "Keine persönliche Ansprache, weniger Bindung.",
   },
   {
-    icon: "◷",
+    icon: "followups",
     title: "Zu wenig Timing",
     text: "Kein Überblick über Follow-ups und Kampagnen. Chancen werden verpasst, Antworten kommen zu spät – oder gar nicht.",
     detail: "Verpasste Gelegenheiten kosten Umsatz und Fans.",
   },
-];
+] satisfies SymbolCard[];
 
 const solutionBenefits = [
-  { icon: "♙", title: "Alle Kontakte", text: "an einem Ort." },
-  { icon: "🧠", title: "Kontext & Historie", text: "für jede Interaktion." },
-  { icon: "✦", title: "KI-Vorschläge & Abläufe", text: "unterstützen dich." },
-  { icon: "⌁", title: "Klare nächste Schritte", text: "ohne Versandautomatik." },
-];
+  { icon: "contacts", title: "Alle Kontakte", text: "an einem Ort." },
+  { icon: "knowledge", title: "Kontext & Historie", text: "für jede Interaktion." },
+  { icon: "ai", title: "KI-Vorschläge & Abläufe", text: "unterstützen dich." },
+  { icon: "followups", title: "Klare nächste Schritte", text: "ohne Versandautomatik." },
+] satisfies SymbolCard[];
 
 const functionCards = [
   {
-    icon: "♙",
+    icon: "contacts",
     title: "1. Kontakte",
     text: "Alle Fans und Interaktionen an einem Ort.",
-    body: "Sandra M. 92 · Alex 88 · Mia 85",
+    body: "Sandra M. · Alex · Mia",
     cta: "Alle Kontakte ansehen",
     href: "#produkt-showcase",
     tone: "blue",
   },
   {
-    icon: "🧠",
+    icon: "knowledge",
     title: "2. Kontaktwissen",
     text: "Wichtige Details, Interessen und Historie übersichtlich festhalten.",
     body: "VIP · premium_interessiert · Letzter Kontakt: Heute, 09:42",
@@ -133,7 +146,7 @@ const functionCards = [
     tone: "green",
   },
   {
-    icon: "✦",
+    icon: "ai",
     title: "3. KI-Antworten",
     text: "KI liefert passende Vorschläge. Du prüfst und gibst frei.",
     body: "Vorschlag: Early-Bird Zugang und 10 % Rabatt sind noch verfügbar.",
@@ -142,7 +155,7 @@ const functionCards = [
     tone: "purple",
   },
   {
-    icon: "▣",
+    icon: "followups",
     title: "4. Follow-ups",
     text: "Nächste Aktionen, Erinnerungen und Aufgaben im Blick.",
     body: "VIP-Upgrade Infos · Heute, 10:00 · Feedback abfragen",
@@ -151,7 +164,7 @@ const functionCards = [
     tone: "cyan",
   },
   {
-    icon: "📣",
+    icon: "campaigns",
     title: "5. Kampagnen",
     status: "Roadmap",
     hideStatusLabel: true,
@@ -162,7 +175,7 @@ const functionCards = [
     tone: "violet",
   },
   {
-    icon: "⌁",
+    icon: "analytics",
     title: "6. Analytics",
     status: "Roadmap",
     hideStatusLabel: true,
@@ -172,33 +185,33 @@ const functionCards = [
     href: LANDING_ROADMAP_HREF,
     tone: "green",
   },
-];
+] satisfies SymbolCard[];
 
 const sixStepCards = [
   {
     step: "1",
     title: "Kontakt erfassen",
-    copy: "Neue Kontakte aus Formularen, E-Mail oder Chat sauber erfassen und zentral ablegen.",
+    copy: "Neue Kontakte aus Formularen, E-Mails oder Chats selbst erfassen und zentral ablegen.",
     cardTitle: "Neuer Kontakt",
-    icon: "♙",
+    icon: "contacts",
     tone: "blue",
     rows: [
-      "Avatar SM · Sandra M.",
-      "sandra@mania-club.com",
-      "+43 660 123 45 67",
+      "Sandra M.",
+      "sandra@example.com",
+      "+43 660 XXX XX XX",
       "VIP interessiert",
-      "Quelle: Website-Formular, E-Mail-Postfach, WhatsApp Chat",
+      "Quelle: Website-Formular, manuell erfasst",
       "Kontakt gespeichert",
     ],
     cta: "Details anzeigen",
-    href: "#kontakte",
+    href: "#produkt-showcase",
   },
   {
     step: "2",
     title: "Kontaktwissen aufbauen",
     copy: "Relevante Infos, Interessen und Interaktionen zentral speichern und sinnvoll verknüpfen.",
     cardTitle: "Kontaktwissen",
-    icon: "🧠",
+    icon: "knowledge",
     tone: "cyan",
     rows: [
       "Interessen: Sommer-Event, VIP-Angebote",
@@ -212,9 +225,9 @@ const sixStepCards = [
   {
     step: "3",
     title: "KI-Antwort erhalten",
-    copy: "Die KI liefert passende Antwortvorschläge zum Kontext – dein Team prüft und gibt frei.",
+    copy: "Die KI liefert passende Antwortvorschläge zum Kontext – du prüfst und gibst frei.",
     cardTitle: "KI-Antwortvorschläge",
-    icon: "✦",
+    icon: "ai",
     tone: "purple",
     badge: "BETA",
     rows: [
@@ -231,14 +244,13 @@ const sixStepCards = [
     title: "Follow-up planen",
     copy: "Zur richtigen Zeit mit der passenden Botschaft – vorbereitet, priorisiert und manuell steuerbar.",
     cardTitle: "Follow-up planen",
-    icon: "☑",
+    icon: "followups",
     tone: "blue",
     rows: [
       "Nächster Schritt: VIP-Infos + Friend-Ticket",
       "Manuelle Erinnerung: Heute, 10:00",
       "Kanäle notieren: E-Mail-Kontext vorbereiten, weitere Kanäle Roadmap",
       "Priorität: Hoch",
-      "Owner: Nina D.",
     ],
     cta: "Alle Follow-ups anzeigen",
     href: "#follow-ups",
@@ -248,7 +260,7 @@ const sixStepCards = [
     title: "Kampagne vorbereiten",
     copy: "Segmentierte Kampagnen als Roadmap-Vorschau vorbereiten, prüfen und ohne aktiven Versand einordnen.",
     cardTitle: "Sommer-Event Early Bird",
-    icon: "📣",
+    icon: "campaigns",
     tone: "green",
     showComingSoonMark: true,
     rows: [
@@ -266,46 +278,45 @@ const sixStepCards = [
     title: "Analytics einordnen",
     copy: "Roadmap-Auswertungen und Wachstumssignale transparent einordnen, ohne eine Vollsuite zu versprechen.",
     cardTitle: "Performance-Überblick",
-    icon: "⌁",
+    icon: "analytics",
     tone: "green",
     rows: [
       "Roadmap-Auswertung: In Kürze",
       "Wachstumssignale: Vorschau",
-      "Antwortquote: Demo-Signal",
-      "Insights für spätere Optimierung vorbereitet",
+      "Auswertungen für später geplant",
     ],
     cta: "Roadmap öffnen",
     href: LANDING_ROADMAP_HREF,
     showComingSoonMark: true,
   },
-];
+] satisfies SymbolCard[];
 
 const sixStepBenefits = [
   {
-    icon: "♙",
+    icon: "contacts",
     title: "Stärkere Beziehungen",
     text: "Mehr Kontext. Mehr Relevanz. Mehr Vertrauen.",
     tone: "blue",
   },
   {
-    icon: "◎",
+    icon: "activity",
     title: "Weniger Aufwand",
     text: "Bereite Routinen vor und fokussiere dich auf das Wesentliche.",
     tone: "green",
   },
   {
-    icon: "↗",
+    icon: "followups",
     title: "Besseres Timing",
     text: "Follow-ups werden sichtbar, bevor Gespräche verloren gehen.",
     tone: "purple",
   },
   {
-    icon: "◇",
+    icon: "security",
     title: "Volle Kontrolle",
     text: "Transparente Daten, smarte Regeln und maximale Sicherheit.",
     tone: "cyan",
   },
-];
+] satisfies SignedCard[];
 
 
 const baseIntegrationChannels = [
@@ -319,12 +330,12 @@ const baseIntegrationChannels = [
   { platform: "linkedin", title: "LinkedIn", text: "Business-Kontakte und Nachrichten für spätere Prüfung.", status: "Roadmap", tone: "blue" },
   { platform: "discord", title: "Discord", text: "Server- und Profilkontext vorbereitet, keine Live-Integration.", status: "Coming Soon", tone: "violet" },
   { platform: "x", title: "X / Twitter", text: "Handles und Aktivität für spätere Einordnung.", status: "Coming Soon", tone: "white" },
-  { platform: "onlyfans", title: "OnlyFans", text: "Unverbindliche Phase-7-Prüfung ohne Anbindung oder Zusage.", status: "Phase 7 · Roadmap", tone: "blue" },
+  { platform: "onlyfans", title: "OnlyFans", text: "Unverbindliche Prüfung ohne Anbindung oder Zusage.", status: "Auf der Roadmap", tone: "blue" },
   { platform: "threads", title: "Threads", text: "Social-Kontext als Roadmap-Erweiterung.", status: "Roadmap", tone: "white" },
   { platform: "reddit", title: "Reddit", text: "Communities und Erwähnungen für spätere Pilotphasen.", status: "Roadmap", tone: "orange" },
   { platform: "email", title: "E-Mail", text: "Anfragen manuell bündeln; Synchronisation bleibt vorbereitet.", status: "Coming Soon", tone: "blue" },
   { platform: "website-chat", title: "Website-Chat", text: "Chat-Anfragen als vorbereiteter Eingangskanal.", status: "Beta / in Vorbereitung", tone: "cyan" },
-  { platform: "webform", title: "Webformular", text: "Formularanfragen manuell übernehmen und zuordnen.", status: "Bereit", tone: "cyan" },
+  { platform: "webform", title: "Webformular", text: "Formularanfragen vorerst selbst erfassen; Anbindung geplant.", status: "Coming Soon", tone: "cyan" },
   { platform: "manual", title: "Manuell", text: "Kontakte manuell pflegen.", status: "Bereit", tone: "green" },
   { platform: "twitch", title: "Twitch", text: "Streaming-Community als späterer Kanal.", status: "Roadmap", tone: "purple" },
   { platform: "pinterest", title: "Pinterest", text: "Content-Interaktionen für spätere Auswertung.", status: "Roadmap", tone: "pink" },
@@ -370,15 +381,15 @@ const integrationChannels = baseIntegrationChannels.map((channel) => {
     return channel;
   }
   if (phase7IntegrationPlatforms.has(channel.platform)) {
-    return { ...channel, status: "Phase 7 · Roadmap" };
+    return { ...channel, status: "Auf der Roadmap" };
   }
   if (preparedPhase8IntegrationPlatforms.has(channel.platform)) {
-    return { ...channel, status: "Phase 8 · vorbereitet / inaktiv" };
+    return { ...channel, status: "Vorbereitet, noch nicht aktiv" };
   }
   return {
     ...channel,
-    status: "Phase 8 · noch nicht begonnen",
-    text: `${channel.title} ist Phase 8 zugeordnet. Die Umsetzung hat noch nicht begonnen.`,
+    status: "Später geplant",
+    text: `${channel.title} ist für später geplant. Eine Anbindung gibt es noch nicht.`,
   };
 });
 
@@ -400,79 +411,79 @@ const integrationSources = [
 
 const integrationActions = [
   {
-    icon: "♙",
+    icon: "segments",
     title: "Segmente",
     status: "Coming Soon",
     text: "Fans sinnvoll gruppieren.",
   },
   {
-    icon: "☑",
+    icon: "followups",
     title: "Follow-ups",
     status: "Aktiv",
     text: "Nachfassaktionen vorbereiten.",
   },
   {
-    icon: "📣",
+    icon: "campaigns",
     title: "Kampagnen",
     status: "Coming Soon",
     text: "Geprüfte Entwürfe planen.",
   },
   {
-    icon: "⌁",
+    icon: "analytics",
     title: "Analytics",
     status: "Coming Soon",
     text: "Wachstumssignale einordnen.",
   },
-];
+] satisfies SymbolCard[];
 
 const integrationBenefits = [
   {
-    icon: "✓",
+    glyph: "✓",
     title: "Aktiv / verfügbar",
     text: "Manuelle Kontaktpflege, KI-Antwortvorschläge, Kontaktwissen, Follow-ups und Demo.",
     tone: "blue",
   },
   {
-    icon: "◷",
+    glyph: "◷",
     title: "Beta / vorbereitet",
     text: "Facebook ist für Seiten vorgesehen, nicht für persönliche Profile. Facebook und Instagram werden nur als vorbereitete Beta-Workflows gezeigt; keine produktive Vollintegration.",
     tone: "purple",
   },
   {
-    icon: "▣",
+    icon: "roadmap",
     title: "Coming Soon",
     text: "WhatsApp, TikTok, X, Discord, Kampagnen, Analytics/Reichweite sowie Rollen/Rechte bleiben Roadmap.",
     tone: "green",
   },
   {
-    icon: "◇",
+    icon: "security",
     title: "Manueller Workflow",
     text: "FanMind sendet nichts automatisch: KI bereitet vor, der Mensch prüft und sendet final selbst.",
     tone: "cyan",
   },
-];
+] satisfies SignedCard[];
 
 
 const responsiveBenefits = [
   {
-    icon: "▯",
+    icon: "dashboard",
     title: "Mobil arbeitsfähig",
     text: "Kontakte, Follow-ups und Insights bleiben auch unterwegs übersichtlich erreichbar.",
     tone: "blue",
   },
   {
-    icon: "ϟ",
+    icon: "followups",
     title: "Schnelle Reaktion unterwegs",
     text: "Prioritäten, Erinnerungen und nächste Schritte helfen dir, keine Chance zu verpassen.",
     tone: "purple",
   },
   {
-    icon: "◎",
+    icon: "contacts",
     title: "Konsistente Fan-Daten auf jedem Gerät",
-    text: "Ein gemeinsamer Kontext für dich und dein Team – vom großen Screen bis zum Smartphone.",
+    text: "Derselbe Stand auf allen Geräten – vom großen Screen bis zum Smartphone.",
     tone: "green",
   },
-];
+] satisfies SignedCard[];
 
 
 
@@ -480,16 +491,16 @@ const responsiveBenefits = [
 const privacyControlCards = [
   {
     number: "1",
-    icon: "🛡",
+    icon: "security",
     title: "DSGVO-orientierte Einwilligungen",
-    text: "Einwilligungen und Opt-outs sollen transparent dokumentiert und für dein Team nachvollziehbar bleiben.",
+    text: "Einwilligungen und Opt-outs sollen transparent dokumentiert und für dich nachvollziehbar bleiben.",
     label: "Rechtssicher gedacht",
     status: "Geplant",
     tone: "blue",
   },
   {
     number: "2",
-    icon: "👥",
+    glyph: "👥",
     title: "Rollen & Rechte",
     text: "Team-Zugriffe werden bewusst geplant – mit klaren Zuständigkeiten statt ungeprüfter Vollzugriffe.",
     label: "Roadmap: Team-Rechte",
@@ -498,7 +509,7 @@ const privacyControlCards = [
   },
   {
     number: "3",
-    icon: "▤",
+    glyph: "▤",
     title: "Audit-Log",
     text: "Änderungen, Freigaben und sensible Aktionen sind als nachvollziehbare Protokollierung vorgesehen.",
     label: "Roadmap: Protokolle",
@@ -507,7 +518,7 @@ const privacyControlCards = [
   },
   {
     number: "4",
-    icon: "◇",
+    icon: "security",
     title: "Do-not-push-Regeln",
     text: "Präferenzen und Sperrlisten werden respektiert – für vertrauensvolle, bewusste Kommunikation.",
     label: "Roadmap: Präferenzen",
@@ -516,96 +527,96 @@ const privacyControlCards = [
   },
   {
     number: "5",
-    icon: "☑",
+    glyph: "✓",
     title: "Manuelle Freigabe vor Versand",
-    text: "KI-Vorschläge bleiben Vorschläge. Dein Team prüft bewusst, bevor etwas an Fans geht.",
+    text: "KI-Vorschläge bleiben Vorschläge. Du prüfst bewusst, bevor etwas an Fans geht.",
     label: "Kontrolle vor Versand",
-    status: "Geplant",
+    status: "Aktiv",
     tone: "violet",
   },
   {
     number: "6",
-    icon: "✦",
+    icon: "security",
     title: "EU-Datenfokus",
     text: "Datenschutz, Transparenz und europäische Anforderungen werden als Produktprinzip mitgedacht.",
     label: "Sicherheitsfokus EU",
     status: "Geplant",
     tone: "blue",
   },
-];
+] satisfies SignedCard[];
 
 const privacyControlBenefits = [
   {
-    icon: "☑",
+    glyph: "✓",
     title: "Keine automatischen Nachrichten ohne Freigabe",
     text: "Jede KI-Antwort bleibt ein geprüfter Entwurf.",
     tone: "blue",
   },
   {
-    icon: "▤",
+    glyph: "▤",
     title: "Transparente Nachvollziehbarkeit",
     text: "Wichtige Schritte werden klar sichtbar eingeordnet.",
     tone: "purple",
   },
   {
-    icon: "♙",
-    title: "Sichere Workflows für Teams",
-    text: "Klare Prozesse, definierte Regeln und bewusste Zuständigkeiten.",
+    icon: "security",
+    title: "Sichere Workflows",
+    text: "Klare Prozesse, definierte Regeln und bewusste Freigaben.",
     tone: "green",
   },
-];
+] satisfies SignedCard[];
 
 
 const faqHighlights = [
   {
-    icon: "▣",
+    icon: "contacts",
     title: "Alles an einem Ort",
-    text: "E-Mails, Formulare und Gesprächsnotizen werden zentral gebündelt.",
+    text: "Anfragen und Gesprächsnotizen erfasst du selbst und hast sie zentral im Blick.",
     accent: "Weniger Chaos, mehr Überblick",
     tone: "purple",
   },
   {
-    icon: "🧠",
+    icon: "ai",
     title: "KI, die versteht",
-    text: "FanMind bereitet passende Vorschläge vor – dein Team prüft und entscheidet.",
+    text: "FanMind bereitet passende Vorschläge vor – du prüfst und entscheidest.",
     accent: "Intelligent & kontextbasiert",
     tone: "green",
   },
   {
-    icon: "🛡",
+    icon: "security",
     title: "Sicher & DSGVO-orientiert",
     text: "Datenschutz, Transparenz und bewusste Freigaben stehen im Fokus.",
     accent: "Vertrauen & Transparenz",
     tone: "blue",
   },
   {
-    icon: "▥",
-    title: "Messbar mehr Wirkung",
-    text: "Kontakte, Follow-ups und Roadmap-Signale helfen dir, Wirkung besser einzuordnen.",
-    accent: "Mehr Impact, weniger Aufwand",
+    icon: "dashboard",
+    title: "Alles im Blick",
+    text: "Kontakte und Follow-ups helfen dir, nichts zu übersehen.",
+    accent: "Mehr Überblick, weniger Aufwand",
     tone: "violet",
   },
-];
+] satisfies SymbolCard[];
 
 const faqs = [
   {
     number: "1",
     question: "Für wen ist FanMind gedacht?",
     answer:
-      "FanMind ist für Creator, Clubs, Agenturen und Brands gedacht, die Fan-Kommunikation professionell verwalten und strukturieren wollen – vom produktiven Start bis zum wachsenden Team.",
+      "FanMind ist für Creator, Clubs, Agenturen und Brands gedacht, die Fan-Kommunikation professionell verwalten und strukturieren wollen – vom produktiven Start bis zur wachsenden Community.",
     open: true,
   },
   {
     number: "2",
     question: "Kann FanMind E-Mail, WhatsApp und Chat verbinden?",
     answer:
-      "E-Mail, Kontakte und zentrale Gesprächsnotizen stehen aktuell im Fokus. Weitere Kanäle wie WhatsApp, Social DMs und Community-Chats sind als Roadmap transparent markiert.",
+      "Aktuell pflegst du Kontakte und Gesprächsnotizen zentral in FanMind und übernimmst E-Mail-Anfragen manuell. Eine automatische E-Mail-Synchronisation sowie Kanäle wie WhatsApp, Social DMs und Community-Chats sind als Roadmap gekennzeichnet.",
   },
   {
     number: "3",
     question: "Sendet die KI automatisch Nachrichten?",
     answer:
-      "Nein. FanMind bereitet KI-Vorschläge vor, aber dein Team prüft Inhalte bewusst und gibt Kommunikation selbst frei. Es gibt keinen ungeprüften automatischen Versand.",
+      "Nein. FanMind bereitet KI-Vorschläge vor, aber du prüfst Inhalte bewusst und gibst Kommunikation selbst frei. Es gibt keinen ungeprüften automatischen Versand.",
   },
   {
     number: "4",
@@ -617,13 +628,13 @@ const faqs = [
     number: "5",
     question: "Kann ich mehrere Profile oder Kunden verwalten?",
     answer:
-      "Mehrere Profile und Kunden sind vor allem für Growth- und Agency-Workflows vorgesehen. In einer Beratung klären wir gemeinsam, welche Struktur für dein Team sinnvoll ist.",
+      "Mehrere Profile und Kunden sind vor allem für Growth- und Agency-Workflows vorgesehen. In einer Beratung klären wir gemeinsam, welche Struktur für dich sinnvoll ist.",
   },
   {
     number: "6",
     question: "Gibt es Zugang oder eine Demo?",
     answer:
-      "Ja. Du kannst eine Demo oder Zugang anfragen, damit wir FanMind mit deinem konkreten Use Case und deinen Fan-Prozessen einordnen.",
+      "Ja. Du kannst kostenlos eine Demo mit Beispieldaten starten. Sie läuft eine Stunde und braucht keine Kreditkarte. Wenn du FanMind für deinen konkreten Use Case einordnen möchtest, kannst du zusätzlich eine Beratung anfragen.",
   },
   {
     number: "7",
@@ -634,7 +645,7 @@ const faqs = [
 
 const faqContacts = [
   {
-    icon: "✉",
+    icon: "creatorChat",
     title: "Beratung anfragen",
     text: "Schreib uns eine Nachricht zu deinem Use Case und zum passenden FanMind-Einstieg.",
     cta: "Beratung anfragen",
@@ -642,7 +653,7 @@ const faqContacts = [
     tone: "blue",
   },
   {
-    icon: "▶",
+    icon: "ai",
     title: "Kostenlos testen",
     text: "Sieh dir die Produktvorschau an und starte mit einem kostenlosen Demo-Zugang.",
     cta: "Kostenlos testen",
@@ -650,14 +661,14 @@ const faqContacts = [
     tone: "purple",
   },
   {
-    icon: "ϟ",
-    title: "Login für bestehende Teams",
+    icon: "profile",
+    title: "Anmeldung für bestehende Nutzer",
     text: "Bestehende Nutzer gelangen direkt in ihren FanMind-Workspace.",
-    cta: "Login",
+    cta: "Anmelden",
     href: "/login",
     tone: "green",
   },
-];
+] satisfies SignedCard[];
 
 
 const landingFooterColumns = [
@@ -678,13 +689,12 @@ const landingFooterColumns = [
       { label: "Datenschutz", href: "/datenschutz" },
       { label: "AGB", href: "/agb" },
       { label: "Zahlungsbedingungen", href: "/zahlungsbedingungen" },
-      { label: "Referral-Bedingungen", href: "/referral-bedingungen" },
     ],
   },
   {
     title: "Zugang",
     links: [
-      { label: "Login", href: "/login" },
+      { label: "Anmelden", href: "/login" },
       { label: "Registrieren", href: "/register" },
       { label: "Kostenlos testen", href: "/login" },
       { label: "Beratung anfragen", href: "#kontakt" },
@@ -696,22 +706,6 @@ const landingFooterColumns = [
 
 const pricingPlans = [
   {
-    icon: "◷",
-    name: "Daily",
-    eyebrow: "Täglich kündbar",
-    audience: "Für einen flexiblen Einstieg mit täglicher Abrechnung.",
-    pricePrefix: "",
-    price: "0 € Setup + 1 €/Tag",
-    cadence: "tägliche Abrechnung · täglich kündbar",
-    cta: "Registrieren",
-    href: "/register?plan=daily",
-    tone: "purple",
-    featured: false,
-    status: "Registrierung offen",
-    features: ["Keine Einrichtungsgebühr", "Täglich kündbar", "Kein Referral-Rabatt", "Zahlung separat nach Kontoerstellung", "Kein automatischer Versand"],
-  },
-  {
-    icon: "↗",
     name: "Growth",
     eyebrow: "Coming Soon",
     audience: "Roadmap-Paket für wachsende Teams, die mehrere Profile und mehr Struktur vorbereiten möchten.",
@@ -723,10 +717,9 @@ const pricingPlans = [
     tone: "blue",
     featured: false,
     status: "Coming Soon",
-    features: ["Mehrere Profile als Ausbaupfad geplant", "Basis-Segmente und Listen als Roadmap", "Reichweiten- und Performance-Signale als Roadmap", "Kein automatischer Versand", "Kundenfeedback bestimmt den Ausbau", "Noch nicht kaufbar dargestellt"],
+    features: ["Mehrere Profile als Ausbaupfad geplant", "Basis-Segmente und Listen als Roadmap", "Reichweiten- und Performance-Signale als Roadmap", "Kein automatischer Versand", "Kundenfeedback bestimmt den Ausbau", "Noch nicht buchbar"],
   },
   {
-    icon: "▥",
     name: "Agency",
     eyebrow: "Coming Soon",
     audience: "Roadmap für Agenturen mit mehreren Kunden-Workspaces und abgestimmten Freigaben.",
@@ -738,10 +731,9 @@ const pricingPlans = [
     tone: "purple",
     featured: false,
     status: "Coming Soon",
-    features: ["Multi-Workspace / Agency-Ansichten geplant", "Team-Rollen und Rechte als Roadmap", "Kampagnen nur mit manueller Freigabe geplant", "Analytics & Reichweite nicht als Live-Suite", "Kundenfeedback bestimmt den Ausbau", "Noch nicht kaufbar dargestellt"],
+    features: ["Multi-Workspace / Agency-Ansichten geplant", "Team-Rollen und Rechte als Roadmap", "Kampagnen nur mit manueller Freigabe geplant", "Analytics & Reichweite nicht als Live-Suite", "Kundenfeedback bestimmt den Ausbau", "Noch nicht buchbar"],
   },
   {
-    icon: "◇",
     name: "Enterprise / Custom",
     eyebrow: "Coming Soon",
     audience: "Für spätere individuelle Anforderungen, Governance und größere interne Abstimmungen.",
@@ -753,48 +745,48 @@ const pricingPlans = [
     tone: "green",
     featured: false,
     status: "Coming Soon",
-    features: ["Individuelle Workflows später geplant", "Governance und Freigabeprozesse als Roadmap", "Keine Enterprise-Rollen in der aktuellen Version aktiv", "Keine automatische Sendefunktion", "Technische und rechtliche Prüfung vor Zusage", "Keine Fake-Live-Kennzahlen"],
+    features: ["Individuelle Workflows später geplant", "Governance und Freigabeprozesse als Roadmap", "Keine Enterprise-Rollen in der aktuellen Version aktiv", "Keine automatische Sendefunktion", "Technische und rechtliche Prüfung vor Zusage", "Keine erfundenen Live-Kennzahlen"],
   },
 ];
 
 const pricingProofs = [
   {
-    icon: "♙",
+    glyph: "✓",
     title: "Mensch prüft & sendet selbst",
     text: "Du behältst die Kontrolle – FanMind unterstützt dich.",
     tone: "blue",
   },
   {
-    icon: "✈",
+    glyph: "✈",
     title: "Keine automatische Sendefunktion",
     text: "FanMind bereitet vor. Du entscheidest, kopierst und sendest selbst.",
     tone: "purple",
   },
   {
-    icon: "↗",
+    glyph: "↗",
     title: "Keine Bankdaten in FanMind",
     text: "Zahlungen laufen sicher über den Zahlungsanbieter; FanMind speichert keine Bankdaten.",
     tone: "green",
   },
   {
-    icon: "◇",
+    icon: "ai",
     title: "KI bleibt Assistenz",
     text: "Antwortvorschläge sind Hilfen, keine Pflichtantworten und kein Autopilot.",
     tone: "cyan",
   },
   {
-    icon: "⚑",
+    icon: "roadmap",
     title: "Roadmap klar gekennzeichnet",
     text: "Geplante Funktionen sind transparent markiert.",
     tone: "blue",
   },
   {
-    icon: "▣",
+    icon: "security",
     title: "Sicherer Zahlungsprozess",
     text: "Paketpreise und die noch ausstehende kostenpflichtige Aktivierung werden transparent dargestellt.",
     tone: "green",
   },
-];
+] satisfies SignedCard[];
 
 function Logo({ compact = false, language = "de" }: { compact?: boolean; language?: FanMindLanguage }) {
   return <FanMindLogo compact={compact} className={styles.logo} href={landingPath(language)} />;
@@ -824,7 +816,7 @@ function LandingHeader({
   t: ReturnType<typeof createFanMindTranslator>;
 }) {
   return (
-    <div className={styles.landingHeaderRoot} data-landing-header="root">
+    <div className={`${styles.landingHeaderRoot} ${heroStyles.headerRoot}`} data-landing-header="root">
       <header className={styles.header}>
         <Logo language={language} />
         <nav className={styles.nav} aria-label={language === "en" ? "Main navigation" : "Hauptnavigation"}>
@@ -840,7 +832,7 @@ function LandingHeader({
             Login
           </a>
           <a className={styles.accessButton} href={registerHref}>
-            {t("Registrieren")} <span>→</span>
+            {t("Registrieren")} <span aria-hidden="true">→</span>
           </a>
         </div>
       </header>
@@ -879,11 +871,11 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
       ) {
         return {
           ...localizedChannel,
-          status: language === "en" ? "Phase 8 · not started" : "Phase 8 · noch nicht begonnen",
+          status: language === "en" ? "Planned for later" : "Später geplant",
           text:
             language === "en"
-              ? `${localizedChannel.title} is assigned to Phase 8. Implementation has not started.`
-              : `${localizedChannel.title} ist Phase 8 zugeordnet. Die Umsetzung hat noch nicht begonnen.`,
+              ? `${localizedChannel.title} is planned for later. There is no connection yet.`
+              : `${localizedChannel.title} ist für später geplant. Eine Anbindung gibt es noch nicht.`,
         };
       }
 
@@ -906,17 +898,22 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
       href: link.href === LANDING_ROADMAP_HREF ? roadmapHref : link.href === "/login" ? loginHref : link.href === "/register" ? registerHref : link.href,
     })),
   }));
-  const dailyBetaEnabled = await getPublicDailyTestPlanEnabled();
   const localizedPricingPlans = localizeFanMindValue(
-    [...capacityLandingPlans(language), ...pricingPlans].filter((plan) => plan.name !== "Daily" || dailyBetaEnabled),
+    [...capacityLandingPlans(language).map((plan) => ({
+      ...plan,
+      // Bookable packages carry no preview sticker; the activation note stays in the feature list.
+      status: "",
+      features: [...plan.features, "Monatlich kündbar"],
+    })), ...pricingPlans],
     t,
   ).map((plan) => ({ ...plan, href: plan.href.startsWith("/register") ? localizedPath("/register", language, plan.href.includes("?") ? plan.href.slice(plan.href.indexOf("?")) : "") : plan.href }));
   const localizedPricingProofs = localizeFanMindValue(pricingProofs, t);
-  const localizedRoadmapPhases = localizeFanMindValue(roadmapPhases, t);
+  const publicRoadmapPhases = roadmapPhases.map((phase) => toPublicRoadmapPhase(phase, language));
   const localizedRoadmapNotes = localizeFanMindValue(roadmapNotes, t);
 
   return (
     <>
+      <DocumentLanguage language={language} />
       <LandingHeader
         language={language}
         loginHref={loginHref}
@@ -928,32 +925,35 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
 
       <main id="top" className={styles.page}>
         <div className={styles.backgroundGlow} aria-hidden="true" />
-        <section className={styles.heroSection} aria-label="Startbereich FanMind">
+        <section className={`${styles.heroSection} ${heroStyles.section}`} aria-label={language === "en" ? "FanMind introduction" : "Startbereich FanMind"}>
         <section className={styles.hero}>
           <div className={styles.heroCopy}>
             <a className={styles.badge} href="#produkt-showcase">
-              <span>{t("NEU")}</span> {t("Die intelligente Fan-Management Plattform")}
+              <span>{t("NEU")}</span> {t("Die intelligente Fan-Management-Plattform")}
             </a>
             <h1>
               {t("Dein KI-gestütztes")} <span>{t("Fan-CRM für Nachrichten, Erinnerungen")}</span> {t("und")} {" "}
-              <span>Follow-ups.</span>
+              <span>{language === "en" ? "follow-ups." : "Follow-ups."}</span>
             </h1>
             <p>{t("FanMind bündelt Kontakte, Gesprächskontext und KI-Antwortvorschläge in einem manuellen Workflow. Du prüfst, kopierst und sendest selbst – ohne automatische Sendefunktion.")}</p>
+            <a className={`${styles.accessButton} ${heroStyles.trial}`} href={loginHref}>
+              {t("Kostenlos testen")} <span aria-hidden="true">→</span>
+            </a>
           </div>
 
           <figure
             id="screens"
             className={styles.dashboardWrap}
-            aria-label="FanMind Dashboard-Produktvorschau"
+            aria-label={language === "en" ? "FanMind dashboard product preview" : "FanMind-Dashboard-Produktvorschau"}
           >
             <Image
               className={styles.dashboardImage}
-              src="/assets/Landingpage-dashboard.png"
-              alt={t("FanMind Dashboard mit Kontaktübersicht, Kennzahlen und KI-gestütztem CRM-Workflow")}
-              width={2245}
-              height={1231}
+              src={`/landing/dashboard-desktop-${language}.webp`}
+              alt={language === "en" ? "FanMind dashboard with sample data: total fans, open follow-ups and new messages" : "FanMind-Dashboard mit Beispieldaten: Gesamtfans, offene Follow-ups und neue Nachrichten"}
+              width={2250}
+              height={1233}
               priority
-              sizes="(max-width: 980px) 100vw, 48vw"
+              sizes="(max-width: 980px) 100vw, (max-width: 1640px) 56vw, 920px"
             />
           </figure>
         </section>
@@ -970,10 +970,10 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
                 key={feature.title}
                 data-tone={feature.tone}
               >
-                <div><FanMindFunctionIcon name={resolveFanMindFunctionIcon(feature.icon, feature.title)} /></div>
+                <div><FanMindFunctionIcon className={visualStyles.sign} name={resolveFanMindFunctionIcon(feature.icon, feature.title)} /></div>
                 <h3>{feature.title}</h3>
                 {statusVariantFromLabel(feature.status) ? (
-                  <FeatureStatusLabel variant={statusVariantFromLabel(feature.status)!}>{feature.status}</FeatureStatusLabel>
+                  <FeatureStatusLabel className={visualStyles.cardBadge} variant={statusVariantFromLabel(feature.status)!}>{feature.status}</FeatureStatusLabel>
                 ) : null}
                 <p>{feature.text}</p>
                 {showComingSoonMark ? <ComingSoonMark size="small" className={styles.comingSoonImage} /> : null}
@@ -983,7 +983,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
         </section>
 
         <section id="early-access" className={styles.heroBottomCta}>
-          <div className={styles.gift}>▣</div>
+          <div className={styles.gift}><LandingSign icon="ai" /></div>
           <div>
             <h2>{t("Starte jetzt smartere Fan-Beziehungen.")}</h2>
             <p>
@@ -995,13 +995,13 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
             className={styles.accessButton}
             href={loginHref}
           >
-            {t("Kostenlos testen")} <span>→</span>
+            {t("Kostenlos testen")} <span aria-hidden="true">→</span>
           </a>
           <a
             className={styles.demoSecondary}
             href="#kontakt"
           >
-            <span>♙</span> {t("Starter wählen")}
+            <span><LandingSign icon="contacts" size={16} /></span> {t("Beratung anfragen")}
           </a>
         </section>
 
@@ -1015,11 +1015,11 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
         <div className={styles.problemOrbit} aria-hidden="true" />
         <div className={styles.problemHeader}>
           <div className={styles.problemBadge}>
-            <span>!</span> {t("DAS PROBLEM HEUTE")}
+            <span aria-hidden="true">!</span> {t("DAS PROBLEM HEUTE")}
           </div>
           <h2 id="problem-solution-title">
             {t("Fan-Kommunikation ist heute")} <span>{t("verstreut, unübersichtlich")}</span>{" "}
-            {t("und")} <em>{t("schwer messbar.")}</em>
+            {t("und")} <em>{t("schwer nachzuverfolgen.")}</em>
           </h2>
           <p>{t("Viele Kanäle, wenig Kontext und manuelle Prozesse verhindern echte Fan-Nähe, schnelle Antworten und nachhaltiges Wachstum.")}</p>
         </div>
@@ -1028,11 +1028,11 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
           <div className={styles.problemCards}>
             {localizedProblemCards.map((card) => (
               <article className={styles.problemCard} key={card.title}>
-                <div className={styles.problemIcon}><FanMindFunctionIcon name={resolveFanMindFunctionIcon(card.icon, card.title)} /></div>
+                <div className={styles.problemIcon}><LandingSign icon={card.icon} /></div>
                 <h3>{card.title}</h3>
                 <p>{card.text}</p>
                 <div className={styles.problemMiniAlert}>
-                  <span>△</span>
+                  <span aria-hidden="true">△</span>
                   {card.detail}
                 </div>
               </article>
@@ -1041,7 +1041,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
 
           <article className={styles.solutionCard}>
             <div className={styles.solutionBadge}>
-              <span>✓</span> {t("DIE LÖSUNG")}
+              <span aria-hidden="true">✓</span> {t("DIE LÖSUNG")}
             </div>
             <h3>
               <span>FanMind</span> {t("verbindet Kontakte, Kontaktwissen, KI, Follow-ups und Roadmap in")} <em>{t("einem System.")}</em>
@@ -1050,7 +1050,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
             <div className={styles.solutionBenefits}>
               {localizedSolutionBenefits.map((benefit) => (
                 <div key={benefit.title}>
-                  <span><FanMindFunctionIcon name={resolveFanMindFunctionIcon(benefit.icon, benefit.title)} /></span>
+                  <span><LandingSign icon={benefit.icon} /></span>
                   <strong>{benefit.title}</strong>
                   <small>{benefit.text}</small>
                 </div>
@@ -1072,7 +1072,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
                 key={card.title}
               >
                 <div className={styles.functionTitle}>
-                  <span><FanMindFunctionIcon name={resolveFanMindFunctionIcon(card.icon, card.title)} /></span>
+                  <span><LandingSign icon={card.icon} /></span>
                   <div>
                     <h3>{card.title}</h3>
                     {card.hideStatusLabel ? null : statusVariantFromLabel(card.status) ? (
@@ -1083,7 +1083,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
                 </div>
                 <div className={styles.functionPreview}>{card.body}</div>
                 <a href={card.href}>
-                  {card.cta} <span>→</span>
+                  {card.cta} <span aria-hidden="true">→</span>
                 </a>
                 {showComingSoonMark ? <ComingSoonMark size="medium" className={styles.comingSoonImage} /> : null}
               </article>
@@ -1093,10 +1093,10 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
 
         <div className={styles.problemCtas}>
           <a className={styles.demoButton} href={loginHref}>
-            <span>▶</span> {t("Kostenlos testen")}
+            <span aria-hidden="true">▶</span> {t("Kostenlos testen")}
           </a>
           <a className={styles.outlineButton} href="#kontakt">
-            <span>♙</span> {t("Starter wählen")}
+            <span><LandingSign icon="contacts" size={16} /></span> {t("Beratung anfragen")}
           </a>
         </div>
       </section>
@@ -1121,60 +1121,46 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
           <p>{t("FanMind verbindet Kontakte, KI und Aktionen in einem System – damit du Beziehungen aufbaust, rechtzeitig reagierst und nächste Schritte nachvollziehbar vorbereitest.")}</p>
         </div>
 
-        <div className={styles.processTrack} aria-label="FanMind Prozesslinie">
-          {localizedSixStepCards.map((step, index) => (
-            <article
-              className={`${styles.processStep} ${("showComingSoonMark" in step && step.showComingSoonMark === true) || isComingSoonStatus(step.badge) ? styles.cardWithComingSoon : ""}`}
-              data-tone={step.tone}
-              key={step.title}
-            >
-              <div className={styles.stepNodeWrap}>
-                <span className={styles.stepNode}>{step.step}</span>
+        <ol className={stepStyles.track} aria-label={language === "en" ? "FanMind process line" : "FanMind-Prozesslinie"}>
+          {localizedSixStepCards.map((step) => (
+            <li className={stepStyles.step} data-tone={step.tone} key={step.title}>
+              <div className={stepStyles.head}>
+                <span className={stepStyles.node} aria-hidden="true">{step.step}</span>
+                <h3>{step.title}</h3>
               </div>
-              <h3>
-                {step.step}. {step.title}
-              </h3>
               <p>{step.copy}</p>
-              <div className={styles.stepExampleCard}>
-                <div className={styles.stepCardTitle}>
-                  <span><FanMindFunctionIcon name={resolveFanMindFunctionIcon(step.icon, step.title)} /></span>
+              <div className={stepStyles.card}>
+                <div className={stepStyles.cardTitle}>
+                  <i aria-hidden="true"><LandingSign icon={step.icon} /></i>
                   <strong>{step.cardTitle}</strong>
-                  {step.badge && !("showComingSoonMark" in step && step.showComingSoonMark === true) && (
+                  {step.showComingSoonMark ? (
+                    <FeatureStatusLabel variant="coming-soon" />
+                  ) : step.badge ? (
                     <FeatureStatusLabel variant={statusVariantFromLabel(step.badge) ?? "preview"}>{step.badge}</FeatureStatusLabel>
-                  )}
+                  ) : null}
                 </div>
-                <div className={styles.stepRows}>
-                  {step.rows.map((row, rowIndex) => (
-                    <div className={styles.stepRow} key={row}>
-                      <i aria-hidden="true">
-                        {rowIndex === step.rows.length - 1 ? "✓" : ""}
-                      </i>
-                      <span>{row}</span>
-                      {index === 2 && rowIndex < 3 && (
-                        <button type="button">{t("Auswählen")}</button>
-                      )}
-                    </div>
+                <ul>
+                  {step.rows.map((row) => (
+                    <li key={row}>{row}</li>
                   ))}
-                </div>
+                </ul>
                 <a href={step.href}>
-                  {step.cta}
-                  <span>→</span>
+                  {step.cta} <span aria-hidden="true">→</span>
                 </a>
               </div>
-              {("showComingSoonMark" in step && step.showComingSoonMark === true) || isComingSoonStatus(step.badge) ? <ComingSoonMark size="medium" className={styles.comingSoonImage} /> : null}
-            </article>
+            </li>
           ))}
-        </div>
+        </ol>
 
         <div className={styles.sixStepsStatement}>
-          <span>★</span>
+          <span aria-hidden="true">✓</span>
           <strong>{t("Ein System für Beziehungen, Aktionen und Ergebnisse.")}</strong>
         </div>
 
         <div className={styles.sixStepsBenefits}>
           {localizedSixStepBenefits.map((benefit) => (
             <article data-tone={benefit.tone} key={benefit.title}>
-              <span>{benefit.icon}</span>
+              <span><LandingSign icon={benefit.icon} /></span>
               <div>
                 <h3>{benefit.title}</h3>
                 <p>{benefit.text}</p>
@@ -1200,7 +1186,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
 
           <aside
             className={styles.sandraProfileSummary}
-            aria-label="Sandra M. Profil und zentrale FanMind Vorteile"
+            aria-label={language === "en" ? "Sandra M. profile and key FanMind benefits" : "Profil von Sandra M. und zentrale FanMind-Vorteile"}
           >
             <div className={styles.sandraProfileIntro}>
               <span className={styles.sandraAvatar}>SM</span>
@@ -1211,23 +1197,23 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
                   <span>{t("VIP interessiert")}</span>
                 </div>
                 <p>
-                  Mia Active Club <i aria-hidden="true">•</i> Fan Score 92
+                  Mia Active Club
                 </p>
               </div>
             </div>
             <div className={styles.sandraSummaryPillars}>
               <article>
-                <span>🧠</span>
+                <span><LandingSign icon="knowledge" /></span>
                 <strong>{t("KI versteht Kontext")}</strong>
-                <p>{t("Relevante Insights in Echtzeit.")}</p>
+                <p>{t("Relevantes Kontaktwissen auf einen Blick.")}</p>
               </article>
               <article>
-                <span>✧</span>
+                <span><LandingSign icon="ai" /></span>
                 <strong>{t("Next-Best-Action")}</strong>
                 <p>{t("Die passende Aktion zur richtigen Zeit.")}</p>
               </article>
               <article>
-                <span>↗</span>
+                <span><LandingSign icon="followups" /></span>
                 <strong>{t("Besseres Timing")}</strong>
                 <p>{t("Bessere Erlebnisse, stärkere Bindung.")}</p>
               </article>
@@ -1237,7 +1223,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
 
         <div
           className={styles.sandraUseCaseFlow}
-          aria-label="FanMind Demo-Fläche für Sandra M. mit Kontaktwissen, KI-Antwortvorschlägen und Follow-up-Planung"
+          aria-label={language === "en" ? "FanMind demo area for Sandra M. with contact knowledge, AI reply suggestions and follow-up planning" : "FanMind-Demo-Fläche für Sandra M. mit Kontaktwissen, KI-Antwortvorschlägen und Follow-up-Planung"}
         >
           <article className={styles.sandraFlowStep}>
             <div className={styles.sandraStepNode}>1</div>
@@ -1257,11 +1243,11 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
                 </div>
               </div>
               <div className={styles.sandraCardMeta}>
-                <span>{t("▱ Kanal: Chat")}</span>
-                <span>{t("◷ Heute, 09:21")}</span>
+                <span className={visualStyles.inlineSign}><LandingSign icon="channels" size={14} /> {t("Kanal: Chat")}</span>
+                <span>{t("Heute, 09:21")}</span>
               </div>
             </div>
-            <p>{t("Sandra zeigt Interesse am Sommer-Event. Die Nachricht landet im zentralen Posteingang.")}</p>
+            <p>{t("Sandra zeigt Interesse am Sommer-Event. Du erfasst ihre Nachricht in FanMind.")}</p>
           </article>
 
           <article className={styles.sandraFlowStep}>
@@ -1283,8 +1269,8 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
                   <strong>{t("VIP interessiert")}</strong>
                 </div>
                 <div>
-                  <span>Fan Score</span>
-                  <strong>92</strong>
+                  <span>{t("Kanal")}</span>
+                  <strong>{t("Chat")}</strong>
                 </div>
                 <div>
                   <span>{t("Historie")}</span>
@@ -1309,13 +1295,13 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
             <div className={styles.sandraFlowCard}>
               <div className={styles.sandraAiBox}>
                 <div className={styles.sandraAiHeader}>
-                  <span>✧</span>
+                  <span><LandingSign icon="ai" /></span>
                   <strong>{t("KI-Antwortvorschlag")}</strong>
                   <em>{t("Beta")}</em>
                 </div>
                 <p>{t("Ja, als Mitglied bekommst du Early-Bird-Zugang und 10 % Rabatt. Wenn du möchtest, sende ich dir gleich alle Details zum Start.")}</p>
                 <div>
-                  <button type="button">{t("kurzer")}</button>
+                  <button type="button">{t("kürzer")}</button>
                   <button type="button">{t("freundlicher")}</button>
                   <button type="button">{t("mit Kontaktwissen")}</button>
                 </div>
@@ -1352,7 +1338,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
                 <span>{t("Segmentzuweisung prüfen")} <em>{t("Morgen, 12:00")}</em></span>
               </div>
             </div>
-            <p>{t("FanMind empfiehlt die optimale Aktion und plant ein Follow-up – zur manuellen Freigabe.")}</p>
+            <p>{t("FanMind schlägt bei Bedarf ein Follow-up vor – du prüfst und speicherst es selbst.")}</p>
           </article>
 
           <article className={styles.sandraFlowStep}>
@@ -1360,21 +1346,18 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
             <h3>{t("Demo-Ergebnis: klarer nächster Schritt, besseres Timing")}</h3>
             <div className={`${styles.sandraFlowCard} ${styles.sandraResultCard}`}>
               <div className={styles.sandraConversionPanel}>
-                <strong>{t("Demo-Signal")}</strong>
-                <span>9,4 %</span>
-                <em>{t("↑ +1,2 % vs. letzter Zeitraum")}</em>
-                <div aria-hidden="true" />
+                <strong>{t("Follow-up")}</strong>
+                <span>{t("Geplant")}</span>
+                <em>{t("Morgen, 09:00")}</em>
               </div>
               <div className={styles.sandraMetricPair}>
                 <div>
-                  <strong>{t("Öffnungsrate")}</strong>
-                  <span>38 %</span>
-                  <em>↑ +4,2 %</em>
+                  <strong>{t("Antwort")}</strong>
+                  <span>{t("Geprüft")}</span>
                 </div>
                 <div>
-                  <strong>{t("Antwortquote")}</strong>
-                  <span>34,8 %</span>
-                  <em>↑ +2,1 %</em>
+                  <strong>{t("Versand")}</strong>
+                  <span>{t("Durch dich")}</span>
                 </div>
               </div>
             </div>
@@ -1384,7 +1367,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
 
         <div className={styles.sandraUseCaseBenefits}>
           <div className={styles.sandraBenefitLead}>
-            <span>🧠</span>
+            <span><LandingSign icon="knowledge" /></span>
             <div>
               <strong>
                 {t("Mit Kontaktwissen, KI und Follow-ups zum richtigen nächsten Schritt.")}
@@ -1395,17 +1378,17 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
             </div>
           </div>
           <article>
-            <span>◎</span>
+            <span><LandingSign icon="ai" /></span>
             <strong>{t("Mehr Relevanz")}</strong>
-            <p>{t("Jede Antwort nutzt Sandras Kontext und Kontaktwissen.")}</p>
+            <p>{t("Antwortvorschläge nutzen Sandras Gesprächsverlauf.")}</p>
           </article>
           <article>
-            <span>↗</span>
+            <span><LandingSign icon="followups" /></span>
             <strong>{t("Besseres Timing")}</strong>
             <p>{t("Passende Vorschläge entstehen aus Sandras Verlauf und aktuellem Bedarf.")}</p>
           </article>
           <article>
-            <span>♡</span>
+            <span aria-hidden="true">♡</span>
             <strong>{t("Mehr Loyalität")}</strong>
             <p>
               {t("Nächste Kontakte werden geplant, priorisiert und manuell freigegeben.")}
@@ -1425,7 +1408,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
 
         <div className={styles.integrationsHeader}>
           <div className={styles.integrationsBadge}>
-            <span>⌬</span> {t("INTEGRATIONEN")}
+            <span><LandingSign icon="channels" /></span> {t("INTEGRATIONEN")}
           </div>
           <h2 id="integrations-title">
             {t("Ordne deine wichtigsten")} <span>{t("Kanäle ehrlich ein.")}</span>
@@ -1469,22 +1452,11 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
             <div>
               {localizedIntegrationSources.map((source) => (
                 <span
-                  className={
-                    source.platform === "webform"
-                      ? styles.sourceReadyCard
-                      : comingSoonIntegrationPlatforms.has(source.platform)
-                        ? styles.cardWithComingSoon
-                        : undefined
-                  }
+                  className={comingSoonIntegrationPlatforms.has(source.platform) ? styles.cardWithComingSoon : undefined}
                   key={source.label}
                 >
                   <PlatformLogo platform={source.platform} size="sm" />
                   {source.label}
-                  {source.platform === "webform" ? (
-                    <span className={styles.sourceReadyCheck} aria-label={t("Bereit")}>
-                      ✓
-                    </span>
-                  ) : null}
                   {comingSoonIntegrationPlatforms.has(source.platform) ? <ComingSoonMark size="small" className={styles.comingSoonImage} /> : null}
                 </span>
               ))}
@@ -1527,7 +1499,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
           </svg>
 
           <div className={styles.integrationBrainCard}>
-            <div>🧠</div>
+            <div><LandingSign icon="knowledge" /></div>
             <strong>FanMind</strong>
             <span>{t("Bündelt • Ordnet • Bereitet vor")}</span>
           </div>
@@ -1575,7 +1547,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
                   className={isComingSoonStatus(action.status) ? styles.cardWithComingSoon : undefined}
                   key={action.title}
                 >
-                  <span>{action.icon}</span>
+                  <span><LandingSign icon={action.icon} /></span>
                   <h3>{action.title}</h3>
                   {statusVariantFromLabel(action.status) && !isComingSoonStatus(action.status) ? (
                     <FeatureStatusLabel variant={statusVariantFromLabel(action.status)!}>{action.status}</FeatureStatusLabel>
@@ -1592,7 +1564,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
         <div className={styles.integrationBenefits}>
           {localizedIntegrationBenefits.map((benefit) => (
             <article data-tone={benefit.tone} key={benefit.title}>
-              <span>{benefit.icon}</span>
+              <span><LandingSign icon={benefit.icon} glyph={benefit.glyph} /></span>
               <div>
                 <strong>{benefit.title}</strong>
                 <p>{benefit.text}</p>
@@ -1604,7 +1576,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
         <div className={styles.integrationCtaBox}>
           <div>
             <a className={styles.demoButton} href={loginHref}>
-              <span>▶</span> {t("Kostenlos testen")}
+              <span aria-hidden="true">▶</span> {t("Kostenlos testen")}
             </a>
             <a className={styles.outlineButton} href="#kontakt">
               {t("Beratung anfragen")}
@@ -1629,7 +1601,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
 
         <div className={styles.roadmapHeader}>
           <div className={styles.roadmapBadge}>
-            <span>♢</span> {t("ROADMAP & NÄCHSTE SCHRITTE")}
+            <span><LandingSign icon="roadmap" /></span> {t("ROADMAP & NÄCHSTE SCHRITTE")}
           </div>
           <h2 id="roadmap-title">
             FanMind <span>Roadmap</span>
@@ -1637,12 +1609,12 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
           <p>{t("Was heute verfügbar ist – und was als Nächstes kommt.")}</p>
         </div>
 
-        <RoadmapShowcase phases={localizedRoadmapPhases} ariaLabel={t("Roadmap-Phasen")} />
+        <RoadmapShowcase phases={publicRoadmapPhases} ariaLabel={t("Roadmap-Phasen")} />
 
         <div className={styles.roadmapNotes}>
           {localizedRoadmapNotes.map((note) => (
             <article data-tone={note.tone} key={note.title}>
-              <span>{note.icon}</span>
+              <span><LandingSign icon={note.icon} size={32} /></span>
               <div>
                 <strong>{note.title}</strong>
                 <p>{note.text}</p>
@@ -1663,17 +1635,17 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
 
         <div className={styles.responsiveCopy}>
           <div className={styles.responsiveBadge}>
-            <span>▯</span> {t("RESPONSIVE EXPERIENCE")}
+            <span><LandingSign icon="dashboard" /></span> {t("RESPONSIVE EXPERIENCE")}
           </div>
           <h2 id="responsive-title">
             {t("Desktop, Tablet und Mobile –")} <span>{t("überall klar.")}</span>
           </h2>
-          <p>{t("FanMind ist für alle Bildschirmgrößen gestaltet: volle Übersicht am Desktop, schnelle Aktionen unterwegs und konsistente Fan-Daten für dein Team.")}</p>
+          <p>{t("FanMind ist für alle Bildschirmgrößen gestaltet: volle Übersicht am Desktop, schnelle Aktionen unterwegs und auf jedem Gerät derselbe Stand.")}</p>
 
           <div className={styles.responsiveBenefitList}>
             {localizedResponsiveBenefits.map((benefit) => (
               <article data-tone={benefit.tone} key={benefit.title}>
-                <span>{benefit.icon}</span>
+                <span><LandingSign icon={benefit.icon} /></span>
                 <div>
                   <h3>{benefit.title}</h3>
                   <p>{benefit.text}</p>
@@ -1684,21 +1656,32 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
 
         </div>
 
-        <div className={styles.responsiveShowcase} aria-label="FanMind Geräteansichten">
-          <Image
-            className={styles.responsiveDeviceVisual}
-            src="/landing/08-responsive-devices.png"
-            alt="FanMind Dashboard auf Desktop, Tablet und Smartphone"
-            width={1536}
-            height={1024}
-            sizes="(max-width: 1180px) 100vw, 60vw"
-            priority={false}
-          />
+        <div className={styles.responsiveShowcase} aria-label={language === "en" ? "FanMind device views" : "FanMind-Geräteansichten"}>
+          <div className={`${styles.responsiveDeviceVisual} ${visualStyles.devices}`}>
+            <div className={visualStyles.desktop}>
+              <Image
+                src={`/landing/dashboard-desktop-${language}.webp`}
+                alt={language === "en" ? "FanMind dashboard on a desktop screen with sample data" : "FanMind-Dashboard am Desktop mit Beispieldaten"}
+                width={2250}
+                height={1233}
+                sizes="(max-width: 1180px) 90vw, 740px"
+              />
+            </div>
+            <div className={visualStyles.phone}>
+              <Image
+                src={`/landing/dashboard-phone-${language}.webp`}
+                alt={language === "en" ? "The same FanMind dashboard on a smartphone" : "Dasselbe FanMind-Dashboard am Smartphone"}
+                width={780}
+                height={1496}
+                sizes="220px"
+              />
+            </div>
+          </div>
         </div>
 
         <div className={styles.responsiveCtaPanel}>
           <div className={styles.responsiveCtaLead}>
-            <span>🧠</span>
+            <span><LandingSign icon="knowledge" /></span>
             <div>
               <strong>{t("FanMind auf jedem Screen.")}</strong>
               <p>{t("Volle Power, egal welches Gerät du nutzt.")}</p>
@@ -1706,7 +1689,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
           </div>
           <div className={styles.responsiveCtaActions}>
             <a className={styles.demoButton} href={loginHref}>
-              <span>▶</span> {t("Kostenlos testen")}
+              <span aria-hidden="true">▶</span> {t("Kostenlos testen")}
             </a>
             <a className={styles.outlineButton} href="#kontakt">
               {t("Beratung anfragen")}
@@ -1737,43 +1720,37 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
           <h2 id="pricing-title">
             {t("Wähle das passende")} <span>{t("FanMind-Paket")}</span> {t("für deinen Einstieg.")}
           </h2>
-          <p>{t("FanMind ist ein KI-gestützter Antwort- und Kontaktwissen-Assistent für Teams. Dieses Produkt konzentriert sich auf Kontakte, KI-Antwortvorschläge, Kontaktwissen und Follow-ups.")}</p>
+          <p>{t("FanMind ist ein KI-gestützter Antwort- und Kontaktwissen-Assistent für Creator, Clubs und Agenturen. Dieses Produkt konzentriert sich auf Kontakte, KI-Antwortvorschläge, Kontaktwissen und Follow-ups.")}</p>
         </div>
 
-        <div className={styles.pricingMarquee} aria-label="FanMind Pakete">
-          <div className={styles.pricingGrid}>
-            {[...localizedPricingPlans, ...localizedPricingPlans].map((plan, index) => (
-              <article
-                className={`${styles.pricingPlanCard} ${isComingSoonStatus(plan.status) ? styles.cardWithComingSoon : ""}`}
-                data-featured={plan.featured ? "true" : undefined}
-                data-tone={plan.tone}
-                key={`${plan.name}-${index}`}
-                aria-hidden={index >= localizedPricingPlans.length ? "true" : undefined}
-              >
-                {plan.eyebrow && <div className={styles.pricingPlanPill}>{plan.eyebrow}</div>}
-                <div className={styles.pricingPlanIcon}>{plan.icon}</div>
-                <h3>{plan.name}</h3>
-                {statusVariantFromLabel(plan.status) ? (
-                  <FeatureStatusLabel variant={statusVariantFromLabel(plan.status)!}>{plan.status}</FeatureStatusLabel>
-                ) : null}
-                <p>{plan.audience}</p>
-                <div className={styles.pricingAmount}>
-                  {plan.pricePrefix && <span>{plan.pricePrefix}</span>}
-                  <strong>{plan.price}</strong>
-                  <small>{plan.cadence}</small>
-                </div>
-                <ul>
-                  {plan.features.map((feature) => (
-                    <li key={feature}>{feature}</li>
-                  ))}
-                </ul>
-                <a href={plan.href} tabIndex={index >= localizedPricingPlans.length ? -1 : undefined}>
-                  {plan.cta} <span>→</span>
-                </a>
-                {isComingSoonStatus(plan.status) ? <ComingSoonMark size="medium" className={styles.comingSoonImage} /> : null}
-              </article>
-            ))}
-          </div>
+        <div className={priceStyles.grid} role="group" aria-label={language === "en" ? "FanMind packages" : "FanMind-Pakete"}>
+          {localizedPricingPlans.map((plan) => (
+            <article
+              className={`${styles.pricingPlanCard} ${isComingSoonStatus(plan.status) ? styles.cardWithComingSoon : ""}`}
+              data-featured={plan.featured ? "true" : undefined}
+              data-tone={plan.tone}
+              key={plan.name}
+            >
+              {plan.eyebrow && <div className={styles.pricingPlanPill}>{plan.eyebrow}</div>}
+              <div className={styles.pricingPlanIcon}><LandingSign icon="package" /></div>
+              <h3>{plan.name}</h3>
+              <p>{plan.audience}</p>
+              <div className={styles.pricingAmount}>
+                {plan.pricePrefix && <span>{plan.pricePrefix}</span>}
+                <strong>{plan.price}</strong>
+                <small>{plan.cadence}</small>
+              </div>
+              <ul>
+                {plan.features.map((feature) => (
+                  <li key={feature}>{feature}</li>
+                ))}
+              </ul>
+              <a href={plan.href}>
+                {plan.cta} <span aria-hidden="true">→</span>
+              </a>
+              {isComingSoonStatus(plan.status) ? <ComingSoonMark size="medium" className={styles.comingSoonImage} /> : null}
+            </article>
+          ))}
         </div>
 
         <p className={styles.pricingTermsLink}>
@@ -1781,12 +1758,13 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
             ? "Net prices. Stripe Tax determines the applicable VAT or reverse-charge treatment. "
             : "Nettopreise. Stripe Tax ermittelt die anwendbare Umsatzsteuer oder Reverse-Charge-Behandlung. "}
           <a href="/zahlungsbedingungen">{t("Zahlungsbedingungen")}</a>
+          {language === "en" ? " · Legal texts are available in German only." : null}
         </p>
 
         <div className={styles.pricingProofBar}>
           {localizedPricingProofs.map((proof) => (
             <article data-tone={proof.tone} key={proof.title}>
-              <span>{proof.icon}</span>
+              <span><LandingSign icon={proof.icon} glyph={proof.glyph} /></span>
               <div>
                 <strong>{proof.title}</strong>
                 <p>{proof.text}</p>
@@ -1795,9 +1773,24 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
           ))}
         </div>
 
-        <div className={styles.pricingTaxNote}>
-          <h3>{language === "en" ? "One-time data packages" : "Einmalige Datenpakete"}</h3>
-          <p>{capacityDataPackages(language).map(plan => `${plan.name}: ${plan.price}`).join(" · ")}</p>
+        <div className={priceStyles.dataPackages}>
+          <table>
+            <caption>{language === "en" ? "One-time data packages" : "Einmalige Datenpakete"}</caption>
+            <thead>
+              <tr>
+                <th scope="col">{language === "en" ? "Data package" : "Datenpaket"}</th>
+                <th scope="col">{language === "en" ? "One-time price" : "Einmaliger Preis"}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {capacityDataPackages(language).map((plan) => (
+                <tr key={plan.id}>
+                  <th scope="row">{plan.name}</th>
+                  <td>{plan.price}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
           <p>{language === "en" ? "One-time purchases, no subscription. Sales are being prepared and require separate confirmation." : "Einmalige Käufe, kein Abo. Der Verkauf wird vorbereitet und erfordert eine gesonderte Bestätigung."}</p>
         </div>
         <div className={styles.pricingCtaPanel}>
@@ -1811,10 +1804,10 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
           </div>
           <div className={styles.pricingCtaActions}>
             <a className={styles.demoButton} href={loginHref}>
-              <span>▷</span> {t("Kostenlos testen")}
+              <span aria-hidden="true">▷</span> {t("Kostenlos testen")}
             </a>
             <a className={styles.outlineButton} href="#kontakt">
-              <span>🚀</span> {t("Beratung anfragen")}
+              <span><LandingSign icon="contacts" size={16} /></span> {t("Beratung anfragen")}
             </a>
             <p>
               <span>{t("✓ Keine Kreditkarte erforderlich")}</span>
@@ -1835,43 +1828,50 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
         <div className={styles.privacyControlHero}>
           <div className={styles.privacyControlCopy}>
             <div className={styles.privacyControlBadge}>
-              <span>🛡</span> {t("DATENSCHUTZ & KONTROLLE")}
+              <span><LandingSign icon="security" /></span> {t("DATENSCHUTZ & KONTROLLE")}
             </div>
             <h2 id="privacy-control-title">
               {t("KI-Unterstützung mit")} <span>{t("Kontrolle.")}</span>
             </h2>
-            <p>{t("FanMind unterstützt dein Team mit KI – während du die Kontrolle über Versand, Berechtigungen und Compliance jederzeit bewusst behältst.")}</p>
+            <p>{t("FanMind unterstützt dich mit KI – während du die Kontrolle über Versand, Berechtigungen und Compliance jederzeit bewusst behältst.")}</p>
 
             <div className={styles.privacyImageFrame}>
-              <Image
-                src="/assets/Landingpage-KI.png"
-                alt={t("FanMind KI-Unterstützung mit Kontrolle und Datenschutz")}
-                width={577}
-                height={334}
-                className={styles.privacyControlImage}
-                sizes="(max-width: 820px) 100vw, 46vw"
-              />
+              <ol className={visualStyles.aiFlow}>
+                {([
+                  [{ icon: "ai" }, "KI-Antwortvorschläge", "Antwortvorschläge sind Hilfen, keine Pflichtantworten und kein Autopilot."],
+                  [{ glyph: "✓" }, "Mensch prüft & sendet selbst", "Du behältst die Kontrolle – FanMind unterstützt dich."],
+                  [{ glyph: "✈" }, "Keine automatische Sendefunktion", "FanMind bereitet vor. Du entscheidest, kopierst und sendest selbst."],
+                ] as const).map(([sign, title, text]) => (
+                  <li key={title}>
+                    <span><LandingSign {...sign} /></span>
+                    <div>
+                      <strong>{t(title)}</strong>
+                      <p>{t(text)}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
             </div>
           </div>
 
           <div className={styles.privacyControlGrid}>
             {localizedPrivacyControlCards.map((card) => (
-              <article className={`${styles.privacyControlCard} ${styles.cardWithComingSoon}`} data-tone={card.tone} key={card.title}>
+              <article className={`${styles.privacyControlCard} ${isComingSoonStatus(card.status) ? styles.cardWithComingSoon : ""}`} data-tone={card.tone} key={card.title}>
                 <span className={styles.privacyControlNumber}>{card.number}</span>
-                <div className={styles.privacyControlIcon}>{card.icon}</div>
+                <div className={styles.privacyControlIcon}><LandingSign icon={card.icon} glyph={card.glyph} /></div>
                 <h3>{card.title}</h3>
                 <p>{card.text}</p>
                 <div className={styles.privacyControlStatus}>
                   <span>{card.status}</span>
                 </div>
-                <ComingSoonMark size="small" className={styles.comingSoonImage} />
+                {isComingSoonStatus(card.status) ? <ComingSoonMark size="small" className={styles.comingSoonImage} /> : null}
               </article>
             ))}
           </div>
         </div>
 
         <div className={styles.privacyControlStatement}>
-          <div className={styles.privacyStatementIcon}>🛡</div>
+          <div className={styles.privacyStatementIcon}><LandingSign icon="security" /></div>
           <h3>
             {t("Smarte KI.")} <span>{t("Volle Kontrolle.")}</span> <strong>{t("Sichere Daten.")}</strong>
           </h3>
@@ -1882,7 +1882,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
           <div className={styles.privacyBenefitList}>
             {localizedPrivacyControlBenefits.map((benefit) => (
               <article data-tone={benefit.tone} key={benefit.title}>
-                <span>{benefit.icon}</span>
+                <span><LandingSign icon={benefit.icon} glyph={benefit.glyph} /></span>
                 <div>
                   <strong>{benefit.title}</strong>
                   <p>{benefit.text}</p>
@@ -1892,13 +1892,13 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
           </div>
           <div className={styles.privacyControlActions}>
             <a className={styles.demoButton} href="#datenschutz-kontrolle">
-              <span>🔒</span> {t("Datenschutz ansehen")}
+              <span><LandingSign icon="security" size={16} /></span> {t("Datenschutz ansehen")}
             </a>
             <a className={styles.outlineButton} href={loginHref}>
-              {t("Kostenlos testen · 1 Stunde Demo-Zugang")} <span>→</span>
+              {t("Kostenlos testen · 1 Stunde Demo-Zugang")} <span aria-hidden="true">→</span>
             </a>
             <p>
-              <span>🛡</span> {t("Vertrauen entsteht durch Sicherheit. FanMind liefert klare KI-Unterstützung mit bewusster Kontrolle.")}
+              <span><LandingSign icon="security" /></span> {t("Vertrauen entsteht durch Sicherheit. FanMind liefert klare KI-Unterstützung mit bewusster Kontrolle.")}
             </p>
           </div>
         </div>
@@ -1915,17 +1915,17 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
         <div className={styles.faqMainGrid}>
           <div className={styles.faqIntro}>
             <div className={styles.faqBadge}>
-              <span>?</span> {t("FAQ")}
+              <span aria-hidden="true">?</span> {t("FAQ")}
             </div>
             <h2 id="faq-title">
               {t("Häufige Fragen zu")} <span>FanMind</span>
             </h2>
-            <p>{t("Antworten auf die häufigsten Fragen von Creator, Clubs, Agenturen und Brands – klar, ehrlich und auf den Punkt.")}</p>
+            <p>{t("Antworten auf die häufigsten Fragen von Creators, Clubs, Agenturen und Brands – klar, ehrlich und auf den Punkt.")}</p>
 
             <div className={styles.faqHighlightGrid}>
               {localizedFaqHighlights.map((item) => (
                 <article className={styles.faqHighlightCard} data-tone={item.tone} key={item.title}>
-                  <div className={styles.faqHighlightIcon}>{item.icon}</div>
+                  <div className={styles.faqHighlightIcon}><LandingSign icon={item.icon} /></div>
                   <h3>{item.title}</h3>
                   <p>{item.text}</p>
                   <strong>{item.accent}</strong>
@@ -1934,10 +1934,10 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
             </div>
 
             <div className={styles.faqAudienceCard}>
-              <span>👥</span>
+              <span aria-hidden="true">👥</span>
               <div>
                 <strong>{t("Für Creator, Clubs, Agenturen und Brands.")}</strong>
-                <p>{t("Antworten für Teams mit wachsenden Communities.")}</p>
+                <p>{t("Antworten rund um wachsende Communities.")}</p>
               </div>
             </div>
           </div>
@@ -1947,21 +1947,21 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
 
         <div className={styles.faqContactPanel}>
           <div className={styles.faqContactLead}>
-            <span>🎧</span>
+            <span aria-hidden="true">🎧</span>
             <div>
               <h3>{t("Noch Fragen?")}</h3>
               <p>
-                {t("Unser Team ist für dich da – persönlich, schnell und zuverlässig.")}
+                {t("Schreib uns an fanmind@fanmind.ch.")}
               </p>
             </div>
           </div>
           {localizedFaqContacts.map((contact) => (
             <article className={styles.faqContactItem} data-tone={contact.tone} key={contact.title}>
-              <span>{contact.icon}</span>
+              <span><LandingSign icon={contact.icon} /></span>
               <div>
                 <strong>{contact.title}</strong>
                 <p>{contact.text}</p>
-                <a href={contact.href}>{contact.cta} <span>→</span></a>
+                <a href={contact.href}>{contact.cta} <span aria-hidden="true">→</span></a>
               </div>
             </article>
           ))}
@@ -2002,7 +2002,7 @@ export default async function LandingV2({ searchParams }: LandingV2Props) {
         <div className={styles.landingFooterBottom}>
           <p>© 2026 FanMind · {t("Alle Rechte vorbehalten.")}</p>
           <p>{t("Copy-&-Open-Workflow · Keine automatische Sendefunktion")}</p>
-          <a className={styles.backTop} href="#top" aria-label="Nach oben">
+          <a className={styles.backTop} href="#top" aria-label={language === "en" ? "Back to top" : "Nach oben"}>
             ↑
           </a>
         </div>

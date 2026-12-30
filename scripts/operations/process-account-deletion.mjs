@@ -15,12 +15,39 @@ const REQUEST_ID_PATTERN =
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const PROCESSABLE_STATUSES = new Set(["pending", "blocked", "processing"]);
+const NOTIFICATION_PENDING_STATUS = "completed_notification_pending";
+const NOTIFICATION_ACTIONS = new Set(["retry", "close"]);
+const VALUE_ARGUMENTS = new Set(["--env-file", "--request-id", "--confirm"]);
+const FLAG_ARGUMENTS = new Set([
+  "--execute",
+  "--resume",
+  "--retry-notification",
+  "--close-without-notification",
+]);
 
 export class AccountDeletionProcessorError extends Error {
   constructor(code) {
     super(code);
     this.name = "AccountDeletionProcessorError";
     this.code = code;
+  }
+}
+
+// A mistyped switch must never fall through to the deletion path.
+export function assertValidArguments(args) {
+  const seen = new Set();
+  for (let index = 0; index < args.length; index += 1) {
+    const [name, ...inline] = args[index].split("=");
+    const takesValue = VALUE_ARGUMENTS.has(name);
+    let valid = !seen.has(name);
+    if (takesValue) {
+      const value = inline.length ? inline.join("=") : args[(index += 1)];
+      valid &&= Boolean(value?.trim()) && !value.startsWith("--");
+    } else {
+      valid &&= FLAG_ARGUMENTS.has(name) && inline.length === 0;
+    }
+    if (!valid) throw new AccountDeletionProcessorError("arguments_invalid");
+    seen.add(name);
   }
 }
 
@@ -262,7 +289,7 @@ async function getDeletionRequest(fetchImpl, config, requestId) {
     "account_deletion_requests",
     new URLSearchParams({
       select:
-        "id,user_id,workspace_id,notification_email,request_source,status,requires_ownership_transfer,requires_subscription_resolution,requested_at,processing_deadline_at,processing_started_at,completion_notification_sent_at",
+        "id,user_id,workspace_id,notification_email,request_source,status,requires_ownership_transfer,requires_subscription_resolution,requested_at,processing_deadline_at,processing_started_at,completed_at,user_reference_hash,completion_notification_sent_at",
       id: `eq.${requestId}`,
       limit: "1",
     }).toString(),
@@ -479,6 +506,8 @@ const WORKSPACE_DELETION_TABLES = [
   "chat_character_current_facts",
   "chat_character_conversations",
   "chat_character_messages",
+  "whatsapp_cloud_send_requests",
+  "whatsapp_cloud_webhook_receipts",
 ];
 
 const OPTIONAL_WORKSPACE_DELETION_TABLES = new Set([
@@ -497,10 +526,43 @@ const OPTIONAL_WORKSPACE_DELETION_TABLES = new Set([
   "chat_character_current_facts",
   "chat_character_conversations",
   "chat_character_messages",
+  "whatsapp_cloud_send_requests",
+  "whatsapp_cloud_webhook_receipts",
 ]);
+
+// Closed to service_role by its migration, which also rejects a column grant,
+// so its rows cannot be read over REST. They cannot outlive their Workspace:
+// workspace_id is NOT NULL with ON DELETE CASCADE, and verifyWorkspaceDataDeleted
+// first proves that the Workspace row itself is gone.
+const CASCADE_PROVEN_WORKSPACE_DELETION_TABLES = new Set([
+  "whatsapp_cloud_webhook_receipts",
+]);
+
+function deniedCascadeProvenTable(table, response, payload) {
+  return (
+    CASCADE_PROVEN_WORKSPACE_DELETION_TABLES.has(table) &&
+    response.status === 403 &&
+    payload?.code === "42501" &&
+    String(payload.message ?? "") === `permission denied for table ${table}`
+  );
+}
 
 async function verifyWorkspaceDataDeleted(fetchImpl, config, workspaceIds) {
   for (const workspaceId of workspaceIds) {
+    const remainingWorkspace = await restSelect(
+      fetchImpl,
+      config,
+      "workspaces",
+      new URLSearchParams({
+        select: "id",
+        id: `eq.${workspaceId}`,
+        limit: "1",
+      }).toString(),
+      "deletion_verification_failed",
+    );
+    if (remainingWorkspace.length > 0) {
+      throw new AccountDeletionProcessorError("deletion_verification_failed");
+    }
     for (const table of WORKSPACE_DELETION_TABLES) {
       const { response, payload } = await requestJson(
         fetchImpl,
@@ -520,12 +582,33 @@ async function verifyWorkspaceDataDeleted(fetchImpl, config, workspaceIds) {
           errorText.includes("does not exist") ||
           errorText.includes("could not find");
         if (OPTIONAL_WORKSPACE_DELETION_TABLES.has(table) && missingSchema) continue;
+        if (deniedCascadeProvenTable(table, response, payload)) continue;
         throw new AccountDeletionProcessorError("deletion_verification_failed");
       }
       if (!Array.isArray(payload) || payload.length > 0) {
         throw new AccountDeletionProcessorError("deletion_verification_failed");
       }
     }
+  }
+}
+
+// A send log row outlives its author when the Workspace changed owner.
+async function verifyAuthorReferencesCleared(fetchImpl, config, userId) {
+  const { response, payload } = await requestJson(
+    fetchImpl,
+    `${config.supabaseUrl}/rest/v1/whatsapp_cloud_send_requests?${new URLSearchParams({
+      select: "id",
+      created_by: `eq.${userId}`,
+      limit: "1",
+    })}`,
+    { headers: serviceHeaders(config.serviceKey) },
+    "deletion_verification_failed",
+  );
+  const tableMissing =
+    response.status === 404 && ["PGRST205", "42P01"].includes(payload?.code);
+  if (tableMissing) return;
+  if (!response.ok || !Array.isArray(payload) || payload.length > 0) {
+    throw new AccountDeletionProcessorError("deletion_verification_failed");
   }
 }
 
@@ -566,6 +649,7 @@ async function verifyDeletion(
     throw new AccountDeletionProcessorError("deletion_verification_failed");
   }
   await verifyWorkspaceDataDeleted(fetchImpl, config, workspaceIds);
+  await verifyAuthorReferencesCleared(fetchImpl, config, userId);
 
   const learningVerification = await verifyConfirmedChatLearningAccountDeletion({
     fetchImpl,
@@ -591,6 +675,9 @@ async function sendCompletionEmail(fetchImpl, env, email, requestId) {
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
+      // The provider rejects a reused key with a different payload, so the
+      // body below must stay free of timestamps and other varying values.
+      "Idempotency-Key": `account-deletion-completion/${requestId}`,
     },
     body: JSON.stringify({
       from,
@@ -745,6 +832,104 @@ async function finalizeDeletedAccount({
   return finalStatus;
 }
 
+async function patchPendingNotification(fetchImpl, config, requestId, body) {
+  return restPatch(
+    fetchImpl,
+    config,
+    "account_deletion_requests",
+    new URLSearchParams({
+      id: `eq.${requestId}`,
+      status: `eq.${NOTIFICATION_PENDING_STATUS}`,
+      user_id: "is.null",
+      select: "id,status",
+    }).toString(),
+    body,
+    "notification_record_failed",
+  );
+}
+
+// Works only on a request whose account deletion is already finished. It never
+// reads or deletes Auth, Workspace or media data; it only settles the
+// remaining completion mail and removes the stored address.
+export async function resolvePendingCompletionNotification({
+  env,
+  requestId,
+  action,
+  execute = false,
+  confirmation = null,
+  fetchImpl = fetch,
+  log = console.log,
+}) {
+  if (!REQUEST_ID_PATTERN.test(requestId)) {
+    throw new AccountDeletionProcessorError("request_id_invalid");
+  }
+  if (!NOTIFICATION_ACTIONS.has(action)) {
+    throw new AccountDeletionProcessorError("notification_action_invalid");
+  }
+  const config = {
+    supabaseUrl: normalizeSupabaseUrl(
+      requireValue(env, "NEXT_PUBLIC_SUPABASE_URL", 12),
+    ),
+    serviceKey: requireValue(env, "SUPABASE_SERVICE_ROLE_KEY", 20),
+  };
+  const request = await getDeletionRequest(fetchImpl, config, requestId);
+  if (
+    request.status !== NOTIFICATION_PENDING_STATUS ||
+    request.user_id ||
+    !request.user_reference_hash ||
+    !request.completed_at
+  ) {
+    throw new AccountDeletionProcessorError("notification_not_pending");
+  }
+
+  log(`ACCOUNT_DELETION_MODE=${execute ? "execute" : "dry_run"}`);
+  log(`ACCOUNT_DELETION_REQUEST_STATUS=${request.status}`);
+  log(`ACCOUNT_DELETION_NOTIFICATION_ACTION=${action}`);
+  if (!execute) {
+    log("ACCOUNT_DELETION_RESULT=dry_run_notification_ready");
+    return { executed: false, finalStatus: request.status };
+  }
+  enforceExecutionGates(env, requestId, confirmation);
+
+  let sentAt = request.completion_notification_sent_at || null;
+  let errorCode = null;
+  if (action === "close") {
+    if (!sentAt) errorCode = "completion_notification_abandoned";
+  } else if (!sentAt) {
+    const email = String(request.notification_email ?? "").trim().toLowerCase();
+    if (!email) {
+      throw new AccountDeletionProcessorError("completion_email_missing");
+    }
+    const completion = await sendCompletionEmail(
+      fetchImpl,
+      env,
+      email,
+      request.id,
+    );
+    if (!completion.sent) {
+      await patchPendingNotification(fetchImpl, config, request.id, {
+        last_error_code: completion.errorCode,
+      });
+      log("ACCOUNT_DELETION_COMPLETION_NOTIFICATION_SENT=false");
+      log(`ACCOUNT_DELETION_RESULT=${NOTIFICATION_PENDING_STATUS}`);
+      return { executed: true, finalStatus: NOTIFICATION_PENDING_STATUS };
+    }
+    sentAt = new Date().toISOString();
+  }
+
+  // Address removal and completion are one write, so no completed request can
+  // keep the address.
+  await patchPendingNotification(fetchImpl, config, request.id, {
+    status: "completed",
+    notification_email: null,
+    completion_notification_sent_at: sentAt,
+    last_error_code: errorCode,
+  });
+  log(`ACCOUNT_DELETION_COMPLETION_NOTIFICATION_SENT=${Boolean(sentAt)}`);
+  log("ACCOUNT_DELETION_RESULT=completed");
+  return { executed: true, finalStatus: "completed" };
+}
+
 export async function processAccountDeletion({
   env,
   requestId,
@@ -877,6 +1062,7 @@ export async function processAccountDeletion({
 }
 
 async function main() {
+  assertValidArguments(process.argv.slice(2));
   const envFile =
     parseArgument("--env-file") ||
     process.env.FANMIND_ENV_FILE ||
@@ -885,7 +1071,28 @@ async function main() {
   const execute = hasFlag("--execute");
   const resume = hasFlag("--resume");
   const confirmation = parseArgument("--confirm");
+  const retryNotification = hasFlag("--retry-notification");
+  const closeWithoutNotification = hasFlag("--close-without-notification");
+  if (
+    [retryNotification, closeWithoutNotification, resume].filter(Boolean)
+      .length > 1
+  ) {
+    throw new AccountDeletionProcessorError("arguments_conflict");
+  }
   const env = parseEnvText(await readFile(envFile, "utf8"));
+  if (retryNotification || closeWithoutNotification) {
+    const result = await resolvePendingCompletionNotification({
+      env,
+      requestId,
+      action: retryNotification ? "retry" : "close",
+      execute,
+      confirmation,
+    });
+    if (result.executed && result.finalStatus === NOTIFICATION_PENDING_STATUS) {
+      process.exitCode = 1;
+    }
+    return;
+  }
   await processAccountDeletion({
     env,
     requestId,

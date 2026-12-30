@@ -37,7 +37,7 @@ export async function POST(request: Request) {
     return response({ ok: true, creatorId, creators: await getCreatorBundles(context.workspace.id, context.accessToken) });
   } catch (error) {
     return response({ error: error instanceof CreatorPolicyError
-      ? "Bitte prüfe Pflichtfelder, Preise und Textlängen. Für die Freigabe sind drei echte Beispielnachrichten nötig."
+      ? "Bitte prüfe Pflichtfelder, Preise und Textlängen. Für die Freigabe sind drei Beispielnachrichten nötig."
       : "Die Änderung konnte nicht gespeichert werden. Bitte lade die aktuellen Profile erneut; bestehendes Fanwissen bleibt erhalten." }, error instanceof CreatorPolicyError ? 400 : 409);
   }
 }

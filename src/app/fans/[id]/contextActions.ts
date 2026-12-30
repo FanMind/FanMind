@@ -9,6 +9,7 @@ import {
 import { requireContactInActiveAuthorizedWorkspace } from "@/lib/workspaceAuthorization";
 import { CONFIRMED_CHAT_LEARNING_SCHEMA_STATE } from "@/lib/dataDisclosureMetaExport";
 import { verifyConfirmedChatLearningContactDeletion } from "@/lib/confirmedChatLearningDeletionVerification.mjs";
+import { runManualSave, type ManualSaveState } from "../manualSave";
 
 const MEMORY_TYPES = new Set(["note", "preference", "promise"]);
 const IMPORTANCE_LEVELS = new Set(["low", "normal", "high"]);
@@ -175,41 +176,43 @@ async function mutateWorkspaceScopedEntry(input: {
   }
 }
 
-export async function updateManualMemory(formData: FormData) {
-  const contactId = formValue(formData, "contact_id");
-  const memoryId = formValue(formData, "memory_id");
-  const locale = localeFromForm(formData);
-  const content = formValue(formData, "content").slice(0, 4000);
-  const rawImportance = formValue(formData, "importance");
-  const rawType = formValue(formData, "type");
+export async function updateManualMemory(
+  _previousState: ManualSaveState,
+  formData: FormData,
+): Promise<ManualSaveState> {
+  return runManualSave("knowledge_update_failed", async () => {
+    const contactId = formValue(formData, "contact_id");
+    const memoryId = formValue(formData, "memory_id");
+    const content = formValue(formData, "content").slice(0, 4000);
+    const rawImportance = formValue(formData, "importance");
+    const rawType = formValue(formData, "type");
 
-  if (!contactId || !memoryId || !content) {
-    redirect(contactPath(contactId, locale, "knowledge_update_invalid"));
-  }
+    if (!contactId || !memoryId || !content) {
+      return { ok: false, code: "knowledge_update_invalid" };
+    }
 
-  const { workspace } =
-    await requireContactInActiveAuthorizedWorkspace(contactId);
-  const importance = IMPORTANCE_LEVELS.has(rawImportance)
-    ? rawImportance
-    : "normal";
-  const type = MEMORY_TYPES.has(rawType) ? rawType : "note";
-  const result = await mutateWorkspaceScopedEntry({
-    table: "memories",
-    entryId: memoryId,
-    entryLabel: "Kontaktwissen",
-    workspaceId: workspace.id,
-    contactId,
-    method: "PATCH",
-    values: { content, importance, type },
+    const { workspace } =
+      await requireContactInActiveAuthorizedWorkspace(contactId);
+    const importance = IMPORTANCE_LEVELS.has(rawImportance)
+      ? rawImportance
+      : "normal";
+    const type = MEMORY_TYPES.has(rawType) ? rawType : "note";
+    const result = await mutateWorkspaceScopedEntry({
+      table: "memories",
+      entryId: memoryId,
+      entryLabel: "Kontaktwissen",
+      workspaceId: workspace.id,
+      contactId,
+      method: "PATCH",
+      values: { content, importance, type },
+    });
+
+    if (!result.ok) return { ok: false, code: "knowledge_update_failed" };
+
+    revalidatePath(`/fans/${contactId}`);
+    revalidatePath("/dashboard");
+    return { ok: true, code: "knowledge_updated" };
   });
-
-  if (!result.ok) {
-    redirect(contactPath(contactId, locale, "knowledge_update_failed"));
-  }
-
-  revalidatePath(`/fans/${contactId}`);
-  revalidatePath("/dashboard");
-  redirect(contactPath(contactId, locale, "knowledge_updated"));
 }
 
 export async function deleteManualMemory(formData: FormData) {

@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState, type FormEvent } from "react";
+import type { FanMindLanguage } from "@/lib/fanmindCopy";
+import { st } from "@/lib/settingsCopy";
 import styles from "./account-deletion.module.css";
 
 const REQUEST_PHRASE = "KONTO LÖSCHEN";
@@ -23,12 +25,12 @@ type ApiPayload = {
   error?: string;
 };
 
-function formatDate(value?: string) {
+function formatDate(value: string | undefined, locale: FanMindLanguage) {
   if (!value) return "—";
   const parsed = new Date(value);
   return Number.isNaN(parsed.getTime())
     ? "—"
-    : parsed.toLocaleDateString("de-DE", {
+    : parsed.toLocaleDateString(locale === "en" ? "en-GB" : "de-DE", {
         year: "numeric",
         month: "long",
         day: "2-digit",
@@ -45,10 +47,16 @@ function statusLabel(status: string) {
 export function AccountDeletionClient({
   accountEmail,
   workspaceName,
+  locale = "de",
 }: {
+  locale?: FanMindLanguage;
   accountEmail: string;
   workspaceName: string | null;
 }) {
+  const t = (text: string) => st(locale, text);
+  // The API accepts only the German phrases, English users type the translation.
+  const requestPhrase = t(REQUEST_PHRASE);
+  const cancelPhrase = t(CANCEL_PHRASE);
   const [request, setRequest] = useState<PublicDeletionRequest>({
     status: "none",
     cancellable: false,
@@ -101,7 +109,10 @@ export function AccountDeletionClient({
       const response = await fetch("/api/account-deletion", {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ emailConfirmation, confirmation }),
+        body: JSON.stringify({
+          emailConfirmation,
+          confirmation: confirmation === requestPhrase ? REQUEST_PHRASE : confirmation,
+        }),
       });
       const payload = (await response.json().catch(() => null)) as ApiPayload | null;
       if (!response.ok || !payload?.request) {
@@ -130,7 +141,7 @@ export function AccountDeletionClient({
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({
           requestId: request.id,
-          confirmation: cancelConfirmation,
+          confirmation: cancelConfirmation === cancelPhrase ? CANCEL_PHRASE : cancelConfirmation,
         }),
       });
       const payload = (await response.json().catch(() => null)) as ApiPayload | null;
@@ -152,71 +163,64 @@ export function AccountDeletionClient({
   return (
     <div className={styles.shell}>
       <header className={styles.header}>
-        <p className={styles.eyebrow}>Einstellungen · Datenschutz</p>
-        <h1>Account und zugehörige Daten löschen</h1>
+        <p className={styles.eyebrow}>{t("Einstellungen · Datenschutz")}</p>
+        <h1>{t("Account und zugehörige Daten löschen")}</h1>
         <p>
-          Diese Funktion leitet die vollständige Löschung des angemeldeten
-          FanMind-Accounts ein. Sie ist von einer Abo-Kündigung getrennt und bietet
-          keine bloße Deaktivierung an.
+          {t("Diese Funktion leitet die vollständige Löschung des angemeldeten FanMind-Accounts ein. Sie ist von einer Abo-Kündigung getrennt und bietet keine bloße Deaktivierung an.")}
         </p>
       </header>
 
-      {error ? <p className={styles.error} role="alert">{error}</p> : null}
-      {success ? <p className={styles.success} role="status">{success}</p> : null}
+      {error ? <p className={styles.error} role="alert">{t(error)}</p> : null}
+      {success ? <p className={styles.success} role="status">{t(success)}</p> : null}
 
       {loading ? (
         <section className={styles.card} aria-live="polite">
-          <p>Löschstatus wird sicher geladen…</p>
+          <p>{t("Löschstatus wird sicher geladen…")}</p>
         </section>
       ) : hasActiveRequest ? (
         <>
           <section className={styles.card} aria-labelledby="deletion-status-title">
-            <h2 id="deletion-status-title">Aktive Löschanfrage</h2>
+            <h2 id="deletion-status-title">{t("Aktive Löschanfrage")}</h2>
             <div className={styles.statusGrid}>
               <div className={styles.statusItem}>
                 <span>Status</span>
-                <strong>{statusLabel(request.status)}</strong>
+                <strong>{t(statusLabel(request.status))}</strong>
               </div>
               <div className={styles.statusItem}>
-                <span>Aufgenommen</span>
-                <strong>{formatDate(request.requestedAt)}</strong>
+                <span>{t("Aufgenommen")}</span>
+                <strong>{formatDate(request.requestedAt, locale)}</strong>
               </div>
               <div className={styles.statusItem}>
-                <span>Späteste Bearbeitung</span>
-                <strong>{formatDate(request.processingDeadlineAt)}</strong>
+                <span>{t("Späteste Bearbeitung")}</span>
+                <strong>{formatDate(request.processingDeadlineAt, locale)}</strong>
               </div>
               <div className={styles.statusItem}>
                 <span>Workspace</span>
-                <strong>{workspaceName ?? "Kein Workspace"}</strong>
+                <strong>{workspaceName ?? t("Kein Workspace")}</strong>
               </div>
             </div>
             {request.requiresOwnershipTransfer ? (
               <p>
-                Der Workspace hat weitere Mitglieder. Vor der Löschung muss die
-                Verantwortung geklärt oder übertragen werden; fremde Workspace-Daten
-                werden nicht gelöscht.
+                {t("Der Workspace hat weitere Mitglieder. Vor der Löschung muss die Verantwortung geklärt oder übertragen werden; fremde Workspace-Daten werden nicht gelöscht.")}
               </p>
             ) : null}
             {request.requiresSubscriptionResolution ? (
               <p>
-                Ein aktives oder noch laufendes Abo muss vor der destruktiven
-                Bearbeitung geklärt werden, damit keine unbeabsichtigte
-                Weiterbelastung entsteht.
+                {t("Ein aktives oder noch laufendes Abo muss vor der destruktiven Bearbeitung geklärt werden, damit keine unbeabsichtigte Weiterbelastung entsteht.")}
               </p>
             ) : null}
           </section>
 
           {request.cancellable ? (
             <section className={`${styles.card} ${styles.warning}`} aria-labelledby="cancel-title">
-              <h2 id="cancel-title">Löschanfrage widerrufen</h2>
+              <h2 id="cancel-title">{t("Löschanfrage widerrufen")}</h2>
               <p>
-                Solange die Bearbeitung noch nicht begonnen hat, kannst du die
-                Anfrage widerrufen. Gib dafür exakt
-                {" "}<strong className={styles.phrase}>{CANCEL_PHRASE}</strong> ein.
+                {t("Solange die Bearbeitung noch nicht begonnen hat, kannst du die Anfrage widerrufen. Gib dafür exakt")}
+                {" "}<strong className={styles.phrase}>{cancelPhrase}</strong> {t("ein.")}
               </p>
               <form className={styles.form} onSubmit={cancelDeletionRequest}>
                 <label className={styles.label}>
-                  <span>Bestätigungsphrase</span>
+                  <span>{t("Bestätigungsphrase")}</span>
                   <input
                     className={styles.input}
                     value={cancelConfirmation}
@@ -230,9 +234,9 @@ export function AccountDeletionClient({
                   <button
                     className={styles.secondary}
                     type="submit"
-                    disabled={busy || cancelConfirmation !== CANCEL_PHRASE}
+                    disabled={busy || cancelConfirmation !== cancelPhrase}
                   >
-                    Löschanfrage widerrufen
+                    {t("Löschanfrage widerrufen")}
                   </button>
                 </div>
               </form>
@@ -241,16 +245,13 @@ export function AccountDeletionClient({
         </>
       ) : (
         <section className={`${styles.card} ${styles.danger}`} aria-labelledby="request-title">
-          <h2 id="request-title">Vollständige Löschung einleiten</h2>
+          <h2 id="request-title">{t("Vollständige Löschung einleiten")}</h2>
           <p>
-            Account-E-Mail: <strong>{accountEmail}</strong>. Der Prozess entfernt
-            den Login und die zugehörigen nicht aufbewahrungspflichtigen Daten aus
-            dem aktiven FanMind-System. Die maximale Bearbeitungsfrist beträgt 30
-            Tage.
+            {t("Account-E-Mail:")} <strong>{accountEmail}</strong>{t(". Der Prozess entfernt den Login und die zugehörigen nicht aufbewahrungspflichtigen Daten aus dem aktiven FanMind-System. Die maximale Bearbeitungsfrist beträgt 30 Tage.")}
           </p>
           <form className={styles.form} onSubmit={submitDeletionRequest}>
             <label className={styles.label}>
-              <span>Account-E-Mail zur Bestätigung</span>
+              <span>{t("Account-E-Mail zur Bestätigung")}</span>
               <input
                 className={styles.input}
                 type="email"
@@ -262,7 +263,7 @@ export function AccountDeletionClient({
             </label>
             <label className={styles.label}>
               <span>
-                Gib exakt <strong className={styles.phrase}>{REQUEST_PHRASE}</strong> ein
+                {t("Gib exakt")} <strong className={styles.phrase}>{requestPhrase}</strong> {t("ein")}
               </span>
               <input
                 className={styles.input}
@@ -279,14 +280,14 @@ export function AccountDeletionClient({
                 type="submit"
                 disabled={
                   busy ||
-                  confirmation !== REQUEST_PHRASE ||
+                  confirmation !== requestPhrase ||
                   emailConfirmation.trim().toLowerCase() !== accountEmail.toLowerCase()
                 }
               >
-                Vollständige Account-Löschung anfragen
+                {t("Vollständige Account-Löschung anfragen")}
               </button>
               <a className={styles.secondary} href="/settings/profile">
-                Zurück zum Profil
+                {t("Zurück zum Profil")}
               </a>
             </div>
           </form>
@@ -294,22 +295,21 @@ export function AccountDeletionClient({
       )}
 
       <section className={styles.card} aria-labelledby="scope-title">
-        <h2 id="scope-title">Sichere Grenzen</h2>
+        <h2 id="scope-title">{t("Sichere Grenzen")}</h2>
         <ul>
-          <li>Keine Service-Role-, Mail- oder Billing-Secrets im Browser.</li>
-          <li>Keine Löschung fremder Workspace-Daten.</li>
-          <li>Keine automatische Abo-Manipulation als Nebenwirkung.</li>
+          <li>{t("Keine geheimen Zugangsdaten im Browser.")}</li>
+          <li>{t("Keine Löschung fremder Workspace-Daten.")}</li>
+          <li>{t("Keine automatische Abo-Manipulation als Nebenwirkung.")}</li>
           <li>
-            Rechnungsnachweise und Sicherungskopien können gesetzlichen oder
-            technischen Aufbewahrungsfristen unterliegen.
+            {t("Rechnungsnachweise und Sicherungskopien können gesetzlichen oder technischen Aufbewahrungsfristen unterliegen.")}
           </li>
         </ul>
         <div className={styles.actions}>
-          <a className={styles.secondary} href="/settings/profile/data-export">
-            Vorher PDF-Datenauskunft herunterladen
+          <a className={styles.secondary} href={`/settings/profile/data-export?lang=${locale}`}>
+            {t("Vorher PDF-Datenauskunft herunterladen")}
           </a>
           <a className={styles.secondary} href="/account-deletion">
-            Öffentliche Prozessbeschreibung
+            {t("Öffentliche Prozessbeschreibung")}
           </a>
         </div>
       </section>

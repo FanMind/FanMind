@@ -1,13 +1,18 @@
 "use client";
 
+import { useBrowserLanguage } from "@/components/useBrowserLanguage";
+import { wt } from "@/lib/workspaceCopy";
+
 export default function GlobalError({
   reset,
 }: {
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const locale = useBrowserLanguage();
+  const t = (text: string) => wt(locale, text);
   return (
-    <html lang="de">
+    <html lang={locale}>
       <body style={{ margin: 0, background: "#06142c", color: "#f4f8ff" }}>
         <main
           style={{
@@ -22,10 +27,9 @@ export default function GlobalError({
             <p style={{ color: "#72e6ff", fontWeight: 800, letterSpacing: "0.08em" }}>
               FANMIND
             </p>
-            <h1>FanMind konnte gerade nicht vollständig geladen werden.</h1>
+            <h1>{t("FanMind konnte gerade nicht vollständig geladen werden.")}</h1>
             <p style={{ color: "#c7d5e8", lineHeight: 1.6 }}>
-              Es werden keine technischen Fehlerdetails angezeigt. Bitte versuche den sicheren
-              Neustart dieser Ansicht.
+              {t("Es werden keine technischen Fehlerdetails angezeigt. Bitte versuche den sicheren Neustart dieser Ansicht.")}
             </p>
             <button
               type="button"
@@ -38,7 +42,7 @@ export default function GlobalError({
                 cursor: "pointer",
               }}
             >
-              Ansicht neu laden
+              {t("Ansicht neu laden")}
             </button>
           </section>
         </main>

@@ -166,7 +166,7 @@
 .planMiniCard span,
 .savedViews > span,
 .navSectionLabel {
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 11px;
   font-weight: 850;
 }
@@ -337,7 +337,7 @@
 }
 
 .navItem[aria-disabled="true"] {
-  color: #94a3b8;
+  color: #a8b6c9;
   cursor: default;
   background: transparent;
 }
@@ -543,7 +543,7 @@
 .userMiniCard p,
 .planMiniCard p {
   margin-top: 3px;
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 10px;
   line-height: 1.25;
   overflow: visible;
@@ -601,6 +601,8 @@
 
 .dashboardScrollArea {
   display: grid;
+  /* A wide table scrolls in its own box and must not widen the KPI cards. */
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   flex: 1 1 auto;
   gap: 10px;
@@ -651,6 +653,7 @@
 }
 
 .titleCluster h1 {
+  overflow-wrap: anywhere;
   color: #ffffff;
   font-size: clamp(21px, 1.85vw, 26px);
   line-height: 0.95;
@@ -685,13 +688,18 @@
   border: 1px solid rgba(148, 163, 184, 0.2);
   border-radius: 12px;
   padding: 0 11px;
-  color: #94a3b8;
+  color: #a8b6c9;
   background: rgba(2, 6, 23, 0.68);
 }
 
+/* The placeholder names the field; the label stays for screen readers. */
 .searchBox label {
-  font-size: 11px;
-  font-weight: 900;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .searchBox input {
@@ -704,7 +712,7 @@
 }
 
 .searchBox input::placeholder {
-  color: #64748b;
+  color: #9fb0c7;
 }
 
 .primaryButton,
@@ -827,11 +835,10 @@
   position: relative;
   display: grid;
   grid-template-columns: 46px minmax(0, 1fr);
-  grid-template-rows: minmax(62px, auto) 14px;
+  grid-template-rows: minmax(62px, auto);
   column-gap: 8px;
-  row-gap: 4px;
   min-width: 0;
-  min-height: 94px;
+  min-height: 81px;
   overflow: visible;
   isolation: isolate;
   border: 1px solid
@@ -892,44 +899,49 @@
   gap: 3px;
   align-content: center;
   min-width: 0;
-  padding-right: 22px;
 }
 
 .kpiLabel {
   min-width: 0;
-  overflow: hidden;
-  color: #9fb3cc;
+  color: #b4c1d3;
   font-size: clamp(10px, 0.58vw, 12px);
   font-weight: 600;
   letter-spacing: -0.01em;
-  line-height: 1;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.12;
+  overflow-wrap: break-word;
+}
+
+/* Keeps the info button free without narrowing the lines below it. */
+.kpiLabel::before {
+  float: right;
+  width: 19px;
+  height: 11px;
+  content: "";
 }
 
 .kpiValue {
   min-width: 0;
-  overflow: hidden;
   color: #ffffff;
   font-size: clamp(24px, 1.65vw, 28px);
   font-weight: 700;
   line-height: 1;
   letter-spacing: -0.045em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.kpiValueText {
+  font-size: 14px;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
 }
 
 .kpiMeta {
   min-width: 0;
-  display: -webkit-box;
-  overflow: hidden;
-  color: var(--kpi-accent, #4ade80);
+  color: var(--kpi-text, var(--kpi-accent, #4ade80));
   font-size: clamp(10px, 0.68vw, 11.5px);
   font-weight: 600;
   letter-spacing: -0.01em;
-  line-height: 1.1;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  line-height: 1.12;
+  overflow-wrap: break-word;
   opacity: 0.9;
 }
 
@@ -943,12 +955,11 @@
   place-items: center;
   border: 1px solid rgba(148, 163, 184, 0.2);
   border-radius: 999px;
-  color: rgba(184, 200, 221, 0.72);
+  color: #cbd5e1;
   font-size: 8.5px;
   font-weight: 800;
   line-height: 1;
   background: rgba(15, 23, 42, 0.42);
-  opacity: 0.82;
   cursor: help;
   z-index: 20;
 }
@@ -992,8 +1003,15 @@
   transform: translateY(0);
 }
 
-.kpiCardComingSoon .kpiTextBlock {
-  padding-right: 56px;
+/* The badge has its own space, so it never covers a text. */
+.kpiCardComingSoon {
+  padding-bottom: 30px;
+}
+
+.kpiCardComingSoon .comingSoonImage {
+  right: -3px;
+  bottom: -8px;
+  width: 60px;
 }
 
 @media (hover: none) {
@@ -1006,31 +1024,9 @@
   }
 }
 
-.kpiSparkline {
-  grid-column: 1 / -1;
-  grid-row: 2;
-  align-self: end;
-  width: 100%;
-  height: 12px;
-  overflow: visible;
-  color: var(--kpi-accent, #3b82f6);
-  opacity: 0.7;
-  filter: drop-shadow(
-    0 0 2px color-mix(in srgb, var(--kpi-accent, #3b82f6) 18%, transparent)
-  );
-}
-
-.kpiSparkline path {
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 1.5;
-  vector-effect: non-scaling-stroke;
-}
-
 .tone-blue {
   --kpi-accent: #3b82f6;
+  --kpi-text: #93c5fd;
 }
 
 .tone-green {
@@ -1039,6 +1035,7 @@
 
 .tone-violet {
   --kpi-accent: #a78bfa;
+  --kpi-text: #c4b5fd;
 }
 
 .tone-orange {
@@ -1198,7 +1195,7 @@
 }
 
 .tableWrap th {
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 10px;
   font-weight: 950;
   text-transform: uppercase;
@@ -1240,7 +1237,7 @@
 }
 
 .profileDetails dt {
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 11px;
   font-weight: 900;
   letter-spacing: 0.08em;
@@ -1304,7 +1301,7 @@
 
 .segmentList span,
 .details dt {
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 12px;
   font-weight: 850;
 }
@@ -1942,7 +1939,7 @@
 }
 
 .onboardingFacts dt {
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 11px;
   font-weight: 900;
   letter-spacing: 0.08em;
@@ -2134,7 +2131,7 @@
 
 .newMessageHeader time {
   flex: 0 0 auto;
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 11px;
   font-weight: 850;
   white-space: nowrap;
@@ -2204,7 +2201,7 @@
 .workInboxItem small {
   display: block;
   margin-top: 7px;
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 12px;
   font-weight: 850;
 }
@@ -2305,6 +2302,10 @@
     overflow: hidden;
     padding-inline: 10px;
   }
+  /* The column layout must not wrap: it would move the actions off screen. */
+  .topbar {
+    flex-wrap: nowrap;
+  }
   .dashboardScrollArea {
     overflow-x: hidden;
     overflow-y: auto;
@@ -2350,7 +2351,7 @@
   vertical-align: top;
 }
 .simpleTable th {
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 11px;
   font-weight: 950;
   letter-spacing: 0.08em;
@@ -2433,7 +2434,7 @@
 
 .referralHeader p:last-child {
   margin-top: 4px;
-  color: #94a3b8;
+  color: #aebdd1;
   font-size: 12px;
   line-height: 1.35;
 }
@@ -2484,7 +2485,7 @@
 }
 
 .referralCard small {
-  color: #94a3b8;
+  color: #a8b6c9;
   font-size: 11px;
   line-height: 1.35;
 }
@@ -2597,7 +2598,7 @@
 }
 
 .searchBox {
-  color: var(--fanmind-shell-soft, #94a3b8);
+  color: var(--fanmind-shell-soft, #a8b6c9);
   background: var(--fanmind-input-bg, rgba(2, 6, 23, 0.68));
 }
 
@@ -2622,7 +2623,7 @@
 
 .preferenceGroup legend {
   padding: 0 5px;
-  color: var(--fanmind-shell-soft, #94a3b8);
+  color: var(--fanmind-shell-soft, #a8b6c9);
   font-size: 11px;
   font-weight: 900;
 }
@@ -2670,7 +2671,7 @@
   border: 1px solid var(--fanmind-shell-border, rgba(148, 163, 184, 0.16));
   border-radius: 999px;
   padding: 5px 8px;
-  color: var(--fanmind-shell-soft, #94a3b8);
+  color: var(--fanmind-shell-soft, #a8b6c9);
   font-size: 10px;
   font-weight: 850;
   white-space: nowrap;
@@ -2696,7 +2697,7 @@
 
 .compactPreferenceGroup legend {
   padding: 0 5px;
-  color: var(--fanmind-shell-soft, #94a3b8);
+  color: var(--fanmind-shell-soft, #a8b6c9);
   font-size: 10px;
   font-weight: 950;
   letter-spacing: 0.08em;
@@ -2757,7 +2758,7 @@
 
 .sliderHeader span,
 .sliderScale span {
-  color: var(--fanmind-shell-soft, #94a3b8);
+  color: var(--fanmind-shell-soft, #a8b6c9);
   font-size: 10px;
   font-weight: 850;
 }
@@ -2834,4 +2835,135 @@
 .savedViews a {
   display: flex;
   align-items: center;
+}
+
+/* Six cards in one row are narrow here, so the icon gives its space to the text. */
+@media (min-width: 1181px) and (max-width: 1400px) {
+  .kpiCard {
+    grid-template-columns: 26px minmax(0, 1fr);
+    column-gap: 7px;
+  }
+
+  .kpiIcon,
+  .kpiIcon svg {
+    width: 26px;
+    height: 26px;
+  }
+
+  .kpiIcon {
+    margin-left: 0;
+  }
+
+  .kpiInfo {
+    top: 5px;
+    right: 9px;
+  }
+}
+
+/* Phones: one flat card per line, so every text fits without cutting it. */
+@media (max-width: 479px) {
+  .kpiGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .kpiCard {
+    grid-template-columns: 34px minmax(0, 1fr);
+    grid-template-rows: auto;
+    align-items: center;
+    row-gap: 0;
+    min-height: 52px;
+    padding: 7px 32px 7px 10px;
+  }
+
+  .kpiTextBlock {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 10px;
+    row-gap: 2px;
+    align-items: center;
+  }
+
+  .kpiLabel {
+    grid-column: 1;
+    grid-row: 1;
+    align-self: end;
+    font-size: 12px;
+  }
+
+  .kpiLabel::before {
+    display: none;
+  }
+
+  .kpiMeta {
+    grid-column: 1;
+    grid-row: 2;
+    align-self: start;
+    font-size: 11px;
+  }
+
+  .kpiValue {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    max-width: 84px;
+    text-align: right;
+  }
+
+  .kpiValueText {
+    font-size: 12px;
+  }
+
+  .kpiCardComingSoon {
+    padding-right: 58px;
+    padding-bottom: 7px;
+  }
+}
+
+/* The smallest phones still show the longest German word in one piece. */
+@media (max-width: 340px) {
+  .kpiCard {
+    grid-template-columns: 26px minmax(0, 1fr);
+    column-gap: 6px;
+  }
+
+  .kpiIcon,
+  .kpiIcon svg {
+    width: 26px;
+    height: 26px;
+  }
+
+  .kpiTextBlock {
+    column-gap: 6px;
+  }
+
+  .kpiValue:not(.kpiValueText) {
+    font-size: 20px;
+  }
+}
+
+/* Three finished cards fill one row; phones keep one card per line. */
+@media (min-width: 480px) {
+  .kpiGridThree {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 480px) and (max-width: 700px) {
+  .kpiGridThree .kpiCard {
+    grid-template-columns: 26px minmax(0, 1fr);
+    column-gap: 7px;
+  }
+
+  .kpiGridThree .kpiIcon,
+  .kpiGridThree .kpiIcon svg {
+    width: 26px;
+    height: 26px;
+  }
+}
+
+/* The icon of a term in front of its heading, always from FanMindFunctionIcon. */
+.titleIcon {
+  margin-right: 7px;
+  color: #67e8f9;
+  font-size: 1.1em;
+  vertical-align: -0.18em;
 }

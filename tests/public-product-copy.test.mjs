@@ -124,5 +124,5 @@ test("public landing keeps follow-ups active and WhatsApp coming soon", async ()
     /WhatsApp, TikTok, X, Discord, campaigns, analytics and reach, and roles and permissions remain on the roadmap/u,
   );
   assert.match(landing, /platform: "onlyfans", title: "OnlyFans"/u);
-  assert.match(landing, /Phase 8 · noch nicht begonnen/u);
+  assert.match(landing, /status: "Später geplant",\s*text: `\$\{channel\.title\} ist für später geplant\. Eine Anbindung gibt es noch nicht\.`/u);
 });

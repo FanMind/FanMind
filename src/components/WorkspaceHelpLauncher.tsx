@@ -1,6 +1,8 @@
 "use client";
 
 import { SupportConversation } from "./SupportConversation";
+import type { FanMindLanguage } from "@/lib/fanmindCopy";
+import { wt } from "@/lib/workspaceCopy";
 import { useEffect, useRef, useState } from "react";
 
 type Connection = {
@@ -22,7 +24,8 @@ const providerNames: Record<string, string> = {
   whatsapp: "WhatsApp",
 };
 
-export function WorkspaceHelpLauncher() {
+export function WorkspaceHelpLauncher({ locale = "de" }: { locale?: FanMindLanguage }) {
+  const t = (text: string) => wt(locale, text);
   const [open, setOpen] = useState(false);
   const launcher = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
@@ -196,70 +199,66 @@ export function WorkspaceHelpLauncher() {
 
   return (
     <aside
-      aria-label="FanMind Hilfe"
+      aria-label={t("FanMind Hilfe")}
       className="fm-help"
     >
       {open ? (
         <section
           id="fanmind-inapp-help-panel"
-          aria-label="FanMind Hilfe"
+          aria-label={t("FanMind Hilfe")}
           className="fm-help-panel"
         >
           <header className="fm-help-header">
-            <div><span className="fm-help-eyebrow">FanMind Support</span><h2>Wie können wir helfen?</h2></div>
-            <button ref={closeButton} type="button" aria-label="Hilfe minimieren" onClick={close}>×</button>
+            <div><span className="fm-help-eyebrow">FanMind Support</span><h2>{t("Wie können wir helfen?")}</h2></div>
+            <button ref={closeButton} type="button" aria-label={t("Hilfe minimieren")} onClick={close}>×</button>
           </header>
-          <SupportConversation>
-          {diagnosticState === "disabled" || diagnosticState === "unavailable" ? <p className="fm-help-muted" role="status">{diagnosticState === "disabled" ? "Verbindungsprüfung nicht aktiviert." : "Verbindungsprüfung derzeit nicht verfügbar."} Details und Wiederholung unter „Kanäle und Verbindungsstatus“.</p> : null}
+          <SupportConversation locale={locale}>
+          {diagnosticState === "disabled" || diagnosticState === "unavailable" ? <p className="fm-help-muted" role="status">{diagnosticState === "disabled" ? t("Verbindungsprüfung nicht aktiviert.") : t("Verbindungsprüfung derzeit nicht verfügbar.")} {t("Details und Wiederholung unter „Kanäle und Verbindungsstatus“.")}</p> : null}
           <details className="fm-help-diagnostics">
-            <summary>Kanäle und Verbindungsstatus</summary>
-            <p>Diese Prüfung liest nur den Verbindungsstatus. Sie ändert keine Einstellungen.</p>
+            <summary>{t("Kanäle und Verbindungsstatus")}</summary>
+            <p>{t("Diese Prüfung liest nur den Verbindungsstatus. Sie ändert keine Einstellungen.")}</p>
           {diagnosticState === "loading" ? (
-            <p role="status">Verbindungen werden geprüft …</p>
+            <p role="status">{t("Verbindungen werden geprüft …")}</p>
           ) : null}
           {diagnosticState === "unavailable" || diagnosticState === "disabled" ? (
             <div role="status" className="fm-help-notice">
               <p>{diagnosticState === "disabled"
-                ? "Die Verbindungsprüfung ist für diese Umgebung noch nicht aktiviert. Den Supportchat kannst du weiterhin nutzen."
-                : "Der Verbindungsstatus konnte nicht geladen werden. Den Supportchat kannst du weiterhin nutzen."}</p>
-              <button type="button" onClick={() => { setDiagnosticState("loading"); setDiagnosticAttempt(value => value + 1); }}>Kontoprüfung erneut versuchen</button>
+                ? t("Die Verbindungsprüfung ist für diese Umgebung noch nicht aktiviert. Den Supportchat kannst du weiterhin nutzen.")
+                : t("Der Verbindungsstatus konnte nicht geladen werden. Den Supportchat kannst du weiterhin nutzen.")}</p>
+              <button type="button" onClick={() => { setDiagnosticState("loading"); setDiagnosticAttempt(value => value + 1); }}>{t("Kontoprüfung erneut versuchen")}</button>
             </div>
           ) : null}
           {diagnosticState === "ready" ? (
             connections.length ? (
-              <ul aria-label="Verbindungsstatus">
+              <ul aria-label={t("Verbindungsstatus")}>
                 {connections.map((connection) => (
                   <li key={connection.platform}>
                     <strong>{providerNames[connection.platform]}</strong>:{" "}
                     {connection.status === "connected"
-                      ? "Verbunden"
-                      : "Verbindung prüfen"}
+                      ? t("Verbunden")
+                      : t("Verbindung prüfen")}
                     {connection.status === "attention_required" ? (
                       <button
                         type="button"
                         onClick={() => selectProvider(connection.platform)}
                       >
-                        Hilfe anzeigen
+                        {t("Hilfe anzeigen")}
                       </button>
                     ) : null}
                   </li>
                 ))}
               </ul>
             ) : (
-              <p role="status">Keine unterstützten Verbindungen gefunden.</p>
+              <p role="status">{t("Keine unterstützten Verbindungen gefunden.")}</p>
             )
           ) : null}
           {selectedConnection ? (
-            <section aria-label="Geführte Fehlerbehebung" role="status">
-              <h3>{providerNames[selectedConnection.platform]} überprüfen</h3>
+            <section aria-label={t("Geführte Fehlerbehebung")} role="status">
+              <h3>{locale === "en" ? `Check ${providerNames[selectedConnection.platform]}` : `${providerNames[selectedConnection.platform]} überprüfen`}</h3>
               {selectedConnection.issue === "message_sync" ? (
                 <>
                   <p>
-                    FanMind hat einen Fehler bei der Nachrichtensynchronisierung
-                    erkannt. Mit deiner Zustimmung kann FanMind genau diese
-                    Synchronisierung einmal neu starten. Dabei werden keine
-                    Zugangsdaten, Berechtigungen oder Provider-Einstellungen
-                    geändert.
+                    {t("FanMind hat einen Fehler bei der Nachrichtensynchronisierung erkannt. Mit deiner Zustimmung kann FanMind genau diese Synchronisierung einmal neu starten. Dabei werden keine Zugangsdaten, Berechtigungen oder Provider-Einstellungen geändert.")}
                   </p>
                   <label style={{ display: "block", marginBottom: 8 }}>
                     <input
@@ -269,7 +268,7 @@ export function WorkspaceHelpLauncher() {
                         setRepairConsent(event.target.checked)
                       }
                     />
-                    Ich stimme diesem einmaligen Neustart ausdrücklich zu.
+                    {t("Ich stimme diesem einmaligen Neustart ausdrücklich zu.")}
                   </label>
                   <button
                     type="button"
@@ -278,42 +277,36 @@ export function WorkspaceHelpLauncher() {
                       void restartMessageSync(selectedConnection.platform)
                     }
                   >
-                    Synchronisierung neu starten
+                    {t("Synchronisierung neu starten")}
                   </button>
                   {repairState === "loading" ? (
-                    <p role="status">Reparatur wird ausgeführt und geprüft …</p>
+                    <p role="status">{t("Reparatur wird ausgeführt und geprüft …")}</p>
                   ) : null}
                   {repairState === "succeeded" ? (
                     <p role="status">
-                      Synchronisierung wurde neu gestartet und anschließend
-                      bestätigt.
+                      {t("Synchronisierung wurde neu gestartet und anschließend bestätigt.")}
                     </p>
                   ) : null}
                   {repairState === "partial" ? (
                     <p role="status">
-                      Die Synchronisierung läuft weiter. Bitte später erneut
-                      prüfen.
+                      {t("Die Synchronisierung läuft weiter. Bitte später erneut prüfen.")}
                     </p>
                   ) : null}
                   {repairState === "rate_limited" ? (
                     <p role="status">
-                      Diese Reparatur wurde kürzlich bereits versucht. Bitte
-                      später erneut prüfen.
+                      {t("Diese Reparatur wurde kürzlich bereits versucht. Bitte später erneut prüfen.")}
                     </p>
                   ) : null}
                   {repairState === "failed" ? (
                     <p role="status">
-                      Die Reparatur konnte nicht sicher bestätigt werden. Bitte
-                      die Verbindungseinstellungen öffnen.
+                      {t("Die Reparatur konnte nicht sicher bestätigt werden. Bitte die Verbindungseinstellungen öffnen.")}
                     </p>
                   ) : null}
                 </>
               ) : (
                 <>
                   <p>
-                    Diese Verbindung benötigt eine erneute Anmeldung oder
-                    Berechtigungsprüfung. Das kann FanMind nicht ohne deine
-                    bewusste Provider-Anmeldung erledigen.
+                    {t("Diese Verbindung benötigt eine erneute Anmeldung oder Berechtigungsprüfung. Das kann FanMind nicht ohne deine bewusste Provider-Anmeldung erledigen.")}
                   </p>
                   <button
                     type="button"
@@ -322,56 +315,52 @@ export function WorkspaceHelpLauncher() {
                       void recheckConnection(selectedConnection.platform)
                     }
                   >
-                    Verbindung erneut prüfen (ohne Änderungen)
+                    {t("Verbindung erneut prüfen (ohne Änderungen)")}
                   </button>
                   {checkState === "loading" ? (
-                    <p role="status">Verbindung wird geprüft …</p>
+                    <p role="status">{t("Verbindung wird geprüft …")}</p>
                   ) : null}
                   {checkState === "connected" ? (
                     <p role="status">
-                      Verbindung bestätigt. Es wurden keine Einstellungen
-                      geändert.
+                      {t("Verbindung bestätigt. Es wurden keine Einstellungen geändert.")}
                     </p>
                   ) : null}
                   {checkState === "attention_required" ? (
                     <p role="status">
-                      Verbindung weiterhin nicht bestätigt. Bitte die
-                      Verbindungseinstellungen prüfen.
+                      {t("Verbindung weiterhin nicht bestätigt. Bitte die Verbindungseinstellungen prüfen.")}
                     </p>
                   ) : null}
                   {checkState === "unavailable" ? (
                     <p role="status">
-                      Die automatische Prüfung ist derzeit nicht verfügbar.
+                      {t("Die automatische Prüfung ist derzeit nicht verfügbar.")}
                     </p>
                   ) : null}
-                  <a href="/channels">Zu den Verbindungseinstellungen</a>
+                  <a href="/channels">{t("Zu den Verbindungseinstellungen")}</a>
                 </>
               )}
               <div>
                 <button type="button" onClick={() => setSelectedProvider(null)}>
-                  Zurück zur Übersicht
+                  {t("Zurück zur Übersicht")}
                 </button>
               </div>
             </section>
           ) : null}
           </details>
-          <details className="fm-help-diagnostics"><summary>Sichere Fehlerbehebung</summary><p>
-            Automatische Reparaturen sind auf bestätigte, sichere Aktionen
-            begrenzt. OAuth, Berechtigungen und Zugangsdaten bleiben immer
-            manuell.
+          <details className="fm-help-diagnostics"><summary>{t("Sichere Fehlerbehebung")}</summary><p>
+            {t("Automatische Reparaturen sind auf bestätigte, sichere Aktionen begrenzt. OAuth, Berechtigungen und Zugangsdaten bleiben immer manuell.")}
           </p>
           {selectedConnection?.status === "attention_required" && (
             <div>
               <button type="button" disabled={handoff !== "idle"} onClick={() => void escalate(selectedConnection.platform)}>
-                Technischen Fehler an Support-Zentrale übergeben
+                {t("Technischen Fehler an Support-Zentrale übergeben")}
               </button>
-              <p>Erfasst werden Plattform, Fehlerklasse, technische Zuordnung zu deinem Workspace und Zeitpunkt; keine Nachrichteninhalte.</p>
-              {handoff === "busy" && <p role="status">Übergabe wird erfasst …</p>}
-              {handoff === "recorded" && <p role="status">Technischer Supportfall wurde erfasst.</p>}
-              {handoff === "failed" && <p role="alert">Übergabe derzeit nicht bestätigt. Bitte über die Supportseite Kontakt aufnehmen.</p>}
+              <p>{t("Erfasst werden Plattform, Fehlerklasse, technische Zuordnung zu deinem Workspace und Zeitpunkt; keine Nachrichteninhalte.")}</p>
+              {handoff === "busy" && <p role="status">{t("Übergabe wird erfasst …")}</p>}
+              {handoff === "recorded" && <p role="status">{t("Technischer Supportfall wurde erfasst.")}</p>}
+              {handoff === "failed" && <p role="alert">{t("Übergabe derzeit nicht bestätigt. Bitte über die Supportseite Kontakt aufnehmen.")}</p>}
             </div>
           )}
-          <a href="/channels">Kanäle öffnen</a>
+          <a href="/channels">{t("Kanäle öffnen")}</a>
           </details>
           </SupportConversation>
         </section>
@@ -398,7 +387,7 @@ export function WorkspaceHelpLauncher() {
         }}
 
       >
-        {open ? "Hilfe schließen" : "Hilfe"}
+        {open ? t("Hilfe schließen") : t("Hilfe")}
       </button>
     </aside>
   );

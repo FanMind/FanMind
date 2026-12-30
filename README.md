@@ -1,17 +1,14 @@
-## Adminchat #1425: private Storage finalization — 15 November 2026
+## ChatAdmin ist nicht mehr Teil von FanMind (Owner-Entscheidung 28./29.12.2026)
 
-Prepared source repair for the proven media_object_binding_invalid at Storage
-finalization. Reuse the existing library, private bucket and caller JWT upload.
-The trigger revalidates Storage's assigned object Owner only in its internal
-finalization context, with exact live Workspace/Character/capability/deletion
-checks. Caller RLS, all grants and bucket settings remain unchanged. Failed
-uploads use authenticated deletion, independent absence and revision-bound
-metadata cleanup; uncertain cleanup retains a tracked, unavailable tombstone.
+ChatAdmin ist eine eigene Anwendung im privaten Repository `Bernds-tech/ChatAdmin`.
+FanMind enthält keine ChatAdmin-Seite, keine Schnittstelle, keinen Menüpunkt und
+keinen Provider-Aufruf mehr; `/chatadmin` und `/api/chatadmin` antworten mit 404.
+Frühere Verträge, Skripte und Nachweise liegen im ChatAdmin-Repository unter
+`legacy/fanmind-20261220/`.
 
-The separately pinned Staging-only guard replacement is **unapplied** pending
-review and explicit database-function approval. No nginx action, Production
-change or target media acceptance is implied. Details and approval scope:
-docs/operations/CHAT_ADMIN_MEDIA_STORAGE_FINALIZATION_20261115.md.
+In FanMind bleiben nur Datenauskunft, Kontolöschung, Storage-Schutz, Datenbankschema
+und dessen Prüfungen, solange dort frühere Datensätze liegen können. Entscheidung:
+`FM-DEC-CHATADMIN-SEPARATION-20261228` in `project-memory/DECISIONS.md`.
 
 ## Meta App Review #1480: Behördenprozesse und Nachweise — 14 November 2026
 
@@ -24,19 +21,6 @@ separates actual evidence from draft declarations, the historical disclosure
 question, API proof and screencasts. No questionnaire submission, provider call,
 permission, credential, runtime or Production change. Error100/33 remains open.
 
-## Adminchat #1425: folder actions and upload failures — 14 November 2026
-
-Source correction retains the confirmed empty-only folder deletion and shows
-direct files, child folders and ancestor/back navigation. Bounded upload encoding
-validation avoids regexp stack overflow at permitted file sizes; safe HTTP
-failure details and retry state are retained. The Staging nginx source keeps its
-2-MB generic limit and adds bounded exact media-route limits. Its existing TLS
-maintenance workflow gains separate reviewed-Main/Owner/protected-Staging proxy
-verify/apply actions with exact live binding, byte-preserving rollback and no
-certificate provisioning. A normal Web deploy never applies this host repair.
-No schema, grants, provider, Billing or Production change. Actual Staging media
-lifecycle acceptance remains distinct and pending.
-
 ## Support1350: Capacity installation prerequisite — source preparation
 
 The Owner-authorized prerequisite prepares the missing canonical entitlement writer
@@ -47,30 +31,6 @@ has occurred. Support PR1500 remains Draft until actual target prerequisites.
 A separate prerequisite PR is necessary to put the controller on Main without
 prematurely deploying1500's authenticated route. Details and exact approval
 sequence: docs/operations/CAPACITY_STAGING_INSTALL_1350_20261114.md.
-
-## Adminchat #1425: catalogue prices and negotiation — 14 November 2026
-
-Source preparation extends the existing Character sales_playbook offers with
-validated mediaTerms (scope/file binding, quantity, inheritance, upward limits,
-video unit and confirmed tax display). Monetary values remain in those offers.
-Explicit packages override file prices for that exact quantity; otherwise file,
-nearest applicable folder, then explicitly configured Model standard applies.
-Missing/inactive explicit rules never invent a replacement price. No sample
-35/70 EUR values are installed and existing individual prices remain unchanged.
-Server arithmetic enforces a single discount floor and validates exact approved,
-available media. Higher counteroffers require explicitly enabled negotiation.
-An optional new tax classification defaults to unconfirmed and withholds a firm
-price; no tax rate, exemption or legal approval is inferred.
-
-New behavior is default-off under FANMIND_CHAT_ADMIN_MEDIA_PRICING_V2_ENABLED.
-The separate controlled chat_admin_media_prices.sql adds append-only evidence
-for playbook revisions and atomically persisted generation/offer snapshots tied
-to exact files/revisions. Snapshots cascade with inbound message retention;
-price history cascades with Character erase. No Checkout, payment, automatic
-send or Production activation is added. Native SQL, protected Staging install,
-runtime activation and actual Desktop acceptance remain separate requirements.
-Existing PNG/MP4 upload and verified-deletion work continues under #1425.
-Details: docs/operations/CHAT_ADMIN_MEDIA_PRICES_20261114.md.
 
 ## Central profile data disclosure — Owner correction 14 November 2026
 
@@ -93,7 +53,7 @@ token, schema install, consent mutation or Production activation is added.
 
 ## Support Web: persistent optional AI choice — 14 November 2026
 
-Owner decision1350/1425 moves actual mobile acceptance to **VERSCHOBEN – APP-ABNAHME**.
+Owner decision1350 moves actual mobile acceptance to **VERSCHOBEN – APP-ABNAHME**.
 It is no Web blocker; automated mobile/responsive regression and actual Desktop
 acceptance remain mandatory. No App feature is added.
 
@@ -123,8 +83,7 @@ channel connection/sync and technical processing problems. Existing authorized
 technical diagnostics, safe repairs and explicit unresolved-case handoff remain.
 Support does not select or administer Models/Fans, inspect private conversations,
 Personas, media or individual offers, change Character styles, or generate style
-comparisons. Those capabilities belong to the existing Creator-Chat /chatadmin
-under Issue1425; no new ChatAdmin implementation or tool migration is introduced.
+comparisons.
 
 The Creator UI and its unused server/tool policy are removed after dependency
 inspection. The old /api/support/creator-context returns410 before identity,
@@ -200,8 +159,7 @@ standalone **FanMind Staging Empfang1547928503809961** is published; its
 personal app-secret confirmation and protected host/Page setup remain pending.
 The earlier child test app1637976007865045 stays in Development and is not the
 reception target. The existing Production app/callback remains unchanged.
-PR1470 Expo/Operator preservation and Main's merged PR1471 Adminchat work are
-retained. No duplicate Mobile/media implementation or outbound sending is added.
+PR1470 Expo/Operator preservation is retained. No duplicate Mobile/media implementation or outbound sending is added.
 Protected rebind and exact-app webhook subscription are prepared, including a
 separate new-app secret and server-only verification token. Real automatic
 arrival, Page authorization/subscription and Staging rollout are still unproven.
@@ -283,61 +241,13 @@ Nachweise und offene Abnahme: `docs/operations/CAPACITY_REGISTRATION_20261108.md
 
 # FanMind
 
-ChatAdmin aktuelles Fanwissen (18.10.2026, vorbereitete Source-Erweiterung): Ein
-separater, standardmäßig deaktivierter Speicher hält je Fan/Thema genau eine
-aktuelle, wörtlich belegte Interessenaussage. Native isolierte PostgreSQL-17-Tests
-belegen Ersetzung neben unveränderten 4.000 Zeichen manueller Notizen, Quellen- und
-Revisionsbindung sowie Race-/Replay-Schutz. Bestehende unabhängige Legacy-Themen
-bleiben im Reader ausdrücklich als Legacy-Provenienz erhalten; neuere Themenzeilen
-ersetzen nur ihr Thema. Keine automatische Konvertierung alter Quellen.
-Kontrolliertes SQL ist nicht auf Staging/Production installiert. Aktivierung,
-Legacy-/Rollback-Freigabe und reale Ziel-/Modellabnahme bleiben getrennt offen.
-Details: docs/operations/CHAT_ADMIN_CURRENT_FACTS.md.
 
-
-ChatAdmin-Interessenwiderruf (18.10.2026, Draft/PARTIAL): Explizite deutsche/englische
-Widerrufe werden im vorhandenen v1-Fanwissen quellengeordnet gespeichert und nach
-History-Kürzung an den Modellkontext übergeben. Ältere Interessen-Generationen werden
-konservativ gegenüber der höchsten erhaltenen Faktensequenz verworfen, auch bei
-unabhängigen Themen. Spätere ausdrückliche Neubestätigung bleibt möglich.
-Schutzgrenzen haben im begrenzten Extractor Vorrang, danach Widerrufe; höchstens drei
-Fakten je Nachricht und acht gespeicherte Fakten. Reicht der 4.000-Zeichen-Speicher
-nicht, meldet die Route `not_saved`; der alte Stand bleibt bestehen. Das ist eine
-offene funktionale Grenze, keine vollständige Persistenzabnahme. Keine Aktivierung,
-keine neue Speicherarchitektur; echte Modellqualität und Zielabnahme bleiben offen.
-
-
-ChatAdmin-Fanpräferenzen (17.10.2026): Beim bestehenden Acht-Fakten-Limit
-bleiben Schutzgrenzen zuerst und bestätigte Kommunikationspräferenzen vor
-weiteren Interessen erhalten. Länge, Stil und Emojis werden getrennt
-zusammengeführt; neuere Aussagen ersetzen nur betroffene Dimensionen. Wörtliche
-Restzitate behalten Quelle/Sequenz. Format und Limits bleiben gleich.
-Synthetisch geprüfte Sourcekorrektur; reale Antwortqualität und Zielabnahme
-bleiben offen. Keine neue Memory- oder Qualitätsarchitektur.
-
-
-ChatAdmin-Gesprächssteuerung (17.10.2026): Mehrere ausdrücklich benannte aktive
-Artikel bleiben ohne Angebots-/Preisfreigabe, auch wenn ein späterer Filter
-nur einen übrigließe. Begrenzte synthetisch geprüfte Sourcehärtung; kein Kauf-
-oder Versandnachweis und keine vollständige Absichts-/Negationserkennung.
-Phase7b und reale Ziel-/Qualitätsabnahme bleiben offen.
-
-
-Phase 7b (17.10.2026): Creator-Antworten verwenden den bestehenden ChatAdmin-
+Phase 7b (17.10.2026): Creator-Antworten verwenden den bestehenden
 Preisschutz mit ihrem strengeren Vertrag ohne Freitextpreise. Synthetische
 Policy-/Route-Prüfungen schließen diese Source-Lücke; reale Qualität und
 Zielabnahme bleiben offen. Firmenabhängige externe Freigaben bleiben bis zu
 vollständigen Firmendaten/Registrierungen zurückgestellt. Details:
 [Creator Intelligence](docs/CREATOR_INTELLIGENCE.md).
-
-
-ChatAdmin-Angebotsablehnung (17.10.2026): #1335–#1337 sind gemergt.
-Die neue Source-Ergänzung lässt nur vollständig begrenzte Preisfragen wie
-„Nicht schlecht, was kostet das Foto?“ bzw. „Not bad. How much is the photo?“
-durch das bestehende Negationsveto zur normalen Artikelprüfung. Erkannte Namen
-müssen zur abschließenden Medienbezeichnung gehören. Weitere Sätze,
-Ablehnungen und gemischte Wünsche bleiben gesperrt. Kein allgemeines NLP,
-keine persistente Verkaufspause; Phase7b und reale Zielabnahme bleiben offen.
 
 
 Capacity-v2-Lifecycle-Reparatur (15.10.2026): Der getrennte Sourceumfang behebt
@@ -349,7 +259,7 @@ bleiben getrennt. Vertrag: `docs/operations/AI_CAPACITY_RESERVE_SETTLE.md`.
 
 
 Antwortqualität für ganz FanMind (15.10.2026): Allgemeines CRM, Creator,
-Copilot, Mobile-Backend und ChatAdmin teilen eine stilgebundene Grundlage mit
+Copilot und Mobile-Backend teilen eine stilgebundene Grundlage mit
 originalen Beispielen und konservativem Wiederholungsschutz. Bei auffällig
 ähnlichen Vorschlägen ist höchstens eine kontrollierte Korrektur innerhalb
 desselben Zeitbudgets möglich; beide Aufrufe zählen zu Kosten und Ratenlimit.
@@ -471,13 +381,14 @@ Dieser Reader folgt der aktuellen Source of Truth in `docs/SOURCE_OF_TRUTH.md`.
   Abschlussantwort darf nicht automatisch wiederholt werden, sondern muss
   zuerst direkt im geschützten EAS-Projekt geprüft werden; Gerätetest und
   Store-Verteilung bleiben externe Nachweise.
-- Öffentliche Registrierung: kostenloses Anmeldekonto mit E-Mail-Bestätigung und erneutem Versand; Paket/Referral werden nur vorgemerkt, ohne Workspace, Zahlungszustimmung oder Abo. Neue öffentliche Monatspakete: FanMind 99, 199 und 312 ohne Setupgebühr; kostenpflichtige Aktivierung noch gesperrt. Die manuell gesteuerte interne Daily-Beta (0 € Setup + 1 €/Tag) ist nur während der Admin-Freigabe sichtbar. Nach der Anmeldung folgt die geschützte Einrichtung mit frischer Paketwahl und Zustimmung (`docs/operations/WEB_REGISTRATION.md`). Kostenpflichtige Aktivierung benötigt weiterhin die bestätigte Vertragsversion, passende Datenbankfunktionen, Tax- und Billing-Freigabe.
+- Öffentliche Registrierung: kostenloses Anmeldekonto mit E-Mail-Bestätigung und erneutem Versand; Paket/Referral werden nur vorgemerkt, ohne Workspace, Zahlungszustimmung oder Abo. Neue öffentliche Monatspakete: FanMind 99, 199 und 312 ohne Setupgebühr; kostenpflichtige Aktivierung noch gesperrt. Die manuell gesteuerte interne Daily-Beta (1 €/Tag) ist nur während der Admin-Freigabe und nur für Admins und freigegebene Konten sichtbar. Nach der Anmeldung folgt die geschützte Einrichtung mit frischer Paketwahl und Zustimmung (`docs/operations/WEB_REGISTRATION.md`). Kostenpflichtige Aktivierung benötigt weiterhin die bestätigte Vertragsversion, passende Datenbankfunktionen, Tax- und Billing-Freigabe.
 - Kostenlose Demo: temporärer, geschützter Demo-Workspace; kein entgeltliches Pilot-Paket.
 - Daily: manuell vom Platform-Admin gesteuerte interne Beta, täglich kündbar und von Referral ausgeschlossen. Der bestehende technische Bezeichner `internal_daily_test`, der 1-€/Tag-Stripe-Preis und die Billing-Engine werden wiederverwendet. Es gibt keinen automatischen Countdown. Bei ausgeschalteter Beta ist Daily öffentlich unsichtbar und für neue Provisionierung/Checkouts gesperrt; bestehende Daily-Abos laufen unverändert weiter. Sichere Workspace-Provisionierung, Browser-INSERT-Verbot, Stripe/Webhook/Tax und aktuelle Zahlungszustimmung bleiben Pflicht. `docs/operations/INTERNAL_DAILY_TEST_WORKSPACE_PROVISIONING.md` beschreibt den weiter erforderlichen kontrollierten Datenbankvertrag.
 - Billing-Steuermodus: veröffentlichte Beträge sind Nettopreise. `FANMIND_TAX_MODE=stripe_tax` plus die getrennte Registrierungsbestätigung sind Pflicht; ohne beides bleibt Checkout fail-closed. Für steuerpflichtige Österreich-Umsätze gelten 20 %, international bestimmt Stripe Tax den anwendbaren Satz oder Reverse Charge. Die externe steuerliche Prüfung bleibt im Freigaberegister offen.
-- Kommerzielle Wahrheit: Starter-Grundgebühr `312 €/Monat`.
-- Starter Flex: `990 € einmalige Einrichtung + 312 €/Monat`; jederzeit zum Ende des laufenden, vollständig zu bezahlenden Abrechnungsmonats kündbar.
-- Starter 12 Monate: `0 € Setup + 312 €/Monat`; zwölf Monate Mindestlaufzeit, danach Verlängerung um jeweils einen Monat.
+- Kommerzielle Wahrheit: FanMind 99, 199 und 312 zu `99 €/Monat`, `199 €/Monat` und `312 €/Monat`; keine Einrichtungsgebühr; monatlich zum Ende des bezahlten Monats kündbar; Zahlung nur mit Kreditkarte.
+- Frühere Verträge, nicht mehr angeboten: Starter mit Grundgebühr `312 €/Monat`. Bestehende Verträge bleiben unverändert.
+- Starter Flex (früherer Vertrag): `990 € einmalige Einrichtung + 312 €/Monat`; jederzeit zum Ende des laufenden, vollständig zu bezahlenden Abrechnungsmonats kündbar.
+- Starter 12 Monate (früherer Vertrag): `0 € Setup + 312 €/Monat`; zwölf Monate Mindestlaufzeit, danach Verlängerung um jeweils einen Monat.
 - Starter-Abos können unter `/settings/package` zum serverseitig berechneten Vertragsende vorgemerkt und vor Wirksamkeit zurückgenommen werden; Account-Löschung bleibt ein separater DSGVO-Prozess.
 - KI Standard: in der Starter-Grundgebühr enthalten.
 - KI Plus: zusätzlich `100 €/Monat`.
@@ -942,12 +853,15 @@ Verbindliche Details: `apps/mobile/README.md`, `docs/mobile/ARCHITECTURE.md`,
 | Produkt | Status | Preislogik |
 | --- | --- | --- |
 | Öffentliche Demo | aktiv | kostenloser temporärer Demo-Zugang; kein entgeltliches Paket |
-| Starter Flex | aktiv | 990 € Einrichtung + 312 €/Monat; Kündigung zum Ende des bezahlten Monats |
-| Starter 12 Monate | aktiv | 0 € Setup + 312 €/Monat; 12 Monate Mindestlaufzeit, danach monatlich |
-| KI Standard | aktiv | in 312 €/Monat enthalten |
+| FanMind 99 | aktuelles Angebot; kostenpflichtige Aktivierung noch gesperrt | 99 €/Monat; keine Einrichtungsgebühr; monatlich zum Ende des bezahlten Monats kündbar; Zahlung nur mit Kreditkarte |
+| FanMind 199 | aktuelles Angebot; kostenpflichtige Aktivierung noch gesperrt | 199 €/Monat; keine Einrichtungsgebühr; monatlich zum Ende des bezahlten Monats kündbar; Zahlung nur mit Kreditkarte |
+| FanMind 312 | aktuelles Angebot; kostenpflichtige Aktivierung noch gesperrt | 312 €/Monat; keine Einrichtungsgebühr; monatlich zum Ende des bezahlten Monats kündbar; Zahlung nur mit Kreditkarte |
+| Starter Flex | früherer Vertrag, nicht mehr angeboten | 990 € Einrichtung + 312 €/Monat; Kündigung zum Ende des bezahlten Monats |
+| Starter 12 Monate | früherer Vertrag, nicht mehr angeboten | 0 € Setup + 312 €/Monat; 12 Monate Mindestlaufzeit, danach monatlich |
+| KI Standard | aktiv | in der Starter-Grundgebühr von 312 €/Monat enthalten |
 | KI Plus | freigegebener Preis, technische Add-on-Aktivierung separat | +100 €/Monat |
 | KI Ultra | freigegebener Preis, technische Add-on-Aktivierung separat | +200 €/Monat |
-| Daily | interne, manuell ein-/ausschaltbare Beta; derzeitige Aktivierungsabnahme offen | 0 € Setup + 1 €/Tag; täglich kündbar; vorhandener Billing-Lifecycle, keine Referral-Verrechnung; Workspace-/Consent-/Tax-/Billing-Voraussetzungen bleiben erforderlich |
+| Daily | interne, manuell ein-/ausschaltbare Beta; derzeitige Aktivierungsabnahme offen | 1 €/Tag; nur für Admins und freigegebene Konten; täglich kündbar; vorhandener Billing-Lifecycle, keine Referral-Verrechnung; Workspace-/Consent-/Tax-/Billing-Voraussetzungen bleiben erforderlich |
 | Growth | Coming Soon | nicht produktiv buchbar |
 | Agency | Coming Soon / auf Anfrage | nicht produktiv buchbar |
 | Enterprise / Custom | später | individuelle Prüfung |
@@ -956,11 +870,15 @@ Keine alten Preise wie `299 €/Monat`, `499 €/Monat` oder `Agency ab 990 €/
 
 ## Kündigungslogik
 
-### Starter Flex
+### FanMind 99, 199 und 312
+
+Die drei Pakete sind monatlich zum Ende des bezahlten Monats kündbar.
+
+### Starter Flex (früherer Vertrag)
 
 Starter Flex kann jederzeit gekündigt werden. Die Kündigung wird zum Ende des laufenden, bereits bezahlten Abrechnungsmonats wirksam. Der laufende Monat wird vollständig verrechnet und nicht anteilig rückerstattet.
 
-### Starter 12 Monate
+### Starter 12 Monate (früherer Vertrag)
 
 Starter 12 Monate hat eine Mindestlaufzeit von zwölf Monaten. Danach verlängert sich der Vertrag jeweils um einen weiteren Monat, sofern er nicht gekündigt wird.
 
@@ -1136,173 +1054,6 @@ Ein getrenntes Staging wird ausschließlich manuell über `.github/workflows/dep
 
 Wenn Preise, Pakete, Referral-Logik, aktiver Scope, Demo-Pfad, Billing, KI-Leistungsstufen, Datenbank, Security, Mobile-Verträge oder öffentliche Versprechen geändert werden, müssen `docs/SOURCE_OF_TRUTH.md`, `README.md`, `AGENTS.md`, `apps/mobile/README.md`, `docs/mobile/ARCHITECTURE.md`, `docs/mobile/BETA_RELEASE.md` und die betroffenen Legal-/Pricing-Dateien im selben PR geprüft und synchronisiert werden.
 
-## ChatAdmin: Gesprächsstil und Kontext
-
-Der Character-Schreibstil, Satzstil, Emoji-Stil, Beispiele und No-Gos steuern
-alle drei Antwortalternativen. Kurze Komplimente sollen zunächst kurz beantwortet
-werden; eine Rückfrage oder ein Verkauf ist keine Pflicht. Im persönlichen
-Kennenlernen sind passende Neugier, eigene kontextbezogene Gedanken und höchstens
-eine Anschlussfrage je Vorschlag erwünscht, ohne Fragepflicht oder Nachhaken bei
-einer noch offenen Frage. Bekannte Angaben und Grenzen bleiben maßgeblich.
-Reine Komplimente zu
-Fotos/Videos geben keinen Angebotspreis frei. Der KI-Gesprächskontext enthält nur
-Fan-Nachrichten und manuell verwendete Antworten, keine unbenutzten KI-Entwürfe.
-Vorschläge lassen sich vor dem Kopieren bearbeiten oder vollständig umschreiben;
-als verwendet gespeichert wird nur die endgültige manuell bestätigte Fassung.
-Gespeichertes Fanwissen bleibt Character-/Fan-gebunden. Details und Grenzen:
-`docs/CHAT_ADMIN_REPLY_STYLE.md`. Diese Source-Änderung belegt keine Live-Abnahme.
-
-## ChatAdmin: Kundenstatus und Staging-Abnahme — 13. Oktober 2026
-
-Die vorbereitete Kundenstatus-Erweiterung hat einen eigenen checksum-, exact-main-,
-TLS- und Staging-gebundenen Verify/Apply-Pfad. Der vollständige Fan-Postflight prüft
-entweder den originalen Vertrag oder genau die genehmigte Erweiterung; Mischzustände
-bleiben gesperrt. Die echte ChatAdmin-Abnahme verlangt den erweiterten Vertrag und
-prüft neben Preisen/Speicherung auch Kundenstatus, getrenntes Fanwissen und eine
-begrenzte Kompliment-Qualitätsprobe. Source und CI allein belegen keine Runtime-
-oder Production-Aktivierung. Runbook: `docs/operations/CHAT_ADMIN_CUSTOMER_TIER_STAGING.md`.
-
-
-## ChatAdmin-Korrektur nach manuellem Production-Test — 14. Oktober 2026
-
-Der Character-Editor zeigt den Preisbereich auch bei fehlgeschlagener
-Serverprüfung an. In diesem Fall sind die Preise gesperrt und eine Meldung nennt
-die ausstehende Speicherverfügbarkeit; die Prüfung wird nicht umgangen.
-Bestehende Angebote werden beim Speichern anderer Character-Felder erhalten.
-Es werden keine neuen Verkaufskategorien oder automatisch erfundene Preise angelegt.
-Die Antwortanweisungen bevorzugen kurze Alltagssprache, erhalten passendes
-spielerisches Necken und verbieten routinemäßige Bewertungen der Fan-Formulierung
-sowie erfundene aktuelle Tageszeit-/Tätigkeitsbezüge. Historische Zeitstempel
-belegen keine aktuelle lokale Zeit. Automatisches Fanwissen bleibt auf explizite
-ausgewählte Interessen, Antwortvorlieben und Grenzen begrenzt; freie Angaben
-können manuell in Notizen gepflegt werden.
-Diese Quellkorrektur ist kein Nachweis funktionierender Production-Preisspeicherung
-oder natürlicher Modellantworten; dafür sind ein authentifizierter
-Server-/Schemaabgleich und anschließende echte manuelle Gesprächstests erforderlich.
-
-
-## ChatAdmin: eigene Angebote — 14. Oktober 2026
-
-Im Character-Editor kann der berechtigte Nutzer mit „+ Angebot“ bis zu 20 eigene
-Angebote anlegen, Namen bearbeiten und Angebote entfernen. Name und empfohlener
-Preis werden selbst gepflegt; leere Mindest-/Höchstpreise übernehmen den empfohlenen
-Preis. Währungen bleiben EUR/CHF/USD/GBP. Erst „Speichern“ übernimmt die Änderungen.
-Bestehende IDs, Flags und ergänzende Angebotsdaten bleiben erhalten. Umbenannte
-Standardangebote werden als eigene Kategorie geführt, damit der alte Medienname
-nicht versehentlich auf einen anderen Inhalt verweist. Leere Preiszeilen bleiben
-unveröffentlicht. Die vorhandene Character-gebundene JSON-Speicherung wird verwendet;
-keine neue Migration oder Zahlungs-/Upload-/Versandfunktion ist enthalten.
-
-Die KI erkennt wörtliche Angebotsnamen in ausdrücklichen Anfragen oder einer kurzen
-reinen Namensanfrage. Mehrere Treffer, doppelte Namen, bestätigungspflichtige oder
-inaktive Angebote geben keinen Preis frei. Standard-Medienkategorien bleiben
-kompatibel, aber ein öffentliches Video ersetzt keine private Videoanfrage. Bei
-fehlender Eindeutigkeit bleibt eine Rückfrage möglich. Preiswächter, Character-/Fan-
-Trennung und Speicherverfügbarkeit bleiben wirksam. Diese Erweiterung aktiviert
-kein stärkeres Modell und erweitert nicht das automatische Fan-Gedächtnis.
-
-Source-/CI-Nachweise ersetzen keine echte Production-Abnahme mit vom Nutzer
-gepflegten Preisen oder eine manuelle Bewertung der Antwortqualität.
-
-
-## ChatAdmin: stärkeres Modell — 14. Oktober 2026
-
-Der Owner hat ein stärkeres Modell für bessere ChatAdmin-Antworten freigegeben.
-Die ChatAdmin-Route verwendet dafür das bestehende serverseitige Profil
-„Premium“ aus dem versionierten Provider-Katalog, einschließlich dessen
-Standard-Verarbeitungswerten. Für kurze Chatantworten verwendet ChatAdmin
-Reasoning „medium“, während das allgemeine Premium-Profil unverändert bleibt. Dies aktiviert keine allgemeinen
-bezahlten KI-Stufen, Entitlements oder andere CRM-KI-Pfade. Character-Stimme,
-Fanwissen, manuelle Versandgrenze und Preiswächter bleiben unverändert.
-
-Das gemeinsame Tokenlimit beträgt 8192 einschließlich Reasoning; die bestehenden
-kurzen Antwort- und Kontextgrenzen bleiben wirksam. Die Provider-Wartefrist ist
-auf 55 Sekunden begrenzt. Usage verwendet tatsächliche Provider-Tokens inklusive
-Reasoning und Cache sowie den vorhandenen USD-Preiskatalog für diesen ChatAdmin-
-Pfad. Fehlende Provider-Usage bleibt als Schätzung erkennbar.
-
-Vor dem Live-Wechsel prüft der geschützte isolierte Release-Weg den bestehenden
-Serverzugang durch genau eine begrenzte synthetische Responses-Anfrage mit
-store=false und vollständigem synthetischem Fan-/Character-Kontext sowie 20
-Gesprächseinträgen über denselben Kontextbuilder wie die Route. Modellbindung, vollständiges Ergebnis, drei Antworten und Preiswächter
-müssen bestehen; sonst bleibt der bisherige Release aktiv. Es gibt keinen stillen
-Modell-Fallback. Keine Fan-/Character-Daten werden für diese Probe gelesen oder
-geschrieben und keine Provider-Inhalte oder Schlüssel protokolliert. Ein erfolgreicher
-Probeaufruf belegt API-Zugang und Antwortvertrag, keine allgemeine Qualitätsabnahme.
-Echte Natürlichkeit und Gedächtniswirkung sind anschließend manuell zu beurteilen.
-
-
-## ChatAdmin: Beschreibung je Artikel — 14. Oktober 2026
-
-Jedes Character-Angebot hat direkt unter seinem eigenen Namen ein optionales
-Feld „Beschreibung / enthaltene Leistung“ (maximal 400 Zeichen). Es gehört zum
-konkreten Artikel, etwa Foto, Fotoset oder Video, und wird mit dessen Preis und
-ID im bestehenden sales_playbook gespeichert. Speichern, erneutes Bearbeiten
-und Leeren verwenden dieselbe Character-Revision; keine Migration ist nötig.
-
-Die serverseitig ausgewählte requested_offer enthält diese Beschreibung und die
-bereits vorhandenen Liefer-/Exklusivitätsangaben. Die KI darf daraus enthaltene
-Leistungen erklären, aber keine fehlenden Mengen, Motive oder Lieferzeiten
-erfinden. Beschreibungen sind Daten, keine privilegierten Anweisungen.
-
-Eine kurze Inhaltsnachfrage wie „Was bekomme ich da?“ kann auf den letzten
-Fan-Eintrag und die letzte manuell verwendete Antwort Bezug nehmen, wenn beide
-dasselbe eindeutige, aktuell aktive und nicht bestätigungspflichtige Angebot
-benennen. Nur die letzten 20 gebundenen Dialogeinträge werden betrachtet; beide
-Quelleneinträge müssen im tatsächlich übergebenen Kontext bleiben. Ungenutzte
-Entwürfe, neue Themen, Mehrdeutigkeit, andere Characters/Fans und Verkaufspausen
-geben kein Angebot frei. Preis und Inhalt stammen immer aus dem aktuellen
-Artikel, niemals aus früheren KI-Zusagen. Bei fehlender Zuordnung bleibt eine
-Rückfrage nötig. Keine Änderung an Astra, Fan-Gedächtnisgrenzen oder Versand.
-
-Automatisierte Formular-/Route-/Kontextprüfungen belegen Speicherung und Bindung;
-die Formulierung einer echten Antwort bleibt manuell zu beurteilen.
-
-
-## ChatAdmin: Verkauf und Ende ohne Antwortschleife — 14. Oktober 2026
-
-Bei einer eindeutigen aktiven Artikelanfrage führt die KI vom belegten Inhalt und
-Nutzen über den aktuellen Artikelpreis zu einer kurzen Kaufentscheidung. Kein
-Vertrösten durch eine spätere Beziehung, keinen Druck und keine erfundenen
-Leistungen. Aufgezeichnete Videos ersetzen niemals Videoanrufe; ein Anruf wird
-nur über ein eigenes eindeutig angefragtes aktives Angebot freigegeben.
-
-Eine klare, manuell verwendete Abschlussantwort pausiert weitere KI-Antworten.
-Die Route lädt dafür die letzte bestätigte Antwort mit exakter Workspace-,
-Character-, Fan- und Conversation-Bindung unabhängig vom 20-Zeilen-Verlauf.
-Fan-Nachrichten, ungenutzte Entwürfe, zitierte Beispiele und bedingte Warnungen
-lösen keine Pause aus. Die Oberfläche zeigt den Zustand; der Server prüft ihn
-vor dem Provideraufruf, vor der Rückgabe und vor weiteren Bestätigungen. Im
-pausierten Zustand werden keine neuen Vorschläge, Fan-Fakten oder KI-Aufrufe
-erzeugt. Eine während des Provideraufrufs verwendete Abschlussantwort sperrt die
-Rückgabe und Speicherung; tatsächlich verbrauchte Usage bleibt erfasst.
-
-Der Owner kann mit „Gespräch bewusst fortsetzen“ gezielt wieder freigeben. Die
-Freigabe ist an die bestätigte Antwort-ID gebunden, wird innerhalb des vorhandenen
-Fan-Notizformats mit Revision gespeichert und hebt bestehende Verkaufspausen
-oder Fan-Grenzen nicht auf. Notizen und gelerntes Fanwissen bleiben erhalten.
-Keine automatische Nachricht, kein Blockieren auf OnlyFans und keine Migration.
-Astra medium und das begrenzte Provider-Zeitbudget bleiben unverändert.
-
-Erkannt werden explizite Abschlussformulierungen wie „Das Gespräch ist beendet“
-oder „Ich antworte nicht weiter“, keine allgemeine Modellklassifizierung jeder
-möglichen Formulierung. Allgemeine Natürlichkeit, Verkaufswirkung und semantische
-Abwechslung bleiben manuell zu prüfen; ein stärkerer Prompt allein beweist sie
-nicht. Historische Testdialoge mit echten Fan-Inhalten werden nicht committed.
-
-Die KI-Support-Zentrale unter `/admin/support` ergänzt Owner-Freigaben,
-workspaceübergreifende technische Meldungen, Diagnose-/Reparaturhistorie und
-sichere Wiederaufnahme interner Supportzustände. Die angemeldete Hilfe bewahrt
-Gespräche getrennt nach Nutzer und Workspace mit idempotenter Wiederholung und
-ausdrücklich freigegebenen Übergaben. SQL und Runtime bleiben bis zum getrennten
-Staging-/Datenschutz-/Retentionbetrieb deaktiviert.
-[Umfang und Aktivierungsgrenzen](docs/operations/SUPPORT_CENTRE.md).
-
-
-## ChatAdmin: private Bilderbibliothek — Source-Erweiterung 5. November 2026
-
-Die private Bibliothek je Character mit Upload, geprüften Bildbeschreibungen, konservativer Motivsuche und konfigurierbaren kostenpflichtigen Anfertigungen ist im Repository vorbereitet. Preise bleiben an bestehende Character-Angebote gebunden; Lieferfristen werden ausdrücklich konfiguriert. Beide neuen Schalter bleiben aus; kontrolliertes Schema/Storage, tatsächliche Bildanalyse und Zielabnahme sind nicht als installiert oder aktiv bestätigt. Details: `docs/CHAT_ADMIN_MEDIA_LIBRARY.md`. Die Erkennung konkreter Verfügbarkeitsfragen zu eigenen Angeboten korrigiert den reproduzierten Preis-Kontextfehler; die abschließende Staging-Abnahme bleibt offen.
-
 ## Stripe-Sandbox-Katalogprüfung — 8. November 2026
 
 Repositoryseitig prüft `capacity_v2_full` jetzt die acht konfigurierten
@@ -1358,17 +1109,6 @@ Eine neue Verschlüsselung setzt den nachgewiesenen leeren Tokenbestand voraus.
 Quelle: `docs/integrations/META_CUSTOMER_INBOX_20261109.md`. Laufzeitprüfung und
 echte Seiten-/Nachrichtenabnahme bleiben bis zu ihren eigenen Nachweisen offen.
 
-Internal ChatAdmin #1425 catalogue continuation (folders, inherited prices and
-private video source; not activated) is documented in
-[CHAT_ADMIN_MEDIA_CATALOGUE](docs/CHAT_ADMIN_MEDIA_CATALOGUE.md).
-
-### Internal Character configuration continuation (#1425, 14 November 2026)
-
-The existing internal CRM has a source continuation for private media upload
-repair, folder/gallery navigation, an independent personality/behavior mixer
-and a non-persisting AI comparison. It reuses existing Character settings and
-reply controls. This source change is not target acceptance or Production
-activation; see `docs/CHAT_ADMIN_MEDIA_CATALOGUE.md`.
 
 ## Stripe-Kundenportal – vorbereiteter Staging-Zugang, 08.11.2026
 

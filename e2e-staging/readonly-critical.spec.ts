@@ -157,7 +157,7 @@ async function login(
         url.searchParams.get("grant_type") === "password"
       );
     }),
-    page.getByRole("button", { name: /Einloggen/u }).click(),
+    page.getByRole("button", { name: /^Anmelden/u }).click(),
   ]);
   expect(response.ok()).toBe(true);
   expect(new URL(response.url()).origin).toBe(supabaseOrigin);

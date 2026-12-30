@@ -359,3 +359,13 @@
     --legal-header-height: 178px;
   }
 }
+
+/* Long German compounds must fit narrow screens instead of being clipped. */
+@media (max-width: 760px) {
+  .hero h1 {
+    max-width: 100%;
+    font-size: min(5.9vw, 2rem);
+    letter-spacing: 0;
+    overflow-wrap: anywhere;
+  }
+}

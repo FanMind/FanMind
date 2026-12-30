@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, use, useEffect, useMemo, useRef, useState } from "react";
+import { DocumentLanguage } from "@/components/DocumentLanguage";
 import { FanMindLogo } from "@/components/FanMindLogo";
 import { getFanMindLanguage, landingPath, localizedPath } from "@/lib/fanmindCopy";
 import { createSupabaseBrowserClient, syncSupabaseSessionForServer } from "@/lib/supabase/client";
@@ -130,6 +131,7 @@ export default function ConfirmRegistrationPage({ searchParams }: {
   }
 
   return <main className={styles.page}>
+    <DocumentLanguage language={language} />
     <div className={styles.gridPattern} aria-hidden="true" />
     <section className={styles.shell}>
       <header className={styles.header}><FanMindLogo compact className={styles.logo} href={landingPath(language)} /></header>

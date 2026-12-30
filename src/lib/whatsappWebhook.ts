@@ -2,11 +2,13 @@ import {
   claimWhatsAppCloudInboundMessage,
   createMetaWebhookDebugEvent,
   findWhatsAppCloudConnectionByPhoneNumberId,
+  linkWhatsAppCloudContactThread,
   storeWhatsAppCloudInboundMessage,
   type SocialConnectionRow,
 } from "@/lib/supabase/server";
 import {
   buildWhatsAppCloudDiagnostic,
+  isWhatsAppCloudWorkspaceAllowed,
   parseWhatsAppCloudInboundPayload,
   type WhatsAppCloudInboundEvent,
 } from "@/lib/whatsappCloudInboundPolicy.mjs";
@@ -161,12 +163,42 @@ export async function processWhatsAppCloudInboundEvents(input: {
       continue;
     }
 
+    if (!isWhatsAppCloudWorkspaceAllowed(process.env, connection.workspace_id)) {
+      skippedCount += group.events.length;
+      const diagnostic = await recordWhatsAppCloudDiagnostic({
+        connection: null,
+        eventCount: group.events.length,
+        savedCount: 0,
+        duplicateCount: 0,
+        unsupportedCount: 0,
+        status: "processing_blocked",
+        errorReason: "processing_blocked",
+        processingBlocked: true,
+        schemaReady: true,
+      });
+      if (!diagnostic) firstErrorCode ??= "diagnostic_persist_failed";
+      continue;
+    }
+
     let groupSaved = 0;
     let groupDuplicates = 0;
     let groupProcessingBlocked = false;
     let groupConnectionUnavailable = false;
     let groupErrorCode: WhatsAppCloudWebhookProcessResult["errorCode"];
     for (const event of group.events) {
+      // Without the link a second contact would appear, so Meta redelivers instead.
+      const linked = await linkWhatsAppCloudContactThread({
+        workspaceId: connection.workspace_id,
+        socialConnectionId: connection.id,
+        phoneNumberId: event.phoneNumberId,
+        senderId: event.senderId,
+      });
+      if (!linked) {
+        firstErrorCode ??= "message_persist_failed";
+        groupErrorCode ??= "message_persist_failed";
+        skippedCount += 1;
+        continue;
+      }
       const claim = await claimWhatsAppCloudInboundMessage({
         workspaceId: connection.workspace_id,
         socialConnectionId: connection.id,

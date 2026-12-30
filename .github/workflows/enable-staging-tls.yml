@@ -8,13 +8,6 @@ on:
         required: true
         type: string
 
-      reviewed_commit:
-        description: 'Upload proxy only: exact reviewed Main already deployed on Staging'
-        type: string
-      expected_staging_commit:
-        description: 'Upload proxy only: independently read current Staging SHA'
-        type: string
-
 concurrency:
   group: fanmind-staging-tls
   cancel-in-progress: false
@@ -29,16 +22,16 @@ jobs:
       github.ref == 'refs/heads/main' &&
       inputs.confirmation == 'enable-fanmind-staging-tls'
     environment: staging
-    runs-on:
-      - self-hosted
-      - fanmind-prod
-      - exoscale
-      - linux
-      - x64
+    runs-on: [self-hosted, fanmind-prod, exoscale, linux, x64]
     env:
       STAGING_APP_URL: ${{ vars.FANMIND_STAGING_APP_URL }}
 
     steps:
+      - name: Checkout reviewed log boundary scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       - name: Verify isolated DNS target
         shell: bash
         run: |
@@ -73,8 +66,31 @@ jobs:
           test -x /usr/bin/certbot
           sudo test -d /etc/letsencrypt/accounts
           sudo certbot --nginx --domain staging.fanmind.ch --non-interactive --redirect --keep-until-expiring
-          sudo nginx -t
+
+          # Certbot's redirect server has no log settings of its own.
+          STAGING_NGINX_CONFIG="/etc/nginx/sites-available/fanmind-staging"
+          BACKUP="$STAGING_NGINX_CONFIG.before-quiet-http"
+          CANDIDATE="$(mktemp)"
+          trap 'rm -f "$CANDIDATE"' EXIT
+          sudo cat "$STAGING_NGINX_CONFIG" \
+            | awk -f scripts/operations/quiet-staging-nginx-http-redirect.awk > "$CANDIDATE"
+          sudo cp -p "$STAGING_NGINX_CONFIG" "$BACKUP"
+          sudo install -o root -g root -m 0644 "$CANDIDATE" "$STAGING_NGINX_CONFIG"
+          if ! sudo nginx -t; then
+            sudo cp -p "$BACKUP" "$STAGING_NGINX_CONFIG"
+            exit 1
+          fi
           sudo systemctl reload nginx
+
+          BOUNDARY="$(sudo awk \
+            -v expected_certificate=/etc/letsencrypt/live/staging.fanmind.ch/fullchain.pem \
+            -v expected_certificate_key=/etc/letsencrypt/live/staging.fanmind.ch/privkey.pem \
+            -f scripts/operations/verify-staging-nginx-whatsapp-boundary.awk \
+            "$STAGING_NGINX_CONFIG")"
+          if [ "$BOUNDARY" != "valid" ]; then
+            echo "Staging TLS virtual host lacks the exact WhatsApp query-redaction boundary. The Meta route, the webhook variant location and the silent port 80 server are required too. Add the three webhook locations by hand: docs/operations/STAGING_PROVISIONING.md, section Handschritt." >&2
+            exit 1
+          fi
           echo "STAGING_TLS=enabled"
 
       - name: Verify certificate and HTTPS boundary
@@ -89,48 +105,3 @@ jobs:
               fi
             }
           echo "STAGING_HTTPS_CERTIFICATE=trusted"
-
-  media-upload-proxy:
-    name: Verify or repair only the Staging media upload proxy
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      github.actor == 'Bernds-tech' &&
-      inputs.reviewed_commit == github.sha &&
-      inputs.expected_staging_commit == github.sha &&
-      (inputs.confirmation == 'staging-media-upload-proxy-verify' ||
-       inputs.confirmation == 'staging-media-upload-proxy-apply')
-    environment: staging
-    concurrency:
-      group: fanmind-staging-deploy
-      cancel-in-progress: false
-    runs-on: [self-hosted, fanmind-prod, exoscale, linux, x64]
-    timeout-minutes: 5
-    steps:
-      - name: Checkout exact reviewed Main
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          ref: ${{ inputs.reviewed_commit }}
-      - name: Run fixed media-only proxy control without provisioning or secrets
-        env:
-          REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
-          EXPECTED_STAGING_COMMIT: ${{ inputs.expected_staging_commit }}
-          CONFIRMATION: ${{ inputs.confirmation }}
-          STAGING_APP_URL: ${{ vars.FANMIND_STAGING_APP_URL }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$RUNNER_NAME" = fanmind-prod-01-exoscale
-          test "$REVIEWED_COMMIT" = "$GITHUB_SHA"
-          test "$EXPECTED_STAGING_COMMIT" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          ACTION="${CONFIRMATION##*-}"
-          case "$ACTION" in verify|apply) ;; *) exit 1 ;; esac
-          sudo /usr/bin/env \
-            GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_REF="$GITHUB_REF" \
-            GITHUB_EVENT_NAME="$GITHUB_EVENT_NAME" GITHUB_ACTOR="$GITHUB_ACTOR" \
-            RUNNER_NAME="$RUNNER_NAME" GITHUB_SHA="$GITHUB_SHA" \
-            REVIEWED_COMMIT="$REVIEWED_COMMIT" EXPECTED_STAGING_COMMIT="$EXPECTED_STAGING_COMMIT" \
-            CONFIRMATION="$CONFIRMATION" STAGING_APP_URL="$STAGING_APP_URL" \
-            /usr/bin/flock --nonblock /etc/nginx/.fanmind-staging-media.lock \
-            /usr/bin/node "$GITHUB_WORKSPACE/scripts/operations/staging-media-upload-proxy.mjs" "$ACTION"

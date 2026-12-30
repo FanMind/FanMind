@@ -24,14 +24,15 @@ import {
   preferenceCookieOptions,
 } from "@/lib/userPreferences";
 
-const SETTINGS_SAVE_ERROR = "Die Änderung konnte gerade nicht gespeichert werden. Bitte versuche es erneut.";
-const SUBSCRIPTION_UPDATE_ERROR = "Die Abo-Änderung konnte gerade nicht gespeichert werden. Bitte versuche es erneut.";
+// Codes only, their texts are in src/lib/settingsNotices.ts.
+const SETTINGS_SAVE_ERROR = "save_failed";
+const SUBSCRIPTION_UPDATE_ERROR = "subscription_save_failed";
 
 function cleanText(formData: FormData, key: string, maxLength: number, required = false): { value: string | null; error: string | null } {
   const raw = formData.get(key);
   const value = typeof raw === "string" ? raw.trim().replace(/\s+/g, " ") : "";
-  if (!value) return required ? { value: null, error: `${key} ist erforderlich.` } : { value: null, error: null };
-  if (value.length > maxLength) return { value: null, error: `${key} darf maximal ${maxLength} Zeichen haben.` };
+  if (!value) return required ? { value: null, error: `${key}_required` } : { value: null, error: null };
+  if (value.length > maxLength) return { value: null, error: `${key}_too_long` };
   return { value, error: null };
 }
 
@@ -65,7 +66,7 @@ async function getProfileWorkspaceOrRedirect(errorKey: string) {
 
   const workspaceResult = await getUserWorkspaceDashboard(data.user);
   if (!workspaceResult.workspace) {
-    redirect(`/settings/profile?${errorKey}=${encodeURIComponent("Workspace konnte nicht geladen werden.")}`);
+    redirect(`/settings/profile?${errorKey}=workspace_unavailable`);
   }
 
   return { user: data.user, workspace: workspaceResult.workspace };
@@ -111,7 +112,7 @@ export async function saveWorkspaceMasterData(formData: FormData) {
 
   const validationError = Object.values(fields).find((field) => field.error)?.error;
   if (validationError || !fields.workspaceName.value) {
-    redirect(`/settings/profile?workspace_error=${encodeURIComponent(validationError ?? "Workspace-Name ist erforderlich.")}`);
+    redirect(`/settings/profile?workspace_error=${encodeURIComponent(validationError ?? "workspaceName_required")}`);
   }
 
   const result = await updateWorkspaceMasterDataSettings(user, workspace.id, {
@@ -186,10 +187,10 @@ async function getOwnerWorkspaceOrRedirect() {
   if (!data.user) redirect("/login");
   const workspaceResult = await getUserWorkspaceDashboard(data.user);
   const workspace = workspaceResult.workspace;
-  if (!workspace) redirectPackageResult("cancel_error", "Workspace konnte nicht geladen werden.");
-  if (workspace.owner_user_id !== data.user.id && workspace.role !== "owner") redirectPackageResult("cancel_error", "Nur Workspace-Owner dürfen das Abo verwalten.");
+  if (!workspace) redirectPackageResult("cancel_error", "workspace_unavailable");
+  if (workspace.owner_user_id !== data.user.id && workspace.role !== "owner") redirectPackageResult("cancel_error", "owner_only");
   if (workspace.test_access_flags?.capacity_checkout_synthetic === true) {
-    redirectPackageResult("cancel_error", "Verwende die Kündigungsfunktion für dein Capacity-Sandbox-Abo.");
+    redirectPackageResult("cancel_error", "sandbox_subscription");
   }
   return { user: data.user, workspace };
 }
@@ -197,7 +198,7 @@ async function getOwnerWorkspaceOrRedirect() {
 export async function requestSubscriptionCancellation() {
   const { user, workspace } = await getOwnerWorkspaceOrRedirect();
   const policy = resolveSubscriptionCancellation(workspace);
-  if (!policy.canSelfService || !workspace.stripe_subscription_id) redirectPackageResult("cancel_error", "Dieses Paket kann nicht per Self-Service gekündigt werden.");
+  if (!policy.canSelfService || !workspace.stripe_subscription_id) redirectPackageResult("cancel_error", "cancel_not_available");
 
   const stripe = await updateStripeSubscriptionCancellation({
     subscriptionId: workspace.stripe_subscription_id,
@@ -222,13 +223,13 @@ export async function requestSubscriptionCancellation() {
   });
   await auditSubscriptionChange({ userId: user.id, email: user.email, workspaceId: workspace.id, action: "subscription_cancellation_request", outcome: result.error ? "failure" : "success", metadata: { effectiveEndAt: policy.effectiveEndAt, stripeCancelAtPeriodEnd: policy.stripeCancelAtPeriodEnd } });
   if (result.error) redirectPackageResult("cancel_error", SUBSCRIPTION_UPDATE_ERROR);
-  redirectPackageResult("cancel_saved", "Kündigung wurde zum Vertragsende vorgemerkt.");
+  redirectPackageResult("cancel_saved", "cancel_requested");
 }
 
 export async function revokeSubscriptionCancellation() {
   const { user, workspace } = await getOwnerWorkspaceOrRedirect();
-  if (!workspace.subscription_cancel_requested_at || !workspace.stripe_subscription_id) redirectPackageResult("cancel_error", "Es ist keine Kündigung vorgemerkt.");
-  if (workspace.subscription_effective_end_at && Date.parse(workspace.subscription_effective_end_at) <= Date.now()) redirectPackageResult("cancel_error", "Die Kündigung kann nach Vertragsende nicht zurückgenommen werden.");
+  if (!workspace.subscription_cancel_requested_at || !workspace.stripe_subscription_id) redirectPackageResult("cancel_error", "cancel_not_requested");
+  if (workspace.subscription_effective_end_at && Date.parse(workspace.subscription_effective_end_at) <= Date.now()) redirectPackageResult("cancel_error", "cancel_period_over");
   const stripe = await updateStripeSubscriptionCancellation({ subscriptionId: workspace.stripe_subscription_id, cancelAtPeriodEnd: false, cancelAt: null, workspaceId: workspace.id, action: "revoke" });
   if (stripe.error) {
     await auditSubscriptionChange({ userId: user.id, email: user.email, workspaceId: workspace.id, action: "subscription_cancellation_revoke", outcome: "failure", metadata: { error_code: "stripe_subscription_update_failed" } });
@@ -245,5 +246,5 @@ export async function revokeSubscriptionCancellation() {
   });
   await auditSubscriptionChange({ userId: user.id, email: user.email, workspaceId: workspace.id, action: "subscription_cancellation_revoke", outcome: result.error ? "failure" : "success", metadata: {} });
   if (result.error) redirectPackageResult("cancel_error", SUBSCRIPTION_UPDATE_ERROR);
-  redirectPackageResult("cancel_saved", "Kündigung wurde zurückgenommen.");
+  redirectPackageResult("cancel_saved", "cancel_withdrawn");
 }

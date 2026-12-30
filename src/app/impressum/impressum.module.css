@@ -220,3 +220,22 @@
     --legal-header-height: 178px;
   }
 }
+
+/* Impressum and AVV: keep headline and long subline inside narrow screens. */
+@media (max-width: 420px) {
+  .hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hero h1 {
+    font-size: 9vw;
+    letter-spacing: 0.02em;
+  }
+
+  .hero h1,
+  .hero p {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+}

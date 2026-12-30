@@ -7,6 +7,7 @@ import { getCommercialTerms } from "@/lib/plans";
 import { PUBLIC_DAILY_PLAN_PRICE_CENTS, PUBLIC_DAILY_PLAN_SETUP_FEE_CENTS } from "@/lib/publicDailyPlanPolicy.mjs";
 import styles from "./zahlungsbedingungen.module.css";
 import { getPublicDailyTestPlanEnabled } from "@/lib/runtimeProductSettings";
+import { CURRENT_PAYMENT_TERMS_VERSION } from "@/lib/paymentTermsActivationPolicy.mjs";
 
 export const metadata: Metadata = {
   title: "Zahlungsbedingungen / Paket- und Vertragskonditionen | FanMind",
@@ -36,21 +37,15 @@ type PaymentSection = {
 const trustItems = [
   "Nettopreise · Steuer im Checkout",
   "Keine Bankdaten in FanMind",
-  "SEPA über Zahlungsdienstleister",
+  "Zahlung per Kreditkarte",
   "Transparente Zahlungsmodelle",
 ];
 
 const packageCards: PackageCard[] = [
   ...capacityRegistrationPackages().map(plan => ({
     title: plan.name, badge: "Aktivierung in Vorbereitung", price: plan.price,
-    points: [plan.setup, "Monatliche KI-Kapazität", "Kostenlose Registrierung ohne Abo", "Gesonderte Bestätigung vor kostenpflichtiger Aktivierung"],
+    points: [plan.setup, "Monatlich kündbar", "Monatliche KI-Kapazität", "Kostenlose Registrierung ohne Abo", "Gesonderte Bestätigung vor kostenpflichtiger Aktivierung"],
   })),
-  {
-    title: "Daily",
-    badge: "Täglich kündbar",
-    price: `${euros(PUBLIC_DAILY_PLAN_SETUP_FEE_CENTS)} Setup + ${euros(PUBLIC_DAILY_PLAN_PRICE_CENTS)}/Tag`,
-    points: ["Tägliche Abrechnung", "Keine Einrichtungsgebühr", "Täglich kündbar", "Kein Referral-Rabatt"],
-  },
   {
     title: "Growth / Agency",
     badge: "Coming Soon",
@@ -66,7 +61,7 @@ const packageCards: PackageCard[] = [
 
 const sections: PaymentSection[] = [
   { title: "Neue FanMind-Pakete",
-    content: <><p>{capacityRegistrationPackages().map(plan => `${plan.name}: ${plan.price}, ${plan.setup}`).join("; ")}. Alle Beträge netto. Registrierung kostenlos, keine automatische Subscription. Die Aktivierung wird vorbereitet und erfordert eine gesonderte Paket- und Vertragsbestätigung.</p><p>Monatliche KI-Kapazität; Schnell, Ausgewogen und Premium nutzen denselben Pool. Inkludierte Kapazität verfällt zum Ende des autoritativen Abrechnungszeitraums. Keine feste Nachrichtenmenge oder zusätzliche Mindestlaufzeit wird aus dem Monatspreis abgeleitet. Verbindliche Laufzeit- und Kündigungsbedingungen müssen vor Aktivierung gesondert bestätigt werden.</p><p>{capacityDataPackages().map(plan => `${plan.name}: ${plan.price} einmalig`).join("; ")}. Kein monatliches Abo. Verkauf, Gültigkeitsregel und Zahlungs-/Guthabenzuordnung müssen vor Freischaltung abgenommen sein.</p><p>Die nachfolgenden Starter-/Legacy-Konditionen gelten ausschließlich für bestehende oder ausdrücklich individuell vereinbarte Verträge. Sie sind kein neues öffentliches Angebot. Bestehende Zustimmungen werden nicht auf das neue Preismodell übertragen. Capacity-v2-Pakete und Datenpakete sind ohne gesonderte Freigabe nicht referral-rabattfähig.</p></> },
+    content: <><p>{capacityRegistrationPackages().map(plan => `${plan.name}: ${plan.price}, ${plan.setup}`).join("; ")}. Alle Beträge netto. Registrierung kostenlos, keine automatische Subscription. Die Aktivierung wird vorbereitet und erfordert eine gesonderte Paket- und Vertragsbestätigung.</p><p>Monatliche KI-Kapazität; Schnell, Ausgewogen und Premium nutzen denselben Pool. Inkludierte Kapazität verfällt zum Ende des autoritativen Abrechnungszeitraums. Keine feste Nachrichtenmenge wird aus dem Monatspreis abgeleitet. FanMind 99, FanMind 199 und FanMind 312 sind monatlich zum Ende des bezahlten Monats kündbar.</p><p>{capacityDataPackages().map(plan => `${plan.name}: ${plan.price} einmalig`).join("; ")}. Kein monatliches Abo. Verkauf, Gültigkeitsregel und Zahlungs-/Guthabenzuordnung müssen vor Freischaltung abgenommen sein.</p><p>Die nachfolgenden Starter-/Legacy-Konditionen gelten ausschließlich für bestehende oder ausdrücklich individuell vereinbarte Verträge. Sie sind kein neues öffentliches Angebot. Bestehende Zustimmungen werden nicht auf das neue Preismodell übertragen.</p></> },
   {
     title: "Geltungsbereich",
     content: (
@@ -87,19 +82,19 @@ const sections: PaymentSection[] = [
   },
   {
     title: "Starter Flex (Bestandsvertrag)",
-    content: <p>Starter Flex kostet {euros(starterFlexTerms.setupFeeCents)} einmalige Einrichtung plus {euros(starterFlexTerms.monthlyFeeCents)}/Monat. Es kann jederzeit gekündigt werden; die Kündigung wirkt zum Ende des laufenden, bereits bezahlten Abrechnungsmonats. Angefangene Monate werden vollständig verrechnet. Das Paket umfasst einen produktiven MVP-Workspace für ein Profil. Externe Integrationen bleiben Roadmap/Preview, soweit sie nicht ausdrücklich produktiv freigegeben und verbunden sind.</p>,
+    content: <p>Starter Flex wird nicht mehr angeboten. Für bestehende Verträge gilt: Starter Flex kostet {euros(starterFlexTerms.monthlyFeeCents)}/Monat ohne Einrichtungsgebühr. Es kann jederzeit gekündigt werden; die Kündigung wirkt zum Ende des laufenden, bereits bezahlten Abrechnungsmonats. Angefangene Monate werden vollständig verrechnet. Das Paket umfasst einen produktiven MVP-Workspace für ein Profil. Externe Integrationen bleiben Roadmap/Preview, soweit sie nicht ausdrücklich produktiv freigegeben und verbunden sind.</p>,
   },
   {
     title: "Starter 12 Monate (Bestandsvertrag)",
-    content: <p>Starter 12 Monate kostet {euros(starterCommitmentTerms.setupFeeCents)} Setup plus {euros(starterCommitmentTerms.monthlyFeeCents)}/Monat. Die Mindestlaufzeit beträgt {starterCommitmentTerms.commitmentMonths} Monate. Danach verlängert sich der Vertrag jeweils um einen Monat, sofern er nicht gekündigt wird. Die Setup-Gebühr entfällt aufgrund der Mindestlaufzeit.</p>,
+    content: <p>Starter 12 Monate wird nicht mehr angeboten. Für bestehende Verträge gilt: Starter 12 Monate kostet {euros(starterCommitmentTerms.monthlyFeeCents)}/Monat ohne Einrichtungsgebühr. Die Mindestlaufzeit beträgt {starterCommitmentTerms.commitmentMonths} Monate. Danach verlängert sich der Vertrag jeweils um einen Monat, sofern er nicht gekündigt wird.</p>,
   },
   {
     title: "Daily",
-    content: <p>Daily kostet {euros(PUBLIC_DAILY_PLAN_SETUP_FEE_CENTS)} Setup plus {euros(PUBLIC_DAILY_PLAN_PRICE_CENTS)} pro Tag. Der Tarif wird täglich abgerechnet und ist täglich zum Ende des laufenden, bereits bezahlten Abrechnungstags kündbar. Referral-Rabatte sind ausgeschlossen. Daily ist während der manuell freigegebenen internen Beta ein kostenpflichtiges Zahlungsmodell und kein kostenloser Demo-Zugang. Die Registrierung startet kein Abo; ein Vertrag und eine Zahlung setzen die gesonderte Paketbestätigung und den freigegebenen Zahlungsprozess voraus.</p>,
+    content: <p>Daily kostet {euros(PUBLIC_DAILY_PLAN_SETUP_FEE_CENTS)} Setup plus {euros(PUBLIC_DAILY_PLAN_PRICE_CENTS)} pro Tag. Der Tarif wird täglich abgerechnet und ist täglich zum Ende des laufenden, bereits bezahlten Abrechnungstags kündbar. Daily ist während der manuell freigegebenen internen Beta ein kostenpflichtiges Zahlungsmodell und kein kostenloser Demo-Zugang. Die Registrierung startet kein Abo; ein Vertrag und eine Zahlung setzen die gesonderte Paketbestätigung und den freigegebenen Zahlungsprozess voraus.</p>,
   },
   {
-    title: "Legacy-KI-Stufen und Referral-Rabatte (Bestandsverträge)",
-    content: <p>KI Standard ist in der Starter-Grundgebühr von 312 €/Monat enthalten. KI Plus kostet zusätzlich 100 €/Monat, KI Ultra zusätzlich 200 €/Monat. Referral-Rabatte gelten ausschließlich auf die Starter-Grundgebühr von 312 €. Einrichtungsgebühren und KI-Add-ons sind nicht rabattfähig.</p>,
+    title: "Legacy-KI-Stufen (Bestandsverträge)",
+    content: <p>KI Standard ist in der Starter-Grundgebühr von 312 €/Monat enthalten. KI Plus kostet zusätzlich 100 €/Monat, KI Ultra zusätzlich 200 €/Monat.</p>,
   },
   {
     title: "Growth und Agency",
@@ -111,15 +106,15 @@ const sections: PaymentSection[] = [
   },
   {
     title: "Zahlungsabwicklung über Stripe",
-    content: <p>Soweit der Zahlungsprozess produktiv aktiviert ist, setzt FanMind Stripe für die Zahlungsabwicklung ein. Stripe zeigt im Checkout nur die für Land, Währung, Gerät und wiederkehrende Zahlung kompatiblen aktivierten Karten-, Wallet- und Bankzahlarten. Für Starter wird ein Subscription-Modell verwendet; Starter Flex enthält zusätzlich eine einmalige Einrichtungsgebühr. Bei asynchronen Bankzahlarten kann die endgültige Bestätigung mehrere Geschäftstage dauern. FanMind speichert keine vollständigen Karten- oder Bankdaten und keine IBAN in der Anwendung. Der Checkout ist nur verfügbar, wenn Schlüssel, Webhook, Preise und Stripe Tax vollständig bestätigt sind.</p>,
+    content: <p>Soweit der Zahlungsprozess produktiv aktiviert ist, setzt FanMind Stripe für die Zahlungsabwicklung ein. Die Zahlung ist derzeit nur mit Kreditkarte möglich. Für Starter wird ein Subscription-Modell verwendet. FanMind speichert keine vollständigen Karten- oder Bankdaten und keine IBAN in der Anwendung. Der Checkout ist nur verfügbar, wenn Schlüssel, Webhook, Preise und Stripe Tax vollständig bestätigt sind.</p>,
   },
   {
     title: "Freischaltung und Zahlungsstatus",
     content: (
       <>
-        <p>Nach erfolgreicher Zahlung oder Zahlungsbestätigung kann der Workspace freigeschaltet werden. Bei ausstehenden Zahlungen bleibt der Status offen oder in Bearbeitung. Bei asynchronen Zahlungsarten kann die Freischaltung verzögert erfolgen.</p>
+        <p>Nach erfolgreicher Zahlung oder Zahlungsbestätigung kann der Workspace freigeschaltet werden. Bei ausstehenden Zahlungen bleibt der Status offen oder in Bearbeitung.</p>
         <ul className={styles.statusList}>
-          <li>Zahlung offen</li><li>SEPA-Bestätigung offen</li><li>aktiv</li><li>überfällig</li><li>Zahlung fehlgeschlagen</li><li>gesperrt</li><li>gekündigt</li><li>abgelaufen</li>
+          <li>Zahlung offen</li><li>aktiv</li><li>überfällig</li><li>Zahlung fehlgeschlagen</li><li>gesperrt</li><li>gekündigt</li><li>abgelaufen</li>
         </ul>
       </>
     ),
@@ -130,11 +125,11 @@ const sections: PaymentSection[] = [
   },
   {
     title: "Kündigung",
-    content: <p>Starter Flex kann jederzeit zum Ende des laufenden, vollständig zu bezahlenden Abrechnungsmonats gekündigt werden. Starter 12 Monate hat eine Mindestlaufzeit von zwölf Monaten und verlängert sich danach jeweils um einen Monat. Kündigungen müssen in Textform erfolgen, sofern kein anderer Kündigungsprozess bereitgestellt wird. Kündigung an: <a href="mailto:fanmind@fanmind.ch">fanmind@fanmind.ch</a>. Individuelle Angebote können abweichende Kündigungsregeln enthalten.</p>,
+    content: <p>FanMind 99, FanMind 199 und FanMind 312 sind monatlich zum Ende des bezahlten Monats kündbar. Starter Flex kann jederzeit zum Ende des laufenden, vollständig zu bezahlenden Abrechnungsmonats gekündigt werden. Starter 12 Monate hat eine Mindestlaufzeit von zwölf Monaten und verlängert sich danach jeweils um einen Monat. Kündigungen müssen in Textform erfolgen, sofern kein anderer Kündigungsprozess bereitgestellt wird. Kündigung an: <a href="mailto:fanmind@fanmind.ch">fanmind@fanmind.ch</a>. Individuelle Angebote können abweichende Kündigungsregeln enthalten.</p>,
   },
   {
     title: "Rückerstattung und Gutschriften",
-    content: <p>Rückerstattungen erfolgen nur, soweit gesetzlich vorgeschrieben oder individuell vereinbart. Setup-Leistungen, Pilot-/Einrichtungsleistungen und bereits bereitgestellte Leistungen sind grundsätzlich nicht automatisch erstattungsfähig, soweit gesetzlich zulässig. Kulanzregelungen bleiben möglich. Bei fehlerhaften Abbuchungen oder Doppelzahlungen soll der Kunde FanMind unter <a href="mailto:fanmind@fanmind.ch">fanmind@fanmind.ch</a> kontaktieren.</p>,
+    content: <p>Rückerstattungen erfolgen nur, soweit gesetzlich vorgeschrieben oder individuell vereinbart. Bereits bereitgestellte Leistungen und bezahlte Abrechnungszeiträume werden nicht erstattet, soweit gesetzlich zulässig. Kulanzregelungen bleiben möglich. Bei fehlerhaften Abbuchungen oder Doppelzahlungen soll der Kunde FanMind unter <a href="mailto:fanmind@fanmind.ch">fanmind@fanmind.ch</a> kontaktieren.</p>,
   },
   {
     title: "Rechnungen und Aufbewahrung",
@@ -164,9 +159,6 @@ function sectionId(index: number) {
 
 export default async function ZahlungsbedingungenPage() {
   const dailyAdmissionEnabled = await getPublicDailyTestPlanEnabled();
-  const visiblePackageCards = packageCards.filter(
-    (card) => dailyAdmissionEnabled || card.title !== "Daily",
-  );
   const visibleSections = sections.filter(
     (section) => dailyAdmissionEnabled || section.title !== "Daily",
   );
@@ -180,7 +172,7 @@ export default async function ZahlungsbedingungenPage() {
         <header className={styles.hero}>
           <h1>ZAHLUNGSBEDINGUNGEN</h1>
           <p className={styles.subtitle}>Preise, Laufzeiten, Zahlungsprozess und Freischaltung bei FanMind</p>
-          <p className={styles.stand}>Stand: 10. September 2026 · Transparente Zahlungsmodelle</p>
+          <p className={styles.stand}>Stand: 29. Dezember 2026 · Version {CURRENT_PAYMENT_TERMS_VERSION} · Transparente Zahlungsmodelle</p>
           <p className={styles.intro}>Diese Zahlungsbedingungen ergänzen die AGB / Vertragsbedingungen und beschreiben Preise, Pakete, Laufzeiten, Zahlungsabläufe, Freischaltung und Zahlungsstatus bei FanMind. Abweichende individuelle Angebote, Auftragsbestätigungen oder Vereinbarungen gehen diesen Zahlungsbedingungen vor.</p>
           <div className={styles.trustBox} aria-label="Wichtige Zahlungs-Hinweise">
             {trustItems.map((item) => <span key={item}>✓ {item}</span>)}
@@ -188,7 +180,7 @@ export default async function ZahlungsbedingungenPage() {
         </header>
 
         <section className={styles.packageGrid} aria-label="Paketübersicht">
-          {visiblePackageCards.map((card) => (
+          {packageCards.map((card) => (
             <article className={styles.packageCard} key={card.title}>
               <span className={styles.cardBadge}>{card.badge}</span>
               <h2>{card.title}</h2>

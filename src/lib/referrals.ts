@@ -118,7 +118,7 @@ async function fetchRows<T>(
   if (!key) {
     return {
       rows: [] as T[],
-      error: "Supabase Service Role ist nicht konfiguriert.",
+      error: "Diese Funktion ist derzeit nicht verfügbar.",
     };
   }
   try {
@@ -157,7 +157,7 @@ async function postRow<T>(
   if (!key) {
     return {
       row: null as T | null,
-      error: "Supabase Service Role ist nicht konfiguriert.",
+      error: "Diese Funktion ist derzeit nicht verfügbar.",
     };
   }
   const url = new URL(getSupabaseRestUrl(table));
@@ -192,7 +192,7 @@ async function patchRows<T>(
   if (!key) {
     return {
       rows: [] as T[],
-      error: "Supabase Service Role ist nicht konfiguriert.",
+      error: "Diese Funktion ist derzeit nicht verfügbar.",
     };
   }
   const url = new URL(getSupabaseRestUrl(table));
@@ -495,7 +495,7 @@ export async function updateReferralAdminCorrection(input: {
 }) {
   const key = serviceKey();
   if (!key) {
-    return { error: "Supabase Service Role ist nicht konfiguriert." };
+    return { error: "Diese Funktion ist derzeit nicht verfügbar." };
   }
   const url = new URL(getSupabaseRestUrl("referrals"));
   url.searchParams.set("id", `eq.${input.id}`);

@@ -4,12 +4,18 @@
     #020617 !important;
 }
 
+/* The saved state is applied on load without an animation. */
+.shellInitial {
+  transition: none !important;
+}
+
 @media (max-width: 960px) {
   .shell {
     grid-template-columns: 0 minmax(0, 1fr) !important;
     grid-template-rows: minmax(0, 1fr) !important;
   }
 
+  .shellInitial,
   .shellCollapsed {
     grid-template-columns: 76px minmax(0, 1fr) !important;
   }
@@ -24,8 +30,21 @@
   }
 }
 
-@media (max-width: 520px) {
+/* Phones: a bar with the menu button above the content, at full width below it. */
+@media (max-width: 720px) {
+  .shell,
+  .shellInitial,
+  .shellCollapsed {
+    grid-template-columns: minmax(0, 1fr) !important;
+    grid-template-rows: 56px minmax(0, 1fr) !important;
+  }
+
+  .content {
+    grid-row: 2;
+    grid-column: 1 !important;
+  }
+
   .sidebarSurface {
-    --sidebar-width: min(320px, calc(100vw - 32px));
+    --sidebar-width: 100%;
   }
 }

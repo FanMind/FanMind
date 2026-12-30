@@ -219,7 +219,7 @@ function routeFixture({datasets=[],privateDatasets=[],failAt,authReadError=false
   const pdf=load('src/lib/dataDisclosurePdf.ts',{'pdfnative':{}});
   const route=load('src/app/settings/profile/data-export/route.ts',{
     'next/server':{NextResponse:TestNextResponse},
-    '@/lib/dashboardFeatures':{getCommercialOptionLabel:()=> 'Existing plan'},
+    '@/lib/dashboardFeatures':{getCustomerOptionLabel:()=> 'Existing plan'},
     '@/lib/dataDisclosureExport':{DataDisclosureExportError:DisclosureFailure,getAllWorkspaceContactsForDisclosure:async()=>{maybeFail('contacts');return[{display_name:'Synthetic contact',summary:'PRESERVE_CONTACT'}]}},
     '@/lib/dataDisclosureMetaExport':{getWorkspaceMetaDataForDisclosure:async(...args)=>{collectorArgs=args;maybeFail('datasets');return datasets;}},
     '@/lib/dataDisclosurePrivateExport':{getPrivateAccountDataForDisclosure:async(...args)=>{privateArgs=args;maybeFail('private');return privateDatasets;}},
@@ -309,8 +309,60 @@ test('support read failures, malformed consent, partial installation and foreign
     ({table})=>table==='support_ai_consent_state'?jsonResponse({granted:true}):undefined,
     ({table})=>table==='social_connections'?jsonResponse([{workspace_id:'foreign'}]):undefined,
   ]) await assert.rejects(privateFixture({override}).run());
-  const missing=({table})=>table==='support_ai_consent_state'?jsonResponse({code:'PGRST202',message:'Could not find the function public.support_ai_consent_state(p_actor, p_version) in the schema cache'},404):undefined;
-  for(const flags of [{},{runtime:'staging'},{persistent:true}])await assert.rejects(privateFixture({...flags,override:missing}).run());
+});
+
+const missingFunctionBody=(name='support_ai_consent_state')=>({code:'PGRST202',details:null,hint:null,message:`Could not find the function public.${name}(p_actor, p_version) in the schema cache`});
+const consentResponse=make=>({table})=>table==='support_ai_consent_state'?make():undefined;
+const consentMissing=consentResponse(()=>jsonResponse(missingFunctionBody(),404));
+
+test('an absent consent function completes the export and states that consent cannot be recorded',async()=>{
+  for(const runtime of ['production','development','unknown']) {
+    const h=privateFixture({runtime,override:consentMissing});const result=await h.run();
+    assert.equal(h.auths(),2);
+    assert.deepEqual(JSON.parse(JSON.stringify(result.find(d=>d.key==='support_ai_consent'))),{key:'support_ai_consent',rows:[],recordingUnavailable:true});
+    assert.ok(result.some(d=>d.key==='support_conversations'));assert.ok(result.some(d=>d.key==='account_deletion_requests'));
+  }
+});
+
+test('a hint naming another function still counts as an absent consent function',async()=>{
+  for(const other of ['support_chat_privacy_state','support_ai_consent_state_v2']) {
+    const hint=`Perhaps you meant to call the function public.${other}(p_actor, p_workspace)`;
+    const result=await privateFixture({override:consentResponse(()=>jsonResponse({...missingFunctionBody(),hint},404))}).run();
+    assert.equal(result.find(d=>d.key==='support_ai_consent').recordingUnavailable,true);
+  }
+});
+
+test('an absent consent function stays an error while persistent consent is enabled',async()=>{
+  for(const flags of [{runtime:'staging'},{persistent:true}]) {
+    await assert.rejects(privateFixture({...flags,override:consentMissing}).run(),DisclosureFailure);
+  }
+});
+
+test('every other consent function failure still aborts the export',async()=>{
+  for(const make of [
+    ()=>jsonResponse(missingFunctionBody('support_ai_consent_decide'),404),
+    ()=>jsonResponse(missingFunctionBody('support_ai_consent_state_v2'),404),
+    ()=>jsonResponse({code:'PGRST202'},404),
+    ()=>jsonResponse({...missingFunctionBody(),hint:'Perhaps you meant to call the function public.support_ai_consent_state(p_actor)'},404),
+    ()=>jsonResponse({...missingFunctionBody(),hint:undefined},404),
+    ()=>jsonResponse({...missingFunctionBody(),code:'PGRST205'},404),
+    ()=>jsonResponse(missingFunctionBody(),400),
+    ()=>jsonResponse(missingFunctionBody(),401),
+    ()=>jsonResponse(missingFunctionBody(),403),
+    ()=>jsonResponse(missingFunctionBody(),500),
+    ()=>new Response('not found',{status:404}),
+    ()=>jsonResponse(null,404),
+    ()=>new Response('invalid-json',{status:200}),
+    ()=>jsonResponse(missingFunctionBody(),200),
+    ()=>{throw new DOMException('timed out','TimeoutError')},
+  ]) await assert.rejects(privateFixture({override:consentResponse(make)}).run());
+});
+
+test('an absent Support conversation function is never tolerated',async()=>{
+  const override=({table})=>table==='support_chat_read'?jsonResponse(missingFunctionBody('support_chat_read'),404):undefined;
+  await assert.rejects(privateFixture({override}).run(),DisclosureFailure);
+  const consentNamed=({table})=>table==='support_chat_read'?jsonResponse(missingFunctionBody(),404):undefined;
+  await assert.rejects(privateFixture({override:consentNamed}).run(),DisclosureFailure);
 });
 
 
@@ -335,4 +387,65 @@ test('an optional dataset never discards an earlier page or masks generic schema
 test('workspace disclosure excludes operator-only notes and provider references alongside credentials',async()=>{
  const rows=await collectorFixture(({table})=>table==='workspaces'?jsonResponse([{id:workspace,name:'OWN_WORKSPACE',billing_status:'active',billing_admin_note:'PRIVATE_ADMIN',billing_note:'PRIVATE_ADMIN',test_access_flags:{private:'PRIVATE_ADMIN'},last_invoice_id:'PRIVATE_PROVIDER',api_key:'PRIVATE_KEY'}]):undefined).run();
  const row=rows.find(d=>d.key==='workspace_record').rows[0];assert.equal(row.name,'OWN_WORKSPACE');assert.equal(row.billing_status,'active');assert.doesNotMatch(JSON.stringify(row),/PRIVATE_ADMIN|PRIVATE_PROVIDER|PRIVATE_KEY/);
+});
+
+for(const [locale,label,note] of [
+  ['de','Gespeicherte Datensätze','In dieser Umgebung können keine Einwilligungsnachweise gespeichert werden.'],
+  ['en','Stored records','Consent records cannot be stored in this environment.'],
+]) test(`${locale} PDF counts no consent record without storage and prints only the localized note`,async()=>{
+  const privateDatasets=await privateFixture({override:consentMissing}).run();
+  const h=routeFixture({privateDatasets:privateDatasets.filter(d=>d.key==='support_ai_consent')});
+  assert.equal((await h.run(locale)).status,200);
+  const section=h.input().storedDataSections.at(-1);
+  assert.equal(section.entries.length,0);assert.equal(section.emptyMessage,note);
+  const lines=h.lines().join('\n');
+  assert.ok(lines.includes(`${label}: 0`));assert.ok(lines.includes(note));
+  assert.doesNotMatch(lines,/consent_recording_available|recordingUnavailable|persistent_activation|hinweis:|notice:/);
+  assert.doesNotMatch(lines,locale==='de'?/cannot be stored/:/gespeichert werden/);
+});
+
+const LATE_CONNECTION_COLUMNS=['oauth_login_type','external_account_type','token_expires_at','permissions_verified_at','analytics_enabled'];
+const undefinedColumn=(column,table='social_connections')=>({code:'42703',details:null,hint:null,message:`column ${table}.${column} does not exist`});
+const connectionsDatabase=(absent,stored={})=>({table,url})=>{
+  if(table!=='social_connections')return undefined;
+  const select=url.searchParams.get('select').split(',');const missing=select.find(column=>absent.includes(column));
+  return missing?jsonResponse(undefinedColumn(missing),400):jsonResponse([{id:'c1',workspace_id:workspace,page_name:'Own page',...stored}]);
+};
+
+test('connection columns absent from the database are omitted without invented values',async()=>{
+  for(const absent of [LATE_CONNECTION_COLUMNS,['analytics_enabled']]) {
+    const stored=Object.fromEntries(LATE_CONNECTION_COLUMNS.filter(c=>!absent.includes(c)).map(c=>[c,`STORED_${c}`]));
+    const h=privateFixture({override:connectionsDatabase(absent,stored)});const result=await h.run();
+    const own=JSON.parse(JSON.stringify(result.find(d=>d.key==='connections').rows));
+    assert.deepEqual(own,[{id:'c1',workspace_id:workspace,page_name:'Own page',...stored}]);
+    const queries=h.calls.filter(c=>c.table==='social_connections');
+    assert.equal(queries.length,absent.length+1);
+    const last=queries.at(-1).url.searchParams;const select=last.get('select').split(',');
+    assert.deepEqual(LATE_CONNECTION_COLUMNS.filter(c=>!select.includes(c)).sort(),[...absent].sort());
+    assert.equal(last.get('workspace_id'),`eq.${workspace}`);assert.ok(select.includes('workspace_id'));assert.ok(select.includes('page_name'));
+  }
+});
+
+test('any other connection query failure aborts the export',async()=>{
+  for(const [body,status] of [
+    [undefinedColumn('page_name'),400],
+    [undefinedColumn('analytics_enabled','contacts'),400],
+    [{...undefinedColumn('analytics_enabled'),code:'PGRST204'},400],
+    [undefinedColumn('analytics_enabled'),401],
+    [undefinedColumn('analytics_enabled'),403],
+    [undefinedColumn('analytics_enabled'),500],
+    [{code:'42703'},400],
+    [null,400],
+  ]) {
+    const h=privateFixture({override:({table})=>table==='social_connections'?jsonResponse(body,status):undefined});
+    await assert.rejects(h.run(),DisclosureFailure);
+    assert.equal(h.calls.filter(c=>c.table==='social_connections').length,1);
+  }
+  // A backend that keeps naming an already omitted column must not loop.
+  const stuck=privateFixture({override:({table})=>table==='social_connections'?jsonResponse(undefinedColumn('analytics_enabled'),400):undefined});
+  await assert.rejects(stuck.run(),DisclosureFailure);
+  assert.equal(stuck.calls.filter(c=>c.table==='social_connections').length,2);
+  // Omitting a column is never allowed to hide a later failure.
+  const later=privateFixture({override:({table,url})=>table!=='social_connections'?undefined:url.searchParams.get('select').includes('analytics_enabled')?jsonResponse(undefinedColumn('analytics_enabled'),400):jsonResponse({code:'42501'},403)});
+  await assert.rejects(later.run(),DisclosureFailure);
 });

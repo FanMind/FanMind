@@ -35,7 +35,7 @@ export function FooterInquiryForm({ language = "de" }: FooterInquiryFormProps) {
           nameLabel: "Name optional",
           namePlaceholder: "Dein Name",
           messageLabel: "Kurze Nachricht / Use Case optional",
-          messagePlaceholder: "Wobei soll FanMind euch unterstützen?",
+          messagePlaceholder: "Wobei soll FanMind dich unterstützen?",
           companyLabel: "Firma",
           submitting: "Wird gesendet ...",
           submit: "Beratung anfragen",

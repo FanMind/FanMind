@@ -131,7 +131,7 @@ test('platform Support never requests Character context or offers administration
  await page.route('**/api/support/conversation',async route=>{
   if(route.request().method()==='POST'){
    const body=route.request().postDataJSON();expect(Object.keys(body).sort()).toEqual(['aiConsent','context','question','requestId','scope']);
-   await route.fulfill({json:{scope:'scope-a',turns:[{request_id:body.requestId,question:body.question,answer:'Öffne die vorhandenen Model-Einstellungen im Creator-Chat.',unanswered:false}]}});return;
+   await route.fulfill({json:{scope:'scope-a',turns:[{request_id:body.requestId,question:body.question,answer:'Öffne die vorhandenen Einstellungen im Workspace.',unanswered:false}]}});return;
   }
   await route.fulfill({json:{scope:'scope-a',turns:[]}});
  });
@@ -141,7 +141,7 @@ test('platform Support never requests Character context or offers administration
  await expect(page.getByRole('button',{name:'Letzte Stiländerung rückgängig'})).toHaveCount(0);
  await page.getByRole('textbox',{name:'Deine Frage'}).fill('Wo ändere ich meinen Schreibstil?');
  await page.getByRole('button',{name:'Senden',exact:true}).click();
- await expect(page.getByText('Öffne die vorhandenen Model-Einstellungen im Creator-Chat.',{exact:false})).toBeVisible();
+ await expect(page.getByText('Öffne die vorhandenen Einstellungen im Workspace.',{exact:false})).toBeVisible();
  expect(requests).toEqual([]);
 });
 
