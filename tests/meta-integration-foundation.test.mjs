@@ -976,3 +976,128 @@ test('Meta rebind rejects unapproved identities, child test app, stale old ID, a
 
 // Production controller cases reuse the mandatory existing Meta suite.
 await import("./production-meta-runtime.cases.mjs");
+
+// WhatsApp app subscription of the Staging test app. Synthetic values only.
+const waApp = '1547928503809961';
+const waSecret = 'a'.repeat(32), waToken = 'w'.repeat(48);
+const waValues = { FACEBOOK_APP_ID: waApp, FACEBOOK_APP_SECRET: waSecret, FACEBOOK_WEBHOOK_VERIFY_TOKEN: 'f'.repeat(48),
+  FANMIND_WHATSAPP_ENABLED: 'true', FANMIND_WHATSAPP_WORKSPACE_ID: '00000000-0000-4000-8000-000000000000',
+  WHATSAPP_CLOUD_APP_SECRET: waSecret, WHATSAPP_CLOUD_WEBHOOK_VERIFY_TOKEN: waToken };
+const waNginx = 'server { listen 443 ssl; server_name staging.fanmind.ch; location = /api/webhooks/whatsapp { access_log off; error_log /dev/null crit; } }';
+const waSubscription = (object, names, path = 'meta') => ({ object, callback_url: `https://staging.fanmind.ch/api/webhooks/${path}`, active: true, fields: names.map(name => ({ name, version: 'v25.0' })) });
+const waPage = waSubscription('page', ['messages', 'feed']);
+const waInstagram = waSubscription('instagram', ['messages', 'comments']);
+const waItem = waSubscription('whatsapp_business_account', ['messages'], 'whatsapp');
+// Answers with the given inventories in order; a write is confirmed.
+const waProvider = (...inventories) => {
+  const calls = [];
+  const request = async (url, options) => {
+    calls.push({ url, options });
+    return Response.json(options.method === 'POST' ? { success: true } : { data: inventories.shift() });
+  };
+  return { calls, request, writes: () => calls.filter(call => call.options.method === 'POST') };
+};
+
+test('WhatsApp subscription writes only messages to the Staging callback and keeps page and Instagram', async () => {
+  const reordered = [waItem, { ...waInstagram, fields: [...waInstagram.fields].reverse() }, waPage];
+  const provider = waProvider([waPage, waInstagram], reordered);
+  await metaRuntime.subscribeStagingWhatsAppWebhook(waValues, waApp, waNginx, provider.request);
+  assert.equal(provider.calls.length, 3);
+  for (const call of provider.calls) {
+    assert.equal(call.url, `https://graph.facebook.com/v25.0/${waApp}/subscriptions`);
+    assert.equal(call.options.redirect, 'error');
+    assert.equal(call.options.headers.Authorization, `Bearer ${waApp}|${waSecret}`);
+  }
+  assert.deepEqual(Object.fromEntries(provider.writes()[0].options.body),
+    { object: 'whatsapp_business_account', callback_url: waItem.callback_url, verify_token: waToken, fields: 'messages' });
+});
+
+test('WhatsApp subscription that is already correct causes no write; an inactive one is set again', async () => {
+  const correct = waProvider([waPage, waItem]);
+  await metaRuntime.subscribeStagingWhatsAppWebhook(waValues, waApp, waNginx, correct.request);
+  assert.equal(correct.calls.length, 1);
+  const inactive = waProvider([{ ...waItem, active: false }], [waItem]);
+  await metaRuntime.subscribeStagingWhatsAppWebhook(waValues, waApp, waNginx, inactive.request);
+  assert.equal(inactive.writes().length, 1);
+});
+
+test('WhatsApp subscription stops before any provider call unless app, settings, secrets and log boundary match', async () => {
+  const request = async () => { throw Error('must not call provider'); };
+  for (const [patch, app, nginx, code] of [
+    [{}, '2214477125984114', waNginx, /subscription_identity_invalid/],
+    [{ FACEBOOK_APP_ID: '2214477125984114' }, waApp, waNginx, /subscription_identity_invalid/],
+    [{ FACEBOOK_APP_SECRET: '' }, waApp, waNginx, /subscription_identity_invalid/],
+    [{ FANMIND_WHATSAPP_ENABLED: 'false' }, waApp, waNginx, /whatsapp_readiness_incomplete/],
+    [{ FANMIND_WHATSAPP_WORKSPACE_ID: '' }, waApp, waNginx, /whatsapp_readiness_incomplete/],
+    [{ WHATSAPP_CLOUD_APP_SECRET: '' }, waApp, waNginx, /whatsapp_readiness_incomplete/],
+    [{ WHATSAPP_CLOUD_WEBHOOK_VERIFY_TOKEN: 'short' }, waApp, waNginx, /whatsapp_readiness_incomplete/],
+    [{ WHATSAPP_CLOUD_APP_SECRET: 'b'.repeat(32) }, waApp, waNginx, /whatsapp_identity_invalid/],
+    [{}, waApp, waNginx.replace('access_log off;', ''), /nginx_log_boundary_missing/],
+    [{}, waApp, '', /nginx_log_boundary_missing/],
+  ]) await assert.rejects(metaRuntime.subscribeStagingWhatsAppWebhook({ ...waValues, ...patch }, app, nginx, request), code);
+});
+
+test('WhatsApp subscription refuses foreign or deviating inventories without writing', async () => {
+  for (const [inventory, code] of [
+    [[waSubscription('user', ['messages'])], /subscription_conflict/],
+    [[waSubscription('constructor', ['messages'])], /subscription_conflict/],
+    [[{ ...waItem, callback_url: 'https://fanmind.ch/api/webhooks/whatsapp' }], /subscription_conflict/],
+    [[{ ...waItem, callback_url: waPage.callback_url }], /subscription_conflict/],
+    [[waSubscription('whatsapp_business_account', ['messages', 'account_update'], 'whatsapp')], /subscription_conflict/],
+    [[{ ...waPage, callback_url: waItem.callback_url }], /subscription_conflict/],
+    [[waSubscription('instagram', ['mentions'])], /subscription_conflict/],
+    [[waPage, waPage], /subscription_inventory_invalid/],
+  ]) {
+    const provider = waProvider(inventory);
+    await assert.rejects(metaRuntime.subscribeStagingWhatsAppWebhook(waValues, waApp, waNginx, provider.request), code);
+    assert.equal(provider.writes().length, 0);
+  }
+});
+
+test('WhatsApp subscription failures report fixed codes without secrets', async () => {
+  const fixed = code => error => {
+    assert.equal(error.message, code);
+    return true;
+  };
+  for (const after of [[waPage], [waItem], [waPage, { ...waItem, active: false }], [{ ...waPage, active: false }, waItem]]) {
+    await assert.rejects(metaRuntime.subscribeStagingWhatsAppWebhook(waValues, waApp, waNginx, waProvider([waPage], after).request), fixed('subscription_readback_failed'));
+  }
+  for (const [answer, code] of [
+    [() => Response.json({ error: { message: `${waSecret} ${waToken}` } }, { status: 400 }), 'target_read_failed'],
+    [() => Response.json({ success: false, detail: waToken }), 'subscription_write_unconfirmed'],
+  ]) {
+    let writes = 0;
+    await assert.rejects(metaRuntime.subscribeStagingWhatsAppWebhook(waValues, waApp, waNginx, async (_url, options) => {
+      if (options.method !== 'POST') return Response.json({ data: [] });
+      writes++; return answer();
+    }), fixed(code));
+    assert.equal(writes, 1);
+  }
+});
+
+test('page and Instagram actions keep working beside an existing WhatsApp subscription', async () => {
+  const values = { ...waValues, INSTAGRAM_LOGIN_MODE: 'unified', INSTAGRAM_APP_ID: waApp, INSTAGRAM_APP_SECRET: waSecret };
+  for (const [object, wanted, other] of [['page', waPage, waInstagram], ['instagram', waInstagram, waPage]]) {
+    const present = waProvider([waItem, waPage, waInstagram]);
+    await metaRuntime.subscribeStagingMetaWebhook(values, waApp, present.request, object);
+    assert.equal(present.calls.length, 1);
+    const missing = waProvider([waItem, other], [wanted, waItem, other]);
+    await metaRuntime.subscribeStagingMetaWebhook(values, waApp, missing.request, object);
+    assert.equal(missing.writes()[0].options.body.get('object'), object);
+    await assert.rejects(metaRuntime.subscribeStagingMetaWebhook(values, waApp, waProvider([waItem, other], [wanted, other]).request, object), /subscription_readback_failed/);
+  }
+  await assert.rejects(metaRuntime.subscribeStagingMetaWebhook(values, waApp, waProvider([]).request, 'whatsapp_business_account'), /subscription_identity_invalid/);
+});
+
+test('WhatsApp subscription action is bound to the Staging workflow and its own confirmation', () => {
+  const sha = 'e'.repeat(40);
+  const values = { FANMIND_RUNTIME_ENVIRONMENT: 'staging', NEXT_PUBLIC_APP_URL: 'https://staging.fanmind.ch',
+    NEXT_PUBLIC_SUPABASE_URL: 'https://vshyhvgcmrlagvfnvomc.supabase.co', FANMIND_TARGET_SUPABASE_PROJECT_REF: 'vshyhvgcmrlagvfnvomc',
+    FANMIND_PRODUCTION_SUPABASE_PROJECT_REF: 'drqkpdvtbbrrdwmtrodz', FANMIND_RELEASE_COMMIT: sha };
+  const control = { GITHUB_REPOSITORY: 'FanMind/FanMind', GITHUB_EVENT_NAME: 'workflow_dispatch', GITHUB_REF: 'refs/heads/main', GITHUB_SHA: sha, REVIEWED_COMMIT: sha,
+    CONFIRMATION: 'staging-meta-subscribe-whatsapp-webhook', GITHUB_RUN_ID: '1', TARGET_PROJECT: 'vshyhvgcmrlagvfnvomc', PRODUCTION_PROJECT: 'drqkpdvtbbrrdwmtrodz' };
+  metaRuntime.assertMetaTarget(values, control, 'subscribe-whatsapp-webhook');
+  assert.throws(() => metaRuntime.assertMetaTarget({ ...values, NEXT_PUBLIC_APP_URL: 'https://fanmind.ch' }, control, 'subscribe-whatsapp-webhook'), /target_binding/);
+  assert.match(readFileSync('.github/workflows/staging-meta-runtime.yml', 'utf8'), /options: \[[^\]]*\bsubscribe-whatsapp-webhook\b/u);
+  assert.doesNotMatch(readFileSync('.github/workflows/production-meta-runtime.yml', 'utf8'), /subscribe-whatsapp-webhook/u);
+});

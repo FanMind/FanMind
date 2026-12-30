@@ -1623,3 +1623,9 @@ All product workstreams remain tracked in `STARTED_WORK.md`; new locks must be a
 - Baseline: 607babde.
 - Boundary: new workflow, insert script, tests, test registration and Staging runbook. No Staging, Production, environment, SQL or nginx action.
 - Recovery: source revert; the workflow only runs on explicit manual dispatch.
+
+## LOCK-FM-STAGING-WHATSAPP-SUBSCRIPTION-20261230
+- Task: FM-STAGING-WHATSAPP-SUBSCRIPTION-20261230. Status: RELEASED_FOR_PR; R3 repository source only, no external lock retained.
+- Baseline: 3a5ceb96.
+- Boundary: Staging Meta controller, its workflow option, tests and WhatsApp runbook. No Staging, Meta, Production, environment, SQL or nginx action.
+- Recovery: source revert; the action only runs on explicit manual dispatch.

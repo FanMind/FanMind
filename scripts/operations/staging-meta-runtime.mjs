@@ -8,13 +8,21 @@ import { pathToFileURL } from "node:url";
 import { buildSupabaseApiKeyHeaders } from "../../src/lib/supabase/apiKeyPolicy.mjs";
 import { META_GRAPH_API_VERSION } from "../../src/lib/metaIntegrationPolicy.mjs";
 import { changeStagingRuntime, waitForStagingRelease } from "./staging-support-media-runtime.mjs";
-import { CHANNEL_ACTIONS, channelInput, channelPlan, instagramReadiness, renderChannelConfiguration, whatsappReadiness } from "./channel-runtime-policy.mjs";
+import { CHANNEL_ACTIONS, channelInput, channelPlan, instagramReadiness, nginxWhatsappLogBoundary, renderChannelConfiguration, whatsappReadiness } from "./channel-runtime-policy.mjs";
 
 const ROOT = "/var/www/fanmind-staging";
 const ENV = ROOT + "/.env.production";
 const OVERRIDES = ["/etc/fanmind-staging/runtime-secrets.env", ROOT + "/.release.env"];
 const ORIGIN = "https://staging.fanmind.ch";
 const CALLBACK = ORIGIN + "/api/integrations/facebook/callback";
+const NGINX_SITE = "/etc/nginx/sites-enabled/fanmind-staging";
+const SUBSCRIPTION_APP = "1547928503809961";
+// The only app subscriptions that may exist on the Staging test app.
+const SUBSCRIPTIONS = Object.freeze({
+  page: { callback: ORIGIN + "/api/webhooks/meta", fields: ["messages", "feed"] },
+  instagram: { callback: ORIGIN + "/api/webhooks/meta", fields: ["messages", "comments"] },
+  whatsapp_business_account: { callback: ORIGIN + "/api/webhooks/whatsapp", fields: ["messages"] },
+});
 const STAGING = "vshyhvgcmrlagvfnvomc";
 const PRODUCTION = "drqkpdvtbbrrdwmtrodz";
 const INSTAGRAM_FIELDS = ["INSTAGRAM_LOGIN_MODE", "INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET", "INSTAGRAM_REDIRECT_URI", "INSTAGRAM_UNIFIED_CONFIG_ID"];
@@ -34,7 +42,7 @@ export function metaReadiness(values) {
     webhook: usable(values.FACEBOOK_WEBHOOK_VERIFY_TOKEN ?? values.META_WEBHOOK_VERIFY_TOKEN) };
 }
 export function assertMetaTarget(values, control, action) {
-  if (!["inspect", "configure", "rebind", "subscribe-webhook", "configure-instagram", "subscribe-instagram-webhook", ...CHANNEL_ACTIONS].includes(action) || control.GITHUB_REPOSITORY !== "FanMind/FanMind" ||
+  if (!["inspect", "configure", "rebind", "subscribe-webhook", "configure-instagram", "subscribe-instagram-webhook", "subscribe-whatsapp-webhook", ...CHANNEL_ACTIONS].includes(action) || control.GITHUB_REPOSITORY !== "FanMind/FanMind" ||
       control.GITHUB_EVENT_NAME !== "workflow_dispatch" || control.GITHUB_REF !== "refs/heads/main" ||
       !/^[a-f0-9]{40}$/u.test(control.GITHUB_SHA ?? "") || control.REVIEWED_COMMIT !== control.GITHUB_SHA ||
       control.CONFIRMATION !== `staging-meta-${action}` || !/^\d{1,20}$/u.test(control.GITHUB_RUN_ID ?? "")) fail("control_binding");
@@ -147,31 +155,53 @@ export function metaSetupInput(action, control) {
       ? control.META_REBIND_APP_SECRET : control.META_SETUP_APP_SECRET,
     webhookToken: control.META_SETUP_WEBHOOK_TOKEN };
 }
+// Sets one app subscription and leaves every other one as it was. The app
+// secret travels only in the header and the verify token only in the POST body.
+async function ensureStagingSubscription(object, appSecret, verifyToken, request) {
+  const { callback, fields } = SUBSCRIPTIONS[object];
+  const url = `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${SUBSCRIPTION_APP}/subscriptions`;
+  const headers = { Authorization: `Bearer ${SUBSCRIPTION_APP}|${appSecret}` };
+  const read = () => boundedJson(url, headers, {}, request);
+  const validate = data => {
+    if (!Array.isArray(data?.data) || data.data.length > Object.keys(SUBSCRIPTIONS).length || data.paging?.next || new Set(data.data.map(x=>x.object)).size !== data.data.length) fail("subscription_inventory_invalid");
+    for (const item of data.data) {
+      const expected = Object.hasOwn(SUBSCRIPTIONS, item.object) ? SUBSCRIPTIONS[item.object] : undefined;
+      if (!expected || item.callback_url !== expected.callback || !Array.isArray(item.fields) || item.fields.some(f=>!expected.fields.includes(f.name))) fail("subscription_conflict");
+    }
+    return data.data;
+  };
+  const complete = item => item?.active === true && fields.every(name=>item.fields.some(f=>f.name===name));
+  // Meta does not promise an order, so compare the other subscriptions sorted.
+  const others = items => JSON.stringify(items.filter(x=>x.object!==object)
+    .map(x=>({...x, fields: [...x.fields].sort((a,b)=>a.name.localeCompare(b.name))}))
+    .sort((a,b)=>a.object.localeCompare(b.object)));
+  const before = validate(await read()), previousOther = others(before);
+  if (complete(before.find(x=>x.object===object))) return;
+  const body = new URLSearchParams({object,callback_url:callback,verify_token:verifyToken,fields:fields.join(",")});
+  const result = await boundedJson(url,{...headers,"Content-Type":"application/x-www-form-urlencoded"},{method:"POST",body},request);
+  if (result?.success !== true) fail("subscription_write_unconfirmed");
+  const after = validate(await read());
+  if (!complete(after.find(x=>x.object===object)) || others(after)!==previousOther) fail("subscription_readback_failed");
+}
 // The token stays on the protected Staging host. Never export it to a job log
 // or mutate any existing Production app subscription.
 export async function subscribeStagingMetaWebhook(values, requestedAppId, request = fetch, object = "page") {
-  const appId = "1547928503809961", callback = ORIGIN + "/api/webhooks/meta";
+  const appId = SUBSCRIPTION_APP;
   if (!["page","instagram"].includes(object) || requestedAppId !== appId || values.FACEBOOK_APP_ID !== appId ||
       !/^[a-f0-9]{32}$/iu.test(values.FACEBOOK_APP_SECRET ?? "") ||
       !/^[A-Za-z0-9_-]{32,128}$/u.test(values.FACEBOOK_WEBHOOK_VERIFY_TOKEN ?? "")) fail("subscription_identity_invalid");
   if (object === "instagram" && (values.INSTAGRAM_LOGIN_MODE !== "unified" || values.INSTAGRAM_APP_ID !== appId || values.INSTAGRAM_APP_SECRET !== values.FACEBOOK_APP_SECRET)) fail("instagram_identity_invalid");
-  const url = `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${appId}/subscriptions`;
-  const headers = { Authorization: `Bearer ${appId}|${values.FACEBOOK_APP_SECRET}` };
-  const read = () => boundedJson(url, headers, {}, request);
-  const allowed = {page:["messages","feed"],instagram:["messages","comments"]};
-  const validate = data => {
-    if (!Array.isArray(data?.data) || data.data.length > 2 || data.paging?.next || new Set(data.data.map(x=>x.object)).size !== data.data.length) fail("subscription_inventory_invalid");
-    for (const item of data.data) if (!allowed[item.object] || item.callback_url !== callback || !Array.isArray(item.fields) || item.fields.some(f=>!allowed[item.object].includes(f.name))) fail("subscription_conflict");
-    return data.data;
-  };
-  const complete = item => item?.active === true && allowed[object].every(name=>item.fields.some(f=>f.name===name));
-  const before = validate(await read()), previousOther = JSON.stringify(before.filter(x=>x.object!==object));
-  if (complete(before.find(x=>x.object===object))) return;
-  const body = new URLSearchParams({object,callback_url:callback,verify_token:values.FACEBOOK_WEBHOOK_VERIFY_TOKEN,fields:allowed[object].join(",")});
-  const result = await boundedJson(url,{...headers,"Content-Type":"application/x-www-form-urlencoded"},{method:"POST",body},request);
-  if (result?.success !== true) fail("subscription_write_unconfirmed");
-  const after = validate(await read());
-  if (!complete(after.find(x=>x.object===object)) || JSON.stringify(after.filter(x=>x.object!==object))!==previousOther) fail("subscription_readback_failed");
+  await ensureStagingSubscription(object, values.FACEBOOK_APP_SECRET, values.FACEBOOK_WEBHOOK_VERIFY_TOKEN, request);
+}
+// Meta verifies the callback with a GET that carries the verify token in the
+// query string, so the host must already keep that route out of the nginx logs.
+export async function subscribeStagingWhatsAppWebhook(values, requestedAppId, nginxConfiguration, request = fetch) {
+  if (requestedAppId !== SUBSCRIPTION_APP || values.FACEBOOK_APP_ID !== SUBSCRIPTION_APP ||
+      !/^[a-f0-9]{32}$/iu.test(values.FACEBOOK_APP_SECRET ?? "")) fail("subscription_identity_invalid");
+  if (!Object.values(whatsappReadiness(values)).every(Boolean)) fail("whatsapp_readiness_incomplete");
+  if (values.WHATSAPP_CLOUD_APP_SECRET !== values.FACEBOOK_APP_SECRET) fail("whatsapp_identity_invalid");
+  if (!nginxWhatsappLogBoundary(nginxConfiguration, new URL(ORIGIN).hostname)) fail("nginx_log_boundary_missing");
+  await ensureStagingSubscription("whatsapp_business_account", values.WHATSAPP_CLOUD_APP_SECRET, values.WHATSAPP_CLOUD_WEBHOOK_VERIFY_TOKEN, request);
 }
 export function renderInstagramUnifiedConfiguration(original, overrides, configId) {
   const values = Object.assign({},parseEnv(original),...overrides.map(parseEnv));
@@ -222,6 +252,12 @@ export async function runMetaRuntime(action, control = process.env) {
     assertMetaRuntimeConsistency(effective, runningBefore, control.META_SETUP_APP_ID);
     await subscribeStagingMetaWebhook(runningBefore, control.META_SETUP_APP_ID, fetch, action === "subscribe-instagram-webhook" ? "instagram" : "page");
     console.log("STAGING_META_APP_SUBSCRIPTION=PASS");
+    return;
+  }
+  if (action === "subscribe-whatsapp-webhook") {
+    assertMetaRuntimeConsistency(effective, runningBefore, control.META_SETUP_APP_ID);
+    await subscribeStagingWhatsAppWebhook(runningBefore, control.META_SETUP_APP_ID, readFileSync(NGINX_SITE, "utf8"));
+    console.log("STAGING_WHATSAPP_APP_SUBSCRIPTION=PASS");
     return;
   }
   const requested = metaSetupInput(action, control);
