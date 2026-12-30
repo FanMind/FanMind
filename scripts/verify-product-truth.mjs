@@ -88,6 +88,7 @@ const checkedFiles = [
   "tests/staging-recovery-cleanup.cases.mjs",
   ".github/workflows/staging-recovery-cleanup.yml",
   "scripts/operations/staging-recovery-cleanup.mjs",
+  "docs/operations/STAGING_DISK_SPACE.md",
   ".github/workflows/enable-staging-webhook-log-boundary.yml",
   "scripts/operations/insert-staging-nginx-webhook-locations.awk",
   "tests/webhook-security-policy.test.mjs",

@@ -1272,3 +1272,9 @@ Fresh exact-head CI and a separate exact-head merge/Staging decision required.
 - Risk: R3 source preparation. Status: IMPLEMENTED_AWAITING_EXACT_HEAD_CI; not published, not executed.
 - Scope: `subscribe-whatsapp-webhook` on the existing Staging Meta controller for test app 1547928503809961, field `messages` only; page and Instagram actions accept an existing WhatsApp subscription. Details in `docs/integrations/WHATSAPP_CLOUD_INBOUND.md` and the [receipt](receipts/staging-whatsapp-subscription-20261230.md).
 - Open: CI, independent review, merge, Staging deploy, installed nginx log boundary, the run itself, WABA `subscribed_apps` and a genuine inbound message.
+
+## FM-OPS-STAGING-DISK-20261230
+
+- Risk: R3 source preparation. Status: IMPLEMENTED_AWAITING_EXACT_HEAD_CI; not published, not executed.
+- Scope: mock `df` in the audit shell test; read-only Staging disk report; manual `plan`/`apply` cleanup of finished recovery copies.
+- Open: review, merge, report run, `plan`, then `apply`; automatic cleanup before a new copy is a separate later change.
