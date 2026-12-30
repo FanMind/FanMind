@@ -1,4 +1,4 @@
-// Keeps passwords and session tokens of the Staging write specs out of failure
+// Keeps passwords and session tokens of the Staging specs out of failure
 // output. Checks stay untouched: a failing test still fails with the same
 // assertion, only call logs, page snapshots and secret values are removed.
 import { test as base } from "@playwright/test";

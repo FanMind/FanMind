@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
+
+import { redactRecordedErrors } from "../e2e-staging-write/redact-secrets.mjs";
 
 async function read(path) {
   return readFile(path, "utf8");
@@ -386,4 +388,39 @@ test("authenticated Staging spec separates admin credentials and proves both adm
     source,
     /FANMIND_STAGING_SUPABASE_SERVICE_ROLE_KEY|STRIPE_SECRET_KEY/u,
   );
+});
+
+test("authenticated Staging specs register tokens and run with the redacting test fixture", async () => {
+  const names = (await readdir("e2e-staging")).filter((name) =>
+    name.endsWith(".spec.ts"),
+  );
+  assert.ok(names.includes("readonly-critical.spec.ts"));
+  for (const name of names) {
+    const spec = await read(`e2e-staging/${name}`);
+    assert.match(spec, /import \{[^}]*\btest\b[^}]*\} from "\.\.\/e2e-staging-write\/redact-failures\.mjs";/u, name);
+    assert.doesNotMatch(spec, /import \{[^}]*\btest\b[^}]*\} from "@playwright\/test";/u, name);
+  }
+
+  const source = await read("e2e-staging/readonly-critical.spec.ts");
+  assert.match(source, /registerSecret\(accessToken\);/u);
+  assert.match(source, /registerSecret\(\s*typeof payload\.refresh_token === "string" \? payload\.refresh_token : "",\s*\);/u);
+  assert.match(source, /response\.json\(\)\.catch\(\(\) => \{\s*throw new Error\("staging_e2e_token_response_invalid"\);/u);
+});
+
+test("Staging failure redaction covers the admin password", () => {
+  const password = "synthetic-admin pw&=1";
+  const previous = process.env.FANMIND_E2E_STAGING_ADMIN_PASSWORD;
+  process.env.FANMIND_E2E_STAGING_ADMIN_PASSWORD = password;
+  try {
+    const errors = [];
+    redactRecordedErrors(errors);
+    errors.push({ message: `Received: ${password} ${encodeURIComponent(password)}` });
+    assert.equal(errors[0].message, "Received: [redacted] [redacted]");
+  } finally {
+    if (previous === undefined) {
+      delete process.env.FANMIND_E2E_STAGING_ADMIN_PASSWORD;
+    } else {
+      process.env.FANMIND_E2E_STAGING_ADMIN_PASSWORD = previous;
+    }
+  }
 });
