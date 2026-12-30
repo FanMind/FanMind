@@ -115,7 +115,7 @@ jobs:
               "FanMind Footer", "Name (optional)", "© 2026 FanMind ·",
               "Sandra M. · Alex · Mia", "sandra@example.com",
               "+43 660 XXX XX XX", "Chat", "Follow-up",
-              "Facebook, Instagram & WhatsApp",
+              "Facebook & Instagram",
           }
 
           de_nodes = parse("/tmp/fanmind-de.html")

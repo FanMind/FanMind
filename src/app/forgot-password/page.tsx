@@ -3,7 +3,6 @@
 import { useEnglishDocumentTitle } from "@/components/EnglishDocumentTitle";
 import { FormEvent, use, useState } from "react";
 import { DocumentLanguage } from "@/components/DocumentLanguage";
-import { FanMindFunctionIcon } from "@/components/FanMindFunctionIcon";
 import { FanMindLogo } from "@/components/FanMindLogo";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import { buildWebPasswordResetRedirect } from "@/lib/webRecoveryPolicy.mjs";
@@ -62,11 +61,7 @@ export default function ForgotPasswordPage({ searchParams }: ForgotPasswordPageP
           </nav>
         </header>
 
-        <div className={styles.authGrid}>
-          <aside className={styles.visualPanel} aria-label={language === "en" ? "Security note" : "Sicherheitshinweis"}>
-            <div className={styles.orbit} aria-hidden="true"><div className={styles.orbitRing} /><div className={styles.orbitRingInner} /><div className={styles.planetOne} /><div className={styles.planetTwo} /><div className={styles.planetThree} /><div className={styles.lockShield}><FanMindFunctionIcon name="security" /></div></div>
-          </aside>
-
+        <div className={`${styles.authGrid} ${styles.authGridSingle}`}>
           <form className={styles.formCard} onSubmit={handleSubmit}>
             <div className={styles.formHeader}>
               <h1>{language === "en" ? "Reset password" : "Passwort zurücksetzen"}</h1>

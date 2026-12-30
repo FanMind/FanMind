@@ -625,6 +625,14 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Acceptance: source preflight is complete but runtime acceptance remains open. Merge #1351 then #1352 normally, deploy the resulting exact main, classify the isolated Staging schema read-only, and obtain separate target/commit/checksum-bound approvals for schema APPLY, temporary no-provider runtime-negative acceptance and any later provider-positive test.
 
 
+## FM-CR-PUBLIC-PAGES-MOBILE-20261230 — Public page layout on phones and channel wording
+- Date: 2026-12-30
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R2
+- Scope: phone layout of the legal pages, their header and the English/German landing page (phone capture below 480px, 320px button and FAQ widths); single-column password reset page without the decorative side panel; landing channel list without the YouTube Live-Chat, Discord Server and Reddit Communities entries; roadmap title "Facebook & Instagram" (WhatsApp stays described as planned); English footer heading "Legal (German only)".
+- Boundary: presentation and public wording only; no change to legal texts, auth logic, SQL, provider, billing or Production.
+- Recovery: revert the merge commit.
+
 ## FM-CR-ACCOUNT-DELETION-20261230 — Release blocking references before account deletion
 - Date: 2026-12-30
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
@@ -659,3 +667,11 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: no Production SQL, grant, Stripe or ChatAdmin change. Staging apply is a separate step after merge.
 - Staging evidence: rollback-only synthetic permanent/temporary/blocked database reads and isolation of the four existing owners passed; read-only runs 52850594920 and 52850598269 passed on `ba74d72a`. Browser login, member writes/deletes and expiry are not accepted on Staging.
 - Recovery: `20261230220000_admin_crm_access_staging_rollback.sql`, then revert the merge commit.
+
+## FM-CR-CONTACT-REFERENCE-BINDING-20261230 — Bind contact and conversation references to their Workspace
+- Date: 2026-12-30
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 source (database integrity, controlled SQL); nothing applied.
+- Scope: controlled SQL `20261230140000_contact_reference_workspace_binding.sql` with rollback, not applied: composite foreign keys for `conversations`, `conversation_messages`, `memories`, `followups` and, where present, `website_chat_message_receipts`. PostgreSQL 17 proof `tests/contact-reference-binding-pg17.cases.mjs` added to CI; schema document updated.
+- Boundary: controlled SQL, not applied. No Staging or Production SQL, deployment or data change; RLS policies unchanged. Every apply needs its own exact authorization.
+- Recovery: revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
