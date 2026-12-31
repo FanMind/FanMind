@@ -10,23 +10,13 @@ function configuredAppOrigin(): string | null {
   }
 }
 
-function forwardedOrigin(request: NextRequest): string | null {
-  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host");
-  if (!host) return null;
-  const proto = request.headers.get("x-forwarded-proto") ?? (host.includes("localhost") ? "http" : "https");
-  try {
-    return new URL(`${proto}://${host}`).origin;
-  } catch {
-    return null;
-  }
-}
-
 function requestOrigin(request: NextRequest): string {
   return request.nextUrl.origin;
 }
 
 export function getSafeAdminRedirectUrl(request: NextRequest, path: string): URL {
-  const origin = configuredAppOrigin() ?? forwardedOrigin(request) ?? requestOrigin(request);
+  // Never from Host or X-Forwarded-Host: the client controls those.
+  const origin = configuredAppOrigin() ?? requestOrigin(request);
   return new URL(path, origin);
 }
 
