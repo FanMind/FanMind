@@ -160,8 +160,9 @@ after a hard kill.
 then only reports this and keeps the restored file. It does not start a stopped
 nginx.
 
-Not covered: a separate HTTPS server that only redirects `www.fanmind.ch` keeps
-logging query strings. The Meta callback address uses `fanmind.ch`.
+Not covered: a separate HTTPS server for `www.fanmind.ch` is not edited. After
+`apply`, `inspect` and `apply` report this as `WWW_HTTPS_STILL_LOGGED=yes`. The
+Meta callback address uses `fanmind.ch`.
 
 With `OLD_VERIFY_TOKEN_LOG_LINES_PRESENT=yes` the verify token is already in old
 logs and must be replaced after `apply`. Replacing it changes Production

@@ -134,6 +134,23 @@ jobs:
               echo "WEBHOOK_QUERIES_LOGGED_$1=yes"
             fi
           }
+          # A separate HTTPS server for www is not edited; report what it does. Asked on
+          # the host itself, so neither DNS nor the certificate of www has to match.
+          report_www() {
+            local marker
+            marker="$(new_marker)"
+            if curl --silent --insecure --max-time 20 --resolve www.fanmind.ch:443:127.0.0.1 --output /dev/null \
+              "https://www.fanmind.ch/api/webhooks/whatsapp?fm_boundary_www=$marker"; then
+              sleep 2
+              if [ "$(log_hits "$marker")" = "0" ]; then
+                echo "WWW_HTTPS_STILL_LOGGED=no"
+              else
+                echo "WWW_HTTPS_STILL_LOGGED=yes"
+              fi
+            else
+              echo "WWW_HTTPS_PROBE_POSSIBLE=no"
+            fi
+          }
           report_old_lines() {
             if sudo sh -c 'find "$1" -maxdepth 1 -type f -name "*.log*" -exec zcat -f -- {} + 2>/dev/null | grep -F -q "hub.verify_token="' sh "$LOG_DIR"; then
               echo "OLD_VERIFY_TOKEN_LOG_LINES_PRESENT=yes"
@@ -193,6 +210,7 @@ jobs:
             if normal_request_logged; then
               echo "REQUEST_LOG_FOUND=yes"
               report_probe NOW
+              report_www
             else
               echo "REQUEST_LOG_FOUND=no"
             fi
@@ -210,13 +228,15 @@ jobs:
             "$@" &
             wait "$!"
           }
-          # Writes $1 next to the site file and renames it over it in one step.
+          # Writes $1 next to the site file and renames it over it in one step. Owner and
+          # mode stay those of the file that is replaced.
           put_site_file() {
             local incoming="$CONFIG.incoming-webhook.$RUN"
             if [ "$2" = keep ]; then
               sudo cp -p "$1" "$incoming" || return 1
             else
-              sudo install -o root -g root -m 0644 "$1" "$incoming" || return 1
+              sudo cp -p "$CONFIG" "$incoming" || return 1
+              sudo cp "$1" "$incoming" || return 1
             fi
             sudo mv -T "$incoming" "$CONFIG"
           }
@@ -313,6 +333,7 @@ jobs:
             echo "BOUNDARY_ALREADY_IN_FILE=yes"
             probe_boundary || abort "The running nginx still logs webhook queries although the file is correct."
             echo "RUNNING_NGINX_USES_BOUNDARY=yes"
+            report_www
             report_old_lines
             echo "NGINX_CHANGED=no"
             exit 0
@@ -328,4 +349,5 @@ jobs:
           echo "RUNNING_NGINX_USES_BOUNDARY=yes"
           echo "NGINX_CHANGED=yes"
           echo "ROLLBACK_BACKUP_RUN=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          report_www
           report_old_lines

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -141,7 +141,8 @@ test("workflow is manual, main-, commit-, Owner- and production-bound", async ()
   // Besides the backup, the site file only changes by an atomic rename.
   assert.deepEqual(writes, [
     'sudo cp -p "$1" "$incoming" || return 1',
-    'sudo install -o root -g root -m 0644 "$1" "$incoming" || return 1',
+    'sudo cp -p "$CONFIG" "$incoming" || return 1',
+    'sudo cp "$1" "$incoming" || return 1',
     'sudo mv -T "$incoming" "$CONFIG"',
     'sudo cp -p "$CONFIG" "$previous"',
   ]);
@@ -193,7 +194,6 @@ systemctl() {
   echo "$*" >> "${root}/systemctl.trace"
   if [ "\${FAIL_RELOAD:-}" = 1 ] && [ "$1" = reload ] && changed; then return 1; fi
 }
-install() { cp "\${@: -2:1}" "\${@: -1}"; }
 curl() {
   local url="\${@: -1}"
   if [ -n "\${HANG:-}" ] && changed; then
@@ -205,6 +205,7 @@ curl() {
     https://staging.fanmind.ch/*) if [ "\${FAIL_STAGING_AFTER:-}" = 1 ] && changed; then return 22; fi ;;
   esac
   case "$url" in
+    *fm_boundary_www=*) if [ "\${WWW_LOGGED:-}" = 1 ]; then echo "$url" >> "${root}/access.log"; fi ;;
     *fm_boundary_control=*) echo "$url" >> "${root}/access.log" ;;
     *fm_boundary_probe=*) if [ "\${LEAK:-}" = 1 ] || ! changed; then echo "$url" >> "${root}/access.log"; fi ;;
   esac
@@ -373,4 +374,29 @@ test("rollback keeps the restored file when the configuration stays invalid else
   assert.match(back.output, /NGINX_CONFIG_VALID_AFTER=no/u);
   assert.equal(back.configuration, site);
   assert.equal(back.reloads, 1);
+});
+
+test("a still logging www HTTPS server is reported without stopping", async () => {
+  for (const [env, answer] of [[{ WWW_LOGGED: "1" }, "yes"], [{}, "no"]]) {
+    const applied = await runStep({ env });
+    assert.equal(applied.status, 0, applied.output);
+    assert.match(applied.output, new RegExp(`WWW_HTTPS_STILL_LOGGED=${answer}`, "u"));
+    for (const action of ["apply", "inspect"]) {
+      const run = await runStep({ action, env, root: applied.root });
+      assert.equal(run.status, 0, run.output);
+      assert.match(run.output, new RegExp(`WWW_HTTPS_STILL_LOGGED=${answer}`, "u"), action);
+    }
+  }
+});
+
+test("apply and rollback keep the mode of the site file", { skip: process.platform === "win32" }, async () => {
+  const first = await runStep({ action: "inspect" });
+  const config = `${first.root}/sites-available/fanmind`;
+  await chmod(config, 0o640);
+  const applied = await runStep({ root: first.root });
+  assert.equal(applied.status, 0, applied.output);
+  assert.equal((await stat(config)).mode & 0o777, 0o640);
+  const back = await runStep({ action: "rollback", root: first.root, env: { BACKUP_RUN: "7-1", GITHUB_RUN_ID: "8" } });
+  assert.equal(back.status, 0, back.output);
+  assert.equal((await stat(config)).mode & 0o777, 0o640);
 });
