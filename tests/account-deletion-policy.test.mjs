@@ -23,6 +23,7 @@ import {
 import {
   AccountDeletionProcessorError,
   assertValidArguments,
+  CONTENT_SOURCES_PRODUCTION_SCHEMA_STATE,
   evaluateAccountDeletionEligibility,
   processAccountDeletion,
   persistOwnedWorkspaceInventory,
@@ -1508,4 +1509,80 @@ test("Staging account deletion completes without the learning table and still fa
   ]) {
     assert.equal(await run(learningAnswer), "deletion_verification_failed");
   }
+});
+
+// Deletes an account while one table answers as given. All other tables are empty.
+async function deleteWithTableAnswer(table, tableAnswer, runtime) {
+  const mock = makeProcessorFetch();
+  let queries = 0;
+  const fetchImpl = async (url, init) => {
+    const resource = new URL(String(url)).pathname;
+    if (resource === `/rest/v1/${table}`) {
+      queries += 1;
+      return tableAnswer();
+    }
+    // Production has no learning table either.
+    if (runtime === "production" && resource === "/rest/v1/creator_confirmed_chat_learning") {
+      return Response.json({ code: "PGRST205", message: "Could not find the table in the schema cache" }, { status: 404 });
+    }
+    return mock.fetchImpl(url, init);
+  };
+  const outcome = await processAccountDeletion({
+    env: { ...EXECUTION_ENV, ...(runtime === undefined ? {} : { FANMIND_RUNTIME_ENVIRONMENT: runtime }) },
+    requestId: REQUEST_ID,
+    execute: true,
+    confirmation: REQUEST_ID,
+    fetchImpl,
+    log: () => undefined,
+    now: new Date("2026-07-24T12:00:00.000Z"),
+  }).then((result) => result.finalStatus, (error) => error.code);
+  assert.ok(queries > 0, `${table} must still be checked`);
+  return outcome;
+}
+
+const tableAnswer = (body, status) => () => Response.json(body, { status });
+const notInSchemaCache = (name) => ({ code: "PGRST205", message: `Could not find the table '${name}' in the schema cache` });
+const undefinedRelation = (name) => ({ code: "42P01", message: `relation "${name}" does not exist` });
+
+test("Production account deletion completes without the content_sources table", async () => {
+  for (const body of [
+    notInSchemaCache("public.content_sources"),
+    undefinedRelation("public.content_sources"),
+    undefinedRelation("content_sources"),
+  ]) {
+    assert.equal(await deleteWithTableAnswer("content_sources", tableAnswer(body, 404), "production"), "completed", body.message);
+  }
+});
+
+test("content_sources stays mandatory outside Production and on every other answer", async () => {
+  const missing = tableAnswer(notInSchemaCache("public.content_sources"), 404);
+  for (const runtime of ["staging", "test", "unknown", "", undefined]) {
+    assert.equal(await deleteWithTableAnswer("content_sources", missing, runtime), "deletion_verification_failed", String(runtime));
+  }
+  for (const answer of [
+    tableAnswer([{ workspace_id: WORKSPACE_ID }], 200),
+    tableAnswer({ code: "42501", message: "permission denied" }, 403),
+    tableAnswer({ code: "XX000", message: "internal error" }, 500),
+    tableAnswer(notInSchemaCache("public.content_sources"), 400),
+    tableAnswer(notInSchemaCache("public.another_table"), 404),
+    tableAnswer(undefinedRelation("public.another_table"), 404),
+    tableAnswer({ code: "PGRST205" }, 404),
+    tableAnswer({ message: "schema cache" }, 404),
+    () => { throw new Error("network"); },
+  ]) {
+    assert.equal(await deleteWithTableAnswer("content_sources", answer, "production"), "deletion_verification_failed");
+  }
+  // The exception belongs to this one table only.
+  assert.equal(
+    await deleteWithTableAnswer("contacts", tableAnswer(notInSchemaCache("public.contacts"), 404), "production"),
+    "deletion_verification_failed",
+  );
+});
+
+test("deletion processor and disclosure export declare the same content_sources state", async () => {
+  const disclosureSource = await readFile("src/lib/dataDisclosureMetaExport.ts", "utf8");
+  const declared = disclosureSource.match(
+    /CONTENT_SOURCES_PRODUCTION_SCHEMA_STATE: "preinstall" \| "installed" = "(preinstall|installed)";/u,
+  )?.[1];
+  assert.equal(declared, CONTENT_SOURCES_PRODUCTION_SCHEMA_STATE);
 });
