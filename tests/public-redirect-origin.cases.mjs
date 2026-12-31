@@ -61,6 +61,7 @@ function selectRoute({
   const route = load("src/app/api/integrations/facebook/select/route.ts", {
     "next/cache": { revalidatePath() {} },
     "next/server": { NextResponse },
+    "@/lib/channelAvailability.mjs": { isMetaChannelEnabled: () => true },
     "@/lib/demoMode": { areDemoConnectionsDisabled: () => demo },
     "@/lib/facebookConnectionFlow": {
       completeFacebookOAuthConnection: async () => {

@@ -1,5 +1,6 @@
 import { assertUnifiedOperator } from "@/lib/instagramUnifiedPolicy.mjs";
 import { redirect } from "next/navigation";
+import { isMetaChannelEnabled } from "@/lib/channelAvailability.mjs";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
 import {
   createInstagramOAuthState,
@@ -25,6 +26,8 @@ export async function GET(request: Request) {
       : "instagram_messages";
   const { data } = await getSupabaseServerUser();
   if (!data.user) redirect("/login");
+  if (!isMetaChannelEnabled(process.env, "instagram"))
+    redirect("/channels?instagram_error=channel_unavailable");
   if (connectionType === "instagram_insights" && !showUnfinished.insightsPermissions)
     redirect("/channels");
 

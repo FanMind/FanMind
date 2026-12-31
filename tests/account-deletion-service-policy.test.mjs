@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
+import { verifyConfirmedChatLearningContactDeletion } from "../src/lib/confirmedChatLearningDeletionVerification.mjs";
 
 test("account deletion blocker evaluation covers every owned workspace with a hard inventory bound", async () => {
   const source = await readFile("src/lib/accountDeletionRequests.ts", "utf8");
@@ -162,4 +165,84 @@ test("account deletion resume inventory is controlled, unapplied and required be
       processSection.indexOf("deleteAuthUser"),
     "atomic ownership snapshot must complete before Auth deletion",
   );
+});
+
+// Runs the real server action with the database answering through a fake fetch.
+async function runContactDeletion(queueAnswer) {
+  const source = await readFile("src/app/fans/[id]/contextActions.ts", "utf8");
+  const code = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const deletes = [];
+  const fetchImpl = async (url, options = {}) => {
+    const resource = new URL(url).pathname.replace("/rest/v1/", "");
+    if (resource === "rpc/delete_contact_with_meta_catchup") {
+      return Response.json({ code: "PGRST202" }, { status: 404 });
+    }
+    if (resource === "meta_conversation_catchup_jobs") return queueAnswer();
+    if (resource === "contacts" && options.method === "DELETE") {
+      deletes.push(resource);
+      return Response.json([{ id: "contact-1", workspace_id: "workspace-1" }]);
+    }
+    return Response.json([]);
+  };
+  const deps = {
+    "next/cache": { revalidatePath: () => {} },
+    "next/navigation": { redirect: (target) => { throw Object.assign(new Error("redirect"), { target }); } },
+    "@/lib/supabase/config": {
+      getSupabaseHeaders: () => ({}),
+      getSupabaseRestUrl: (path) => `https://synthetic.invalid/rest/v1/${path}`,
+    },
+    "@/lib/workspaceAuthorization": {
+      requireContactInActiveAuthorizedWorkspace: async () => ({ workspace: { id: "workspace-1" } }),
+    },
+    "@/lib/dataDisclosureMetaExport": { CONFIRMED_CHAT_LEARNING_SCHEMA_STATE: "preinstall" },
+    "@/lib/confirmedChatLearningDeletionVerification.mjs": { verifyConfirmedChatLearningContactDeletion },
+    "../manualSave": { runManualSave: async () => ({}) },
+  };
+  const exports = {};
+  runInNewContext(code, {
+    exports,
+    URL,
+    URLSearchParams,
+    AbortSignal,
+    fetch: fetchImpl,
+    process: { env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic-service-key" } },
+    require: (name) => {
+      assert.ok(Object.hasOwn(deps, name), name);
+      return deps[name];
+    },
+  });
+  const formData = new FormData();
+  formData.set("contact_id", "contact-1");
+  const outcome = await exports.deleteContactAndCreatorData(formData).catch((error) => error);
+  return { target: outcome.target, deletes: deletes.length };
+}
+
+test("contact deletion treats an absent Meta queue alike on PostgREST 12 and 13 and aborts on other errors", async () => {
+  const answer = (body, status = 404) => () => Response.json(body, { status });
+  const undefinedTable = (name) => ({ code: "42P01", details: null, hint: null, message: `relation "${name}" does not exist` });
+  const queue = "meta_conversation_catchup_jobs";
+
+  for (const body of [
+    { code: "PGRST205", message: `Could not find the table 'public.${queue}' in the schema cache` },
+    undefinedTable(`public.${queue}`),
+    undefinedTable(queue),
+  ]) {
+    assert.deepEqual(await runContactDeletion(answer(body)), { target: "/fans?notice=contact_deleted", deletes: 1 }, body.message);
+  }
+
+  for (const queueAnswer of [
+    answer(undefinedTable("public.another_table")),
+    answer({ code: "42P01" }),
+    answer(undefinedTable(`public.${queue}`), 400),
+    answer({ code: "42501", message: "permission denied" }, 403),
+    answer({ code: "XX000", message: "internal error" }, 500),
+    () => Response.json([{ id: "job-1" }]),
+    () => { throw new Error("network"); },
+  ]) {
+    const result = await runContactDeletion(queueAnswer);
+    assert.equal(result.deletes, 0);
+    assert.match(result.target, /notice=contact_delete_failed/u);
+  }
 });

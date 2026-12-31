@@ -165,7 +165,7 @@ test("no insights permission is offered while nothing reads statistics", async (
   const source = await read("src/app/channels/ChannelsGrid.tsx");
   assert.equal(hidden.insightsPermissions, false);
   // Both buttons stay in the code, each behind the switch.
-  assert.equal(source.match(/showUnfinished\.insightsPermissions \? \(\s*<button[^\n]*"insights"\)/gu)?.length, 2);
+  assert.equal(source.match(/showUnfinished\.insightsPermissions && metaChannelsEnabled\.(?:facebook|instagram) \? \(\s*<button[^\n]*"insights"\)/gu)?.length, 2);
   assert.equal(source.match(/beginMetaAuthorization\("(?:facebook|instagram)", "insights"\)/gu)?.length, 2);
 });
 
@@ -187,7 +187,7 @@ test("no channel dialog claims stored insights while the switch is off", async (
     return ["facebook", "instagram"].flatMap((key) =>
       [{ facebookConnection: null, instagramConnection: null }, connected].map((connection) => {
         states = [channelGroups[0].id, channelGroups[0].channels.find((channel) => channel.key === key), ""];
-        return html(ChannelsGrid, { facebookLiveSetupStatus: {}, ...connection, locale });
+        return html(ChannelsGrid, { facebookLiveSetupStatus: {}, metaChannelsEnabled: { facebook: true, instagram: true }, ...connection, locale });
       }),
     );
   };

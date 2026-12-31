@@ -30,8 +30,10 @@ function run(code, imports = {}) {
 const copy = run(await read("src/lib/workspaceCopy.ts"));
 const channel = (file) => read(`src/app/channels/${file}.tsx`);
 
+let realWhatsAppBox = null;
+
 /** Renders the real channel components with the given states and server data. */
-async function setUp() {
+async function setUp(hooks = {}) {
   let states = [];
   const react = {
     ...React,
@@ -43,6 +45,7 @@ async function setUp() {
     useEffect() {},
     useRef: () => ({ current: null }),
     useCallback: (callback) => callback,
+    ...hooks,
   };
   const shared = {
     react,
@@ -59,7 +62,7 @@ async function setUp() {
     "./metaSyncActions": {},
     "./stagingFacebookIngressActions": {},
     "./stagingInstagramIngressActions": {},
-    "./WhatsAppConnectionBox": { WhatsAppConnectionBox: () => null },
+    "./WhatsAppConnectionBox": realWhatsAppBox ?? { WhatsAppConnectionBox: () => null },
   };
   for (const file of ["ChannelConnectionSteps", "FacebookCommentSyncForm", "SocialProviderConnection", "StagingFacebookIngressControls", "StagingInstagramIngressControls"]) {
     shared[`./${file}`] = run(await channel(file), shared);
@@ -80,6 +83,7 @@ const ready = {
   tokenEncryptionConfigured: true,
   stagingIngressEnabled: true,
 };
+const bothOn = { facebook: true, instagram: true };
 const connected = {
   facebookConnection: {
     page_id: "1208778912321696",
@@ -110,7 +114,7 @@ test("every card and dialog of the channels page is English in the English view"
   try {
     for (const group of channelGroups) {
       for (const active of group.channels) {
-        const props = { facebookLiveSetupStatus: ready, facebookConnection: null, instagramConnection: null };
+        const props = { facebookLiveSetupStatus: ready, metaChannelsEnabled: bothOn, facebookConnection: null, instagramConnection: null };
         for (const demo of [false, true]) {
           pages.push([{ ...props, demoConnectionsDisabled: demo }, active, group.id]);
         }
@@ -145,7 +149,7 @@ test("stored names stay, a stored German sync error becomes a general English te
   const facebook = channelGroups[0].channels.find(({ key }) => key === "facebook");
   globalThis.document = { body: {} };
   try {
-    const page = (locale) => render(ChannelsGrid, { facebookLiveSetupStatus: ready, ...connected, locale }, "global", facebook, "");
+    const page = (locale) => render(ChannelsGrid, { facebookLiveSetupStatus: ready, metaChannelsEnabled: bothOn, ...connected, locale }, "global", facebook, "");
     assert.match(page("en"), /Connected page: Bäckerei Übermut/u);
     assert.match(page("en"), /Last sync error: The last sync failed\./u);
     assert.match(page("de"), /Verbundene Seite: Bäckerei Übermut/u);
@@ -153,7 +157,7 @@ test("stored names stay, a stored German sync error becomes a general English te
     // Connected Facebook and Instagram dialogs keep the other permissions, but offer no insights permission.
     const instagram = channelGroups[0].channels.find(({ key }) => key === "instagram");
     for (const channel of [facebook, instagram]) {
-      const dialog = render(ChannelsGrid, { facebookLiveSetupStatus: ready, ...connected, locale: "de" }, "global", channel, "");
+      const dialog = render(ChannelsGrid, { facebookLiveSetupStatus: ready, metaChannelsEnabled: bothOn, ...connected, locale: "de" }, "global", channel, "");
       assert.match(dialog, /Kommentare freigeben/u, channel.key);
       assert.doesNotMatch(dialog, /Insights freigeben/u, channel.key);
     }
@@ -234,3 +238,124 @@ test("with the switch on, the WhatsApp card and dialog show the real connection 
     delete globalThis.document;
   }
 });
+
+for (const channel of ["facebook", "instagram"]) {
+  test(`${channel}: switched off there is no connect button, an existing connection stays removable`, async () => {
+    const { grid, render } = await setUp();
+    const { ChannelsGrid, channelGroups } = grid;
+    const card = channelGroups[0].channels.find(({ key }) => key === channel);
+    const connectLabel = { facebook: /Eigene Facebook-Seite verbinden/u, instagram: /Eigenes Instagram-Konto verbinden/u }[channel];
+    globalThis.document = { body: {} };
+    try {
+      const page = (on, extra, locale = "de") => render(ChannelsGrid, {
+        facebookLiveSetupStatus: ready, facebookConnection: null, instagramConnection: null,
+        instagramOAuthConfigured: true, metaChannelsEnabled: { ...bothOn, [channel]: on }, locale, ...extra,
+      }, "global", card, "");
+      assert.match(page(true, {}), connectLabel);
+      const off = page(false, {});
+      assert.doesNotMatch(off, connectLabel);
+      assert.match(off, /Status: Nicht verfügbar/u);
+      assert.match(off, /Eine neue Verbindung ist noch nicht möglich\./u);
+      const english = page(false, {}, "en");
+      assert.match(english, /Status: Unavailable/u);
+      assert.match(english, /A new connection is not possible yet\./u);
+      const stored = { ...connected, facebookConnection: { ...connected.facebookConnection, has_page_access_token: true }, instagramConnection: { ...connected.instagramConnection, has_access_token: true } };
+      const kept = page(false, stored);
+      assert.match(kept, /Status: Verbunden/u);
+      // Card and dialog of this channel must not call a working connection unavailable.
+      const [cards, dialog] = kept.split('role="dialog"');
+      const card_ = cards.split("<article").find((entry) => entry.includes(`<h3>${card.name}</h3>`));
+      for (const part of [card_, dialog]) {
+        assert.match(part, /Deine Verbindung besteht weiter\. Neue Verbindungen sind derzeit nicht möglich\./u);
+        assert.doesNotMatch(part, /Derzeit nicht verfügbar\. Eine neue Verbindung/u);
+      }
+      assert.match(kept, /Verbindung trennen/u);
+      assert.match(kept, /DMs jetzt synchronisieren/u);
+      assert.doesNotMatch(kept, /Kommentare freigeben|Berechtigung prüfen|DM-Zugriff prüfen/u);
+    } finally {
+      delete globalThis.document;
+    }
+  });
+}
+
+test("WhatsApp: switched off there is no connect form, a stored number stays removable", async () => {
+  const { grid, shared, render } = await setUp();
+  const { ChannelsGrid, channelGroups } = grid;
+  const whatsapp = channelGroups[0].channels.find(({ key }) => key === "whatsapp");
+  const box = run(await channel("WhatsAppConnectionBox"), shared).WhatsAppConnectionBox;
+  const connection = { display_name: "Test", has_access_token: true };
+  const stored = render(box, { connection, available: false, error: null, disabled: false, locale: "en" });
+  assert.match(stored, /api\/integrations\/whatsapp\/disconnect/u);
+  assert.match(stored, /WhatsApp is currently unavailable\./u);
+  assert.doesNotMatch(stored, /whatsapp\/connect/u);
+  globalThis.document = { body: {} };
+  try {
+    const page = (props) => render(ChannelsGrid, {
+      facebookLiveSetupStatus: ready, facebookConnection: null, instagramConnection: null, locale: "de", ...props,
+    }, "global", whatsapp, "");
+    assert.match(page({ whatsappEnabled: false }), /Status: Nicht verfügbar/u);
+    assert.match(page({ whatsappEnabled: false }), /Eine neue Verbindung ist noch nicht möglich\./u);
+    assert.match(page({ whatsappEnabled: false, whatsappConnection: connection }), /Status: Nicht verfügbar/u);
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+/** Runs the grid as the browser does after a redirect and returns the opened dialog. */
+async function returnTo(search, props, locale) {
+  const effects = [];
+  const opened = [];
+  const { grid, render } = await setUp({
+    useEffect: (effect) => effects.push(effect),
+    useState: (initial) => [typeof initial === "function" ? initial() : initial, (value) => opened.push(value)],
+  });
+  const all = {
+    facebookLiveSetupStatus: ready, facebookConnection: null, instagramConnection: null,
+    metaChannelsEnabled: bothOn, locale, ...props,
+  };
+  const previous = { window: globalThis.window, document: globalThis.document };
+  globalThis.window = {
+    location: { search },
+    requestAnimationFrame: (callback) => callback(),
+    cancelAnimationFrame() {},
+    addEventListener() {},
+  };
+  globalThis.document = { body: {} };
+  try {
+    render(grid.ChannelsGrid, all);
+    effects[0]();
+    const active = opened.find((value) => value?.key === "whatsapp");
+    assert.ok(active, `${search} opens the WhatsApp dialog`);
+    // Second render with the channel the effect picked.
+    const second = await setUp();
+    return second.render(second.grid.ChannelsGrid, all, "global", active, "").split('role="dialog"')[1];
+  } finally {
+    Object.assign(globalThis, previous);
+  }
+}
+
+for (const [locale, unavailable, disconnected, failed] of [
+  ["de", /Status: Nicht verfügbar/u, /Verbindung getrennt\./u, /Die Trennung konnte nicht bestätigt werden\./u],
+  ["en", /Status: Unavailable/u, /Connection disconnected\./u, /The disconnection could not be confirmed\./u],
+]) {
+  test(`WhatsApp switched off, ${locale}: the return from disconnecting says unavailable and what happened`, async () => {
+    // The WhatsApp box is stubbed in the harness; use the real one here.
+    const { shared } = await setUp();
+    const box = run(await channel("WhatsAppConnectionBox"), shared);
+    const stubbed = { whatsappEnabled: false };
+    for (const [search, props, message] of [
+      ["?disconnected=whatsapp", { ...stubbed, whatsappDisconnected: true }, disconnected],
+      ["?whatsapp_error=disconnect", { ...stubbed, whatsappError: "disconnect", whatsappConnection: { display_name: "Test", has_access_token: true } }, failed],
+    ]) {
+      realWhatsAppBox = box;
+      try {
+        const dialog = await returnTo(search, props, locale);
+        assert.match(dialog, unavailable, search);
+        assert.match(dialog, message, search);
+        assert.doesNotMatch(dialog, />Beta<|Status: Beta|selbst beantworten|answer them yourself|whatsapp\/connect/u, search);
+      } finally {
+        realWhatsAppBox = null;
+      }
+    }
+  });
+}

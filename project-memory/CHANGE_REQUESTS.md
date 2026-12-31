@@ -12,6 +12,14 @@
 - Scope: the backup/restore authorization contract accepts the exact WhatsApp, account-deletion and account-workspace function sets (complete or absent only); read-only precheck, postcheck and rollback for 20261228220000.
 - Boundary: repository only; no Staging or Production query, apply or deployment.
 
+## FM-CR-MISSING-QUEUE-POSTGREST12-20261231 — Contact deletion and export with PostgREST 12
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R3 (contact deletion and data export); no data, schema or permission change.
+- Scope: PostgREST 12 answers a missing table with `42P01`, PostgREST 13 with `PGRST205`. Contact deletion (absent Meta catch-up queue) and the optional datasets of the data export accept `42P01` only with HTTP 404 and only when the message names exactly the requested table. Other errors still abort. Regression tests added.
+- Boundary: source only; no SQL, backup contract change, deployment or database query. The Production PostgREST version is not known.
+- Recovery: revert the merge commit.
+
 ## FM-CR-034 — Harden the merged ChatAdmin fan postflight
 - Date: 2026-09-27
 - Status: IN_PROGRESS
@@ -781,3 +789,11 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Not included: WhatsApp send-log retention sentence (only valid once the send log is applied to Production), terms sentence on the Facebook/Instagram send button, Facebook/Instagram send-log retention, Creator sales-strategy disclosure.
 - Boundary: source only; no legal advice, deployment, SQL or provider action. Not merged.
 - Recovery: revert the merge commit.
+
+## FM-CR-CHANNEL-RELEASE-20261231 — Only tested channels in Production, old landing images removed
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner rule that only channels with a passed test are switched on at launch; owner approval to remove three old landing images (backup taken before).
+- Risk: R3 source (channel access, message sending); nothing deployed or configured.
+- Scope: Facebook and Instagram take new or renewed connections and click replies only with `FANMIND_FACEBOOK_ENABLED=true` or `FANMIND_INSTAGRAM_ENABLED=true`. Unset means off, except in the staging, test and development runtimes. Server routes enforce it; receiving, syncing and disconnecting stay. WhatsApp keeps `FANMIND_WHATSAPP_ENABLED`; a stored number stays removable while it is off. Unused `Landingpage-dashboard.png`, `-Fans.png` and `-KI.png` deleted.
+- Recovery: set the switch or revert the merge commit.

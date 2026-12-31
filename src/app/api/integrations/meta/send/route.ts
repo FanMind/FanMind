@@ -1,3 +1,4 @@
+import { isMetaChannelEnabled } from "@/lib/channelAvailability.mjs";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
 import { decryptToken } from "@/lib/facebookIntegration";
 import {
@@ -52,6 +53,7 @@ export async function POST(request: Request) {
     },
     {
       fetch,
+      isChannelEnabled: (platform) => isMetaChannelEnabled(process.env, platform),
       decryptToken: (platform, connection) => {
         try {
           const stored = decryptToken(connection.page_access_token_encrypted);

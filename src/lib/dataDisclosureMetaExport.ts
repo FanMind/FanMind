@@ -248,10 +248,17 @@ async function fetchPage(input: {
   }
   if (!response.ok) {
     const body = await response.json().catch(() => null);
+    // A missing table is PGRST205 from PostgREST 13 and the database's 42P01
+    // from PostgREST 12. A 42P01 naming any other relation is a real error.
+    const table = input.definition.table;
     return {
       ok: false,
       missingSchema:
-        response.status === 404 && body?.code === "PGRST205",
+        response.status === 404 &&
+        (body?.code === "PGRST205" ||
+          (body?.code === "42P01" &&
+            (body.message === `relation "public.${table}" does not exist` ||
+              body.message === `relation "${table}" does not exist`))),
       message: `${input.definition.table}: HTTP ${response.status}`,
     };
   }

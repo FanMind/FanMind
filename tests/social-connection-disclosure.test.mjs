@@ -401,6 +401,23 @@ test('audited Production content preinstall permits only a missing-table respons
  const stored=[{id:'content-1',workspace_id:workspace,body:'PRESERVE_INSTALLED_DATA'}];
  const data=await collectorFixture(({table})=>table==='content_sources'?jsonResponse(stored):undefined).run();assert.equal(data.find(d=>d.key==='content_sources').rows[0].body,'PRESERVE_INSTALLED_DATA');
 });
+test('a missing optional table is recognised from PostgREST 12 and 13, never another error',async()=>{
+ const table='content_metric_snapshots';
+ const only=make=>collectorFixture(x=>x.table===table?make():undefined);
+ const undefinedTable=name=>({code:'42P01',details:null,hint:null,message:`relation "${name}" does not exist`});
+ for(const body of [{code:'PGRST205'},undefinedTable(`public.${table}`),undefinedTable(table)]){
+  const datasets=await only(()=>jsonResponse(body,404)).run();
+  assert.equal(datasets.find(d=>d.key==='content_metrics').rows.length,0);
+ }
+ for(const make of [
+  ()=>jsonResponse(undefinedTable('public.another_table'),404),
+  ()=>jsonResponse({code:'42P01'},404),
+  ()=>jsonResponse(undefinedTable(`public.${table}`),400),
+  ()=>jsonResponse({...undefinedTable(`public.${table}`),code:'42501'},404),
+ ])await assert.rejects(only(make).run(),DisclosureFailure);
+ // Required tables stay required with either answer.
+ await assert.rejects(collectorFixture(x=>x.table==='contacts'?jsonResponse(undefinedTable('public.contacts'),404):undefined).run(),DisclosureFailure);
+});
 test('an optional dataset never discards an earlier page or masks generic schema and permission errors',async()=>{
  const rows=Array.from({length:500},(_,i)=>({id:'metric-'+i,workspace_id:workspace}));
  await assert.rejects(collectorFixture(({table,offset})=>table==='content_metric_snapshots'?(offset?jsonResponse({code:'PGRST205'},404):jsonResponse(rows)):undefined).run(),DisclosureFailure);

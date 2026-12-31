@@ -1,5 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
+import { isMetaChannelEnabled } from "@/lib/channelAvailability.mjs";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
 import { completeFacebookOAuthConnection } from "@/lib/facebookConnectionFlow";
 import { verifyPendingFacebookPageSelection } from "@/lib/facebookIntegration";
@@ -25,6 +26,8 @@ export async function POST(request: NextRequest) {
 
   const { data } = await getSupabaseServerUser();
   if (!data.user) return redirectResponse("/login");
+  if (!isMetaChannelEnabled(process.env, "facebook"))
+    return clearAndRedirect(request, "/channels?facebook_error=channel_unavailable");
 
   let activeContext;
   try {
