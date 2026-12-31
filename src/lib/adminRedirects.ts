@@ -20,17 +20,30 @@ export function getSafeAdminRedirectUrl(request: NextRequest, path: string): URL
   return new URL(path, origin);
 }
 
+// Only a same-site path may be returned: it starts with exactly one "/".
+function sitePath(url: URL): string | null {
+  if (!url.pathname.startsWith("/") || url.pathname.startsWith("//")) return null;
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
 export function getSafeAdminRefererPath(request: NextRequest): string | null {
   const referer = request.headers.get("referer");
-  if (!referer) return null;
+  if (!referer || referer.startsWith("//")) return null;
 
   try {
+    if (referer.startsWith("/")) {
+      // Parse like a browser does, so "/\\host" and "/.//host" are caught as well.
+      const base = "https://fanmind.invalid";
+      const relativeUrl = new URL(referer, base);
+      return relativeUrl.origin === base ? sitePath(relativeUrl) : null;
+    }
     const refererUrl = new URL(referer);
+    // "blob:https://host/..." reports the inner origin, so check the scheme too.
+    if (refererUrl.protocol !== "https:" && refererUrl.protocol !== "http:") return null;
     const allowedOrigins = new Set([getSafeAdminRedirectUrl(request, "/").origin, requestOrigin(request)]);
-    if (!allowedOrigins.has(refererUrl.origin)) return null;
-    return `${refererUrl.pathname}${refererUrl.search}${refererUrl.hash}`;
+    return allowedOrigins.has(refererUrl.origin) ? sitePath(refererUrl) : null;
   } catch {
-    return referer.startsWith("/") && !referer.startsWith("//") ? referer : null;
+    return null;
   }
 }
 
