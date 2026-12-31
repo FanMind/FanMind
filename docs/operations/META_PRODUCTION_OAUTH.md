@@ -133,6 +133,30 @@ Provider subscription changes also save a private durable prechange inventory.
 requires configured WhatsApp and the nginx log boundary; see
 `docs/integrations/WHATSAPP_CLOUD_INBOUND.md`.
 
+## Webhook log boundary on Production
+
+Meta sends `hub.verify_token` in the query string. The manual workflow
+`enable-production-webhook-log-boundary.yml` keeps the webhook routes of
+`fanmind.ch` out of the nginx logs. It runs only from `main`, in the
+`production` environment, with `reviewed_commit` set to the current `main` SHA
+and `confirmation` set to `ACTION-fanmind-production-webhook-log-boundary`.
+Every run needs its own Owner approval.
+
+1. `inspect` changes nothing. It sends marked test requests and reports yes/no:
+   file supported, boundary in the file, webhook queries logged now.
+2. `apply` backs up the one site file that declares `fanmind.ch`, adds the three
+   locations (copied from its own `location /`, without logs) and silences its
+   plain HTTP redirect server, runs `nginx -t`, reloads and proves with test
+   requests that the running nginx no longer logs them. Any failure after the
+   install restores the backup. Note `ROLLBACK_BACKUP_RUN`.
+3. `rollback` with `backup_run` set to that value restores the backup. It stops
+   without changes when the site file was edited after that `apply`.
+
+A file of another shape stops the run with `NGINX_BOUNDARY_REASON` and stays
+unchanged. The Staging site file is never written; the reload applies to the
+whole nginx service. After `apply`, run `inspect` again and expect
+`WEBHOOK_QUERIES_LOGGED_NOW=no`.
+
 The controller runs from a partial `git archive`. Every module it imports,
 directly or indirectly, must be listed in the workflow;
 `tests/runtime-archive-imports.cases.mjs` checks this.

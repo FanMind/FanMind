@@ -1,0 +1,263 @@
+name: Enable FanMind Production Webhook Log Boundary
+
+# Keeps hub.verify_token from Meta out of the nginx logs of fanmind.ch.
+# Staging shares this host: the only nginx file written is the one site file in
+# /etc/nginx/sites-available that declares fanmind.ch, plus its backup next to it.
+# Output contains yes/no values and fixed reason codes, never file or log content.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'inspect only reads; apply installs; rollback restores the backup of one apply run'
+        type: choice
+        options: [inspect, apply, rollback]
+        default: inspect
+        required: true
+      confirmation:
+        description: 'Type ACTION-fanmind-production-webhook-log-boundary (ACTION = inspect, apply or rollback)'
+        required: true
+        type: string
+      reviewed_commit:
+        description: 'Full SHA of the reviewed main commit'
+        required: true
+        type: string
+      backup_run:
+        description: 'rollback only: RUN_ID-ATTEMPT of the apply run'
+        required: false
+        type: string
+
+concurrency:
+  group: fanmind-production-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  production-webhook-log-boundary:
+    name: Keep Production webhook queries out of nginx logs
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      github.actor_id == '270165082' &&
+      inputs.confirmation == format('{0}-fanmind-production-webhook-log-boundary', inputs.action) &&
+      inputs.reviewed_commit == github.sha
+    environment: production
+    runs-on: [self-hosted, fanmind-prod, exoscale, linux, x64]
+    timeout-minutes: 10
+    env:
+      ACTION: ${{ inputs.action }}
+      BACKUP_RUN: ${{ inputs.backup_run }}
+
+    steps:
+      - name: Checkout reviewed log boundary scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify Production DNS target
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [ "${RUNNER_NAME:-}" != "fanmind-prod-01-exoscale" ]; then
+            echo "Unexpected webhook log boundary runner." >&2
+            exit 1
+          fi
+          SERVER_IPV4="$(
+            ip -4 -o addr show scope global | awk '{split($4, address, "/"); print address[1]; exit}'
+          )"
+          DNS_IPV4="$(
+            getent ahostsv4 fanmind.ch | awk '$2 == "STREAM" {print $1; exit}'
+          )"
+          if [ -z "$SERVER_IPV4" ] || [ "$DNS_IPV4" != "$SERVER_IPV4" ]; then
+            echo "fanmind.ch does not resolve to the Exoscale host." >&2
+            exit 1
+          fi
+          echo "PRODUCTION_DNS_BINDING=yes"
+
+      - name: Inspect, apply or roll back the Production webhook log boundary
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          NGINX_DIR="/etc/nginx"
+          LOG_DIR="/var/log/nginx"
+          NODE="/usr/bin/node"
+          TOOL="scripts/operations/production-nginx-webhook-boundary.mjs"
+
+          abort() {
+            echo "$1" >&2
+            exit 1
+          }
+          case "$ACTION" in inspect|apply|rollback) ;; *) abort "Unknown action." ;; esac
+
+          check_site() {
+            curl --fail --silent --max-time 20 \
+              --retry 3 --retry-delay 5 --retry-all-errors \
+              --output /dev/null "$1/api/version"
+          }
+          new_marker() {
+            printf 'fmprobe%s' "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+          }
+          log_hits() {
+            sudo sh -c 'cat "$1"/*.log | grep -F -c -- "$2" || true' sh "$LOG_DIR" "$1"
+          }
+          # Positive control: "not logged" means nothing unless a normal request is found.
+          normal_request_logged() {
+            local marker
+            marker="$(new_marker)"
+            curl --silent --max-time 20 --output /dev/null \
+              "https://fanmind.ch/api/version?fm_boundary_control=$marker" || return 1
+            sleep 2
+            [ "$(log_hits "$marker")" -gt 0 ]
+          }
+          # Asks the running nginx. Succeeds when no webhook query reached a log.
+          probe_boundary() {
+            local marker scheme path
+            marker="$(new_marker)"
+            for scheme in http https; do
+              for path in whatsapp meta whatsapp/; do
+                curl --silent --max-time 20 --output /dev/null \
+                  "$scheme://fanmind.ch/api/webhooks/$path?fm_boundary_probe=$marker" ||
+                  abort "A webhook probe request failed."
+              done
+            done
+            sleep 2
+            [ "$(log_hits "$marker")" = "0" ]
+          }
+          report_probe() {
+            if probe_boundary; then
+              echo "WEBHOOK_QUERIES_LOGGED_$1=no"
+            else
+              echo "WEBHOOK_QUERIES_LOGGED_$1=yes"
+            fi
+          }
+          report_old_lines() {
+            if sudo sh -c 'find "$1" -maxdepth 1 -type f -name "*.log*" -exec zcat -f -- {} + 2>/dev/null | grep -F -q "hub.verify_token="' sh "$LOG_DIR"; then
+              echo "OLD_VERIFY_TOKEN_LOG_LINES_PRESENT=yes"
+            else
+              echo "OLD_VERIFY_TOKEN_LOG_LINES_PRESENT=no"
+            fi
+          }
+          nginx_test() {
+            sudo nginx -t >/dev/null 2>&1
+          }
+
+          # Preflight: the site file is taken from the configuration nginx reports.
+          nginx_test || abort "nginx configuration is already invalid. Nothing was changed."
+          DECLARED="$(sudo nginx -T 2>/dev/null | "$NODE" "$TOOL" locate)" ||
+            abort "The fanmind.ch site file was not identified. Nothing was changed."
+          CONFIG="$(sudo readlink -f "$DECLARED")"
+          NAME="${CONFIG##*/}"
+          if [ "$CONFIG" != "$NGINX_DIR/sites-available/$NAME" ] || [[ "$NAME" == *staging* ]]; then
+            abort "The fanmind.ch site file is not in the expected place. Nothing was changed."
+          fi
+          if [ "$(sudo readlink -f "$NGINX_DIR/sites-enabled/${DECLARED##*/}")" != "$CONFIG" ]; then
+            abort "The enabled fanmind.ch site is not the expected file. Nothing was changed."
+          fi
+          sudo test -f "$CONFIG" || abort "The fanmind.ch site file is missing. Nothing was changed."
+
+          WORK="$(mktemp -d "$RUNNER_TEMP/fanmind-production-nginx.XXXXXX")"
+          check_site https://fanmind.ch || abort "fanmind.ch is not healthy. Nothing was changed."
+          STAGING_WAS_UP=no
+          if check_site https://staging.fanmind.ch; then STAGING_WAS_UP=yes; fi
+
+          if [ "$ACTION" = "inspect" ]; then
+            STATE="$(sudo cat "$CONFIG" | "$NODE" "$TOOL" state)" || STATE=unsupported
+            echo "SITE_FILE_SUPPORTED=$([ "$STATE" = unsupported ] && echo no || echo yes)"
+            echo "BOUNDARY_IN_FILE=$([ "$STATE" = already-valid ] && echo yes || echo no)"
+            if normal_request_logged; then
+              echo "REQUEST_LOG_FOUND=yes"
+              report_probe NOW
+            else
+              echo "REQUEST_LOG_FOUND=no"
+            fi
+            report_old_lines
+            echo "NGINX_CHANGED=no"
+            exit 0
+          fi
+
+          normal_request_logged || abort "The nginx log for fanmind.ch requests was not found. Nothing was changed."
+
+          # Replaces the site file by $1. $2 keeps the current file for the way back.
+          replace_site_file() {
+            local next="$1" previous="$2"
+            if sudo test -e "$previous" || sudo test -L "$previous"; then
+              abort "Backup name already exists. Nothing was changed."
+            fi
+            sudo cp -p "$CONFIG" "$previous"
+            sudo cmp -s "$CONFIG" "$previous" || abort "Backup differs from the live file. Nothing was changed."
+            echo "BACKUP_CREATED=yes"
+            PREVIOUS="$previous"
+            trap restore EXIT
+            trap 'exit 130' INT
+            trap 'exit 143' TERM HUP
+            sudo install -o root -g root -m 0644 "$next" "$CONFIG"
+            nginx_test || abort "nginx rejects the new file."
+            sudo systemctl reload nginx
+            sleep 5
+            sudo systemctl is-active --quiet nginx
+            check_site https://fanmind.ch
+            if [ "$STAGING_WAS_UP" = yes ]; then check_site https://staging.fanmind.ch; fi
+          }
+          restore() {
+            status=$?
+            trap - EXIT
+            trap '' INT TERM HUP
+            set +e
+            echo "Restoring the previous fanmind.ch nginx file." >&2
+            if sudo cp -p "$PREVIOUS" "$CONFIG" && nginx_test && sudo systemctl reload nginx; then
+              echo "NGINX_RESTORED=yes" >&2
+              sleep 5
+              if check_site https://fanmind.ch; then
+                echo "PRODUCTION_AFTER_RESTORE_OK=yes" >&2
+              else
+                echo "PRODUCTION_AFTER_RESTORE_OK=no" >&2
+              fi
+            else
+              echo "NGINX_RESTORED=no. Restore by hand from the backup next to the site file." >&2
+            fi
+            [ "$status" -ne 0 ] || status=1
+            exit "$status"
+          }
+          RUN="run-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+
+          if [ "$ACTION" = "rollback" ]; then
+            [[ "$BACKUP_RUN" =~ ^[0-9]+-[0-9]+$ ]] || abort "backup_run is missing or malformed."
+            BACKUP="$CONFIG.before-webhook-blocks.run-$BACKUP_RUN"
+            sudo test -f "$BACKUP" || abort "That backup does not exist. Nothing was changed."
+            if sudo test -L "$BACKUP"; then abort "The backup must not be a symlink."; fi
+            sudo cat "$BACKUP" > "$WORK/restore.conf"
+            # Never drops a later edit: the live file must still be what apply wrote.
+            sudo cat "$CONFIG" | "$NODE" "$TOOL" matches "$WORK/restore.conf" ||
+              abort "The live file changed after that run. Nothing was changed."
+            replace_site_file "$WORK/restore.conf" "$CONFIG.before-webhook-rollback.$RUN"
+            trap - EXIT INT TERM HUP
+            echo "ROLLBACK_COMPLETE=yes"
+            report_probe NOW
+            exit 0
+          fi
+
+          STATE="$(sudo cat "$CONFIG" | "$NODE" "$TOOL" state)" ||
+            abort "The fanmind.ch site file is not in a supported shape. Nothing was changed."
+          if [ "$STATE" = "already-valid" ]; then
+            echo "BOUNDARY_ALREADY_IN_FILE=yes"
+            probe_boundary || abort "The running nginx still logs webhook queries although the file is correct."
+            echo "RUNNING_NGINX_USES_BOUNDARY=yes"
+            report_old_lines
+            echo "NGINX_CHANGED=no"
+            exit 0
+          fi
+
+          sudo cat "$CONFIG" | "$NODE" "$TOOL" candidate > "$WORK/candidate.conf" ||
+            abort "No candidate could be built. Nothing was changed."
+          report_probe BEFORE
+          replace_site_file "$WORK/candidate.conf" "$CONFIG.before-webhook-blocks.$RUN"
+          probe_boundary || abort "The running nginx still logs webhook queries."
+          normal_request_logged || abort "Normal requests are no longer logged."
+          trap - EXIT INT TERM HUP
+          echo "RUNNING_NGINX_USES_BOUNDARY=yes"
+          echo "NGINX_CHANGED=yes"
+          echo "ROLLBACK_BACKUP_RUN=${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          report_old_lines
