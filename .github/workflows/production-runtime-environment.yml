@@ -1,0 +1,276 @@
+name: FanMind Production Runtime Environment
+
+# Manual only. Adds or removes exactly one line in the Production environment
+# file. No restart, no build, and never a value or file content in the log.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'inspect reads, apply appends the missing line, rollback removes it'
+        required: true
+        default: inspect
+        type: choice
+        options: [inspect, apply, rollback]
+      confirmation:
+        description: 'production-runtime-environment- followed by the selected action'
+        required: true
+        type: string
+      expected_current_release:
+        description: 'Exact commit that https://fanmind.ch/api/version reports now'
+        required: true
+        type: string
+      apply_run_id:
+        description: 'rollback only: run id of the apply run to undo'
+        required: false
+        type: string
+
+concurrency:
+  group: fanmind-production-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  runtime-environment:
+    name: Set Production runtime environment without values
+    if: github.ref == 'refs/heads/main' && github.actor_id == '270165082'
+    runs-on: [self-hosted, fanmind-prod, exoscale, linux, x64]
+    environment: production
+    timeout-minutes: 5
+
+    steps:
+      - name: Verify confirmation and current Production release
+        shell: bash
+        env:
+          ACTION: ${{ inputs.action }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          EXPECTED_CURRENT_RELEASE: ${{ inputs.expected_current_release }}
+          APPLY_RUN_ID: ${{ inputs.apply_run_id }}
+        run: |
+          set -euo pipefail
+          case "$ACTION" in
+            inspect|apply|rollback) ;;
+            *) echo 'PRODUCTION_RUNTIME_ERROR=action_invalid' >&2; exit 1 ;;
+          esac
+          if [[ "$CONFIRMATION" != "production-runtime-environment-$ACTION" ]]; then
+            echo 'PRODUCTION_RUNTIME_ERROR=confirmation_invalid' >&2
+            exit 1
+          fi
+          if [[ "$ACTION" == rollback ]]; then
+            [[ "$APPLY_RUN_ID" =~ ^[0-9]{1,20}$ ]] || { echo 'PRODUCTION_RUNTIME_ERROR=apply_run_id_invalid' >&2; exit 1; }
+          elif [[ -n "$APPLY_RUN_ID" ]]; then
+            echo 'PRODUCTION_RUNTIME_ERROR=apply_run_id_invalid' >&2
+            exit 1
+          fi
+          if [[ ! "$EXPECTED_CURRENT_RELEASE" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'PRODUCTION_RUNTIME_ERROR=expected_release_invalid' >&2
+            exit 1
+          fi
+          if ! curl -fsS --connect-timeout 15 --max-time 30 https://fanmind.ch/api/version |
+            node -e '
+              let body = "";
+              process.stdin.on("data", chunk => { body += chunk; });
+              process.stdin.on("end", () => {
+                let value;
+                try { value = JSON.parse(body); } catch { process.exit(1); }
+                const valid = value?.application === "fanmind" &&
+                  value?.runtimeEnvironment === "production" &&
+                  value?.releaseCommit === process.env.EXPECTED_CURRENT_RELEASE;
+                process.exit(valid ? 0 : 1);
+              });
+            '; then
+            echo 'PRODUCTION_RUNTIME_ERROR=live_release_mismatch' >&2
+            exit 1
+          fi
+
+      # Root, because the file may belong to another account and keeps its owner.
+      - name: Run the selected action on the Production environment file
+        shell: bash
+        env:
+          ACTION: ${{ inputs.action }}
+          APPLY_RUN_ID: ${{ inputs.apply_run_id }}
+        run: |
+          set -euo pipefail
+          FILE_OWNER="$(id -u ubuntu)"
+          sudo -n /usr/bin/node --input-type=module - \
+            /var/www/fanmind/.env.production "$ACTION" "$GITHUB_RUN_ID" "$APPLY_RUN_ID" "$FILE_OWNER" <<'NODE'
+          import { randomBytes } from 'node:crypto';
+          import { closeSync, constants, fchmodSync, fchownSync, fstatSync, fsyncSync, lstatSync,
+            openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+          import { dirname } from 'node:path';
+
+          const NAME = 'FANMIND_RUNTIME_ENVIRONMENT';
+          const LINE = `${NAME}=production`;
+          const LIMIT = 1024 * 1024;
+          const [file, action, runId, applyRunId, fileOwner] = process.argv.slice(2);
+
+          class Stop extends Error {}
+          const stop = code => { throw new Stop(code); };
+          const say = (key, value) => console.log(`PRODUCTION_RUNTIME_${key}=${value}`);
+          const backupPath = id => `${file}.runtime-before-${id}`;
+
+          // A regular single file of an expected owner and mode, never a link.
+          function read(path, missingCode = 'file_invalid') {
+            let descriptor;
+            try {
+              if (lstatSync(path).isSymbolicLink()) stop('file_is_link');
+              descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+            } catch (error) {
+              stop(error instanceof Stop ? error.message : missingCode);
+            }
+            try {
+              const stat = fstatSync(descriptor);
+              const mode = stat.mode & 0o7777;
+              if (!stat.isFile() || stat.nlink !== 1 || stat.size < 1 || stat.size > LIMIT) stop('file_invalid');
+              if (![0, Number(fileOwner)].includes(stat.uid) || ![0o600, 0o640].includes(mode)) {
+                stop('file_owner_or_mode_unexpected');
+              }
+              const bytes = readFileSync(descriptor);
+              if (bytes.includes(0)) stop('file_contains_nul');
+              return { bytes, uid: stat.uid, gid: stat.gid, mode, ino: stat.ino };
+            } finally {
+              closeSync(descriptor);
+            }
+          }
+
+          // New file beside the target with the owner and mode of the original.
+          function create(path, bytes, like) {
+            const descriptor = openSync(path,
+              constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+            try {
+              writeFileSync(descriptor, bytes);
+              fchownSync(descriptor, like.uid, like.gid);
+              fchmodSync(descriptor, like.mode);
+              fsyncSync(descriptor);
+            } finally {
+              closeSync(descriptor);
+            }
+          }
+
+          function syncDirectory() {
+            const descriptor = openSync(dirname(file), constants.O_RDONLY);
+            try { fsyncSync(descriptor); } finally { closeSync(descriptor); }
+          }
+
+          // Atomic replacement, only while the file is still the one that was read.
+          function replace(current, bytes) {
+            const temporary = `${file}.runtime-new-${randomBytes(12).toString('hex')}`;
+            try {
+              create(temporary, bytes, current);
+              const now = read(file);
+              if (now.ino !== current.ino || !now.bytes.equals(current.bytes)) stop('file_changed');
+              renameSync(temporary, file);
+              syncDirectory();
+            } finally {
+              try { unlinkSync(temporary); } catch {}
+            }
+            const after = read(file);
+            if (after.uid !== current.uid || after.gid !== current.gid || after.mode !== current.mode ||
+              !after.bytes.equals(bytes)) stop('verification_failed');
+          }
+
+          // How Next.js (dotenv) and the account deletion processor read lines.
+          function readings(text) {
+            const app = [];
+            const pattern = /(?:^|^)\s*(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:\s+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?\s*(?:#.*)?(?:$|$)/mg;
+            for (const match of text.replace(/\r\n?/g, '\n').replace(/\n\s*\n/g, '\n\n').matchAll(pattern)) {
+              app.push([match[1], (match[2] || '').trim().replace(/^(['"`])([\s\S]*)\1$/mg, '$2')]);
+            }
+            const host = [];
+            for (const rawLine of text.split(/\r?\n/u)) {
+              const line = rawLine.trim();
+              const separator = line.indexOf('=');
+              if (!line || line.startsWith('#') || separator <= 0) continue;
+              let value = line.slice(separator + 1).trim();
+              if (value.length >= 2 && ((value.startsWith('"') && value.endsWith('"')) ||
+                (value.startsWith("'") && value.endsWith("'")))) value = value.slice(1, -1);
+              host.push([line.slice(0, separator).trim(), value]);
+            }
+            return { app, host };
+          }
+
+          // missing: the name appears nowhere outside comments.
+          // production: one plain line, read as production by both readers.
+          function state(bytes) {
+            const text = bytes.toString('utf8');
+            const mentions = text.split(/\r\n|\r|\n/u)
+              .filter(line => !line.trim().startsWith('#'))
+              .filter(line => new RegExp(`(?<![A-Za-z0-9_])${NAME}(?![A-Za-z0-9_])`, 'u').test(line));
+            if (mentions.length === 0) return 'missing';
+            const plain = new RegExp(`^[ \\t]*${NAME}[ \\t]*=[ \\t]*(?:production|"production"|'production')[ \\t]*$`, 'u');
+            const { app, host } = readings(text);
+            const only = entries => {
+              const found = entries.filter(([key]) => key === NAME);
+              return found.length === 1 && found[0][1] === 'production';
+            };
+            return mentions.length === 1 && plain.test(mentions[0]) && only(app) && only(host)
+              ? 'production' : 'conflict';
+          }
+
+          // The appended line must be the only difference both readers can see.
+          function appended(bytes) {
+            const separator = bytes.at(-1) === 0x0a ? '' : '\n';
+            const result = Buffer.concat([bytes, Buffer.from(`${separator}${LINE}\n`)]);
+            const text = bytes.toString('utf8');
+            const before = readings(text);
+            const after = readings(result.toString('utf8'));
+            const same = reader => JSON.stringify([...before[reader], [NAME, 'production']]) ===
+              JSON.stringify(after[reader]);
+            // A trailing backslash would join the new line to the previous one.
+            if (/\\[ \t]*(?:\r?\n)?$/u.test(text) || !same('app') || !same('host') ||
+              state(result) !== 'production' || result.length > LIMIT) stop('append_would_change_other_settings');
+            return result;
+          }
+
+          function main() {
+            if (!/^[0-9]{1,20}$/u.test(runId) || !/^[0-9]+$/u.test(fileOwner)) stop('arguments_invalid');
+            const current = read(file);
+            say('ACTION', action);
+            if (action === 'inspect') {
+              say('STATE', state(current.bytes));
+              say('CHANGE', 'unchanged');
+            } else if (action === 'apply') {
+              const found = state(current.bytes);
+              say('STATE', found);
+              if (found === 'conflict') stop('name_present_with_other_value_or_form');
+              if (found === 'production') {
+                say('CHANGE', 'unchanged');
+                return;
+              }
+              const result = appended(current.bytes);
+              try {
+                create(backupPath(runId), current.bytes, current);
+              } catch {
+                stop('backup_not_created');
+              }
+              syncDirectory();
+              const backup = read(backupPath(runId));
+              if (!backup.bytes.equals(current.bytes) || backup.uid !== current.uid ||
+                backup.gid !== current.gid || backup.mode !== current.mode) stop('backup_not_verified');
+              replace(current, result);
+              say('CHANGE', 'appended');
+              say('PROOF', 'owner_group_mode_and_previous_bytes_unchanged');
+              say('APPLY_RUN_ID', runId);
+            } else if (action === 'rollback') {
+              if (!/^[0-9]{1,20}$/u.test(applyRunId)) stop('arguments_invalid');
+              const backup = read(backupPath(applyRunId), 'backup_missing');
+              if (current.bytes.equals(backup.bytes)) {
+                say('CHANGE', 'unchanged');
+                return;
+              }
+              if (!current.bytes.equals(appended(backup.bytes))) stop('file_changed_since_apply');
+              replace(current, backup.bytes);
+              say('CHANGE', 'rolled_back');
+              say('PROOF', 'owner_group_mode_and_previous_bytes_unchanged');
+            } else stop('arguments_invalid');
+          }
+
+          try {
+            main();
+          } catch (error) {
+            // Fixed codes only: any other error text could carry file content.
+            say('ERROR', error instanceof Stop ? error.message : 'operation_failed');
+            process.exitCode = 1;
+          }
+          NODE
