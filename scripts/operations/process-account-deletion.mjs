@@ -680,7 +680,33 @@ function deniedCascadeProvenTable(table, response, payload) {
   );
 }
 
-async function verifyWorkspaceDataDeleted(fetchImpl, config, workspaceIds) {
+// Same value as in src/lib/dataDisclosureMetaExport.ts, which the installed host
+// processor cannot import. Production has no content_sources table yet; set both
+// to "installed" in the release that installs it.
+export const CONTENT_SOURCES_PRODUCTION_SCHEMA_STATE = "preinstall";
+
+// Only this exact "table is not installed" answer counts, and only in Production.
+function missingPreinstallContentSources(table, response, payload, environment) {
+  if (
+    table !== "content_sources" ||
+    CONTENT_SOURCES_PRODUCTION_SCHEMA_STATE !== "preinstall" ||
+    String(environment.FANMIND_RUNTIME_ENVIRONMENT ?? "").trim().toLowerCase() !== "production" ||
+    response.status !== 404
+  ) {
+    return false;
+  }
+  const message = String(payload?.message ?? "");
+  if (payload?.code === "PGRST205") {
+    return message === `Could not find the table 'public.${table}' in the schema cache`;
+  }
+  return (
+    payload?.code === "42P01" &&
+    (message === `relation "public.${table}" does not exist` ||
+      message === `relation "${table}" does not exist`)
+  );
+}
+
+async function verifyWorkspaceDataDeleted(fetchImpl, config, workspaceIds, environment) {
   for (const workspaceId of workspaceIds) {
     const remainingWorkspace = await restSelect(
       fetchImpl,
@@ -716,6 +742,7 @@ async function verifyWorkspaceDataDeleted(fetchImpl, config, workspaceIds) {
           errorText.includes("could not find");
         if (OPTIONAL_WORKSPACE_DELETION_TABLES.has(table) && missingSchema) continue;
         if (deniedCascadeProvenTable(table, response, payload)) continue;
+        if (missingPreinstallContentSources(table, response, payload, environment)) continue;
         throw new AccountDeletionProcessorError("deletion_verification_failed");
       }
       if (!Array.isArray(payload) || payload.length > 0) {
@@ -784,7 +811,7 @@ async function verifyDeletion(
   if (checks.some((rows) => rows.length > 0)) {
     throw new AccountDeletionProcessorError("deletion_verification_failed");
   }
-  await verifyWorkspaceDataDeleted(fetchImpl, config, workspaceIds);
+  await verifyWorkspaceDataDeleted(fetchImpl, config, workspaceIds, environment);
   await verifyAuthorReferencesCleared(fetchImpl, config, userId);
   if (
     checkImages &&
