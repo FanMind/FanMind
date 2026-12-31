@@ -7,7 +7,12 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 
-import { REVIEWED_SECURITY_DEFINER_PROFILE } from "../scripts/operations/database-authorization-contract.mjs";
+import {
+  REVIEWED_ACCOUNT_DELETION_DEFINER_PROFILE,
+  REVIEWED_ACCOUNT_WORKSPACE_DEFINER_PROFILE,
+  REVIEWED_SECURITY_DEFINER_PROFILE,
+  REVIEWED_WHATSAPP_DEFINER_PROFILE,
+} from "../scripts/operations/database-authorization-contract.mjs";
 
 // Existing files whose functions the reviewed profile does not list by name.
 // Do not add to this list: write new SQL without SECURITY DEFINER in public, or
@@ -18,10 +23,8 @@ const NOT_IN_PROFILE = {
   "supabase/controlled/20260816120000_workspace_member_data_boundary.sql": ["get_current_workspace_member_safe_dashboard"],
   "supabase/controlled/20260816190000_workspace_ai_tier_stripe_event_ledger.sql": ["apply_workspace_ai_tier_stripe_event", "reconcile_workspace_ai_tier_stripe_subscription"],
   "supabase/controlled/20260816210000_workspace_stripe_billing_event_ledger.sql": ["apply_workspace_stripe_billing_event", "apply_workspace_stripe_billing_projection", "mark_workspace_stripe_billing_reconciliation", "reconcile_workspace_stripe_billing_projection"],
-  "supabase/controlled/20260817230000_whatsapp_cloud_inbound_foundation.sql": ["claim_whatsapp_cloud_inbound_message", "disconnect_whatsapp_cloud_inbound_connection", "protect_whatsapp_cloud_message_identity", "store_whatsapp_cloud_inbound_message", "whatsapp_cloud_inbound_schema_state"],
   "supabase/controlled/20260904120000_website_chat_handoff.sql": ["website_chat_processing_allowed"],
   "supabase/controlled/20260920200000_contact_delete_with_meta_queue.sql": ["delete_contact_with_meta_catchup"],
-  "supabase/controlled/20260922213000_account_deletion_workspace_inventory.sql": ["begin_account_deletion_processing", "guard_processing_account_deletion_workspace_billing", "guard_processing_account_deletion_workspace_members", "guard_processing_account_deletion_workspace_ownership"],
   "supabase/controlled/20260923023000_creator_confirmed_chat_learning.sql": ["confirm_creator_confirmed_chat_outbound", "link_creator_confirmed_chat_outcomes", "record_creator_confirmed_chat_proposals"],
   "supabase/controlled/ai_capacity_billing_v2.sql": ["admin_get_ai_capacity_policy", "admin_update_ai_capacity_policy"],
   "supabase/controlled/ai_capacity_checkout_contracts.sql": ["read_ai_capacity_checkout_contract"],
@@ -36,7 +39,6 @@ const NOT_IN_PROFILE = {
   "supabase/migrations/20260726120000_workspace_provisioning_rpc.sql": ["ensure_current_user_workspace"],
   "supabase/migrations/20260803120000_meta_content_intelligence_foundation.sql": ["create_default_workspace_analysis_settings"],
   "supabase/migrations/20260813210000_fix_workspace_provisioning_conflict_ambiguity.sql": ["ensure_current_user_workspace"],
-  "supabase/migrations/20261228220000_account_workspace_provisioning.sql": ["ensure_current_user_account_workspace", "prepare_account_workspace_for_admin_crm"],
 };
 // Earlier bodies of reviewed functions that a later file replaces.
 const SUPERSEDED_BODIES = {
@@ -46,7 +48,12 @@ const SUPERSEDED_BODIES = {
   "supabase/migrations/20260726120000_workspace_provisioning_rpc.sql": ["claim_expired_demo_cleanup", "fail_public_demo_start"],
 };
 
-const profile = new Map(REVIEWED_SECURITY_DEFINER_PROFILE.map((entry) => [entry.name, entry]));
+const profile = new Map([
+  ...REVIEWED_SECURITY_DEFINER_PROFILE,
+  ...REVIEWED_ACCOUNT_DELETION_DEFINER_PROFILE,
+  ...REVIEWED_ACCOUNT_WORKSPACE_DEFINER_PROFILE,
+  ...REVIEWED_WHATSAPP_DEFINER_PROFILE,
+].map((entry) => [entry.name, entry]));
 
 // Splits SQL into statements. Comments are dropped; literals are set aside so
 // that their text never counts as SQL.

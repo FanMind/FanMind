@@ -253,9 +253,9 @@ export function parseFullBackupRestoreReceipt(bytes) {
   if (![116, 120].includes(receipt.databaseCoreTableAppGrantTupleCount)) {
     throw fixedError("receipt_core_table_grant_count_invalid");
   }
-  if (![12, 13, 29].includes(receipt.databaseRestrictedSecurityDefinerFunctionCount) ||
+  if (![12, 13, 14, 15, 16, 17, 18, 19, 20, 29, 30, 31, 33, 34, 35, 36].includes(receipt.databaseRestrictedSecurityDefinerFunctionCount) ||
       (receipt.databaseCoreTableAppGrantTupleCount === 116 &&
-       receipt.databaseRestrictedSecurityDefinerFunctionCount !== 29)) {
+       ![29, 30, 31, 33, 34, 35, 36].includes(receipt.databaseRestrictedSecurityDefinerFunctionCount))) {
     throw fixedError("receipt_security_definer_count_invalid");
   }
   try {

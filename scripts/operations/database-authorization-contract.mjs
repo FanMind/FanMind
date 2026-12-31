@@ -1193,6 +1193,423 @@ export const REVIEWED_SECURITY_DEFINER_PROFILE = Object.freeze(
   body_sha256: Object.freeze(entry.body_sha256),
 })));
 
+// WhatsApp Cloud: five foundation functions, optionally the contact link
+// function. Accepted only as a complete, exactly attested cohort; the
+// foundation includes its one enabled identity trigger.
+export const REVIEWED_WHATSAPP_DEFINER_PROFILE = Object.freeze(
+[
+  {
+    "name": "claim_whatsapp_cloud_inbound_message",
+    "identity_arguments": "p_workspace_id uuid, p_social_connection_id uuid, p_phone_number_id text, p_external_message_id text, p_payload_fingerprint text, p_lease_seconds integer",
+    "result": "TABLE(receipt_id uuid, lease_token uuid, outcome text)",
+    "owner": "postgres",
+    "config": [
+      "search_path=pg_catalog, public, pg_temp"
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": true,
+    "default_count": 1,
+    "defaults": "120",
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "c9bc201cc8c84ce6758547dba24bf37e40b659e32cc34efe8fe66715ee37dbf5",
+      "db08eddd943ababa9ba87ad588c4b907603a593ba402606c4723236d91060e91"
+    ],
+    "cohort": "foundation",
+    "source": "supabase/controlled/20260817230000_whatsapp_cloud_inbound_foundation.sql"
+  },
+  {
+    "name": "disconnect_whatsapp_cloud_inbound_connection",
+    "identity_arguments": "p_workspace_id uuid, p_social_connection_id uuid",
+    "result": "TABLE(disconnected boolean)",
+    "owner": "postgres",
+    "config": [
+      "search_path=pg_catalog, public, pg_temp"
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": true,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "221ec34d6c2e1534c1427f9d575b5494020ab1f54ef20e7f930ed4b317db1ddf",
+      "9e6262b51aeb4a8761e069d638b791f998e459f97b7a9ea81c3f768721b0a8a9"
+    ],
+    "cohort": "foundation",
+    "source": "supabase/controlled/20260817230000_whatsapp_cloud_inbound_foundation.sql"
+  },
+  {
+    "name": "link_whatsapp_cloud_contact_thread",
+    "identity_arguments": "p_workspace_id uuid, p_social_connection_id uuid, p_phone_number_id text, p_sender_id text",
+    "result": "TABLE(linked boolean)",
+    "owner": "postgres",
+    "config": [
+      "search_path=pg_catalog, public, pg_temp"
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": true,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "3d2278c3798323a785340f8ce02280eacad439f1aae54a048728a193906a10e4",
+      "8c7d1f7d5004c1d78ca310f572511a4406c91ac9b9a473aa8d13d0309412b218"
+    ],
+    "cohort": "link",
+    "source": "supabase/controlled/20261231170000_whatsapp_cloud_contact_phone.sql"
+  },
+  {
+    "name": "protect_whatsapp_cloud_message_identity",
+    "identity_arguments": "",
+    "result": "trigger",
+    "owner": "postgres",
+    "config": [
+      "search_path=pg_catalog, public, pg_temp"
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": false,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "6ed5a149b188a23cf9595aece4369933cebe9d0a5ddf74481df07d46cf1c3d9d",
+      "099354aa7aff75fc05088c330327ec07b84c85e3ea7c275d47dd06583035a218"
+    ],
+    "cohort": "foundation",
+    "trigger_name": "conversation_messages_whatsapp_identity_immutable",
+    "trigger_table": "conversation_messages",
+    "trigger_type": 19,
+    "trigger_columns": [],
+    "source": "supabase/controlled/20260817230000_whatsapp_cloud_inbound_foundation.sql"
+  },
+  {
+    "name": "store_whatsapp_cloud_inbound_message",
+    "identity_arguments": "p_workspace_id uuid, p_social_connection_id uuid, p_receipt_id uuid, p_lease_token uuid, p_phone_number_id text, p_sender_id text, p_external_message_id text, p_external_thread_id text, p_author_label text, p_content text, p_received_at timestamp with time zone, p_payload_fingerprint text",
+    "result": "TABLE(conversation_message_id uuid, outcome text)",
+    "owner": "postgres",
+    "config": [
+      "search_path=pg_catalog, public, pg_temp"
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": true,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "4edd16f8442dbc8e15c26ac193c532e07603345fc69f78d01a396ed944014658",
+      "76f3f62d7e4ab7edc01b05ff7ca027e600c1fa926a56cc539a6f9879382d9e9b"
+    ],
+    "cohort": "foundation",
+    "source": "supabase/controlled/20260817230000_whatsapp_cloud_inbound_foundation.sql"
+  },
+  {
+    "name": "whatsapp_cloud_inbound_schema_state",
+    "identity_arguments": "",
+    "result": "TABLE(ready boolean)",
+    "owner": "postgres",
+    "config": [
+      "search_path=pg_catalog, public, pg_temp"
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "sql",
+    "volatility": "s",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": true,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "b8d482ca78d0a58c79876e9d30bc0d107946eeade1f698de9bc43e100707f115",
+      "efa81aefed8ffd3a90e7869e63f9bcb31d46c575e5ca5abaefb9b92cc28889ba"
+    ],
+    "cohort": "foundation",
+    "source": "supabase/controlled/20260817230000_whatsapp_cloud_inbound_foundation.sql"
+  }
+]
+);
+
+// Account deletion workspace inventory: one processing function and three
+// guard triggers. Accepted only absent or complete and exactly attested.
+export const REVIEWED_ACCOUNT_DELETION_DEFINER_PROFILE = Object.freeze(
+[
+  {
+    "name": "begin_account_deletion_processing",
+    "identity_arguments": "p_request_id uuid, p_user_id uuid",
+    "result": "TABLE(request_id uuid, status text, processing_started_at timestamp with time zone, owned_workspace_ids uuid[], requires_ownership_transfer boolean, requires_subscription_resolution boolean)",
+    "owner": "postgres",
+    "config": [
+      "search_path=public, pg_temp"
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": true,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "e18c9b42631cd127c212c2a458e6a3ccf04e05d06a4361b64f70b8c7daef2d50",
+      "47c8564ceda9d9cdba245a3958ca3e00fb4c4e2dfc6deb2afd0d543cc18527fa"
+    ],
+    "trigger_table": null,
+    "trigger_type": null,
+    "trigger_columns": null,
+    "source": "supabase/controlled/20260922213000_account_deletion_workspace_inventory.sql"
+  },
+  {
+    "name": "guard_processing_account_deletion_workspace_billing",
+    "identity_arguments": "",
+    "result": "trigger",
+    "owner": "postgres",
+    "config": [
+      "search_path=public, pg_temp"
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": false,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "9a37a49f50eb7ac0a42527a37d0373d2b8f62f4c4812c0b4bd261d308bfe4766",
+      "91a15630fcaa3b771881328925649dde809dc6363e1c3d1222c4bf3a3e009262"
+    ],
+    "trigger_table": "workspaces",
+    "trigger_type": 19,
+    "trigger_columns": [
+      "stripe_subscription_id",
+      "subscription_effective_end_at",
+      "billing_status"
+    ],
+    "source": "supabase/controlled/20260922213000_account_deletion_workspace_inventory.sql"
+  },
+  {
+    "name": "guard_processing_account_deletion_workspace_members",
+    "identity_arguments": "",
+    "result": "trigger",
+    "owner": "postgres",
+    "config": [
+      "search_path=public, pg_temp"
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": false,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "f92cd94b00591d165169f4b6a9918bf37a121f6a3fe4c5832fd4bf44f6a5604d",
+      "b120d6b797676f7de3ef6bccebdce5cf774612eb0a43b2cc3a50fecdf9a6e615"
+    ],
+    "trigger_table": "workspace_members",
+    "trigger_type": 31,
+    "trigger_columns": [
+      "workspace_id",
+      "user_id"
+    ],
+    "source": "supabase/controlled/20260922213000_account_deletion_workspace_inventory.sql"
+  },
+  {
+    "name": "guard_processing_account_deletion_workspace_ownership",
+    "identity_arguments": "",
+    "result": "trigger",
+    "owner": "postgres",
+    "config": [
+      "search_path=public, pg_temp"
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": false,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "4bab5c5e1f2041c09631b0300f109644c365fe45f02e6d70fda5c2e1c1a83d1c",
+      "8b6f94490c018074846e07d7a6a2aabbf447eadbf318e56e2f2456f62329aee0"
+    ],
+    "trigger_table": "workspaces",
+    "trigger_type": 23,
+    "trigger_columns": [
+      "owner_user_id"
+    ],
+    "source": "supabase/controlled/20260922213000_account_deletion_workspace_inventory.sql"
+  }
+]
+);
+
+// Account workspace provisioning (20261228220000). Both functions are SECURITY
+// DEFINER because the caller must not write workspaces or workspace_members
+// itself. ensure_current_user_account_workspace takes the identity from the JWT
+// only (executable by authenticated); prepare_account_workspace_for_admin_crm
+// is executable by service_role only. Both pin an empty search_path and use
+// schema-qualified names. Accepted only absent or complete and exactly attested.
+export const REVIEWED_ACCOUNT_WORKSPACE_DEFINER_PROFILE = Object.freeze(
+[
+  {
+    "name": "ensure_current_user_account_workspace",
+    "identity_arguments": "p_workspace_name text",
+    "result": "TABLE(workspace_id uuid, created boolean)",
+    "owner": "postgres",
+    "config": [
+      "search_path=\"\""
+    ],
+    "executors": [
+      "authenticated",
+      "postgres"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": true,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": true,
+    "service_role_execute": false,
+    "body_sha256": [
+      "27355648fecdf76d0695252b4e432091070d7e2a95d9fb7067245e8cf0f7822b",
+      "e58b97079cceb08e9c2006797aaaf4577548cfeb2f4678418530516a254950c8"
+    ],
+    "source": "supabase/migrations/20261228220000_account_workspace_provisioning.sql"
+  },
+  {
+    "name": "prepare_account_workspace_for_admin_crm",
+    "identity_arguments": "p_target_user_id uuid",
+    "result": "boolean",
+    "owner": "postgres",
+    "config": [
+      "search_path=\"\""
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": false,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "082dd300d41e3cba126a59fe8e574be3e37ac003e9ee968ba24272acb548af36",
+      "c1fd8db7865ab2e080ed43f0df9af492cb7989fb4d7d09da6286c8812a3695c4"
+    ],
+    "source": "supabase/migrations/20261228220000_account_workspace_provisioning.sql"
+  }
+]
+);
+
 const SCHEMA_VERSION = 2;
 const CANONICALIZATION = "postgresql-17-acl-json-array-hex-v2";
 const SHA256 = /^[0-9a-f]{64}$/u;
@@ -1218,7 +1635,12 @@ const ACCEPTED_CORE_TABLE_APP_GRANT_TUPLE_COUNTS = new Set([
   CORE_TABLE_APP_GRANT_TUPLE_COUNT,
   HARDENED_CORE_TABLE_APP_GRANT_TUPLE_COUNT,
 ]);
-const RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS = new Set([12, 13, 29]);
+// Base generation 12, 13 or 29; plus 0, 4 or 5 WhatsApp functions; plus 0 or 1
+// account deletion function; plus 0 or 1 account workspace function (trigger
+// and authenticated functions are not counted here).
+const RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS = new Set([
+  12, 13, 14, 15, 16, 17, 18, 19, 20, 29, 30, 31, 33, 34, 35, 36,
+]);
 const MAX_RECEIPT_BYTES = 16 * 1024;
 const COMMIT = /^[0-9a-f]{40}$/u;
 const FULL_BACKUP_BASENAME = /^fanmind-full-\d{13}\.tar\.gz\.age$/u;
@@ -3986,6 +4408,229 @@ reviewed_security_definer_contract as (
     )::integer as violation_count
   from reviewed_security_definer_checks
 ),
+reviewed_whatsapp_definers as (
+  select * from pg_catalog.jsonb_to_recordset(
+    '${JSON.stringify(REVIEWED_WHATSAPP_DEFINER_PROFILE).replaceAll("'", "''")}'::jsonb
+  ) as expected(
+    name text, identity_arguments text, result text, owner text,
+    config text[], executors text[], language text, volatility text,
+    strict boolean, leakproof boolean, parallel text, kind text,
+    returns_set boolean, default_count integer, defaults text,
+    anon_execute boolean, authenticated_execute boolean,
+    service_role_execute boolean, body_sha256 text[], cohort text,
+    trigger_name text, trigger_table text, trigger_type integer,
+    trigger_columns text[], source text
+  )
+),
+whatsapp_definer_matches as (
+  select expected.cohort
+  from reviewed_whatsapp_definers expected
+  join pg_catalog.pg_proc p
+    on p.pronamespace='public'::pg_catalog.regnamespace
+   and p.proname=expected.name
+   and pg_catalog.pg_get_function_identity_arguments(p.oid)=expected.identity_arguments
+  join pg_catalog.pg_language language on language.oid=p.prolang
+  where p.prosecdef
+    and pg_catalog.pg_get_userbyid(p.proowner)=expected.owner
+    and pg_catalog.pg_get_function_result(p.oid)=expected.result
+    and p.proconfig is not distinct from expected.config
+    and language.lanname=expected.language
+    and p.provolatile::text=expected.volatility
+    and p.proisstrict=expected.strict
+    and p.proleakproof=expected.leakproof
+    and p.proparallel::text=expected.parallel
+    and p.prokind::text=expected.kind
+    and p.proretset=expected.returns_set
+    and p.pronargdefaults=expected.default_count
+    and pg_catalog.pg_get_expr(p.proargdefaults, 0) is not distinct from expected.defaults
+    and p.prosupport = 0 and p.probin is null and p.prosqlbody is null
+    and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc, 'UTF8')), 'hex')=any(expected.body_sha256)
+    and coalesce(pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE'),false)=expected.anon_execute
+    and coalesce(pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE'),false)=expected.authenticated_execute
+    and coalesce(pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE'),false)=expected.service_role_execute
+    and (
+      select pg_catalog.array_agg(
+        case when a.grantee=0 then 'PUBLIC' else pg_catalog.pg_get_userbyid(a.grantee)::text end
+        order by (case when a.grantee=0 then 'PUBLIC' else pg_catalog.pg_get_userbyid(a.grantee)::text end) collate "C"
+      ) from pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f'::"char",p.proowner))) a
+    ) = expected.executors
+    and not exists (
+      select 1 from pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f'::"char",p.proowner))) a
+      where a.privilege_type<>'EXECUTE' or a.is_grantable or a.grantor<>p.proowner
+    )
+),
+whatsapp_triggers as (
+  select t.tgname, t.tgenabled, t.tgtype::integer as trigger_type, t.tgqual,
+    t.tgrelid, p.proname, p.pronamespace,
+    coalesce((
+      select pg_catalog.array_agg(a.attname::text order by u.position)
+      from pg_catalog.unnest(t.tgattr::smallint[]) with ordinality as u(attnum, position)
+      join pg_catalog.pg_attribute a on a.attrelid=t.tgrelid and a.attnum=u.attnum
+    ),'{}'::text[]) as columns
+  from pg_catalog.pg_trigger t
+  join pg_catalog.pg_proc p on p.oid=t.tgfoid
+  where not t.tgisinternal
+    and (p.proname in (select name from reviewed_whatsapp_definers where trigger_name is not null)
+      or t.tgname in (select trigger_name from reviewed_whatsapp_definers where trigger_name is not null))
+),
+whatsapp_definer_contract as (
+  select
+    (select count(*)::integer from whatsapp_triggers) as trigger_count,
+    (select count(*)::integer
+      from whatsapp_triggers t
+      join reviewed_whatsapp_definers expected
+        on expected.trigger_name=t.tgname and expected.name=t.proname
+      where t.pronamespace='public'::pg_catalog.regnamespace
+        and t.tgrelid=pg_catalog.to_regclass('public.' || expected.trigger_table)
+        and t.trigger_type=expected.trigger_type
+        and t.columns=expected.trigger_columns
+        and t.tgqual is null
+        and t.tgenabled='O') as trigger_match_count,
+    (select count(*)::integer from pg_catalog.pg_proc as p
+      where p.pronamespace='public'::pg_catalog.regnamespace
+        and p.proname in (select name from reviewed_whatsapp_definers)) as function_count,
+    count(*) filter (where cohort='foundation')::integer as foundation_match_count,
+    count(*) filter (where cohort='link')::integer as link_match_count
+  from whatsapp_definer_matches
+),
+reviewed_account_deletion_definers as (
+  select * from pg_catalog.jsonb_to_recordset(
+    '${JSON.stringify(REVIEWED_ACCOUNT_DELETION_DEFINER_PROFILE).replaceAll("'", "''")}'::jsonb
+  ) as expected(
+    name text, identity_arguments text, result text, owner text,
+    config text[], executors text[], language text, volatility text,
+    strict boolean, leakproof boolean, parallel text, kind text,
+    returns_set boolean, default_count integer, defaults text,
+    anon_execute boolean, authenticated_execute boolean,
+    service_role_execute boolean, body_sha256 text[],
+    trigger_table text, trigger_type integer, trigger_columns text[], source text
+  )
+),
+account_deletion_definer_matches as (
+  select expected.name
+  from reviewed_account_deletion_definers expected
+  join pg_catalog.pg_proc p
+    on p.pronamespace='public'::pg_catalog.regnamespace
+   and p.proname=expected.name
+   and pg_catalog.pg_get_function_identity_arguments(p.oid)=expected.identity_arguments
+  join pg_catalog.pg_language language on language.oid=p.prolang
+  where p.prosecdef
+    and pg_catalog.pg_get_userbyid(p.proowner)=expected.owner
+    and pg_catalog.pg_get_function_result(p.oid)=expected.result
+    and p.proconfig is not distinct from expected.config
+    and language.lanname=expected.language
+    and p.provolatile::text=expected.volatility
+    and p.proisstrict=expected.strict
+    and p.proleakproof=expected.leakproof
+    and p.proparallel::text=expected.parallel
+    and p.prokind::text=expected.kind
+    and p.proretset=expected.returns_set
+    and p.pronargdefaults=expected.default_count
+    and pg_catalog.pg_get_expr(p.proargdefaults, 0) is not distinct from expected.defaults
+    and p.prosupport = 0 and p.probin is null and p.prosqlbody is null
+    and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc, 'UTF8')), 'hex')=any(expected.body_sha256)
+    and coalesce(pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE'),false)=expected.anon_execute
+    and coalesce(pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE'),false)=expected.authenticated_execute
+    and coalesce(pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE'),false)=expected.service_role_execute
+    and (
+      select pg_catalog.array_agg(
+        case when a.grantee=0 then 'PUBLIC' else pg_catalog.pg_get_userbyid(a.grantee)::text end
+        order by (case when a.grantee=0 then 'PUBLIC' else pg_catalog.pg_get_userbyid(a.grantee)::text end) collate "C"
+      ) from pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f'::"char",p.proowner))) a
+    ) = expected.executors
+    and not exists (
+      select 1 from pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f'::"char",p.proowner))) a
+      where a.privilege_type<>'EXECUTE' or a.is_grantable or a.grantor<>p.proowner
+    )
+),
+account_deletion_triggers as (
+  select t.tgname, t.tgenabled, t.tgtype::integer as trigger_type, t.tgqual,
+    t.tgrelid, p.proname, p.pronamespace,
+    coalesce((
+      select pg_catalog.array_agg(a.attname::text order by u.position)
+      from pg_catalog.unnest(t.tgattr::smallint[]) with ordinality as u(attnum, position)
+      join pg_catalog.pg_attribute a on a.attrelid=t.tgrelid and a.attnum=u.attnum
+    ),'{}'::text[]) as columns
+  from pg_catalog.pg_trigger t
+  join pg_catalog.pg_proc p on p.oid=t.tgfoid
+  where not t.tgisinternal
+    and (p.proname in (select name from reviewed_account_deletion_definers)
+      or t.tgname in (select name from reviewed_account_deletion_definers))
+),
+account_deletion_definer_contract as (
+  select
+    (select count(*)::integer from pg_catalog.pg_proc as p
+      where p.pronamespace='public'::pg_catalog.regnamespace
+        and p.proname in (select name from reviewed_account_deletion_definers)) as function_count,
+    (select count(*)::integer from account_deletion_definer_matches) as match_count,
+    (select count(*)::integer from account_deletion_triggers) as trigger_count,
+    (select count(*)::integer
+      from account_deletion_triggers t
+      join reviewed_account_deletion_definers expected
+        on expected.name=t.tgname and expected.name=t.proname
+      where t.pronamespace='public'::pg_catalog.regnamespace
+        and t.tgrelid=pg_catalog.to_regclass('public.' || expected.trigger_table)
+        and t.trigger_type=expected.trigger_type
+        and t.columns=expected.trigger_columns
+        and t.tgqual is null
+        and t.tgenabled='O') as trigger_match_count
+),
+reviewed_account_workspace_definers as (
+  select * from pg_catalog.jsonb_to_recordset(
+    '${JSON.stringify(REVIEWED_ACCOUNT_WORKSPACE_DEFINER_PROFILE).replaceAll("'", "''")}'::jsonb
+  ) as expected(
+    name text, identity_arguments text, result text, owner text,
+    config text[], executors text[], language text, volatility text,
+    strict boolean, leakproof boolean, parallel text, kind text,
+    returns_set boolean, default_count integer, defaults text,
+    anon_execute boolean, authenticated_execute boolean,
+    service_role_execute boolean, body_sha256 text[], source text
+  )
+),
+account_workspace_definer_matches as (
+  select expected.name
+  from reviewed_account_workspace_definers expected
+  join pg_catalog.pg_proc p
+    on p.pronamespace='public'::pg_catalog.regnamespace
+   and p.proname=expected.name
+   and pg_catalog.pg_get_function_identity_arguments(p.oid)=expected.identity_arguments
+  join pg_catalog.pg_language language on language.oid=p.prolang
+  where p.prosecdef
+    and pg_catalog.pg_get_userbyid(p.proowner)=expected.owner
+    and pg_catalog.pg_get_function_result(p.oid)=expected.result
+    and p.proconfig is not distinct from expected.config
+    and language.lanname=expected.language
+    and p.provolatile::text=expected.volatility
+    and p.proisstrict=expected.strict
+    and p.proleakproof=expected.leakproof
+    and p.proparallel::text=expected.parallel
+    and p.prokind::text=expected.kind
+    and p.proretset=expected.returns_set
+    and p.pronargdefaults=expected.default_count
+    and pg_catalog.pg_get_expr(p.proargdefaults, 0) is not distinct from expected.defaults
+    and p.prosupport = 0 and p.probin is null and p.prosqlbody is null
+    and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc, 'UTF8')), 'hex')=any(expected.body_sha256)
+    and coalesce(pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE'),false)=expected.anon_execute
+    and coalesce(pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE'),false)=expected.authenticated_execute
+    and coalesce(pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE'),false)=expected.service_role_execute
+    and (
+      select pg_catalog.array_agg(
+        case when a.grantee=0 then 'PUBLIC' else pg_catalog.pg_get_userbyid(a.grantee)::text end
+        order by (case when a.grantee=0 then 'PUBLIC' else pg_catalog.pg_get_userbyid(a.grantee)::text end) collate "C"
+      ) from pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f'::"char",p.proowner))) a
+    ) = expected.executors
+    and not exists (
+      select 1 from pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f'::"char",p.proowner))) a
+      where a.privilege_type<>'EXECUTE' or a.is_grantable or a.grantor<>p.proowner
+    )
+),
+account_workspace_definer_contract as (
+  select
+    (select count(*)::integer from pg_catalog.pg_proc as p
+      where p.pronamespace='public'::pg_catalog.regnamespace
+        and p.proname in (select name from reviewed_account_workspace_definers)) as function_count,
+    (select count(*)::integer from account_workspace_definer_matches) as match_count
+),
 approved_additional_security_definers as (
   select *
   from (values
@@ -4320,6 +4965,17 @@ authorization_result as (
     'extension_recovery_invariant_violation_count',
       extension_invariants.violation_count,
     'reviewed_recovery_cohort_count', reviewed_cohort.present_count,
+    'whatsapp_function_count', whatsapp_functions.function_count,
+    'whatsapp_foundation_match_count', whatsapp_functions.foundation_match_count,
+    'whatsapp_link_match_count', whatsapp_functions.link_match_count,
+    'whatsapp_trigger_count', whatsapp_functions.trigger_count,
+    'whatsapp_trigger_match_count', whatsapp_functions.trigger_match_count,
+    'account_workspace_function_count', account_workspace_functions.function_count,
+    'account_workspace_match_count', account_workspace_functions.match_count,
+    'account_deletion_function_count', deletion_functions.function_count,
+    'account_deletion_match_count', deletion_functions.match_count,
+    'account_deletion_trigger_count', deletion_functions.trigger_count,
+    'account_deletion_trigger_match_count', deletion_functions.trigger_match_count,
     'reviewed_security_definer_function_count', reviewed_functions.installed_count,
     'reviewed_security_definer_contract_violation_count', reviewed_functions.violation_count,
     'public_security_definer_function_count',
@@ -4351,6 +5007,9 @@ authorization_result as (
   cross join extension_recovery_invariants as extension_invariants
   cross join reviewed_recovery_cohort as reviewed_cohort
   cross join reviewed_security_definer_contract as reviewed_functions
+  cross join whatsapp_definer_contract as whatsapp_functions
+  cross join account_deletion_definer_contract as deletion_functions
+  cross join account_workspace_definer_contract as account_workspace_functions
   cross join public_security_definer_totals as security_definer_totals
   cross join restricted_security_definers as restricted_functions
   cross join additional_security_definer_contract as additional_security_definers
@@ -4989,20 +5648,72 @@ function contractFromDatabasePayload(value) {
   if (value.extension_contract_invariant_violation_count !== 0) {
     throw fixedError("authorization_extension_contract_invariant_invalid");
   }
+  // Exactly three WhatsApp states exist: absent, foundation, foundation plus
+  // link. A partial, drifted or overloaded set is rejected. The remaining
+  // functions must still match one of the unchanged base generations.
+  const whatsappTotal = value.whatsapp_function_count ?? 0;
+  const whatsappCohort = [
+    { total: 0, foundation: 0, link: 0, triggers: 0, restricted: 0 },
+    { total: 5, foundation: 5, link: 0, triggers: 1, restricted: 4 },
+    { total: 6, foundation: 5, link: 1, triggers: 1, restricted: 5 },
+  ].find((cohort) =>
+    cohort.total === whatsappTotal &&
+    cohort.foundation === (value.whatsapp_foundation_match_count ?? 0) &&
+    cohort.link === (value.whatsapp_link_match_count ?? 0) &&
+    cohort.triggers === (value.whatsapp_trigger_count ?? 0) &&
+    cohort.triggers === (value.whatsapp_trigger_match_count ?? 0));
+  if (!whatsappCohort) {
+    throw fixedError("authorization_security_definer_boundary_invalid");
+  }
+  // Account deletion inventory: absent, or all four functions with their
+  // three enabled triggers.
+  const deletionTotal = value.account_deletion_function_count ?? 0;
+  const deletionCohort = [
+    { total: 0, match: 0, triggers: 0, restricted: 0 },
+    { total: 4, match: 4, triggers: 3, restricted: 1 },
+  ].find((cohort) =>
+    cohort.total === deletionTotal &&
+    cohort.match === (value.account_deletion_match_count ?? 0) &&
+    cohort.triggers === (value.account_deletion_trigger_count ?? 0) &&
+    cohort.triggers === (value.account_deletion_trigger_match_count ?? 0));
+  if (!deletionCohort) {
+    throw fixedError("authorization_security_definer_boundary_invalid");
+  }
+  // Account workspace provisioning: absent, or both functions. Only the Admin
+  // handover function is restricted to service_role.
+  const workspaceTotal = value.account_workspace_function_count ?? 0;
+  const workspaceCohort = [
+    { total: 0, match: 0, restricted: 0 },
+    { total: 2, match: 2, restricted: 1 },
+  ].find((cohort) =>
+    cohort.total === workspaceTotal &&
+    cohort.match === (value.account_workspace_match_count ?? 0));
+  if (!workspaceCohort) {
+    throw fixedError("authorization_security_definer_boundary_invalid");
+  }
+  const withoutCohorts = (count, delta) =>
+    delta === 0 ? count : Number.isInteger(count) ? count - delta : Number.NaN;
+  const publicBaseCount = withoutCohorts(
+    value.public_security_definer_function_count,
+    whatsappCohort.total + deletionCohort.total + workspaceCohort.total);
+  const restrictedBaseCount = withoutCohorts(
+    value.restricted_security_definer_function_count,
+    whatsappCohort.restricted + deletionCohort.restricted +
+      workspaceCohort.restricted);
   const legacySecurityDefinerContract =
     value.reviewed_recovery_cohort_count === 0 &&
-    value.public_security_definer_function_count === 13 &&
-    value.restricted_security_definer_function_count === 12 &&
+    publicBaseCount === 13 &&
+    restrictedBaseCount === 12 &&
     value.approved_additional_security_definer_function_count === 0;
   const currentSecurityDefinerContract =
     value.reviewed_recovery_cohort_count === 0 &&
-    value.public_security_definer_function_count === 20 &&
-    value.restricted_security_definer_function_count === 13 &&
+    publicBaseCount === 20 &&
+    restrictedBaseCount === 13 &&
     value.approved_additional_security_definer_function_count === 7 &&
     value.additional_security_definer_contract_violation_count === 0;
   const reviewedSecurityDefinerContract =
-    value.public_security_definer_function_count === 39 &&
-    value.restricted_security_definer_function_count === 29 &&
+    publicBaseCount === 39 &&
+    restrictedBaseCount === 29 &&
     value.approved_additional_security_definer_function_count === 7 &&
     value.additional_security_definer_contract_violation_count === 0 &&
     value.reviewed_recovery_cohort_count === 19 &&
