@@ -2239,6 +2239,42 @@ grant execute on function public.persist_chat_admin_confirmed_reply(uuid,uuid,uu
       assert.deepEqual(await captureContract(sourcePsql, pgpassFile), currentContract);
     }
 
+    // Account workspace provisioning: the exact migration file is accepted with
+    // LF and CRLF bodies; every drift of the pair is rejected.
+    const workspaceMigration = await readFile(new URL("../supabase/migrations/20261228220000_account_workspace_provisioning.sql", import.meta.url), "utf8");
+    const ensureSignature = "public.ensure_current_user_account_workspace(text)";
+    const prepareSignature = "public.prepare_account_workspace_for_admin_crm(uuid)";
+    const dropWorkspacePair = `drop function if exists ${ensureSignature}; drop function if exists ${prepareSignature};`;
+    for (const source of [workspaceMigration, workspaceMigration.replaceAll("\n", "\r\n")]) {
+      for (const drift of [
+        null,
+        `grant execute on function ${ensureSignature} to anon;`,
+        `grant execute on function ${ensureSignature} to service_role;`,
+        `grant execute on function ${prepareSignature} to authenticated;`,
+        `grant execute on function ${prepareSignature} to public;`,
+        `revoke execute on function ${prepareSignature} from service_role;`,
+        `alter function ${ensureSignature} security invoker;`,
+        `alter function ${prepareSignature} set search_path = public;`,
+        `alter function ${ensureSignature} owner to service_role;`,
+        `create or replace function ${prepareSignature.replace("(uuid)", "(p_target_user_id uuid)")} returns boolean language plpgsql security definer set search_path = '' as 'begin return true; end';`,
+        "create function public.ensure_current_user_account_workspace() returns integer language sql as 'select 1';",
+        `drop function ${prepareSignature};`,
+      ]) {
+        await dockerPsql(SOURCE_CONTAINER_ID, password, source);
+        try {
+          if (drift === null) {
+            assert.equal((await captureContract(sourcePsql, pgpassFile)).restrictedSecurityDefinerFunctionCount, 14);
+          } else {
+            await dockerPsql(SOURCE_CONTAINER_ID, password, drift);
+            await assert.rejects(captureContract(sourcePsql, pgpassFile), /authorization_security_definer_boundary_invalid/u, drift);
+          }
+        } finally {
+          await dockerPsql(SOURCE_CONTAINER_ID, password, `${dropWorkspacePair} drop function if exists public.ensure_current_user_account_workspace();`);
+        }
+      }
+    }
+    assert.deepEqual(await captureContract(sourcePsql, pgpassFile), currentContract);
+
     // Third generation: source-backed privileged definitions, no customer data.
     // check_function_bodies=off permits metadata-only stubs for referenced tables;
     // this proves catalog/ACL/body guards and dump/restore, not Support behavior.

@@ -753,14 +753,18 @@ test("protected restore postcheck accepts reviewed pairs and rejects unbound rec
       return true;
     } catch { return false; }
   };
-  for (const [core, functions] of [[120, 12], [120, 13], [120, 29], [116, 29]]) {
+  for (const [core, functions] of [[120, 12], [120, 13], [120, 16], [120, 17], [120, 18], [120, 29],
+    [120, 33], [120, 34], [116, 29], [116, 33], [116, 34],
+    [120, 14], [120, 19], [120, 30], [120, 35], [116, 30], [116, 35],
+    [120, 15], [120, 20], [120, 31], [120, 36], [116, 31], [116, 36]]) {
     assert.equal(await shellAccepts(frame(core, functions)), true, core + "/" + functions);
   }
-  for (const [core, functions] of [[115, 29], [116, 12], [116, 13], [116, 30], [120, 30]]) {
+  for (const [core, functions] of [[115, 29], [116, 12], [116, 13], [116, 16], [116, 17], [116, 18],
+    [116, 14], [116, 19], [116, 15], [116, 20], [120, 11], [120, 21], [120, 28], [120, 32], [120, 37], [116, 32], [116, 37]]) {
     assert.equal(await shellAccepts(frame(core, functions)), false, core + "/" + functions);
   }
   assert.equal(await shellAccepts(frame(116, 29) + "|extra"), false);
-  for (const [core, functions] of [[120, 13], [116, 29]]) {
+  for (const [core, functions] of [[120, 13], [116, 29], [120, 17], [116, 33], [116, 34]]) {
     await withReceiptSet(async ({ paths, targetId, runnerBytes }) => {
       const environment = {
         ...process.env,
@@ -805,6 +809,12 @@ test("protected restore postcheck accepts reviewed pairs and rejects unbound rec
       /receipt_security_definer_count_invalid/u,
     );
   }, 13, 116);
+  await withReceiptSet(async ({ paths }) => {
+    await assert.rejects(
+      execFileAsync(process.execPath, verifierArguments(paths)),
+      /receipt_security_definer_count_invalid/u,
+    );
+  }, 17, 116);
 });
 
 test("runner and database postcheck receipts are mandatory at the evidence CLI boundary", async () => {

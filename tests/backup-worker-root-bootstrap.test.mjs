@@ -57,7 +57,8 @@ async function renewalFixture(){
  const files=new Map([
   [live,priorBytes],[`${journal}/next-authorization.json`,priorBytes],[`${journal}/READY`,Buffer.from(prior.controllerCommit)],
   [receipt,Buffer.from(JSON.stringify(preparation))],
-  [bundle,await readFile('scripts/operations/database-authorization-contract.mjs')],
+  // Unveraenderte Kopie des Moduls, an das der Installer gebunden ist.
+  [bundle,await readFile('tests/fixtures/installer-pinned-database-authorization-contract.mjs.txt')],
   [FILES[1][1],await readFile(FILES[1][0])],
  ]);
  const state={
@@ -328,8 +329,15 @@ test('immutable hardened module passes exact bootstrap-to-installer source and p
  const newHash=sha(moduleBytes);
  assert.equal(INSPECT_SOURCE,'690ab046d537d6cb910496302208e722054e0d80');
  assert.equal(WORKER_COMMIT,INSPECT_SOURCE);
- assert.equal(newHash,INSPECT_CONTRACT_SHA256);
- assert.equal(INSTALL_FILES['database-authorization-contract.mjs'],newHash);
+ // Bewusst getrennt: Bootstrap und Installer bleiben an das unveraenderliche
+ // 116/29-Modul aus INSPECT_SOURCE gebunden. Das Arbeitsstand-Modul mit dem
+ // WhatsApp-, Kontoloesch- und Konto-Workspace-Profil ist hier eigens geprueft und ueber diesen Weg NICHT
+ // installierbar (Handinstallation des Sicherungsdienstes).
+ const installerPin='2a3203b46dd72d114c73ed006bbf637bffd2c9dcc46657493273fd62b90478bc';
+ assert.equal(newHash,'52e499717c06a3adc696016983be10d102118603acd21ff684402c93e6f0e562');
+ assert.equal(INSPECT_CONTRACT_SHA256,installerPin);
+ assert.equal(INSTALL_FILES['database-authorization-contract.mjs'],installerPin);
+ assert.notEqual(newHash,installerPin);
  assert.equal(EXPECTED_INSTALLED_CONTRACT_SHA256,EXPECTED_INSTALLED_PREIMAGE_SHA256);
  assert.equal(EXPECTED_INSTALLED_PREIMAGE_SHA256,'2f8e2d82f5f0eb2c070f22a7c035feaf1e4112a918853bea76b9fa769be8b441');
  assert.equal(historical,'b80490c17270a830dc409fc4d3755224e23facdc23a6f4ee34fb28189f7544de');
@@ -348,7 +356,7 @@ test('immutable hardened module passes exact bootstrap-to-installer source and p
  assert.ok(installWorkflow.includes(WORKER_COMMIT));
  assert.ok(!installWorkflow.includes('[[ "$WORKER_COMMIT" == 6bc209851b4a54609747099ec34264318dc7f4c4 ]]'));
  // A historical or made-up bundle cannot satisfy the exact new install pin.
- for(const wrong of [historical,EXPECTED_INSTALLED_PREIMAGE_SHA256,'f'.repeat(64)])assert.notEqual(wrong,newHash);
+ for(const wrong of [historical,EXPECTED_INSTALLED_PREIMAGE_SHA256,'f'.repeat(64)])assert.notEqual(wrong,installerPin);
 });
 test('new control bytes and root launcher are checksum-pinned; incomplete preparation cannot install',async()=>{
  const {REPAIR_CONTROL_HASHES}=await import('../scripts/operations/backup-worker-root-bootstrap.mjs');
