@@ -691,3 +691,11 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: controlled SQL `20261231120000_analysis_disabled_notice.sql` with rollback: when an account deletion switches another Workspace's analyses off, its owner gets an in-app notice on the dashboard (German and English), dismissible by the owner. The row holds Workspace and time only and is part of the data export. PostgreSQL 17 proof added to CI.
 - Boundary: the SQL is not applied. Apply together with `20261230120000` and before the first account deletion; earlier switch-offs are not recorded. No Staging or Production SQL, deployment, data change or message; every apply needs its own exact authorization.
 - Recovery: revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
+
+## FM-CR-FORM-REDIRECT-ORIGIN-20261231 — Redirects must not expose the internal proxy origin
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R3 (integration and admin redirects); no data or permission change.
+- Scope: Facebook Page selection and signed-out data export send a relative Location; the two admin settings routes use getSafeAdminRedirectUrl. Cause: request.url behind the proxy is the internal address, which CSP form-action blocked after the Page selection POST. Regression tests added.
+- Boundary: source only; no deployment, Staging run, SQL or provider action. Staging acceptance of the Facebook connection is still open.
+- Recovery: revert the merge commit.
