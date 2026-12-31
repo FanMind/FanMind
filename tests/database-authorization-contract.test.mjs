@@ -1060,12 +1060,14 @@ test("reviewed39 rejects partial/replaced cohorts, type tricks and legacy fallba
   }
 });
 
-const WHATSAPP_STATES=[[0,0,0,0,0],[5,5,0,5,4],[6,5,1,6,5]];
-const withWhatsApp=(base,[total,foundation,link,publicDelta,restrictedDelta])=>({
+const WHATSAPP_STATES=[[0,0,0,0,0,0],[5,5,0,5,4,1],[6,5,1,6,5,1]];
+const withWhatsApp=(base,[total,foundation,link,publicDelta,restrictedDelta,triggers])=>({
   ...base,
   whatsapp_function_count:total,
   whatsapp_foundation_match_count:foundation,
   whatsapp_link_match_count:link,
+  whatsapp_trigger_count:triggers,
+  whatsapp_trigger_match_count:triggers,
   public_security_definer_function_count:base.public_security_definer_function_count+publicDelta,
   restricted_security_definer_function_count:base.restricted_security_definer_function_count+restrictedDelta,
 });
@@ -1084,6 +1086,7 @@ test("accepts only complete WhatsApp cohorts on top of a reviewed base", async()
   for(const change of [
     {whatsapp_function_count:4},{whatsapp_function_count:7},{whatsapp_function_count:"6"},
     {whatsapp_foundation_match_count:4},{whatsapp_link_match_count:0},
+    {whatsapp_trigger_count:0},{whatsapp_trigger_count:2},{whatsapp_trigger_match_count:0},
     {public_security_definer_function_count:good.public_security_definer_function_count+1},
     {restricted_security_definer_function_count:good.restricted_security_definer_function_count-1},
     {public_security_definer_function_count:String(good.public_security_definer_function_count)},

@@ -67,6 +67,21 @@ checks(check_name, detail, ok) as (
   select 'application_roles_present', 'anon, authenticated, service_role',
     (select count(*) from pg_catalog.pg_roles where rolname in ('anon', 'authenticated', 'service_role')) = 3
   union all
+  -- A member who may create Workspaces or change these columns could give the
+  -- own account a paid or unblocked state.
+  select 'authenticated_cannot_create_or_unlock_workspaces',
+    coalesce(string_agg(w.privilege, ', ' order by w.privilege), 'none'), count(*) = 0
+  from (
+    select 'INSERT' as privilege
+     where has_any_column_privilege('authenticated', 'public.workspaces', 'INSERT')
+    union all
+    select 'UPDATE(' || a.attname || ')'
+      from pg_catalog.pg_attribute a
+     where a.attrelid = to_regclass('public.workspaces') and not a.attisdropped
+       and a.attname in ('billing_status', 'plan_id', 'test_access_flags', 'owner_user_id')
+       and has_column_privilege('authenticated', a.attrelid, a.attnum, 'UPDATE')
+  ) w
+  union all
   select 'check_constraints_allow_written_values',
     coalesce(string_agg(distinct w.column_name || '=' || w.value || ' not in ' || c.conname, ', '), 'all'),
     count(c.conname) = 0

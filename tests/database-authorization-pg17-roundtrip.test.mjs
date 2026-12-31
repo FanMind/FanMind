@@ -2504,6 +2504,77 @@ grant execute on function public.persist_chat_admin_confirmed_reply(uuid,uuid,uu
     assert.equal(restored116.fingerprintSha256, workspace116.fingerprintSha256);
     context.diagnostic("PG17 Workspace116: ACL negatives, backup, restore and fingerprint PASS.");
 
+    // The optional function sets on top of the hardened 39/29 state with 116
+    // core grants, in the order the controlled SQL is applied. Function bodies
+    // come from the repository files; no function is executed.
+    const repositorySql = (name) => readFile(new URL(`../supabase/${name}`, import.meta.url), "utf8");
+    const functionsOf = (source) => "set check_function_bodies=off;\n" + [
+      ...source.matchAll(/^create function public\.\w+\([\s\S]*?\$function\$;/gm),
+      ...source.matchAll(/^(?:revoke all|grant execute) on function [^;]*;/gm),
+    ].map((match) => match[0]).join("\n");
+    const whatsappTrigger = "conversation_messages_whatsapp_identity_immutable";
+    const createWhatsappTrigger = (timing, extra = "") =>
+      `create trigger ${whatsappTrigger} ${timing} on public.conversation_messages for each row ${extra} execute function public.protect_whatsapp_cloud_message_identity();`;
+    const foundation = await repositorySql("controlled/20260817230000_whatsapp_cloud_inbound_foundation.sql");
+    const contactPhone = await repositorySql("controlled/20261231170000_whatsapp_cloud_contact_phone.sql");
+    const guard = "guard_processing_account_deletion_workspace_ownership";
+    const sql116 = (statement) => dockerPsql(SOURCE_CONTAINER_ID, password, statement);
+    const expectRestricted = async (count) => {
+      const captured = await captureContract(sourcePsql, pgpassFile);
+      assert.equal(captured.coreTableAppGrantTupleCount, 116);
+      assert.equal(captured.restrictedSecurityDefinerFunctionCount, count);
+    };
+    const expectRejected = async (drift, repair) => {
+      await sql116(drift);
+      await assert.rejects(captureContract(sourcePsql, pgpassFile), /authorization_security_definer_boundary_invalid/u, drift);
+      await sql116(repair);
+    };
+    await sql116(await repositorySql("migrations/20261228220000_account_workspace_provisioning.sql"));
+    await expectRestricted(30);
+
+    await sql116(`create table if not exists public.account_deletion_requests(id uuid primary key);
+      alter table public.account_deletion_requests add column if not exists user_id uuid, add column if not exists status text;
+      alter table public.workspaces add column if not exists stripe_subscription_id text,
+        add column if not exists subscription_effective_end_at timestamptz, add column if not exists billing_status text;
+      alter table public.workspace_members add column if not exists workspace_id uuid, add column if not exists user_id uuid;`);
+    await sql116("set check_function_bodies=off;\n" + await repositorySql("controlled/20260922213000_account_deletion_workspace_inventory.sql"));
+    await sql116(`do $grant$ declare f record; begin
+      for f in select oid::regprocedure as signature from pg_proc where pronamespace='public'::regnamespace
+        and (proname='begin_account_deletion_processing' or proname like 'guard_processing_account_deletion_%')
+      loop execute format('grant execute on function %s to service_role', f.signature); end loop;
+    end $grant$;`);
+    await expectRestricted(31);
+    const guardTrigger = `create trigger ${guard} before insert or update of owner_user_id on public.workspaces for each row execute function public.${guard}();`;
+    await expectRejected(`drop trigger ${guard} on public.workspaces;`, guardTrigger);
+    await expectRejected(`alter table public.workspaces disable trigger ${guard};`, `alter table public.workspaces enable trigger ${guard};`);
+    await expectRejected(`grant execute on function public.${guard}() to authenticated;`, `revoke execute on function public.${guard}() from authenticated;`);
+    await expectRestricted(31);
+
+    await sql116(functionsOf(foundation));
+    await assert.rejects(captureContract(sourcePsql, pgpassFile), /authorization_security_definer_boundary_invalid/u, "trigger missing");
+    await sql116(createWhatsappTrigger("before update"));
+    await expectRestricted(35);
+    const restoreTrigger = `drop trigger if exists ${whatsappTrigger} on public.conversation_messages; ${createWhatsappTrigger("before update")}`;
+    for (const drift of [
+      `drop trigger ${whatsappTrigger} on public.conversation_messages;`,
+      `alter table public.conversation_messages disable trigger ${whatsappTrigger};`,
+      `drop trigger ${whatsappTrigger} on public.conversation_messages; ${createWhatsappTrigger("after update")}`,
+      `drop trigger ${whatsappTrigger} on public.conversation_messages; ${createWhatsappTrigger("before update of body")}`,
+      `drop trigger ${whatsappTrigger} on public.conversation_messages; ${createWhatsappTrigger("before update", "when (false)")}`,
+      createWhatsappTrigger("before update").replace(whatsappTrigger, "second_identity_trigger"),
+    ]) {
+      await expectRejected(drift, `drop trigger if exists second_identity_trigger on public.conversation_messages; ${restoreTrigger}`);
+    }
+    await expectRestricted(35);
+
+    await sql116(functionsOf(contactPhone));
+    await expectRestricted(36);
+    const link = "public.link_whatsapp_cloud_contact_thread(uuid,uuid,text,text)";
+    await expectRejected(`grant execute on function ${link} to authenticated;`, `revoke execute on function ${link} from authenticated;`);
+    await expectRejected(`alter function ${link} security invoker;`, `alter function ${link} security definer;`);
+    await expectRestricted(36);
+    context.diagnostic("PG17 39/29 with 116: workspace, account deletion and WhatsApp sets accepted; drift rejected.");
+
 
   },
 );

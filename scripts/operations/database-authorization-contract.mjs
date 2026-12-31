@@ -1194,7 +1194,8 @@ export const REVIEWED_SECURITY_DEFINER_PROFILE = Object.freeze(
 })));
 
 // WhatsApp Cloud: five foundation functions, optionally the contact link
-// function. Accepted only as a complete, exactly attested cohort.
+// function. Accepted only as a complete, exactly attested cohort; the
+// foundation includes its one enabled identity trigger.
 export const REVIEWED_WHATSAPP_DEFINER_PROFILE = Object.freeze(
 [
   {
@@ -1288,7 +1289,7 @@ export const REVIEWED_WHATSAPP_DEFINER_PROFILE = Object.freeze(
       "8c7d1f7d5004c1d78ca310f572511a4406c91ac9b9a473aa8d13d0309412b218"
     ],
     "cohort": "link",
-    "source": "Veroeffentlichung sql-03 (W5)"
+    "source": "supabase/controlled/20261231170000_whatsapp_cloud_contact_phone.sql"
   },
   {
     "name": "protect_whatsapp_cloud_message_identity",
@@ -1319,6 +1320,10 @@ export const REVIEWED_WHATSAPP_DEFINER_PROFILE = Object.freeze(
       "099354aa7aff75fc05088c330327ec07b84c85e3ea7c275d47dd06583035a218"
     ],
     "cohort": "foundation",
+    "trigger_name": "conversation_messages_whatsapp_identity_immutable",
+    "trigger_table": "conversation_messages",
+    "trigger_type": 19,
+    "trigger_columns": [],
     "source": "supabase/controlled/20260817230000_whatsapp_cloud_inbound_foundation.sql"
   },
   {
@@ -4412,7 +4417,9 @@ reviewed_whatsapp_definers as (
     strict boolean, leakproof boolean, parallel text, kind text,
     returns_set boolean, default_count integer, defaults text,
     anon_execute boolean, authenticated_execute boolean,
-    service_role_execute boolean, body_sha256 text[], cohort text, source text
+    service_role_execute boolean, body_sha256 text[], cohort text,
+    trigger_name text, trigger_table text, trigger_type integer,
+    trigger_columns text[], source text
   )
 ),
 whatsapp_definer_matches as (
@@ -4452,8 +4459,33 @@ whatsapp_definer_matches as (
       where a.privilege_type<>'EXECUTE' or a.is_grantable or a.grantor<>p.proowner
     )
 ),
+whatsapp_triggers as (
+  select t.tgname, t.tgenabled, t.tgtype::integer as trigger_type, t.tgqual,
+    t.tgrelid, p.proname, p.pronamespace,
+    coalesce((
+      select pg_catalog.array_agg(a.attname::text order by u.position)
+      from pg_catalog.unnest(t.tgattr::smallint[]) with ordinality as u(attnum, position)
+      join pg_catalog.pg_attribute a on a.attrelid=t.tgrelid and a.attnum=u.attnum
+    ),'{}'::text[]) as columns
+  from pg_catalog.pg_trigger t
+  join pg_catalog.pg_proc p on p.oid=t.tgfoid
+  where not t.tgisinternal
+    and (p.proname in (select name from reviewed_whatsapp_definers where trigger_name is not null)
+      or t.tgname in (select trigger_name from reviewed_whatsapp_definers where trigger_name is not null))
+),
 whatsapp_definer_contract as (
   select
+    (select count(*)::integer from whatsapp_triggers) as trigger_count,
+    (select count(*)::integer
+      from whatsapp_triggers t
+      join reviewed_whatsapp_definers expected
+        on expected.trigger_name=t.tgname and expected.name=t.proname
+      where t.pronamespace='public'::pg_catalog.regnamespace
+        and t.tgrelid=pg_catalog.to_regclass('public.' || expected.trigger_table)
+        and t.trigger_type=expected.trigger_type
+        and t.columns=expected.trigger_columns
+        and t.tgqual is null
+        and t.tgenabled='O') as trigger_match_count,
     (select count(*)::integer from pg_catalog.pg_proc as p
       where p.pronamespace='public'::pg_catalog.regnamespace
         and p.proname in (select name from reviewed_whatsapp_definers)) as function_count,
@@ -4936,6 +4968,8 @@ authorization_result as (
     'whatsapp_function_count', whatsapp_functions.function_count,
     'whatsapp_foundation_match_count', whatsapp_functions.foundation_match_count,
     'whatsapp_link_match_count', whatsapp_functions.link_match_count,
+    'whatsapp_trigger_count', whatsapp_functions.trigger_count,
+    'whatsapp_trigger_match_count', whatsapp_functions.trigger_match_count,
     'account_workspace_function_count', account_workspace_functions.function_count,
     'account_workspace_match_count', account_workspace_functions.match_count,
     'account_deletion_function_count', deletion_functions.function_count,
@@ -5619,13 +5653,15 @@ function contractFromDatabasePayload(value) {
   // functions must still match one of the unchanged base generations.
   const whatsappTotal = value.whatsapp_function_count ?? 0;
   const whatsappCohort = [
-    { total: 0, foundation: 0, link: 0, restricted: 0 },
-    { total: 5, foundation: 5, link: 0, restricted: 4 },
-    { total: 6, foundation: 5, link: 1, restricted: 5 },
+    { total: 0, foundation: 0, link: 0, triggers: 0, restricted: 0 },
+    { total: 5, foundation: 5, link: 0, triggers: 1, restricted: 4 },
+    { total: 6, foundation: 5, link: 1, triggers: 1, restricted: 5 },
   ].find((cohort) =>
     cohort.total === whatsappTotal &&
     cohort.foundation === (value.whatsapp_foundation_match_count ?? 0) &&
-    cohort.link === (value.whatsapp_link_match_count ?? 0));
+    cohort.link === (value.whatsapp_link_match_count ?? 0) &&
+    cohort.triggers === (value.whatsapp_trigger_count ?? 0) &&
+    cohort.triggers === (value.whatsapp_trigger_match_count ?? 0));
   if (!whatsappCohort) {
     throw fixedError("authorization_security_definer_boundary_invalid");
   }

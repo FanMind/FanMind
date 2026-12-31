@@ -764,7 +764,7 @@ test("protected restore postcheck accepts reviewed pairs and rejects unbound rec
     assert.equal(await shellAccepts(frame(core, functions)), false, core + "/" + functions);
   }
   assert.equal(await shellAccepts(frame(116, 29) + "|extra"), false);
-  for (const [core, functions] of [[120, 13], [116, 29], [120, 17], [116, 33], [116, 34]]) {
+  for (const [core, functions] of [[120, 13], [116, 29], [116, 30], [116, 31], [120, 17], [116, 33], [116, 34], [116, 35], [116, 36]]) {
     await withReceiptSet(async ({ paths, targetId, runnerBytes }) => {
       const environment = {
         ...process.env,
