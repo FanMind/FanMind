@@ -30,6 +30,12 @@ const CREATOR_TARGET_RECOVERY_WORKFLOW = "creator-target-admission-recovery.yml"
 const DAILY_PRODUCTION_CONTROL_WORKFLOW =
   "internal-daily-test-workspace-provisioning-production-control.yml";
 
+// A Windows checkout may use CRLF. Every pattern below is written for LF, so
+// normalize once while reading; the patterns themselves stay unchanged.
+async function readText(path) {
+  return (await readFile(path, "utf8")).replace(/\r\n/gu, "\n");
+}
+
 async function exists(path) {
   try {
     await access(path);
@@ -94,7 +100,7 @@ function workflowEnvironmentRegistrationErrors(source, file) {
 }
 
 test("release integration failures retain reports and still allow the build diagnostic", async () => {
-  const workflow = await readFile(".github/workflows/ci-fanmind.yml", "utf8");
+  const workflow = await readText(".github/workflows/ci-fanmind.yml");
   assert.match(workflow, /id: release_integrations[\s\S]*continue-on-error: true[\s\S]*release-integration-report\.txt/u);
   assert.match(workflow, /name: fanmind-release-integration-report[\s\S]*if-no-files-found: error/u);
   assert.match(workflow, /id: build[\s\S]*build-report\.txt/u);
@@ -103,8 +109,8 @@ test("release integration failures retain reports and still allow the build diag
 
 test("authorization roundtrip uses two independent digest-pinned PG17 services", async () => {
   const [workflow, manifest] = await Promise.all([
-    readFile(".github/workflows/ci-fanmind.yml", "utf8"),
-    readFile("package.json", "utf8"),
+    readText(".github/workflows/ci-fanmind.yml"),
+    readText("package.json"),
   ]);
   const job = workflow.match(
     /\n  pg17_authorization_roundtrip:\n[\s\S]*?(?=\n  [a-z][a-z0-9_]*:\n|$)/u,
@@ -136,7 +142,7 @@ test("authorization roundtrip uses two independent digest-pinned PG17 services",
 });
 
 test("parallel PostgreSQL groups wait for both results before publishing evidence", async () => {
-  const workflow = await readFile(".github/workflows/ci-fanmind.yml", "utf8");
+  const workflow = await readText(".github/workflows/ci-fanmind.yml");
   const creator = workflow.match(/\n  creator_isolation:\n([\s\S]*?)\n  pg17_result:/u)?.[1] ?? "";
   const commands = creator.match(/run: \|\n([\s\S]*?)\n      - name: Upload/u)?.[1]
     .replace(/^ {10}/gmu, "") ?? "";
@@ -200,9 +206,9 @@ test("workflow pin verifier rejects mutable references and missing permissions",
 
 test("PR truth and required supply-chain coverage partition the full standalone checks", async () => {
   const [ci, supply, manifest] = await Promise.all([
-    readFile(".github/workflows/ci-fanmind.yml", "utf8"),
-    readFile(".github/workflows/supply-chain-security.yml", "utf8"),
-    readFile("package.json", "utf8"),
+    readText(".github/workflows/ci-fanmind.yml"),
+    readText(".github/workflows/supply-chain-security.yml"),
+    readText("package.json"),
   ]);
   const prTruth = ci.match(/if \[\[ "\$GITHUB_EVENT_NAME" == pull_request \]\]; then([\s\S]*?)else\s+npm run verify:truth 2>&1 \| tee truth-report\.txt/u)?.[1];
   assert.ok(prTruth);
@@ -218,7 +224,7 @@ test("workflow environment maps avoid the known GitHub registration hazards", as
     .sort();
 
   for (const file of workflowFiles) {
-    const source = (await readFile(`.github/workflows/${file}`, "utf8")).replace(/\r\n/gu, "\n");
+    const source = await readText(`.github/workflows/${file}`);
     assert.deepEqual(workflowEnvironmentRegistrationErrors(source, file), []);
   }
 });
@@ -261,7 +267,7 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
   const workflowRecords = [];
 
   for (const file of workflowFiles) {
-    const source = (await readFile(`.github/workflows/${file}`, "utf8")).replace(/\r\n/gu, "\n");
+    const source = await readText(`.github/workflows/${file}`);
     const checkoutShas = [
       ...source.matchAll(/actions\/checkout@([0-9a-f]{40})/gu),
     ].map((match) => match[1]);
@@ -457,8 +463,8 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
 
 test("CodeQL init and analyze use the same reviewed v4.37.9 commit and minimal permissions", async () => {
   const [source, reader] = await Promise.all([
-    readFile(".github/workflows/codeql.yml", "utf8"),
-    readFile("docs/security/SUPPLY_CHAIN.md", "utf8"),
+    readText(".github/workflows/codeql.yml"),
+    readText("docs/security/SUPPLY_CHAIN.md"),
   ]);
   const initMatch = source.match(
     /github\/codeql-action\/init@([0-9a-f]{40})\s+#\s+v4\.37\.9/u,
@@ -487,8 +493,8 @@ test("CodeQL init and analyze use the same reviewed v4.37.9 commit and minimal p
 
 test("native CI and supply-chain reader use the reviewed setup-java v6.0.1 commit", async () => {
   const [workflow, reader] = await Promise.all([
-    readFile(".github/workflows/ci-mobile-native.yml", "utf8"),
-    readFile("docs/security/SUPPLY_CHAIN.md", "utf8"),
+    readText(".github/workflows/ci-mobile-native.yml"),
+    readText("docs/security/SUPPLY_CHAIN.md"),
   ]);
   const setupJavaMatch = workflow.match(
     /actions\/setup-java@([0-9a-f]{40})\s+#\s+v6\.0\.1/u,
@@ -507,8 +513,8 @@ test("native CI and supply-chain reader use the reviewed setup-java v6.0.1 commi
 
 test("dependency audit and CycloneDX SBOM gates are persistent and short-lived", async () => {
   const [workflow, manifest] = await Promise.all([
-    readFile(".github/workflows/supply-chain-security.yml", "utf8"),
-    readFile("package.json", "utf8"),
+    readText(".github/workflows/supply-chain-security.yml"),
+    readText("package.json"),
   ]);
 
   assert.match(workflow, /npm run verify:actions-pinned/u);
@@ -536,7 +542,7 @@ test("dependency audit and CycloneDX SBOM gates are persistent and short-lived",
 });
 
 test("Dependabot covers web, Mobile and GitHub Actions without auto-merge configuration", async () => {
-  const source = await readFile(".github/dependabot.yml", "utf8");
+  const source = await readText(".github/dependabot.yml");
 
   assert.match(source, /package-ecosystem: npm[\s\S]*directory: \//u);
   assert.match(source, /package-ecosystem: npm[\s\S]*directory: \/apps\/mobile/u);
@@ -566,7 +572,7 @@ test("completed one-off and patch workflows are absent", async () => {
 
 
 test("required supply-chain check runs for every main PR merge candidate", async () => {
-  const source = await readFile(".github/workflows/supply-chain-security.yml", "utf8");
+  const source = await readText(".github/workflows/supply-chain-security.yml");
   const pullRequest = source.match(/\n  pull_request:\n[\s\S]*?(?=\n  push:)/u)?.[0];
   assert.ok(pullRequest, "required check must retain the main PR trigger");
   assert.match(pullRequest, /branches:\n\s+- main/u);
@@ -577,7 +583,7 @@ test("required supply-chain check runs for every main PR merge candidate", async
 
 test("required CI avoids duplicate branch-push runs", async () => {
   for (const file of ["ci-fanmind.yml"]) {
-    const source = (await readFile(`.github/workflows/${file}`, "utf8")).replace(/\r\n/gu, "\n");
+    const source = await readText(`.github/workflows/${file}`);
     const triggers = source.split("\non:\n")[1]?.split(/\n\S/u)[0] ?? "";
     assert.match(triggers, /^  pull_request:/mu);
     assert.match(triggers, /main/u);
@@ -589,7 +595,7 @@ test("required CI avoids duplicate branch-push runs", async () => {
 
 
 test("memory guard exempts routine presentation work and requires durable records for protected or unknown paths", async () => {
-  const source = await readFile(".github/workflows/project-memory-guard.yml", "utf8");
+  const source = await readText(".github/workflows/project-memory-guard.yml");
   assert.match(source, /git diff --no-renames --name-only -z/);
   const cases = source.slice(source.indexOf('case "$file" in'), source.indexOf("esac") + 4);
   for (const [file, expected] of [
