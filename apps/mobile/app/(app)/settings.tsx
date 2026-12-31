@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 
 import {
   BrandMark,
@@ -12,6 +12,7 @@ import {
   StatusPill,
   mobileStyles,
 } from "@/components/ui";
+import { hasAiConsent, revokeAiConsent } from "@/lib/aiConsent";
 import {
   disableMobilePushRegistration,
   enableMobilePushRegistration,
@@ -32,6 +33,33 @@ export default function SettingsScreen() {
   const [pushError, setPushError] = useState<string | null>(null);
   const [pushStatus, setPushStatus] =
     useState<MobilePushRegistrationStatus | null>(null);
+
+  const userId = session?.user.id;
+  const [aiConsent, setAiConsent] = useState(false);
+  const [aiConsentError, setAiConsentError] = useState<string | null>(null);
+
+  // Tabs stay mounted, so the state is re-read whenever the tab gets focus.
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      void hasAiConsent(userId).then((granted) => {
+        if (active) setAiConsent(granted);
+      });
+      return () => {
+        active = false;
+      };
+    }, [userId]),
+  );
+
+  async function withdrawAiConsent() {
+    setAiConsentError(null);
+    try {
+      await revokeAiConsent(userId);
+      setAiConsent(false);
+    } catch {
+      setAiConsentError("Widerruf konnte nicht gespeichert werden. Bitte melde dich ab, um ihn sicher zu entfernen.");
+    }
+  }
 
   const loadPushStatus = useCallback(async () => {
     const accessToken = session?.access_token;
@@ -160,6 +188,29 @@ export default function SettingsScreen() {
             Push auf diesem Gerät vorbereiten
           </PrimaryButton>
         )}
+      </Card>
+
+      <Card>
+        <View style={mobileStyles.rowBetween}>
+          <SectionTitle eyebrow="KI">KI-Einwilligung / AI consent</SectionTitle>
+          <StatusPill tone={aiConsent ? "good" : "neutral"}>
+            {aiConsent ? "Erteilt" : "Nicht erteilt"}
+          </StatusPill>
+        </View>
+        <Text style={mobileStyles.muted}>
+          Antwortvorschläge senden personenbezogene Daten an OpenAI. Ohne
+          Einwilligung wirst du vor der nächsten KI-Nutzung gefragt.
+        </Text>
+        <Text style={mobileStyles.muted}>
+          AI reply suggestions send personal data to OpenAI. Without consent
+          you are asked before the next AI use.
+        </Text>
+        {aiConsentError ? <Text style={mobileStyles.error}>{aiConsentError}</Text> : null}
+        {aiConsent ? (
+          <SecondaryButton onPress={() => void withdrawAiConsent()}>
+            Einwilligung widerrufen / Withdraw
+          </SecondaryButton>
+        ) : null}
       </Card>
 
       <Card>

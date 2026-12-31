@@ -76,6 +76,16 @@ zu öffnen, da Erreichbarkeit veränderliche externe Evidence ist.
 Diese Basis muss nach jeder Dependency-, Berechtigungs-, Tracking-, Push-,
 KI-, Auth-, Offline- oder Backend-Änderung neu geprüft werden.
 
+## KI-Einwilligung in der App (ab 1.0.1)
+
+Vor der ersten KI-Anfrage fragt die App eine ausdrückliche Einwilligung (DE/EN)
+ab: Empfänger OpenAI, Datenarten, Zweck, Widerruf unter „Konto“. Ohne
+Einwilligung geht keine KI-Anfrage an den Server. Die Zustimmung liegt nur lokal
+im SecureStore (kein Server-Nachweis) und wird beim Abmelden entfernt.
+Die Antwortvorschläge verarbeiten neben eingefügtem Text auch gespeicherte
+Nachrichten, Kontaktdaten und Kontaktwissen; die Tabellen unten sind daran vor
+der Portaleingabe anzupassen. Rechtliche Freigabe offen.
+
 ## Apple PrivacyInfo.xcprivacy
 
 Das native iOS-Privacy-Manifest ist nicht mit den App-Privacy-Antworten in

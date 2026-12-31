@@ -1,3 +1,12 @@
+## FM-DEC-MOBILE-TESTER-START-20261231 — Android tester start resumes now
+- Date: 2026-12-31
+- Status: CONFIRMED
+- Source: Bernd's explicit instruction in the project thread: the tester start is no longer postponed until the handover to Gerhard and begins now.
+- Decision: resume Android (`ch.fanmind.app`) closed testing, tester recruiting, the 19-check device acceptance, screenshots and store preparation, aiming for publication readiness by 2027-01-31.
+- Boundaries: every build that could cost money, every upload, review submission, rollout, production-access request and portal declaration still needs Bernd's separate yes. Tester addresses, credentials and private data never enter Git. Changes go through a branch and pull request.
+- Still open for the owner: whether the test runs on the existing 1.0.0 AAB or on a new 1.0.1 build. A merged 1.0.1 source is not an authorized build.
+- Supersedes: FM-DEC-021 for Android only, and the timing wording in `docs/mobile/GOOGLE_PLAY_HANDOFF.md` and `docs/mobile/STORE_TESTER_PROGRAM.md`. iOS/TestFlight and Push delivery stay deferred.
+
 ## FM-DEC-021 — Mobile only after company registration
 - Date: 2026-09-19
 - Status: ACCEPTED

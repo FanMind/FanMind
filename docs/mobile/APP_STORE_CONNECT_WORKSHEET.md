@@ -1,4 +1,4 @@
-# App Store Connect Arbeitsmatrix – FanMind iPhone 1.0.0
+# App Store Connect Arbeitsmatrix – FanMind iPhone 1.0.1
 
 ## Zweck und Statusmodell
 
@@ -38,7 +38,7 @@ Es gelten genau drei Statuswerte:
 | 14 | Regulated Medical Devices | OWNER_REQUIRED | Anwendbarkeit im aktuellen Apple-Fragebogen bestätigen | Keine medizinische Einstufung aus Technik ableiten |
 | 15 | Support URL | READY | `https://fanmind.ch/support` | Öffentliche HTTPS-Seite vor Einreichung erneut prüfen |
 | 16 | Marketing URL | READY | `https://fanmind.ch` | Öffentliche HTTPS-Seite vor Einreichung erneut prüfen |
-| 17 | Version Number | READY | `1.0.0` | Mit App-Konfiguration und signiertem Binary abgleichen |
+| 17 | Version Number | READY | `1.0.1` | Mit App-Konfiguration und signiertem Binary abgleichen |
 | 18 | Copyright | OWNER_REQUIRED | Jahr und exakten rechtlichen Rechteinhaber festlegen | Nicht aus Produktname oder Domain erraten |
 | 19 | App Review Information | PHASE8_REQUIRED | Kontakt, 24/7-Prüfzugang und Hinweise aus `STORE_REVIEW_ACCESS.md` nur im Portal hinterlegen | Keine Zugangsdaten in Git; finalen Build referenzieren |
 | 20 | Version Release Settings | OWNER_REQUIRED | Manuelle, automatische oder terminierte Freigabe im Portal wählen | Veröffentlichungsentscheidung unmittelbar vor Einreichung |

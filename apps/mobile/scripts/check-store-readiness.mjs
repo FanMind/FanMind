@@ -16,7 +16,7 @@ const CONFIRMED_PLAY_ICON_SHA256 =
 const CONFIRMED_PLAY_FEATURE_SHA256 =
   "0231860f549a06f076be3032d5c545a0323612e67da1c15a42e3f0aca1ee36c2";
 const CONFIRMED_APPLE_PORTAL_ROWS_SHA256 =
-  "74a2b6800c3e967325b4c830ba17602bdc458f2ca85cbd394be78418f90d8934";
+  "328e28d961230a98b1ae3f0c327138b81431ead67f38dc44a107f24a3c370ded";
 const APPLE_PORTAL_FIELD_CONTRACT = Object.freeze([
   ["Name", "READY"],
   ["Subtitle", "READY"],
@@ -158,7 +158,7 @@ function verifyAppStorePortalWorksheet(markdown, expectedListing) {
     ["Primary Language", "Deutsch (`de-DE`)"],
     ["Support URL", "`https://fanmind.ch/support`"],
     ["Marketing URL", "`https://fanmind.ch`"],
-    ["Version Number", "`1.0.0`"],
+    ["Version Number", "`1.0.1`"],
     ["Privacy Policy URL", "`https://fanmind.ch/datenschutz`"],
   ]);
   for (const [field, expectedValue] of expectedReadyValues) {
@@ -349,7 +349,7 @@ export function evaluateStoreReadiness(input) {
   if (appName !== expo.name || expo.name !== "FanMind") {
     fail("store_app_name_identity_mismatch");
   }
-  if (expo.version !== "1.0.0") {
+  if (expo.version !== "1.0.1") {
     fail("store_app_version_invalid");
   }
   if (

@@ -63,6 +63,7 @@ Gemeinsam mit der Web-Anwendung bleiben ausschließlich:
   gefilterten Nachrichten; neueste Nachrichten erscheinen zuerst, der Verlauf
   lässt sich sichtbar aktualisieren und pro Fan dynamisch über `Alle` sowie
   jede tatsächlich vorhandene Plattform filtern;
+- ausdrückliche KI-Einwilligung (DE/EN) vor der ersten KI-Anfrage, pro Konto im SecureStore, unter „Konto“ widerrufbar, nach dem Abmelden erneut abgefragt;
 - KI-Antwortvorschläge über Bearer-authentifizierte FanMind-API;
 - gespeicherter Gesprächsverlauf ausschließlich serverseitig aus dem
   autorisierten Workspace; die App sendet keinen frei eingefügten

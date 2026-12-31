@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 
+import { AiConsentDialog } from "@/components/AiConsentDialog";
 import {
   Card,
   EmptyState,
@@ -22,6 +23,7 @@ import {
   StatusPill,
   mobileStyles,
 } from "@/components/ui";
+import { grantAiConsent, hasAiConsent } from "@/lib/aiConsent";
 import { requestReplySuggestions } from "@/lib/api";
 import {
   createContactMemory,
@@ -244,6 +246,8 @@ export default function ContactDetailScreen() {
   const [suggestions, setSuggestions] = useState<ReplySuggestions | null>(null);
   const [loading, setLoading] = useState(true);
   const [aiBusy, setAiBusy] = useState(false);
+  const [aiConsentVisible, setAiConsentVisible] = useState(false);
+  const [aiConsentBusy, setAiConsentBusy] = useState(false);
   const [memoryBusy, setMemoryBusy] = useState(false);
   const [followupBusy, setFollowupBusy] = useState(false);
   const [manualFollowupBusy, setManualFollowupBusy] = useState(false);
@@ -405,11 +409,18 @@ export default function ContactDetailScreen() {
 
   async function generateSuggestions() {
     if (!session?.access_token || !contact) return;
+    if (!(await hasAiConsent(session.user.id))) {
+      setError(null);
+      setNotice(null);
+      setAiConsentVisible(true);
+      return;
+    }
     setAiBusy(true);
     setError(null);
     setNotice(null);
     const result = await requestReplySuggestions({
       accessToken: session.access_token,
+      userId: session.user.id,
       contact,
       incomingMessage,
       responseInstruction: instruction,
@@ -417,6 +428,21 @@ export default function ContactDetailScreen() {
     setSuggestions(result.data);
     setError(result.error);
     setAiBusy(false);
+  }
+
+  async function acceptAiConsent() {
+    setAiConsentBusy(true);
+    try {
+      await grantAiConsent(session?.user.id);
+    } catch {
+      setError("Einwilligung konnte nicht gespeichert werden. Es wurde nichts an die KI gesendet.");
+      setAiConsentVisible(false);
+      return;
+    } finally {
+      setAiConsentBusy(false);
+    }
+    setAiConsentVisible(false);
+    await generateSuggestions();
   }
 
   async function copy(text: string) {
@@ -584,6 +610,12 @@ export default function ContactDetailScreen() {
 
   return (
     <Screen>
+      <AiConsentDialog
+        visible={aiConsentVisible}
+        busy={aiConsentBusy}
+        onAccept={() => void acceptAiConsent()}
+        onDecline={() => setAiConsentVisible(false)}
+      />
       <View style={styles.contactHeader}>
         <View style={styles.contactHeaderText}>
           <Text style={styles.contactName}>{contact.display_name}</Text>
