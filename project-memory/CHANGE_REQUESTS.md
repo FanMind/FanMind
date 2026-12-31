@@ -683,3 +683,11 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: controlled SQL `20261230140000_contact_reference_workspace_binding.sql` with rollback, not applied: composite foreign keys for `conversations`, `conversation_messages`, `memories`, `followups` and, where present, `website_chat_message_receipts`. PostgreSQL 17 proof `tests/contact-reference-binding-pg17.cases.mjs` added to CI; schema document updated.
 - Boundary: controlled SQL, not applied. No Staging or Production SQL, deployment or data change; RLS policies unchanged. Every apply needs its own exact authorization.
 - Recovery: revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
+
+## FM-CR-PUBLIC-PAGES-PHONE-20261231 — Public pages on phones
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R2
+- Scope: landing, login, register and forgot-password presentation: larger DE/EN click area with a focus outline, swipeable roadmap with a visible next card on small screens, two feature cards per row on phones, and the forgot-password button text kept together.
+- Boundary: presentation only; no auth logic, SQL, provider, billing or Production action.
+- Recovery: revert the merge commit.

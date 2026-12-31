@@ -10911,3 +10911,67 @@
     width: 16px;
   }
 }
+
+/* Larger click area for DE/EN; the look stays the same. */
+.languageSwitch a {
+  position: relative;
+}
+
+/* A solid outline hugs the label; the automatic one would also wrap the click area. */
+.languageSwitch a:focus-visible {
+  outline: 2px solid #85eaff;
+  outline-offset: 1px;
+}
+
+.languageSwitch a::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: -6px;
+  left: -11px;
+  height: 44px;
+  transform: translateY(-50%);
+}
+
+.languageSwitch a:last-child::after {
+  right: -11px;
+  left: -6px;
+}
+
+/* Phones and small screens: the next roadmap card peeks in, so the list is visibly swipeable. */
+@media (max-width: 720px) {
+  .roadmapMarquee {
+    width: 100vw;
+    margin-inline: calc(50% - 50vw);
+    scroll-padding-inline: 12px;
+    scroll-snap-type: x mandatory;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .roadmapGrid {
+    gap: 12px;
+    padding-inline: 12px;
+  }
+
+  .roadmapCard {
+    flex-basis: min(336px, calc(100vw - 72px));
+    scroll-margin-inline: 0;
+    scroll-snap-align: start;
+    padding-inline: 16px;
+  }
+}
+
+/* Wider phones and small tablets: two cards, and the third one always peeks in. */
+@media (min-width: 600px) and (max-width: 720px) {
+  .roadmapCard {
+    flex-basis: calc(50vw - 42px);
+  }
+}
+
+/* Phones: two feature cards per row, so long German words are not split. */
+@media (min-width: 361px) and (max-width: 460px) {
+  .heroFeatureGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

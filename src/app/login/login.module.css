@@ -644,3 +644,29 @@
   grid-template-columns: minmax(0, 560px);
   justify-content: center;
 }
+
+/* Larger click area for DE/EN; the look stays the same. */
+.languageSwitch a {
+  position: relative;
+}
+
+/* A solid outline hugs the label; the automatic one would also wrap the click area. */
+.languageSwitch a:focus-visible {
+  outline: 2px solid #85eaff;
+  outline-offset: 1px;
+}
+
+.languageSwitch a::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  right: -6px;
+  left: -11px;
+  height: 44px;
+  transform: translateY(-50%);
+}
+
+.languageSwitch a:last-child::after {
+  right: -11px;
+  left: -6px;
+}

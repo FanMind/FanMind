@@ -71,7 +71,7 @@ export default function ForgotPasswordPage({ searchParams }: ForgotPasswordPageP
               <span>{copy.email}</span>
               <div className={styles.inputWrap}><span aria-hidden="true">✉</span><input type="email" name="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder={language === "en" ? "Your email address" : "Deine E-Mail-Adresse"} autoComplete="email" required /></div>
             </label>
-            <button className={styles.primaryButton} type="submit" disabled={isSubmitting}>{isSubmitting ? (language === "en" ? "Sending…" : "Link wird gesendet…") : (language === "en" ? "Send link" : "Link senden")} <span>→</span></button>
+            <button className={styles.primaryButton} type="submit" disabled={isSubmitting}><span>{isSubmitting ? (language === "en" ? "Sending…" : "Link wird gesendet…") : (language === "en" ? "Send link" : "Link senden")} <span>→</span></span></button>
             {success && <p className={styles.success} role="status">{language === "en" ? "If an account with this email exists, a reset link has been sent." : "Falls ein Konto mit dieser E-Mail existiert, wurde ein Link zum Zurücksetzen gesendet."}</p>}
             {error && <p className={styles.error} role="alert">{error}</p>}
             <div className={styles.footerLinks}><a href={loginHref}>{language === "en" ? "Back to log in" : "Zurück zur Anmeldung"}</a></div>
