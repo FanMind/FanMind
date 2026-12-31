@@ -33,12 +33,20 @@ function parallel(db, query) {
   child.stdin.end(`${query}\n`);
   return done;
 }
-// A merge that has to wait for another transaction must not block the event
-// loop, so it is started like that transaction.
-async function mergeWaiting(db, target, sources) {
-  const result = await parallel(db, asService(call(target, sources)));
-  assert.equal(result.code, 0, result.err);
-  return JSON.parse(result.out.split("\n").at(-1)).result;
+// A merge against a transaction that holds a row: it must give up at once,
+// change nothing and let the other one finish. The repeat then succeeds.
+async function mergeWhileBusy(db, target, sources, holder) {
+  const writer = parallel(db, holder);
+  await sleeping(db);
+  const started = Date.now();
+  const busy = await parallel(db, asService(call(target, sources)));
+  assert.notEqual(busy.code, 0, busy.out);
+  assert.match(busy.err, /55P03: contact_merge_busy/u);
+  assert.ok(Date.now() - started < 1900, "the merge must not wait for the writer");
+  const written = await writer;
+  assert.equal(written.code, 0, written.err);
+  assert.equal(field(db, sources[0], "status<>'archived'"), "t");
+  return merge(db, target, sources);
 }
 async function sleeping(db) {
   for (let attempt = 0; attempt < 100; attempt += 1) {
@@ -207,12 +215,9 @@ test("native PG17 atomic contact merge", {skip: !enabled}, async (t) => {
         assert.equal(rows(db, e).startsWith("conversations=3 conversation_messages=3 memories=3 followups=3"), true);
         for (const text of ["Notiz 6.", "Notiz 7.", "Notiz 8."]) assert.equal(occurrences(field(db, e, "internal_notes"), text), 1, text);
 
-        // A note saved while the merge waits is kept.
+        // A note that is being saved: busy, then the repeat keeps the note.
         const [f, g] = [seed(db, 10, {rich: false}), seed(db, 11, {rich: false})];
-        const editor = parallel(db, `begin; update public.contacts set internal_notes='Gerade gespeichert.' where id='${g}'; select pg_sleep(2); commit;`);
-        await sleeping(db);
-        assert.equal(await mergeWaiting(db, g, [f]), "merged");
-        assert.equal((await editor).code, 0);
+        assert.equal(await mergeWhileBusy(db, g, [f], `begin; update public.contacts set internal_notes='Gerade gespeichert.' where id='${g}'; select pg_sleep(2); commit;`), "merged");
         assert.match(field(db, g, "internal_notes"), /^Gerade gespeichert\.\n\nKontakt /u);
 
         // Merged again after the source was taken out of the archive: the texts
@@ -227,16 +232,17 @@ test("native PG17 atomic contact merge", {skip: !enabled}, async (t) => {
         assert.equal(merge(db, o, [n]), "merged");
         assert.equal(field(db, o, "summary"), `Kein VIP\n\nAus zusammengeführtem Kontakt ${n}: VIP`);
 
-        // Website-chat handoff order (conversation, message, contact): no deadlock.
+        // Website-chat handoff (holds the conversation, then writes).
         const [h, i] = [seed(db, 12, {rich: false}), seed(db, 13, {rich: false})];
-        const handoff = parallel(db, `begin; select 1 from public.conversations where id='${id(1201)}' for update; select pg_sleep(2);
+        assert.equal(await mergeWhileBusy(db, i, [h], `begin; select 1 from public.conversations where id='${id(1201)}' for update; select pg_sleep(2);
           insert into public.conversation_messages(workspace_id,conversation_id,contact_id,direction,content) values('${WS_A}','${id(1201)}','${h}','note','x');
-          update public.contacts set tags=tags||'website-chat'::text where id='${h}'; commit;`);
-        await sleeping(db);
-        assert.equal(await mergeWaiting(db, i, [h]), "merged");
-        const handoffResult = await handoff;
-        assert.equal(handoffResult.code, 0, handoffResult.err);
-        assert.match(field(db, i, "array_to_string(tags,',')"), /website-chat/u);
+          update public.contacts set tags=tags||'website-chat'::text where id='${h}'; commit;`), "merged");
+        assert.equal(rows(db, i).startsWith("conversations=2 conversation_messages=3"), true, rows(db, i));
+        // Inbound order (message first, then its conversation): no deadlock.
+        const [d1, d2] = [seed(db, 31, {rich: false}), seed(db, 32, {rich: false})];
+        assert.equal(await mergeWhileBusy(db, d2, [d1], `begin; insert into public.conversation_messages(workspace_id,conversation_id,contact_id,direction,content) values('${WS_A}','${id(3101)}','${d1}','inbound','x'); select pg_sleep(2);
+          update public.conversations set next_step='Antwort' where id='${id(3101)}'; commit;`), "merged");
+        assert.equal(run(db, `select next_step||'|'||(contact_id='${d2}') from public.conversations where id='${id(3101)}';`), "Antwort|true");
 
         // Creator accounts stay blocked while that feature is switched on.
         const [j, k] = [seed(db, 14), seed(db, 15)];
@@ -278,53 +284,44 @@ test("native PG17 atomic contact merge", {skip: !enabled}, async (t) => {
           }
         }
 
-        // Writers that are busy while the merge starts are waited for.
-        run(db, `insert into public.workspace_members(workspace_id,user_id,role) values('${WS_A}','${USER_A}','owner') on conflict do nothing;`);
+        // Writers busy with new rows: busy, then the repeat takes their rows.
         const [r, s] = [seed(db, 22, {rich: false}), seed(db, 23, {rich: false})];
-        const before = parallel(db, `begin; insert into public.followups(workspace_id,contact_id,reason,status) values('${WS_A}','${r}','frueh','open');
+        assert.equal(await mergeWhileBusy(db, s, [r], `begin; insert into public.followups(workspace_id,contact_id,reason,status) values('${WS_A}','${r}','frueh','open');
           insert into public.conversations(workspace_id,contact_id,status) values('${WS_A}','${r}','open');
           insert into public.contact_ai_profiles(workspace_id,contact_id,tone) values('${WS_A}','${r}','frueh');
-          insert into public.contact_ai_profiles(workspace_id,contact_id,tone) values('${WS_A}','${s}','Ziel'); select pg_sleep(2); commit;`);
-        await sleeping(db);
-        assert.equal(await mergeWaiting(db, s, [r]), "merged");
-        assert.equal((await before).code, 0);
+          insert into public.contact_ai_profiles(workspace_id,contact_id,tone) values('${WS_A}','${s}','Ziel'); select pg_sleep(2); commit;`), "merged");
         assert.equal(rows(db, r), "conversations=0 conversation_messages=0 memories=0 followups=0 contact_reply_targets=0 conversation_summaries=0 contact_ai_profiles=1 fan_analysis_reports=0");
 
-        // Writers that start while the merge runs, with the old contact id:
-        // the server and a signed-in member both land on the target.
+        // A writer that starts while the merge runs keeps its old contact id:
+        // the row stays on the archived contact until the merge is repeated.
         const [u, v] = [seed(db, 24, {rich: false}), seed(db, 25, {rich: false})];
         const running = parallel(db, `begin; set local role service_role; ${call(v, [u])} select pg_sleep(2); commit;`);
         await sleeping(db);
-        const straggler = await parallel(db, `begin; insert into public.conversation_messages(workspace_id,conversation_id,contact_id,direction,content) values('${WS_A}','${id(2401)}','${u}','inbound','spaet');
-          insert into public.conversations(workspace_id,contact_id,status) values('${WS_A}','${u}','open');
-          set local role authenticated; set local request.jwt.claim.sub='${USER_A}';
-          insert into public.followups(workspace_id,contact_id,reason,status) values('${WS_A}','${u}','spaet','open');
-          insert into public.memories(workspace_id,contact_id,content) values('${WS_A}','${u}','spaet'); commit;`);
+        const straggler = await parallel(db, `insert into public.followups(workspace_id,contact_id,reason,status) values('${WS_A}','${u}','spaet','open');`);
         assert.equal(straggler.code, 0, straggler.err);
         assert.equal((await running).code, 0);
-        assert.equal(rows(db, u), "conversations=0 conversation_messages=0 memories=0 followups=0 contact_reply_targets=0 conversation_summaries=0 contact_ai_profiles=0 fan_analysis_reports=0");
-        assert.equal(rows(db, v).startsWith("conversations=3 conversation_messages=3 memories=3 followups=3"), true, rows(db, v));
-        // A marker never leads into another Workspace.
-        run(db, `update public.contacts set status='archived', internal_notes='[Archiviert] Zusammengeführt in Kontakt ${foreign}.' where id='${u}';
-          insert into public.memories(workspace_id,contact_id,content) values('${WS_A}','${u}','bleibt');`);
-        assert.equal(run(db, `select count(*) from public.memories where contact_id='${u}';`), "1");
-
-        // Rows left at an archived source follow on a repeat; then nothing more.
-        run(db, `alter table public.followups disable trigger redirect_merged_contact_reference;
-          insert into public.followups(workspace_id,contact_id,reason,status) values('${WS_A}','${r}','liegen','open');
-          alter table public.followups enable trigger redirect_merged_contact_reference;`);
-        const textsOfTarget = field(db, s, "coalesce(summary,'')||internal_notes");
-        assert.equal(merge(db, s, [r]), "merged");
-        assert.equal(run(db, `select count(*) from public.followups where contact_id='${r}';`), "0");
-        assert.equal(field(db, s, "coalesce(summary,'')||internal_notes"), textsOfTarget);
+        assert.equal(run(db, `select count(*) from public.followups where contact_id='${u}';`), "1");
+        const textsOfTarget = field(db, v, "coalesce(summary,'')||internal_notes");
+        assert.equal(merge(db, v, [u]), "merged");
+        assert.equal(run(db, `select count(*) from public.followups where contact_id='${u}';`), "0");
+        assert.equal(field(db, v, "coalesce(summary,'')||internal_notes"), textsOfTarget);
         const repeated = footprint(db);
-        assert.equal(merge(db, s, [r]), "already_merged");
+        assert.equal(merge(db, v, [u]), "already_merged");
         assert.equal(footprint(db), repeated);
+
+        // Taken back and archived by hand: the old request moves nothing.
+        run(db, `update public.contacts set status='new' where id='${u}';
+          insert into public.conversations(workspace_id,contact_id,status) values('${WS_A}','${u}','open');
+          update public.contacts set status='archived', internal_notes=internal_notes||E'\\n\\n[Archiviert] Kontakt wurde über FanMind archiviert.' where id='${u}';`);
+        refused(db, v, [u], "contact_merge_source_archived");
         // Merged again somewhere else: the older merge is no longer repeatable.
         const w = seed(db, 26, {rich: false});
         run(db, `update public.contacts set status='new' where id='${r}';`);
         assert.equal(merge(db, w, [r]), "merged");
         refused(db, s, [r], "contact_merge_source_merged_elsewhere");
+        // No trigger, no definer function.
+        assert.equal(run(db, "select count(*) from pg_proc where pronamespace='public'::regnamespace and prosecdef and proname ~ 'merge';"), "0");
+        assert.equal(run(db, "select count(*) from pg_trigger t join pg_proc p on p.oid=t.tgfoid where p.proname ~ 'merge' and not t.tgisinternal;"), "0");
 
         // Website-chat receipts move with the history, with and without binding.
         const [installation, visitor] = [id(700), id(702)];
@@ -363,10 +360,6 @@ test("native PG17 atomic contact merge", {skip: !enabled}, async (t) => {
           `alter function ${signature} stable;`,
           `alter function ${signature} strict;`,
           `grant execute on function ${signature} to service_role with grant option;`,
-          "drop trigger redirect_merged_contact_reference on public.followups;",
-          "alter table public.memories disable trigger redirect_merged_contact_reference;",
-          "grant execute on function public.redirect_merged_contact_reference() to anon;",
-          "alter function public.redirect_merged_contact_reference() security invoker;",
         ]) assert.equal(check.accept(run(db, `begin; ${drift} set local search_path=pg_catalog,public; ${check.query} rollback;`)), false, drift);
 
         // Rollback twice: function gone, rows stay. It can be applied again.
@@ -374,7 +367,6 @@ test("native PG17 atomic contact merge", {skip: !enabled}, async (t) => {
         run(db, controlled(`${FIX}_rollback`));
         run(db, controlled(`${FIX}_rollback`));
         assert.equal(monthlyProof(db), false);
-        assert.equal(run(db, "select count(*) from pg_trigger where tgname='redirect_merged_contact_reference';"), "0");
         fails(db, asService(call(k, [j])), /42883/u);
         assert.equal(footprint(db), kept);
         run(db, controlled(FIX));

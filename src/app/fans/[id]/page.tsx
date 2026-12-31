@@ -1994,6 +1994,10 @@ function formatNotice(
     return locale === "en"
       ? "Nothing was changed: one of the contacts is archived or has already been merged. Please reload the page."
       : "Nichts wurde geändert: Einer der Kontakte ist archiviert oder wurde bereits zusammengeführt. Bitte die Seite neu laden.";
+  if (value === "contacts_merge_retry_failed")
+    return locale === "en"
+      ? "Nothing was changed: the contacts are being updated right now. Please repeat the merge."
+      : "Nichts wurde geändert: Die Kontakte werden gerade bearbeitet. Bitte das Zusammenführen wiederholen.";
   if (value === "contacts_merge_failed")
     return locale === "en"
       ? "Fans could not be merged. Please check the target fan and try again."

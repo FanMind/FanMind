@@ -22,9 +22,10 @@ test("without the function the previous merge runs", async () => {
 });
 
 test("errors of the installed function never start the previous merge", async () => {
-  for (const code of ["contact_merge_target_archived", "contact_merge_source_merged_elsewhere"]) {
+  for (const code of ["contact_merge_target_archived", "contact_merge_source_merged_elsewhere", "contact_merge_source_archived"]) {
     assert.deepEqual(await outcome(code), ["blocked", 0]);
   }
+  assert.deepEqual(await outcome("contact_merge_busy"), ["busy", 0]);
   for (const code of ["contact_merge_creator_blocked", "contact_merge_not_found", "deadlock detected", "fetch failed", "permission denied for function merge_workspace_contacts", "Could not find the function public.merge_workspace_contacts_v2"]) {
     assert.deepEqual(await outcome(code), ["failed", 0], code);
   }

@@ -1,16 +1,19 @@
 -- Merges contacts of one Workspace in a single transaction: everything or
--- nothing. Adds the function merge_workspace_contacts() and one insert trigger
--- on six tables: a row written for an already merged contact goes to the
--- contact it was merged into. Until this is installed the app keeps using the
--- previous step-by-step merge.
+-- nothing. Adds only the function merge_workspace_contacts(). No trigger and no
+-- definer function. Until it is installed the app keeps using the previous
+-- step-by-step merge.
 -- Controlled SQL: never part of a Web deploy or generic db push. Apply only to
 -- an explicitly bound, separately approved target.
+--
+-- The merge never waits for a row that another transaction holds: it then
+-- changes nothing and raises contact_merge_busy, to be repeated by the user.
+-- A writer that still uses the old contact id after the merge has committed
+-- leaves its row on the archived contact; repeating the merge moves it.
 --
 -- Works with and without 20261230140000_contact_reference_workspace_binding.sql
 -- (website-chat receipts are moved in both cases) and with or without the
 -- column contacts.whatsapp_phone. Needs the website-chat ingestion migration.
--- Safe to run again. Changes no rows. Creating the triggers locks each table
--- briefly. Rollback: suffix _rollback.sql.
+-- Safe to run again. Changes no rows. Rollback: suffix _rollback.sql.
 begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '60s';
@@ -37,12 +40,7 @@ begin
     select 1 from pg_proc
      where pronamespace = 'public'::regnamespace
        and proname = 'merge_workspace_contacts'
-       and md5(replace(prosrc, E'\r', '')) <> '79473568abf4bc6d8729c5e43d3a0175'
-  ) or exists (
-    select 1 from pg_proc
-     where pronamespace = 'public'::regnamespace
-       and proname = 'redirect_merged_contact_reference'
-       and md5(replace(prosrc, E'\r', '')) <> '50a45405c04fbe03fbd16af2792ac928'
+       and md5(replace(prosrc, E'\r', '')) <> '6d19358332af793df41b4e9185f9ea72'
   ) then
     raise exception 'contact_merge_function_unexpected_function';
   end if;
@@ -73,6 +71,8 @@ declare
   -- Lines that only describe the source entry and are never copied.
   v_marker constant text := '^\[(Archiviert\] Zusammengeführt in|Kanaleintrag\] Aus dem Zusammenführen in) Kontakt [0-9a-f-]{36}\.$';
   v_repeat boolean;
+  v_reason text;
+  v_table text;
   v_before bigint;
   v_after bigint;
   v_known text[];
@@ -110,19 +110,29 @@ begin
   perform pg_advisory_xact_lock(
     hashtextextended('merge_workspace_contacts:' || p_workspace_id::text, 0));
 
-  -- Conversations before contacts: the website-chat handoff locks in this order.
-  perform 1 from public.conversations
-    where workspace_id = p_workspace_id
-      and (contact_id = p_target_contact_id or contact_id = any (p_source_contact_ids))
-    order by id
-    for no key update;
-  -- "for update" also waits for transactions that are just adding a row for one
-  -- of these contacts, so that their rows are seen and moved below.
+  -- From here on the merge does not wait for anyone, so it cannot take part in
+  -- a deadlock. The row locks below use nowait; the timeout covers the rest.
+  perform set_config('lock_timeout', '400ms', true);
+  -- "for update" on the contacts also fails while a transaction is adding a row
+  -- for one of them, and holds back new ones until the commit.
   perform 1 from public.contacts
     where workspace_id = p_workspace_id
       and (id = p_target_contact_id or id = any (p_source_contact_ids))
-    order by id
-    for update;
+    for update nowait;
+  -- Every row that may move.
+  foreach v_table in array array[
+    'conversations', 'conversation_messages', 'memories', 'followups',
+    'conversation_summaries', 'website_chat_message_receipts',
+    'website_chat_handoffs', 'communication_analysis_reports',
+    'contact_ai_profiles', 'fan_analysis_reports', 'contact_reply_targets'
+  ] loop
+    if to_regclass('public.' || v_table) is not null then
+      execute format(
+        'select 1 from public.%I where workspace_id = $1 and contact_id = any ($2) for update nowait',
+        v_table) using p_workspace_id, p_source_contact_ids;
+    end if;
+  end loop;
+
   select * into v_target from public.contacts
     where workspace_id = p_workspace_id and id = p_target_contact_id;
   if not found then
@@ -139,16 +149,22 @@ begin
     raise exception 'contact_merge_target_archived';
   end if;
   v_repeat := false;
-  if lower(coalesce(v_source.status, '')) = 'archived'
-     and position(v_archived_mark in coalesce(v_source.internal_notes, '')) > 0 then
-    -- The last marker counts: a contact may have been merged more than once.
-    if substring(v_source.internal_notes from
-         '.*\[Archiviert\] Zusammengeführt in Kontakt ([0-9a-f-]{36})\.')
-       is distinct from p_target_contact_id::text then
-      raise exception 'contact_merge_source_merged_elsewhere';
+  if lower(coalesce(v_source.status, '')) = 'archived' then
+    -- The last archive line is the current reason for the archive.
+    v_reason := substring(
+      E'\n' || replace(coalesce(v_source.internal_notes, ''), E'\r', '')
+      from '.*\n(\[Archiviert\][^\n]*)');
+    if starts_with(v_reason, v_archived_mark) then
+      if btrim(v_reason) <> v_archived_mark || p_target_contact_id::text || '.' then
+        raise exception 'contact_merge_source_merged_elsewhere';
+      end if;
+      -- A repeated request: only rows that are still at the source follow.
+      v_repeat := true;
+    elsif position(v_archived_mark in coalesce(v_source.internal_notes, '')) > 0 then
+      -- Merged once, then taken back and archived for another reason: an old
+      -- request must not move what was written since.
+      raise exception 'contact_merge_source_archived';
     end if;
-    -- A repeated request: only rows that are still at the source follow.
-    v_repeat := true;
   end if;
 
   if p_block_creator and to_regclass('public.creators') is not null then
@@ -430,65 +446,11 @@ begin
   return jsonb_build_object(
     'result', case when v_repeat and cardinality(v_merged) = 0 then 'already_merged' else 'merged' end,
     'merged', to_jsonb(v_merged));
+exception
+  when lock_not_available or deadlock_detected then
+    raise exception 'contact_merge_busy' using errcode = '55P03';
 end;
 $function$;
-
--- A writer that started before or during a merge still carries the old contact
--- id. The lock waits for a running merge; the row then goes where the history
--- went. Definer: the writer may not be allowed to lock the contact itself. It
--- only ever follows the merge marker inside the new row's own Workspace.
-create or replace function public.redirect_merged_contact_reference()
-returns trigger
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $redirect$
-declare
-  v_contact uuid := new.contact_id;
-  v_next uuid;
-  v_status text;
-  v_notes text;
-begin
-  for step in 1 .. 10 loop
-    select lower(coalesce(status, '')), coalesce(internal_notes, '')
-      into v_status, v_notes
-      from public.contacts
-     where workspace_id = new.workspace_id and id = v_contact
-       for key share;
-    exit when not found or v_status <> 'archived';
-    v_next := substring(v_notes from
-      '.*\[Archiviert\] Zusammengeführt in Kontakt ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.')::uuid;
-    exit when v_next is null or not exists (
-      select 1 from public.contacts
-       where workspace_id = new.workspace_id and id = v_next);
-    v_contact := v_next;
-  end loop;
-  new.contact_id := v_contact;
-  return new;
-end;
-$redirect$;
-
-revoke all on function public.redirect_merged_contact_reference()
-  from public, anon, authenticated, service_role;
-
-create or replace trigger redirect_merged_contact_reference
-  before insert on public.conversations
-  for each row execute function public.redirect_merged_contact_reference();
-create or replace trigger redirect_merged_contact_reference
-  before insert on public.conversation_messages
-  for each row execute function public.redirect_merged_contact_reference();
-create or replace trigger redirect_merged_contact_reference
-  before insert on public.memories
-  for each row execute function public.redirect_merged_contact_reference();
-create or replace trigger redirect_merged_contact_reference
-  before insert on public.followups
-  for each row execute function public.redirect_merged_contact_reference();
-create or replace trigger redirect_merged_contact_reference
-  before insert on public.conversation_summaries
-  for each row execute function public.redirect_merged_contact_reference();
-create or replace trigger redirect_merged_contact_reference
-  before insert on public.website_chat_message_receipts
-  for each row execute function public.redirect_merged_contact_reference();
 
 revoke all on function public.merge_workspace_contacts(uuid, uuid, uuid[], boolean, boolean)
   from public, anon, authenticated, service_role;
@@ -499,13 +461,11 @@ do $postflight$
 declare
   merge_function oid := to_regprocedure(
     'public.merge_workspace_contacts(uuid,uuid,uuid[],boolean,boolean)');
-  redirect_function oid := to_regprocedure(
-    'public.redirect_merged_contact_reference()');
 begin
   if not exists (
        select 1 from pg_proc
         where oid = merge_function
-          and md5(replace(prosrc, E'\r', '')) = '79473568abf4bc6d8729c5e43d3a0175'
+          and md5(replace(prosrc, E'\r', '')) = '6d19358332af793df41b4e9185f9ea72'
           and not prosecdef
           and proconfig = array['search_path=public, pg_temp']::text[]
      )
@@ -513,18 +473,6 @@ begin
      or has_function_privilege('authenticated', merge_function, 'EXECUTE')
      or not has_function_privilege('service_role', merge_function, 'EXECUTE') then
     raise exception 'contact_merge_function_postflight_failed';
-  end if;
-  if not exists (
-       select 1 from pg_proc
-        where oid = redirect_function
-          and md5(replace(prosrc, E'\r', '')) = '50a45405c04fbe03fbd16af2792ac928'
-          and prosecdef
-          and proconfig = array['search_path=public, pg_temp']::text[]
-     )
-     or (select count(*) from pg_trigger
-          where tgfoid = redirect_function and not tgisinternal
-            and tgenabled = 'O' and tgtype = 7) <> 6 then
-    raise exception 'contact_merge_trigger_postflight_failed';
   end if;
 end
 $postflight$;

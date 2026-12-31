@@ -660,7 +660,7 @@ export async function archiveFan(formData: FormData) {
 export async function mergeFanContacts(formData: FormData) {
   const returnTo = getMergeReturnPath(formValue(formData, "return_to"));
   let targetContactId = "";
-  let outcome: "merged" | "blocked" | "failed" = "failed";
+  let outcome: "merged" | "blocked" | "busy" | "failed" = "failed";
 
   try {
     const workspace = await getCurrentWorkspaceOrThrow();
@@ -730,6 +730,9 @@ export async function mergeFanContacts(formData: FormData) {
   }
 
   if (outcome === "failed") redirectMergeFailed(returnTo);
+  if (outcome === "busy") {
+    redirect(`${returnTo}?notice=contacts_merge_retry_failed#fans-list`);
+  }
   if (outcome === "blocked") {
     redirect(`${returnTo}?notice=contacts_merge_not_allowed#fans-list`);
   }
