@@ -102,37 +102,31 @@ test("Mobile review contracts the exact residual set after supported remediation
       "utf8",
     ),
   );
-  const expectedMetroVersions = {
-    metro: "0.87.1",
-    "metro-babel-transformer": "0.87.1",
-    "metro-cache": "0.87.1",
-    "metro-cache-key": "0.87.1",
-    "metro-config": "0.87.2",
-    "metro-core": "0.87.1",
-    "metro-file-map": "0.87.1",
-    "metro-minify-terser": "0.87.1",
-    "metro-resolver": "0.87.1",
-    "metro-runtime": "0.87.2",
-    "metro-source-map": "0.87.1",
-    "metro-symbolicate": "0.87.1",
-    "metro-transform-plugins": "0.87.1",
-    "metro-transform-worker": "0.87.1",
-    ob1: "0.87.1",
-  };
-  assert.equal(lock.packages["node_modules/@expo/metro"].version, "58.1.0");
-  const expectedExpoMetroVersion = "0.88.1";
-  for (const [packageName, expectedVersion] of Object.entries(
-    expectedMetroVersions,
-  )) {
+  // Expo SDK 58.1.5 layout: Metro 0.88.2 is hoisted for @expo/metro, while
+  // React Native's tooling keeps its own 0.87.4 copies.
+  for (const packageName of [
+    "metro",
+    "metro-babel-transformer",
+    "metro-cache",
+    "metro-cache-key",
+    "metro-core",
+    "metro-file-map",
+    "metro-minify-terser",
+    "metro-resolver",
+    "metro-source-map",
+    "metro-symbolicate",
+    "metro-transform-plugins",
+    "metro-transform-worker",
+    "ob1",
+  ]) {
+    assert.equal(lock.packages[`node_modules/${packageName}`].version, "0.88.2");
+  }
+  for (const packageName of ["metro-config", "metro-runtime"]) {
+    assert.equal(lock.packages[`node_modules/${packageName}`].version, "0.87.4");
     assert.equal(
-      lock.packages[`node_modules/${packageName}`].version,
-      expectedVersion,
-    );
-    assert.equal(
-      lock.packages[
-        `node_modules/@expo/metro/node_modules/${packageName}`
-      ]?.version,
-      expectedExpoMetroVersion,
+      lock.packages[`node_modules/@expo/metro/node_modules/${packageName}`]
+        ?.version,
+      "0.88.2",
     );
   }
   assert.equal(lock.packages["node_modules/image-size"], undefined);
