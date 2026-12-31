@@ -843,3 +843,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: manual, main-only workflow `production-settings-check.yml` on the Production runner, bound to the live release and the deployment concurrency group. Prints fixed states only; red when the runtime name is not `production` or a listed release switch is `true`. Tests with invented files; runbook `docs/operations/PRODUCTION_SETTINGS_CHECK.md`.
 - Boundary: source only; no workflow dispatch, SSH, deployment or setting change. The running process is not inspected.
 - Recovery: revert the merge commit.
+
+## FM-CR-PRODUCTION-RUNTIME-ENVIRONMENT-20261231 — Add the missing Production runtime name
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 (writes the Production environment file as root; account deletion verification depends on the line).
+- Source: settings check run 53028597195 reported `FANMIND_RUNTIME_ENVIRONMENT|missing`.
+- Scope: manual, main-only workflow `production-runtime-environment.yml` (inspect, apply, rollback) that appends exactly this line, keeps owner, mode and all other bytes, and refuses every other state. Tests with invented files; runbook `docs/operations/PRODUCTION_RUNTIME_ENVIRONMENT.md`.
+- Boundary: source only; no workflow dispatch, SSH, restart, build or deployment. Starting `apply` needs the Owner's approval.
+- Recovery: `rollback` with the apply run id; revert the merge commit for the workflow.

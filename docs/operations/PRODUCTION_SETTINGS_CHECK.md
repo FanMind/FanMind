@@ -57,6 +57,10 @@ Lines are read like the account deletion processor and like Next.js (quotes,
 exported runtime name counts as `missing`. The isolated deploy state is `true`
 only for the plain line that `Deploy FanMind` accepts.
 
+A red run is a failed check on that `main` commit and blocks `Deploy FanMind`
+for it until a later run of this check on the same commit is green, or `main`
+moves. This is intended.
+
 ## What this does not prove
 
 The check reads the file, not the running application. PM2 sets
