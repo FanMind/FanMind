@@ -6,6 +6,8 @@ import {execFileSync, spawn} from "node:child_process";
 import {readFileSync, readdirSync} from "node:fs";
 import test from "node:test";
 
+import {monthlySqlQueries} from "../scripts/operations/monthly-release-sql-verify.mjs";
+
 const container = process.env.FANMIND_CREATOR_PG17_CONTAINER_ID ?? "";
 const enabled = process.env.FANMIND_CREATOR_PG17_REQUIRED === "true";
 const FILE = "supabase/controlled/20261230140000_contact_reference_workspace_binding";
@@ -93,6 +95,12 @@ const FOREIGN = {
 const FOREIGN_KEYS = `select conrelid::regclass::text||'|'||conname||'|'||pg_get_constraintdef(oid) from pg_constraint
  where contype='f' and confrelid in ('public.contacts'::regclass,'public.conversations'::regclass) order by 1;`;
 
+// The monthly release evidence query, run as the collector runs it.
+function monthlyProof(db) {
+  const [check] = monthlySqlQueries("contact_reference_binding");
+  return check.accept(run(db, `begin isolation level repeatable read read only; set local row_security=off; set local search_path=pg_catalog,public; ${check.query} rollback;`));
+}
+
 // The same sequence and order as mergeWorkspaceContacts() (one request each).
 function merge(db, source, target) {
   for (const table of ["conversations", "conversation_messages", "memories", "followups", "contact_reply_targets", "conversation_summaries", "contact_ai_profiles", "fan_analysis_reports"]) {
@@ -141,10 +149,21 @@ test("native PG17 contact references: before, preflight, after, allowed paths, r
           delete from public.conversations where id not in ('${CONV_A}','${CONV_A2}','${CONV_B}');`);
 
         // Applied twice; the second run changes nothing.
+        assert.equal(monthlyProof(db), false, "monthly evidence must block before the migration");
         run(db, migration());
         const applied = run(db, FOREIGN_KEYS);
         run(db, migration());
         assert.equal(run(db, FOREIGN_KEYS), applied);
+        assert.equal(monthlyProof(db), true, "monthly evidence must accept the installed state");
+        // Drift blocks the monthly evidence; every probe is rolled back.
+        const [check] = monthlySqlQueries("contact_reference_binding");
+        for (const drift of [
+          "alter table public.memories drop constraint memories_contact_id_fkey;",
+          "alter table public.memories add constraint memories_extra_fkey foreign key (contact_id) references public.contacts(id);",
+          "alter table public.memories drop constraint memories_contact_id_fkey, add constraint memories_contact_id_fkey foreign key (workspace_id, contact_id) references public.contacts(workspace_id, id) on delete cascade not valid;",
+          "alter table public.followups alter column contact_id drop not null;",
+          "alter table public.followups disable trigger all;",
+        ]) assert.equal(check.accept(run(db, `begin; ${drift} set local search_path=pg_catalog,public; ${check.query} rollback;`)), false, drift);
 
         // After: refused for members (RLS session) and for the service key.
         for (const [name, query] of Object.entries(FOREIGN)) {
@@ -211,6 +230,7 @@ test("native PG17 contact references: before, preflight, after, allowed paths, r
 
         // Rollback restores the previous definitions, twice.
         run(db, rollback());
+        assert.equal(monthlyProof(db), false, "monthly evidence must block after the rollback");
         run(db, rollback());
         const restored = run(db, FOREIGN_KEYS).split("\n").filter((line) => !line.startsWith("creator_"));
         assert.deepEqual(restored, before.split("\n").filter((line) => !line.startsWith("creator_")));

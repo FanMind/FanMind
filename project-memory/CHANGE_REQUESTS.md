@@ -683,3 +683,11 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: controlled SQL `20261230140000_contact_reference_workspace_binding.sql` with rollback, not applied: composite foreign keys for `conversations`, `conversation_messages`, `memories`, `followups` and, where present, `website_chat_message_receipts`. PostgreSQL 17 proof `tests/contact-reference-binding-pg17.cases.mjs` added to CI; schema document updated.
 - Boundary: controlled SQL, not applied. No Staging or Production SQL, deployment or data change; RLS policies unchanged. Every apply needs its own exact authorization.
 - Recovery: revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
+
+## FM-CR-MONTHLY-SQL-PROOFS-20261231 — Monthly SQL evidence for contact binding and handoff merge
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 source (release gate); nothing applied.
+- Scope: read-only `SQL_PROOFS` adapters for the four controlled SQL files of PR 1668 and PR 1672, including a `NOT_IN_EFFECT` decision for the two rollback files; workflow allowlist, tests and PostgreSQL 17 proofs. The pinned checksums of `monthly-release-control.mjs` and `monthly-release-sql-verify.mjs` in `docs/operations/capacity-sandbox-schema-staging.json` are updated, so a later Staging capacity-schema run needs the new manifest SHA256.
+- Boundary: no Staging or Production SQL, workflow run or deployment. Other controlled SQL files without an adapter still block the monthly release.
+- Recovery: revert the merge commit.

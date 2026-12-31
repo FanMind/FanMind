@@ -465,3 +465,18 @@ No automatic down migration or generic legacy/empty-parameter fallback exists.
 Native tests extend the existing disposable PG17 specialist fixtures, including
 price structure/ACL drift and read-only attempts. Local PG17 skips are reported
 as skips; mandatory native CI remains the acceptance evidence.
+
+## Contact binding and handoff merge evidence adapters — 31 December 2026
+
+Source-only extension. No SQL apply, workflow run or Root-bundle installation.
+
+| SQL | Adapter | Required installed state | Receipt `state` / plan `decision` |
+| --- | --- | --- | --- |
+| `20261230140000_contact_reference_workspace_binding.sql` | `contact_reference_binding` | Composite, validated, enforced references on all present tables; no second key per pair | `EXACT` / `verified_applied` |
+| `20261230160000_website_chat_handoff_after_merge.sql` | `website_chat_handoff_merge` | Merge-aware function body, invoker, fixed search path, service-role only | `EXACT` / `verified_applied` |
+| `..._binding_rollback.sql` | `contact_reference_binding_rollback` | Same as the forward script | `NOT_IN_EFFECT` / `verified_recovery_not_applied` |
+| `..._after_merge_rollback.sql` | `website_chat_handoff_merge_rollback` | Same as the forward script | `NOT_IN_EFFECT` / `verified_recovery_not_applied` |
+
+A recovery script is never applied for a release. Its adapter does not claim an
+apply: it proves that the forward state is still installed. Before the forward
+apply, or after a rollback, both adapters of a pair block.

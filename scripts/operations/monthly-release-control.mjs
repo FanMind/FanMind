@@ -57,6 +57,10 @@ export const SQL_PROOFS = Object.freeze({
   'supabase/controlled/chat_admin_media_catalogue.sql': { sqlSha256: '47220fcf870d70ac6fa9c64c8305c4b9170df374fe0610293d14d274c09a150e', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'media_catalogue' },
   'supabase/controlled/support_ai_consent.sql': { sqlSha256: 'cd610fc3775b5d6e9f074b6f8af0125effd5bc360367bf992e5809b45c0f8e61', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'support_consent' },
   'supabase/controlled/chat_admin_media_storage_finalization.sql': { sqlSha256: 'd021366a66d968d3ddeeb594a67ded277e723a0bd9759a439e4f8fb5ae3f8218', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'media_storage' },
+  'supabase/controlled/20261230140000_contact_reference_workspace_binding.sql': { sqlSha256: 'bd4cadd9fda2d15d6733541f6a8e6a253919ae22c0338aad3adb27099420d22d', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'contact_reference_binding' },
+  'supabase/controlled/20261230140000_contact_reference_workspace_binding_rollback.sql': { sqlSha256: 'a35c8d2e5a2106878e943e7fc19e57ac985ef045e18376613f39b0cdf4930062', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'contact_reference_binding_rollback', state: 'NOT_IN_EFFECT' },
+  'supabase/controlled/20261230160000_website_chat_handoff_after_merge.sql': { sqlSha256: '4dfd97d298ff2449aa7444f8b68619397e033a360d325be67dc3006975f7c71b', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'website_chat_handoff_merge' },
+  'supabase/controlled/20261230160000_website_chat_handoff_after_merge_rollback.sql': { sqlSha256: 'a0aff027a385a3eb699c806409e684bdf814a1e212cbbfb888d91bd4d814f2af', workflow: '.github/workflows/monthly-release-sql-verify.yml', prefix: 'MONTHLY_SQL', evidenceVersion: 2, id: 'website_chat_handoff_merge_rollback', state: 'NOT_IN_EFFECT' },
   'supabase/migrations/20260718173000_enable_safe_backup_verification.sql': { sqlSha256: '8eed56adadef5c5a9a6075ead6a956d8414b8c592fe583ce8cdb6a4ab00e0cfa', workflow: '.github/workflows/backup-verification-production-migration.yml', prefix: 'BACKUP_VERIFICATION_MIGRATION' },
   'supabase/migrations/20260718190000_operations_monitor_components.sql': { sqlSha256: '7470587f067152bbf40679572bd7f34e0e7fef281e71ca771da151abad402a06', workflow: '.github/workflows/operations-monitor-production-migration.yml', prefix: 'OPERATIONS_MONITOR_MIGRATION' },
   'supabase/migrations/20260718203000_privacy_server_error_tracking.sql': { sqlSha256: 'de48786613b33bc7d592d018c365cff5ca1417f18176e47c964d9d6a796f3cef', workflow: '.github/workflows/server-error-production-control.yml', prefix: 'SERVER_ERROR_MIGRATION' },
@@ -64,6 +68,9 @@ export const SQL_PROOFS = Object.freeze({
 });
 
 export function sqlEvidenceDecision(adapter) {
+  // A recovery script is never applied. It is admissible only while the state
+  // of its forward script is proven installed.
+  if (adapter?.state === 'NOT_IN_EFFECT') return 'verified_recovery_not_applied';
   return adapter?.state === 'ABSENT' ? 'verified_staging_only_absent' : 'verified_applied';
 }
 
