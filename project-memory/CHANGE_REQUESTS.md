@@ -772,6 +772,14 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: off unless `FANMIND_META_REPLY_ENABLED=true`; without the table nothing is sent. No SQL applied, no deployment, no Meta request. Privacy wording needs legal review; every apply and activation needs its own authorization.
 - Recovery: set the switch to false or revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
 
+## FM-CR-PRODUCTION-WEBHOOK-LOG-BOUNDARY-20261231 — Keep Production webhook queries out of nginx logs
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R3 source (Production web server); not executed.
+- Scope: manual workflow `enable-production-webhook-log-boundary.yml` (inspect, apply, rollback) with its transformation script, tests and runbook section in `docs/operations/META_PRODUCTION_OAUTH.md`. Staging workflow and scripts are unchanged.
+- Boundary: no workflow run, host, nginx or environment change. The real Production site file is not versioned and was not read. Every run needs its own Owner approval.
+- Recovery: before any run, revert the merge commit; after an apply, run `rollback`.
+
 ## FM-CR-APPROVED-LEGAL-TEXTS-20261231 — Carry the Owner-approved legal wording onto current main
 - Date: 2026-12-31
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
