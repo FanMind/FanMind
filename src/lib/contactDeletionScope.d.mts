@@ -39,7 +39,6 @@ export function planContactDeletion(input: {
   contacts: ContactLinkRow[];
   contactId: string;
   workspaceId: string;
-  groupKey: (contact: ContactLinkRow) => string;
   alsoFrom?: string[];
 }): ContactDeletionPlan;
 export function deletionConfirmation(input: {

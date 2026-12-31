@@ -33,7 +33,7 @@ function mergedIntoId(contact) {
 
 // A merged source belongs to its merge target only, whatever it was before.
 function linkedContactId(contact) {
-  return mergedIntoId(contact) ?? noteLines(contact)[0].match(CHANNEL_OF)?.[1] ?? null;
+  return mergedIntoId(contact) ?? channelParentId(contact);
 }
 
 /** The entry of a fan that holds the data: a merge target, else no channel entry. */
@@ -77,8 +77,51 @@ export async function loadWorkspaceContactLinks({ fetchImpl, tableUrl, headers, 
   }
 }
 
+// Only for naming look-alikes and other names, never for linking.
+function textKey(value) {
+  return String(value ?? "")
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/\p{M}+/gu, "")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+// Names that FanMind itself gives to unknown senders say nothing about a person.
+const PLACEHOLDER_NAME = /^(?:website besucher|(?:facebook|instagram|tiktok|telegram) nutzer|whatsapp kontakt)(?: \d+)*$/u;
+
 function nameKey(contact) {
-  return String(contact?.display_name ?? "").trim().toLowerCase();
+  return textKey(contact?.display_name);
+}
+
+function sharedNameKey(contact) {
+  const name = nameKey(contact);
+  return PLACEHOLDER_NAME.test(name) ? "" : name;
+}
+
+function channelParentId(contact) {
+  return noteLines(contact)[0].match(CHANNEL_OF)?.[1] ?? null;
+}
+
+/**
+ * A channel entry that was switched off has no link of its own to a later merge
+ * of the rest of the fan. It follows its channel entries when none of them is
+ * active any more and all merged ones went to the same contact.
+ */
+function retiredChannelLinks(rows) {
+  const children = new Map();
+  for (const row of rows.values()) {
+    const parent = channelParentId(row);
+    if (parent) children.set(parent, [...(children.get(parent) ?? []), row]);
+  }
+  return [...children].flatMap(([parentId, entries]) => {
+    const parent = rows.get(parentId);
+    if (!parent || !isArchived(parent) || mergedIntoId(parent) || !entries.every(isArchived)) return [];
+    const merged = entries.filter(mergedIntoId);
+    return new Set(merged.map(mergedIntoId)).size === 1
+      ? merged.map((entry) => [entry.id, parentId])
+      : [];
+  });
 }
 
 const LISTED_ENTRIES = 10;
@@ -98,8 +141,8 @@ export function deletionConfirmation({ plan, locale, channelLabel }) {
     : "Diesen Kontakt und alle zugehörigen Conversations, Nachrichten, Wissenseinträge, Follow-ups, Analysen und bestätigten Commercial-Belege endgültig löschen?";
   const count = plan.ids.length;
   const heading = en
-    ? `Entries of this fan that will be deleted: ${count}`
-    : `Gelöschte Einträge dieses Fans: ${count}`;
+    ? `Entries to be deleted: ${count}`
+    : `Zu löschende Einträge: ${count}`;
   const lines = plan.entries.slice(0, LISTED_ENTRIES).map((entry) => {
     const details = [
       shown(entry.handle) || (en ? "no handle" : "kein Handle"),
@@ -122,10 +165,10 @@ export function deletionConfirmation({ plan, locale, channelLabel }) {
 /**
  * The entries to delete together with contactId. ids is ordered for deletion:
  * contactId comes last and what remains after a failure stays linked to it, so
- * the same button finds the rest again. lookalikes are entries that look like
- * the same fan (same groupKey) but have no stored link; they are never deleted.
+ * the same button finds the rest again. lookalikes are entries with the same
+ * name or the same handle but without a stored link; they are never deleted.
  */
-export function planContactDeletion({ contacts, contactId, workspaceId, groupKey, alsoFrom = [] }) {
+export function planContactDeletion({ contacts, contactId, workspaceId, alsoFrom = [] }) {
   const rows = new Map(
     contacts.filter((row) => row.workspace_id === workspaceId).map((row) => [row.id, row]),
   );
@@ -138,15 +181,23 @@ export function planContactDeletion({ contacts, contactId, workspaceId, groupKey
     connect(row.id, linked);
     connect(linked, row.id);
   }
+  for (const [entryId, parentId] of retiredChannelLinks(rows)) {
+    connect(entryId, parentId);
+    connect(parentId, entryId);
+  }
   const found = new Set([contactId, ...alsoFrom]);
   for (const id of found) {
     for (const next of links.get(id) ?? []) found.add(next);
   }
   const ids = [...found].filter((id) => id === contactId || rows.has(id)).reverse();
   const entries = ids.map((id) => rows.get(id)).filter(Boolean);
-  const keys = new Set(entries.map(groupKey));
+  const names = new Set(entries.map(sharedNameKey).filter(Boolean));
+  const handles = new Set(entries.map((row) => textKey(row.handle)).filter(Boolean));
   const lookalikes = [...rows.values()].filter(
-    (row) => !found.has(row.id) && keys.has(groupKey(row)) && !rows.has(mergedIntoId(row)),
+    (row) =>
+      !found.has(row.id) &&
+      (names.has(sharedNameKey(row)) || handles.has(textKey(row.handle))) &&
+      !rows.has(mergedIntoId(row)),
   );
   // The clicked entry first, then other names, so a cut list cannot hide them.
   const anchorName = nameKey(rows.get(contactId));

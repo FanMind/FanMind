@@ -6,7 +6,6 @@ import {
   planContactDeletion,
   type ContactDeletionPlan,
 } from "@/lib/contactDeletionScope.mjs";
-import { getFanGroupKey } from "@/lib/fanIdentity";
 import { isWhatsAppEnabledForWorkspace } from "@/lib/whatsappCloudSendPolicy.mjs";
 import {
   getMessageKindFromAttachments,
@@ -3328,7 +3327,7 @@ export async function getContactDeletionPlan(
     signal: AbortSignal.timeout(8_000),
   });
   return contacts
-    ? planContactDeletion({ contacts, contactId, workspaceId, groupKey: getFanGroupKey })
+    ? planContactDeletion({ contacts, contactId, workspaceId })
     : null;
 }
 

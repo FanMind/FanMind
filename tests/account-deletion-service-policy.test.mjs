@@ -204,7 +204,6 @@ async function runContactDeletion(queueAnswer, {
     "@/lib/dataDisclosureMetaExport": { CONFIRMED_CHAT_LEARNING_SCHEMA_STATE: schemaState },
     "@/lib/confirmedChatLearningDeletionVerification.mjs": { verifyConfirmedChatLearningContactDeletion },
     "@/lib/contactDeletionScope.mjs": contactDeletionScope,
-    "@/lib/fanIdentity": await fanIdentity(),
     "../manualSave": { runManualSave: async () => ({}) },
   };
   const exports = {};
@@ -299,10 +298,6 @@ async function loadTypeScript(path, deps, globals = {}) {
   return exports;
 }
 
-function fanIdentity() {
-  return loadTypeScript("src/lib/fanIdentity.ts", {});
-}
-
 const contact = (id, extra = {}) => ({
   id, workspace_id: "workspace-1", display_name: "Anna", handle: "@anna",
   source_platform: "instagram", status: "new", internal_notes: null, ...extra,
@@ -355,7 +350,6 @@ async function fanDatabase(rows) {
     state.deleted.push(...removed.map((row) => row.id));
     return Response.json(removed);
   };
-  const identity = await fanIdentity();
   const action = await loadTypeScript("src/app/fans/[id]/contextActions.ts", {
     "next/cache": { revalidatePath: () => {} },
     "next/navigation": { redirect: (target) => { throw Object.assign(new Error("redirect"), { target }); } },
@@ -372,13 +366,12 @@ async function fanDatabase(rows) {
     "@/lib/dataDisclosureMetaExport": { CONFIRMED_CHAT_LEARNING_SCHEMA_STATE: "preinstall" },
     "@/lib/confirmedChatLearningDeletionVerification.mjs": { verifyConfirmedChatLearningContactDeletion },
     "@/lib/contactDeletionScope.mjs": contactDeletionScope,
-    "@/lib/fanIdentity": identity,
   }, {
     AbortSignal, fetch: fetchImpl, process: { env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic-service-key" } },
   });
   // What the contact page puts into the form.
   state.confirmation = (contactId) => contactDeletionScope.planContactDeletion({
-    contacts: state.rows, contactId, workspaceId: "workspace-1", groupKey: identity.getFanGroupKey,
+    contacts: state.rows, contactId, workspaceId: "workspace-1",
   });
   state.delete = async (contactId, confirmed = state.confirmation(contactId).ids, unverified = "") => {
     const formData = new FormData();
@@ -570,11 +563,196 @@ test("unconfirmed learning data is checked again and blocks full success", async
 test("the confirmation names every entry, points out other names and cuts long lists", () => {
   const rows = [contact("a"), ...Array.from({ length: 11 }, (_, index) => channelEntry(`b${index}`, "a")),
     mergedSource("x", "a", { display_name: "Berta\n- Fremd", handle: "12345678901234567" })];
-  const plan = contactDeletionScope.planContactDeletion({ contacts: rows, contactId: "a", workspaceId: "workspace-1", groupKey: (row) => row.id });
+  const plan = contactDeletionScope.planContactDeletion({ contacts: rows, contactId: "a", workspaceId: "workspace-1" });
   for (const [locale, other, archived, more] of [["de", "ANDERER NAME", "archiviert", "und 3 weitere"], ["en", "DIFFERENT NAME", "archived", "and 3 more"]]) {
     const text = contactDeletionScope.deletionConfirmation({ plan, locale, channelLabel: (value) => value });
     assert.match(text, new RegExp(`- Anna \\(@anna, instagram\\)\n- ${other}: Berta - Fremd \\(…234567, instagram, ${archived}\\)\n- Anna`, "u"));
     assert.ok(text.includes(more), text);
+    assert.match(text, locale === "de" ? /\nZu löschende Einträge: 13\n/u : /\nEntries to be deleted: 13\n/u);
     assert.equal(text.split("\n").filter((line) => line.startsWith("- ")).length, 10);
   }
+});
+
+const linkedIds = (rows, contactId) =>
+  contactDeletionScope.planContactDeletion({ contacts: rows, contactId, workspaceId: "workspace-1" });
+
+test("a confirmed entry that was renamed and lost its note stops the deletion", async () => {
+  const database = await fanDatabase(trio());
+  const confirmed = [...database.confirmation("a").ids];
+  Object.assign(database.rows[1], { display_name: "Neu", handle: null, internal_notes: null });
+  assert.match(await database.delete("a", confirmed), /notice=contact_delete_changed_failed/u);
+  assert.deepEqual(database.deleted, []);
+});
+
+test("unlinked entries with the same name or the same handle are counted, placeholders not", async () => {
+  const database = await fanDatabase([
+    contact("a"), channelEntry("b", "a"),
+    contact("c", { handle: "@anders" }), contact("d", { handle: null }),
+    contact("e", { display_name: "Bettina" }), contact("f", { source_platform: "tiktok" }),
+  ]);
+  assert.equal(database.confirmation("a").lookalikeCount, 4);
+  assert.equal(await database.delete("a"), "/fans?notice=contact_deleted_others_remain");
+  assert.deepEqual(database.left(), ["c", "d", "e", "f"]);
+  for (const name of ["Website-Besucher", "Instagram Nutzer", "WhatsApp Kontakt"]) {
+    const rows = [contact("a", { display_name: name, handle: null }), contact("b", { display_name: name, handle: null })];
+    assert.equal(linkedIds(rows, "a").lookalikeCount, 0, name);
+  }
+});
+
+test("a switched-off channel entry follows the rest of its fan into a merge", async () => {
+  const retired = contact("a", { status: "archived", internal_notes: "[Archiviert] Kanal Instagram in der Fan-Bearbeitung abgewählt." });
+  const moved = (id, target) => mergedSource(id, target, {
+    internal_notes: `[Kanaleintrag] Weiterer Kanal von Kontakt a.\n\n[Archiviert] Zusammengeführt in Kontakt ${target}.`,
+  });
+  const database = await fanDatabase([retired, moved("b", "z"), contact("z")]);
+  assert.equal(await database.delete("z"), "/fans?notice=contact_deleted");
+  assert.deepEqual(database.left(), []);
+  // Not while another entry of the fan is active, nor when it was split up.
+  assert.deepEqual([...linkedIds([retired, moved("b", "z"), channelEntry("c", "a"), contact("z")], "z").ids].sort(), ["b", "z"]);
+  assert.deepEqual([...linkedIds([retired, moved("b", "z"), moved("c", "y"), contact("y"), contact("z")], "z").ids].sort(), ["b", "z"]);
+});
+
+// The real server module with a recording fetch.
+async function contactServer(fetchImpl, globals = {}) {
+  return loadTypeScript("src/lib/supabase/server.ts", {
+    "node:crypto": await import("node:crypto"),
+    "next/headers": { cookies: async () => ({ get: () => undefined, getAll: () => [] }) },
+    "@/lib/contactDeletionScope.mjs": contactDeletionScope,
+    "@/lib/whatsappContactPhonePolicy.mjs": await import("../src/lib/whatsappContactPhonePolicy.mjs"),
+    "@/lib/whatsappCloudSendPolicy.mjs": { isWhatsAppEnabledForWorkspace: () => false },
+    "./config": {
+      getSupabaseHeaders: () => ({}),
+      getSupabaseRestUrl: (path) => `https://synthetic.invalid/rest/v1/${path}`,
+    },
+  }, {
+    AbortSignal, Response, console, fetch: fetchImpl,
+    process: { env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic-service-key" } },
+    ...globals,
+  });
+}
+
+test("creating a contact stores the channel link and the step-by-step merge writes it", async () => {
+  const posted = [];
+  const rows = { s: contact("s", { source_platform: "facebook" }), t: contact("t") };
+  const server = await contactServer(async (url, options = {}) => {
+    const address = new URL(url);
+    const id = address.searchParams.get("id")?.slice(3);
+    const body = options.body ? JSON.parse(options.body) : null;
+    if (address.pathname.endsWith("/contacts")) {
+      if (options.method === "POST") {
+        posted.push(body);
+        return Response.json([{ ...body, id: "new" }]);
+      }
+      if (options.method === "PATCH") Object.assign(rows[id] ?? {}, body);
+      return Response.json(rows[id] ? [rows[id]] : []);
+    }
+    return Response.json([]);
+  });
+  const note = contactDeletionScope.channelEntryNote("t");
+  await server.createWorkspaceContactServer({ workspaceId: "workspace-1", displayName: "Anna", internalNotes: note });
+  assert.equal(posted[0].internal_notes, note);
+
+  const merged = await server.mergeWorkspaceContacts({ workspaceId: "workspace-1", sourceContactId: "s", targetContactId: "t" });
+  assert.equal(merged.error, null);
+  assert.equal(posted[1].internal_notes, contactDeletionScope.mergedChannelEntryNote("t"));
+});
+
+test("editing a fan stores the link on a newly added channel entry", async () => {
+  const created = [];
+  const rows = [contact("a")];
+  const actions = await loadTypeScript("src/app/fans/actions.ts", {
+    "next/cache": { revalidatePath: () => {} },
+    "next/navigation": { redirect: () => {} },
+    "@/lib/workspaceAuthorization": { requireActiveAuthorizedWorkspace: async () => ({ workspace: { id: "workspace-1" } }) },
+    "@/lib/contactPlatform": { normalizePlatform: (value) => value, formatPlatformLabel: (value) => value },
+    "@/lib/contactDeletionScope.mjs": contactDeletionScope,
+    "@/lib/fanIdentity": await loadTypeScript("src/lib/fanIdentity.ts", {}),
+    "@/lib/supabase/server": {
+      getWorkspaceContact: async () => ({ contact: rows[0], error: null }),
+      getWorkspaceContacts: async () => ({ contacts: [...rows, ...created], error: null }),
+      updateWorkspaceContactServer: async () => ({ contact: rows[0], error: null }),
+      createWorkspaceContactServer: async (input) => {
+        const row = contact("b", { source_platform: input.sourcePlatform, internal_notes: input.internalNotes ?? null });
+        created.push(row);
+        return { contact: row, error: null };
+      },
+    },
+  }, { console: { error: () => {} } });
+  const formData = new FormData();
+  formData.set("primary_contact_id", "a");
+  formData.set("display_name", "Anna");
+  formData.append("source_platforms", "instagram");
+  formData.append("source_platforms", "facebook");
+  await actions.updateFan(formData);
+  assert.equal(created.length, 1);
+  assert.equal(created[0].internal_notes, contactDeletionScope.channelEntryNote("a"));
+});
+
+test("the contact page gives up loading the entries after its time limit", async () => {
+  const limits = [];
+  const server = await contactServer(
+    (url, options) => new Promise((resolve, reject) => {
+      if (!options.signal) return resolve(Response.json([]));
+      options.signal.throwIfAborted();
+      options.signal.addEventListener("abort", () => reject(new Error("aborted")));
+    }),
+    { AbortSignal: { timeout: (milliseconds) => { limits.push(milliseconds); return AbortSignal.abort(); } } },
+  );
+  assert.equal(await server.getContactDeletionPlan("workspace-1", "a"), null);
+  assert.deepEqual(limits, [8_000]);
+});
+
+async function deleteForm(deletionPlan) {
+  const React = await import("react");
+  const runtime = await import("react/jsx-runtime");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const forms = [];
+  const calls = [];
+  const spy = (create) => (type, props, key) => {
+    if (type === "form") forms.push(props);
+    return create(type, props, key);
+  };
+  const styles = { default: new Proxy({}, { get: (_, name) => String(name) }) };
+  const panel = await (async () => {
+    const exports = {};
+    const deps = {
+      react: React,
+      "react/jsx-runtime": { ...runtime, jsx: spy(runtime.jsx), jsxs: spy(runtime.jsxs) },
+      "../../dashboard/dashboard.module.css": styles,
+      "./fan-detail.module.css": styles,
+      "./fan-context-polish.module.css": styles,
+      "@/components/FanMindFunctionIcon": { FanMindFunctionIcon: () => null },
+      "./ManualSaveForm": { ManualSaveForm: () => null, FormTabActiveContext: ({ children }) => children },
+      "@/lib/workspaceCopy": { wt: (_, text) => text },
+      "@/lib/contactPlatform": { normalizePlatform: (value) => value, formatPlatformLabel: (value) => value },
+      "@/lib/contactDeletionScope.mjs": contactDeletionScope,
+      "./contextActions": { deleteContactAndCreatorData: "/delete" },
+    };
+    runInNewContext(ts.transpileModule(await readFile("src/app/fans/[id]/FanContextPanel.tsx", "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true },
+    }).outputText, {
+      exports, URLSearchParams,
+      window: { alert: (text) => calls.push(["alert", text]), confirm: (text) => { calls.push(["confirm", text]); return false; } },
+      require: (name) => deps[name] ?? {},
+    });
+    return exports.FanContextPanel;
+  })();
+  const markup = renderToStaticMarkup(React.createElement(panel, {
+    contact: contact("a"), memories: [], followups: [], report: null, hasNewMessages: false,
+    storedMessageCount: 0, locale: "de", readOnly: false, analysisGenerationEnabled: false,
+    deletionPlan, unverifiedIds: "",
+  }));
+  let prevented = false;
+  forms.find((form) => form.action === "/delete").onSubmit({ preventDefault: () => { prevented = true; } });
+  return { markup, calls, prevented };
+}
+
+test("the delete form sends the confirmed entries and refuses without them", async () => {
+  const loaded = await deleteForm(linkedIds(trio(), "a"));
+  assert.match(loaded.markup, /name="confirmed_ids" value="c,b,a"/u);
+  assert.equal(loaded.calls[0][0], "confirm");
+  const missing = await deleteForm(null);
+  assert.equal(missing.calls[0][0], "alert");
+  assert.match(missing.calls[0][1], /Es wurde nichts gelöscht/u);
+  assert.ok(missing.prevented);
 });

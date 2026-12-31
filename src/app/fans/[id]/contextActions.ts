@@ -13,7 +13,6 @@ import {
   loadWorkspaceContactLinks,
   planContactDeletion,
 } from "@/lib/contactDeletionScope.mjs";
-import { getFanGroupKey } from "@/lib/fanIdentity";
 import { runManualSave, type ManualSaveState } from "../manualSave";
 
 const MEMORY_TYPES = new Set(["note", "preference", "promise"]);
@@ -389,7 +388,6 @@ export async function deleteContactAndCreatorData(formData: FormData) {
     contacts,
     contactId,
     workspaceId: workspace.id,
-    groupKey: getFanGroupKey,
   });
   // Delete exactly what was confirmed: nothing more, and nothing confirmed may
   // be left behind. Confirmed entries that are already gone are fine.
@@ -493,7 +491,6 @@ export async function deleteContactAndCreatorData(formData: FormData) {
     contacts: after,
     contactId,
     workspaceId: workspace.id,
-    groupKey: getFanGroupKey,
     alsoFrom: [...plan.ids, ...confirmed],
   }).ids.filter((id) => stillThere.has(id));
   if (remaining.length) {
