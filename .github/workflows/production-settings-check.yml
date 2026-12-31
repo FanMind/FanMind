@@ -79,7 +79,6 @@ jobs:
             'FANMIND_PRODUCTION_CAPACITY_CHECKOUT_READY',
             'FANMIND_ENABLE_REFERRAL_BILLING',
             'FANMIND_ENABLE_GROWTH_AGENCY_BILLING',
-            'FANMIND_BILLING_OPEN',
             'FANMIND_ENABLE_TELEGRAM_SEND',
           ];
           // Shown only, never red.

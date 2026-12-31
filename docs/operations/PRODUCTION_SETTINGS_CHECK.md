@@ -35,8 +35,8 @@ The run is red (`PRODUCTION_SETTINGS_BLOCKING=<name>|<reason>`) when:
   `FANMIND_WHATSAPP_ENABLED`, `FANMIND_META_REPLY_ENABLED`,
   `FANMIND_CREATOR_INTELLIGENCE_ENABLED`,
   `FANMIND_PRODUCTION_CAPACITY_CHECKOUT_READY`,
-  `FANMIND_ENABLE_REFERRAL_BILLING`, `FANMIND_ENABLE_GROWTH_AGENCY_BILLING`,
-  `FANMIND_BILLING_OPEN` or `FANMIND_ENABLE_TELEGRAM_SEND`
+  `FANMIND_ENABLE_REFERRAL_BILLING`, `FANMIND_ENABLE_GROWTH_AGENCY_BILLING` or
+  `FANMIND_ENABLE_TELEGRAM_SEND`
   is effectively `true` (also for a `duplicate`; `missing` is fine);
 - a listed name uses a `$` reference, in any quoting, which the check does not
   evaluate.
@@ -46,9 +46,8 @@ Information only, never red: `FANMIND_STRIPE_BILLING_WRITE_FREEZE`,
 `FANMIND_AI_TIER_STRIPE_PERSISTENCE_ENABLED` and
 `FANMIND_STRIPE_BILLING_EVENT_LEDGER_ENABLED`.
 
-A `pass` alone does not prove that payment is closed: it depends on the released
-code reading `FANMIND_BILLING_OPEN`. Without that code, only the write freeze
-(`true`) closes the Starter checkout by setting.
+A `pass` does not prove that payment is closed. The Starter checkout has no
+on-switch of its own; only the write freeze (`true`) closes it by setting.
 
 Only a regular file of at most 1 MiB is read. A symbolic link, device or larger
 file ends with `PRODUCTION_SETTINGS_ERROR=file_unreadable`.

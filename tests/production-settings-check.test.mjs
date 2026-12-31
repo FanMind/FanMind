@@ -63,7 +63,6 @@ const BLOCKING_SWITCHES = [
   "FANMIND_PRODUCTION_CAPACITY_CHECKOUT_READY",
   "FANMIND_ENABLE_REFERRAL_BILLING",
   "FANMIND_ENABLE_GROWTH_AGENCY_BILLING",
-  "FANMIND_BILLING_OPEN",
   "FANMIND_ENABLE_TELEGRAM_SEND",
 ];
 const INFORMATION_SWITCHES = [
@@ -76,7 +75,7 @@ const INFORMATION_SWITCHES = [
 test("a safe file passes and reports every listed name once", async () => {
   const result = await run(SAFE);
   assert.equal(result.status, 0, result.output);
-  assert.equal(Object.keys(result.states).length, 17);
+  assert.equal(Object.keys(result.states).length, 16);
   assert.equal(result.states.FANMIND_RUNTIME_ENVIRONMENT, "production");
   assert.equal(result.states.FANMIND_ENABLE_ISOLATED_RELEASE_DEPLOY, "true");
   assert.equal(result.states.FANMIND_DAILY_TEST_EMAILS, "set");
