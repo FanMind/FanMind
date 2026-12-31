@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { isMetaChannelEnabled } from "@/lib/channelAvailability.mjs";
 import {
   createFacebookOAuthState,
   getFacebookOAuthUrl,
@@ -29,6 +30,8 @@ export async function GET(request: Request) {
       : "facebook_messages";
   const { data } = await getSupabaseServerUser();
   if (!data.user) redirect("/login");
+  if (!isMetaChannelEnabled(process.env, "facebook"))
+    redirect("/channels?facebook_error=channel_unavailable");
   if (connectionType === "facebook_insights" && !showUnfinished.insightsPermissions)
     redirect("/channels");
 

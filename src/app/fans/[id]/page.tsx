@@ -76,6 +76,7 @@ import {
   evaluateMetaReplyWindow,
   isMetaReplyEnabledForWorkspace,
 } from "@/lib/metaReplyPolicy.mjs";
+import { isMetaChannelEnabled } from "@/lib/channelAvailability.mjs";
 import { commentPostIds, loadFacebookPostTexts } from "@/lib/facebookPostTextPolicy.mjs";
 import { decryptToken } from "@/lib/facebookIntegration";
 import { WhatsAppPhoneBox } from "./WhatsAppPhoneBox";
@@ -2245,7 +2246,9 @@ export default async function FanDetailPage({
                 message.external_message_id &&
                 message.conversation_id,
             );
-          return lastInbound ? [{ platform, lastInbound }] : [];
+          return lastInbound && isMetaChannelEnabled(process.env, platform)
+            ? [{ platform, lastInbound }]
+            : [];
         })
       : [];
 

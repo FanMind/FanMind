@@ -2,6 +2,7 @@ import { stagingFacebookOAuthContinuation } from "@/lib/facebookStagingIngressPo
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { redirect } from "next/navigation";
+import { isMetaChannelEnabled } from "@/lib/channelAvailability.mjs";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
 import {
   createPendingFacebookPageSelection,
@@ -34,6 +35,9 @@ export async function GET(request: Request) {
     const continuation = stagingFacebookOAuthContinuation(request, process.env, state);
     if (continuation) return continuation;
     redirect("/login");
+  }
+  if (!isMetaChannelEnabled(process.env, "facebook")) {
+    return redirectToChannels(appOrigin, "facebook_error=channel_unavailable");
   }
   if (!code || !state || state.userId !== data.user.id) {
     return redirectToChannels(appOrigin, "facebook_error=oauth");

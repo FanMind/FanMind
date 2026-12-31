@@ -110,10 +110,11 @@ test("actual Facebook flow waits for page selection and successful save before t
   assert.deepEqual(calls, [["save", "page-2"]]);
 });
 test("actual Instagram callback imports only after verified user/state/workspace and save", async () => {
-  let valid = true, saveError = false; const calls = [];
+  let valid = true, saveError = false, released = true; const calls = [];
   const route = load("src/app/api/integrations/instagram/callback/route.ts", {
     "@/lib/instagramUnifiedPolicy.mjs": instagramUnifiedPolicy,
     "next/cache": { revalidatePath() {} }, "next/navigation": { redirect() { throw new Error("redirect"); } },
+    "@/lib/channelAvailability.mjs": { isMetaChannelEnabled: () => released },
     "@/lib/demoMode": { areDemoConnectionsDisabled: () => false }, "@/lib/metaIntegrationPolicy.mjs": { canManageMetaConnections: () => true },
     "@/lib/facebookIntegration": { encryptToken: () => "encrypted", isTokenEncryptionConfigured: () => true, tokenLastFour: () => "fake" },
     "@/lib/instagramIntegration": { verifyInstagramOAuthState: () => valid ? { userId: "user-1", workspaceId: "workspace-1", connectionType: "instagram_messages" } : null,
@@ -129,4 +130,7 @@ test("actual Instagram callback imports only after verified user/state/workspace
   assert.deepEqual(calls, ["exchange", "save", "import"]);
   calls.length = 0; valid = false; await route.GET(request); assert.equal(calls.length, 0);
   valid = true; saveError = true; await route.GET(request); assert.deepEqual(calls, ["exchange", "save"]);
+  calls.length = 0; saveError = false; released = false;
+  assert.match((await route.GET(request)).headers.get("location"), /instagram_error=channel_unavailable/);
+  assert.equal(calls.length, 0, "a switched off channel exchanges and saves nothing");
 });

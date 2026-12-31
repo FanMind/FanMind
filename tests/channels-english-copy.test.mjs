@@ -80,6 +80,7 @@ const ready = {
   tokenEncryptionConfigured: true,
   stagingIngressEnabled: true,
 };
+const bothOn = { facebook: true, instagram: true };
 const connected = {
   facebookConnection: {
     page_id: "1208778912321696",
@@ -110,7 +111,7 @@ test("every card and dialog of the channels page is English in the English view"
   try {
     for (const group of channelGroups) {
       for (const active of group.channels) {
-        const props = { facebookLiveSetupStatus: ready, facebookConnection: null, instagramConnection: null };
+        const props = { facebookLiveSetupStatus: ready, metaChannelsEnabled: bothOn, facebookConnection: null, instagramConnection: null };
         for (const demo of [false, true]) {
           pages.push([{ ...props, demoConnectionsDisabled: demo }, active, group.id]);
         }
@@ -145,7 +146,7 @@ test("stored names stay, a stored German sync error becomes a general English te
   const facebook = channelGroups[0].channels.find(({ key }) => key === "facebook");
   globalThis.document = { body: {} };
   try {
-    const page = (locale) => render(ChannelsGrid, { facebookLiveSetupStatus: ready, ...connected, locale }, "global", facebook, "");
+    const page = (locale) => render(ChannelsGrid, { facebookLiveSetupStatus: ready, metaChannelsEnabled: bothOn, ...connected, locale }, "global", facebook, "");
     assert.match(page("en"), /Connected page: Bäckerei Übermut/u);
     assert.match(page("en"), /Last sync error: The last sync failed\./u);
     assert.match(page("de"), /Verbundene Seite: Bäckerei Übermut/u);
@@ -153,7 +154,7 @@ test("stored names stay, a stored German sync error becomes a general English te
     // Connected Facebook and Instagram dialogs keep the other permissions, but offer no insights permission.
     const instagram = channelGroups[0].channels.find(({ key }) => key === "instagram");
     for (const channel of [facebook, instagram]) {
-      const dialog = render(ChannelsGrid, { facebookLiveSetupStatus: ready, ...connected, locale: "de" }, "global", channel, "");
+      const dialog = render(ChannelsGrid, { facebookLiveSetupStatus: ready, metaChannelsEnabled: bothOn, ...connected, locale: "de" }, "global", channel, "");
       assert.match(dialog, /Kommentare freigeben/u, channel.key);
       assert.doesNotMatch(dialog, /Insights freigeben/u, channel.key);
     }
@@ -230,6 +231,60 @@ test("with the switch on, the WhatsApp card and dialog show the real connection 
       assert.ok(html.includes(`Status: ${label}</li>`), label);
       assert.doesNotMatch(html, /Status: Beta</u);
     }
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+for (const channel of ["facebook", "instagram"]) {
+  test(`${channel}: switched off there is no connect button, an existing connection stays removable`, async () => {
+    const { grid, render } = await setUp();
+    const { ChannelsGrid, channelGroups } = grid;
+    const card = channelGroups[0].channels.find(({ key }) => key === channel);
+    const connectLabel = { facebook: /Eigene Facebook-Seite verbinden/u, instagram: /Eigenes Instagram-Konto verbinden/u }[channel];
+    globalThis.document = { body: {} };
+    try {
+      const page = (on, extra, locale = "de") => render(ChannelsGrid, {
+        facebookLiveSetupStatus: ready, facebookConnection: null, instagramConnection: null,
+        instagramOAuthConfigured: true, metaChannelsEnabled: { ...bothOn, [channel]: on }, locale, ...extra,
+      }, "global", card, "");
+      assert.match(page(true, {}), connectLabel);
+      const off = page(false, {});
+      assert.doesNotMatch(off, connectLabel);
+      assert.match(off, /Status: Nicht verfügbar/u);
+      assert.match(off, /Eine neue Verbindung ist noch nicht möglich\./u);
+      const english = page(false, {}, "en");
+      assert.match(english, /Status: Unavailable/u);
+      assert.match(english, /A new connection is not possible yet\./u);
+      const stored = { ...connected, facebookConnection: { ...connected.facebookConnection, has_page_access_token: true }, instagramConnection: { ...connected.instagramConnection, has_access_token: true } };
+      const kept = page(false, stored);
+      assert.match(kept, /Status: Verbunden/u);
+      assert.match(kept, /Verbindung trennen/u);
+      assert.match(kept, /DMs jetzt synchronisieren/u);
+      assert.doesNotMatch(kept, /Kommentare freigeben|Berechtigung prüfen|DM-Zugriff prüfen/u);
+    } finally {
+      delete globalThis.document;
+    }
+  });
+}
+
+test("WhatsApp: switched off there is no connect form, a stored number stays removable", async () => {
+  const { grid, shared, render } = await setUp();
+  const { ChannelsGrid, channelGroups } = grid;
+  const whatsapp = channelGroups[0].channels.find(({ key }) => key === "whatsapp");
+  const box = run(await channel("WhatsAppConnectionBox"), shared).WhatsAppConnectionBox;
+  const connection = { display_name: "Test", has_access_token: true };
+  const stored = render(box, { connection, available: false, error: null, disabled: false, locale: "en" });
+  assert.match(stored, /api\/integrations\/whatsapp\/disconnect/u);
+  assert.match(stored, /WhatsApp is currently unavailable\./u);
+  assert.doesNotMatch(stored, /whatsapp\/connect/u);
+  globalThis.document = { body: {} };
+  try {
+    const page = (props) => render(ChannelsGrid, {
+      facebookLiveSetupStatus: ready, facebookConnection: null, instagramConnection: null, locale: "de", ...props,
+    }, "global", whatsapp, "");
+    assert.match(page({ whatsappEnabled: false }), /Eine Verbindung ist noch nicht möglich\./u);
+    assert.match(page({ whatsappEnabled: false, whatsappConnection: connection }), /Status: Nicht verfügbar/u);
   } finally {
     delete globalThis.document;
   }

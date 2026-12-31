@@ -56,6 +56,7 @@ export function sendMetaReply(
   deps: {
     fetch: typeof fetch;
     now?: () => number;
+    isChannelEnabled: (platform: MetaReplyPlatform) => boolean;
     decryptToken: (platform: MetaReplyPlatform, connection: MetaReplyContext["connection"]) => string | null;
     loadContext: (input: { workspaceId: string; conversationId: string }) => Promise<MetaReplyContext | null>;
     claimSend: (input: {

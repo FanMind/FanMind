@@ -54,6 +54,7 @@ function setup(answers, { platform = "facebook", thread = `${PAGE}:${PERSON}`, l
     fetch,
     now: () => NOW,
     decryptToken: () => TOKEN,
+    isChannelEnabled: () => true,
     loadContext: async () => ({
       platform,
       connection: { id: CONNECTION, page_id: PAGE, page_name: "Testseite", page_access_token_encrypted: "v1:x" },
@@ -144,6 +145,7 @@ test("nothing reaches Meta without click, window, valid text and own thread", as
     [input(), { thread: `999999999999:${PERSON}` }, "not_available"],
     [input(), { platform: "instagram", thread: "t_123456" }, "not_available"],
     [input(), { loadContext: async () => null }, "not_available"],
+    [input(), { isChannelEnabled: (platform) => platform !== "facebook" }, "not_available"],
     [input(), { decryptToken: () => null }, "token_invalid"],
   ];
   for (const [request, options, code] of cases) {

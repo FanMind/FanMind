@@ -748,3 +748,11 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: the owner can answer Facebook and Instagram direct messages from the contact page by clicking send, within 24 hours; comments are not answered. Post texts of commented Facebook posts are read on demand. Send log `meta_reply_send_requests` as controlled SQL `20261231130000` with rollback; account deletion verifies it. Two passages of the privacy page changed. Connect permissions unchanged.
 - Boundary: off unless `FANMIND_META_REPLY_ENABLED=true`; without the table nothing is sent. No SQL applied, no deployment, no Meta request. Privacy wording needs legal review; every apply and activation needs its own authorization.
 - Recovery: set the switch to false or revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
+
+## FM-CR-CHANNEL-RELEASE-20261231 — Only tested channels in Production, old landing images removed
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner rule that only channels with a passed test are switched on at launch; owner approval to remove three old landing images (backup taken before).
+- Risk: R3 source (channel access, message sending); nothing deployed or configured.
+- Scope: Facebook and Instagram take new or renewed connections and click replies only with `FANMIND_FACEBOOK_ENABLED=true` or `FANMIND_INSTAGRAM_ENABLED=true`. Unset means off, except in the staging, test and development runtimes. Server routes enforce it; receiving, syncing and disconnecting stay. WhatsApp keeps `FANMIND_WHATSAPP_ENABLED`; a stored number stays removable while it is off. Unused `Landingpage-dashboard.png`, `-Fans.png` and `-KI.png` deleted.
+- Recovery: set the switch or revert the merge commit.

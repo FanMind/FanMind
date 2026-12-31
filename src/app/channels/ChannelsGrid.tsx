@@ -685,6 +685,7 @@ export function ChannelsGrid({
   instagramError,
   connectedSocialChannels = [],
   instagramOAuthConfigured,
+  metaChannelsEnabled = { facebook: false, instagram: false },
   demoConnectionsDisabled = false,
   locale,
   whatsappEnabled = false,
@@ -699,6 +700,8 @@ export function ChannelsGrid({
   instagramConnection: InstagramConnection | null;
   instagramError?: string | null;
   instagramOAuthConfigured: boolean;
+  /** Which Meta channels take new connections. The server routes enforce it. */
+  metaChannelsEnabled?: { facebook: boolean; instagram: boolean };
   connectedSocialChannels?: string[];
   metaWebhookEvents: MetaWebhookEvent[];
   metaWebhookError?: string | null;
@@ -739,6 +742,15 @@ export function ChannelsGrid({
     setSocialConnected((current) => ({ ...current, [provider === "x" ? "twitter" : provider]: connected }));
   }, []);
 
+  /** A channel that is switched off takes no new or renewed connection. */
+  const isUnavailable = (key: string) =>
+    (key === "facebook" && !metaChannelsEnabled.facebook) ||
+    (key === "instagram" && !metaChannelsEnabled.instagram);
+  const channelDescription = (channel: Channel) =>
+    wt(locale, isUnavailable(channel.key)
+      ? "Derzeit nicht verfügbar. Eine neue Verbindung ist noch nicht möglich."
+      : channel.description);
+
   /** The only status of a channel. Card and dialog both show it, so they always agree. */
   const channelStatus = (channel: Channel): { label: string; connected: boolean } => {
     const status = (label: string, connected = false) => ({ label: channelText(locale, label), connected });
@@ -746,8 +758,14 @@ export function ChannelsGrid({
       const [connection, access, configured] = channel.key === "facebook"
         ? [facebookConnection, facebookConnection?.has_page_access_token, facebookOAuthConfigured]
         : [instagramConnection, instagramConnection?.has_access_token, instagramOAuthConfigured];
-      if (connection) return access === false ? status("Erneut verbinden nötig") : status("Verbunden", true);
+      if (connection && access !== false) return status("Verbunden", true);
+      if (isUnavailable(channel.key)) return status("Nicht verfügbar");
+      if (connection) return status("Erneut verbinden nötig");
       return status(configured ? "Nicht verbunden" : "In Vorbereitung");
+    }
+    // A number stored before the switch went off stays visible, so it can be removed.
+    if (channel.key === "whatsapp" && !whatsappEnabled && whatsappConnection) {
+      return status("Nicht verfügbar");
     }
     if (whatsappEnabled && channel.key === "whatsapp") {
       if (!whatsappConnection) return status("Nicht verbunden");
@@ -765,7 +783,7 @@ export function ChannelsGrid({
       const connected = query.get("connected");
       const instagramReturn = ["instagram_messages", "instagram_comments", "instagram_insights"].includes(connected ?? "") || (query.has("instagram_error") && Boolean(instagramError));
       const facebookReturn = ["facebook_messages", "facebook_comments", "facebook_insights"].includes(connected ?? "") || (query.has("facebook_error") && Boolean(facebookError));
-      const whatsappReturn = whatsappEnabled && (connected === "whatsapp" || query.has("whatsapp_error") || query.get("disconnected") === "whatsapp");
+      const whatsappReturn = (whatsappEnabled || query.get("disconnected") === "whatsapp" || query.has("whatsapp_error")) && (connected === "whatsapp" || query.has("whatsapp_error") || query.get("disconnected") === "whatsapp");
       const key = provider === "x" ? "twitter" : provider === "tiktok" ? "tiktok" : instagramReturn ? "instagram" : facebookReturn ? "facebook" : whatsappReturn ? "whatsapp" : null;
       if (!key) return;
       const group = channelGroups.find(group => group.channels.some(channel => channel.key === key));
@@ -863,7 +881,7 @@ export function ChannelsGrid({
                   />
                   <div>
                     <h3>{wt(locale, channel.name)}</h3>
-                    <p>{wt(locale, channel.description)}</p>
+                    <p>{channelDescription(channel)}</p>
                   </div>
                 </div>
                 <span
@@ -978,7 +996,7 @@ export function ChannelsGrid({
               </div>
 
               <div ref={modalBodyRef} className={styles.modalBody}>
-                <p className={styles.modalText}>{wt(locale, activeChannel.description)}</p>
+                <p className={styles.modalText}>{channelDescription(activeChannel)}</p>
                 <div className={styles.modalDetailGrid}>
                   {["facebook", "instagram", "onlyfans", "website-chat"].includes(activeChannel.key) ? (
                     <div className={`${styles.releaseBox} ${styles.fullWidthBlock}`}>
@@ -993,9 +1011,15 @@ export function ChannelsGrid({
                     <div
                       className={`${styles.releaseBox} ${styles.fullWidthBlock}`}
                     >
-                      <strong>{facebookConnection ? wt(locale, "Eigene Facebook-Seite · Beta") : wt(locale, "Eigene Facebook-Seite verbinden · Beta")}</strong>
-                      <ChannelConnectionSteps name="Facebook" locale={locale} />
-                      {facebookError ? (
+                      <strong>{facebookConnection ? wt(locale, "Eigene Facebook-Seite · Beta") : metaChannelsEnabled.facebook ? wt(locale, "Eigene Facebook-Seite verbinden · Beta") : wt(locale, "Facebook ist derzeit nicht verfügbar")}</strong>
+                      {metaChannelsEnabled.facebook ? (
+                        <ChannelConnectionSteps name="Facebook" locale={locale} />
+                      ) : (
+                        <p role="status">{facebookConnection
+                          ? wt(locale, "Neue Verbindungen und erneute Freigaben sind derzeit nicht verfügbar. Deine bestehende Verbindung kannst du weiter abgleichen und trennen.")
+                          : wt(locale, "Derzeit nicht verfügbar. Eine neue Verbindung ist noch nicht möglich.")}</p>
+                      )}
+                      {facebookError && facebookError !== "channel_unavailable" ? (
                         <p className={styles.modalNotice} role="alert">
                           {facebookError === "disconnect_unconfirmed"
                             ? wt(locale, "FanMind konnte die Trennung von Facebook nicht bestätigen. Prüfe den angezeigten Verbindungsstatus.")
@@ -1066,14 +1090,18 @@ export function ChannelsGrid({
                             <form action={syncFacebookMessengerHistoryFromChannelPage}>
                               <button type="submit" disabled={demoConnectionsDisabled}>{wt(locale, "Facebook-DMs jetzt synchronisieren")}</button>
                             </form>
-                            <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("facebook", "messages")}>{wt(locale, "Messenger-Berechtigung prüfen")}</button>
-                            <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("facebook", "comments")}>{wt(locale, "Kommentare freigeben")}</button>
+                            {metaChannelsEnabled.facebook ? (
+                              <>
+                                <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("facebook", "messages")}>{wt(locale, "Messenger-Berechtigung prüfen")}</button>
+                                <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("facebook", "comments")}>{wt(locale, "Kommentare freigeben")}</button>
+                              </>
+                            ) : null}
                             <FacebookCommentSyncForm
                               disabled={demoConnectionsDisabled}
                               authorized={facebookCommentsAuthorized}
                               locale={locale}
                             />
-                            {showUnfinished.insightsPermissions ? (
+                            {showUnfinished.insightsPermissions && metaChannelsEnabled.facebook ? (
                               <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("facebook", "insights")}>{wt(locale, "Insights freigeben")}</button>
                             ) : null}
                             <form action="/api/integrations/facebook/disconnect" method="post">
@@ -1081,7 +1109,7 @@ export function ChannelsGrid({
                             </form>
                           </div>
                         </>
-                      ) : (
+                      ) : !metaChannelsEnabled.facebook ? null : (
                         <>
                           <ul className={styles.compactStatusList}>
                             <li>{wt(locale, "Login erfolgt direkt bei Meta; kein Passwort wird an FanMind übergeben.")}</li>
@@ -1120,9 +1148,15 @@ export function ChannelsGrid({
                     <div
                       className={`${styles.releaseBox} ${styles.fullWidthBlock}`}
                     >
-                      <strong>{wt(locale, "Eigenes Instagram-Professional-Konto · Beta")}</strong>
-                      <ChannelConnectionSteps name="Instagram" locale={locale} />
-                      {instagramError ? (
+                      <strong>{instagramConnection || metaChannelsEnabled.instagram ? wt(locale, "Eigenes Instagram-Professional-Konto · Beta") : wt(locale, "Instagram ist derzeit nicht verfügbar")}</strong>
+                      {metaChannelsEnabled.instagram ? (
+                        <ChannelConnectionSteps name="Instagram" locale={locale} />
+                      ) : (
+                        <p role="status">{instagramConnection
+                          ? wt(locale, "Neue Verbindungen und erneute Freigaben sind derzeit nicht verfügbar. Deine bestehende Verbindung kannst du weiter abgleichen und trennen.")
+                          : wt(locale, "Derzeit nicht verfügbar. Eine neue Verbindung ist noch nicht möglich.")}</p>
+                      )}
+                      {instagramError && instagramError !== "channel_unavailable" ? (
                         <p className={styles.modalNotice} role="alert">
                           {instagramError === "disconnect_unconfirmed"
                             ? wt(locale, "FanMind konnte die Trennung von Instagram nicht bestätigen. Prüfe den angezeigten Verbindungsstatus.")
@@ -1154,9 +1188,13 @@ export function ChannelsGrid({
                             <form action={syncInstagramMessengerHistoryFromChannelPage}>
                               <button type="submit" disabled={demoConnectionsDisabled}>{wt(locale, "Instagram-DMs jetzt synchronisieren")}</button>
                             </form>
-                            <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("instagram", "messages")}>{wt(locale, "DM-Zugriff prüfen")}</button>
-                            <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("instagram", "comments")}>{wt(locale, "Kommentare freigeben")}</button>
-                            {showUnfinished.insightsPermissions ? (
+                            {metaChannelsEnabled.instagram ? (
+                              <>
+                                <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("instagram", "messages")}>{wt(locale, "DM-Zugriff prüfen")}</button>
+                                <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("instagram", "comments")}>{wt(locale, "Kommentare freigeben")}</button>
+                              </>
+                            ) : null}
+                            {showUnfinished.insightsPermissions && metaChannelsEnabled.instagram ? (
                               <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("instagram", "insights")}>{wt(locale, "Insights freigeben")}</button>
                             ) : null}
                             <form action="/api/integrations/instagram/disconnect" method="post">
@@ -1164,7 +1202,7 @@ export function ChannelsGrid({
                             </form>
                           </div>
                         </>
-                      ) : (
+                      ) : !metaChannelsEnabled.instagram ? null : (
                         <>
                           <ul className={styles.compactStatusList}>
                             <li>{wt(locale, "Login erfolgt direkt bei Instagram; kein Passwort wird an FanMind übergeben.")}</li>
@@ -1187,8 +1225,9 @@ export function ChannelsGrid({
                     </div>
                   ) : null}
 
-                  {whatsappEnabled && activeChannel.key === "whatsapp" ? (
+                  {activeChannel.key === "whatsapp" && (whatsappEnabled || whatsappConnection) ? (
                     <WhatsAppConnectionBox
+                      available={whatsappEnabled}
                       connection={whatsappConnection}
                       error={whatsappError}
                       disabled={demoConnectionsDisabled}
@@ -1212,7 +1251,9 @@ export function ChannelsGrid({
                           {wt(locale, "Verbindungen:")} {activeChannel.inputs.length} {wt(locale, "getrennte Eingänge")}
                         </li>
                       ) : null}
-                      {activeChannel.key === "facebook" || activeChannel.key === "instagram" ? (
+                      {isUnavailable(activeChannel.key) ? (
+                        <li>{wt(locale, "Neue Verbindungen sind derzeit nicht möglich.")}</li>
+                      ) : activeChannel.key === "facebook" || activeChannel.key === "instagram" ? (
                         <>
                           <li>{wt(locale, "Workspace-gebundener Meta-OAuth-Beta-Pfad vorhanden")}</li>
                           <li>{wt(locale, "Nachrichten werden erst nach erfolgreicher Kontoautorisierung importiert; Kommentare benötigen eine separate Berechtigung.")}</li>

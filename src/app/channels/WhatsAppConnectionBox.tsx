@@ -22,11 +22,14 @@ const errors: Record<string, [string, string]> = {
 };
 
 export function WhatsAppConnectionBox({
+  available = true,
   connection,
   error,
   disabled,
   locale,
 }: {
+  /** False: the switch is off and only the stored number can be removed. */
+  available?: boolean;
   connection: WhatsAppConnection | null;
   error: string | null;
   disabled: boolean;
@@ -46,7 +49,9 @@ export function WhatsAppConnectionBox({
           <ul className={styles.compactStatusList}>
             <li>{t("Verbundene Nummer:", "Connected number:")} {connection.display_name ?? "-"}</li>
             <li>{t("Token verschlüsselt auf dem Server:", "Token encrypted on the server:")} {connection.has_access_token ? t("ja", "yes") : t("nein", "no")}</li>
-            <li>{t("Antworten sendest du auf der Fan-Seite, immer mit eigenem Klick, innerhalb von 24 Stunden.", "You send replies on the fan page, always with your own click, within 24 hours.")}</li>
+            <li>{available
+              ? t("Antworten sendest du auf der Fan-Seite, immer mit eigenem Klick, innerhalb von 24 Stunden.", "You send replies on the fan page, always with your own click, within 24 hours.")
+              : t("WhatsApp ist derzeit nicht verfügbar. Du kannst die gespeicherte Nummer trennen.", "WhatsApp is currently unavailable. You can disconnect the stored number.")}</li>
           </ul>
           <div className={styles.connectionCardActions}>
             <form action="/api/integrations/whatsapp/disconnect" method="post">

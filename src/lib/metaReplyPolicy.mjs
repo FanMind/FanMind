@@ -179,6 +179,7 @@ export async function sendMetaReply(input, deps) {
     return { status: "failed", errorCode: "not_available" };
   }
   const { platform, connection, conversation } = context;
+  if (!deps.isChannelEnabled(platform)) return { status: "failed", errorCode: "not_available" };
   const target = replyTargetFromThread(platform, conversation.external_thread_id, connection.page_id);
   if (!target) return { status: "failed", errorCode: "not_available" };
   if (!isMetaReplyTextAllowed(platform, text)) {
