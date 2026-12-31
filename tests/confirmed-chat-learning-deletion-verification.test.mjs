@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import { isBuiltin } from "node:module";
-import { posix, resolve } from "node:path";
+import { posix } from "node:path";
 import test from "node:test";
 
 import ts from "typescript";
@@ -265,7 +265,7 @@ test("production deploy installs the account-deletion verifier at the processor'
   ]);
   const dependencyName = "confirmedChatLearningDeletionVerification.mjs";
   const installedProcessorDir = "/usr/local/lib/fanmind-ops";
-  const resolvedDependency = resolve(
+  const resolvedDependency = posix.resolve(
     installedProcessorDir,
     "../../src/lib",
     dependencyName,
