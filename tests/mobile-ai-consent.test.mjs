@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { registerHooks } from "node:module";
 import test from "node:test";
 
 import {
@@ -19,26 +20,41 @@ const token = (sessionId, extra = {}) =>
 const LOGIN_1 = token("11111111-0000-4000-8000-000000000001");
 const LOGIN_2 = token("22222222-0000-4000-8000-000000000002");
 
+// The real secureStorage.ts runs on a simulated device store, because its
+// setItem deletes before it writes and a simpler fake would hide that.
+const device = { values: new Map(), fail: { get: false, set: false, remove: false } };
+globalThis.__fanmindConsentDevice = device;
+const STUBS = {
+  "expo-secure-store": `
+    const { values, fail } = globalThis.__fanmindConsentDevice;
+    export const WHEN_UNLOCKED_THIS_DEVICE_ONLY = 1;
+    export async function getItemAsync(key) { if (fail.get) throw new Error("get"); return values.get(key) ?? null; }
+    export async function setItemAsync(key, value) { if (fail.set) throw new Error("set"); values.set(key, value); }
+    export async function deleteItemAsync(key) { if (fail.remove) throw new Error("remove"); values.delete(key); }`,
+  "@/lib/legacySecureStoreNative": `
+    const { fail } = globalThis.__fanmindConsentDevice;
+    export async function readLegacySecureStoreValue() { if (fail.legacy) throw new Error("legacy"); return null; }
+    export async function deleteLegacySecureStoreValue() {}`,
+};
+const SOURCE = new URL("../apps/mobile/src/", import.meta.url);
+registerHooks({
+  resolve(specifier, context, next) {
+    if (STUBS[specifier]) {
+      return { url: `data:text/javascript,${encodeURIComponent(STUBS[specifier])}`, shortCircuit: true };
+    }
+    if (!specifier.startsWith("@/")) return next(specifier, context);
+    const path = specifier.slice(2);
+    return next(new URL(path.endsWith(".mjs") ? path : `${path}.ts`, SOURCE).href, context);
+  },
+});
+const { clearSecureLocalStorage, invalidateSecureItem, secureSessionStorage } = await import(
+  new URL("lib/secureStorage.ts", SOURCE).href
+);
+
 function fakeStorage() {
-  const values = new Map();
-  const fail = { get: false, set: false, remove: false };
-  return {
-    values,
-    fail,
-    async getItem(key) {
-      if (fail.get) throw new Error("get");
-      return values.get(key) ?? null;
-    },
-    async setItem(key, value) {
-      if (fail.set) throw new Error("set");
-      values.set(key, value);
-      if (fail.setAfterWrite) throw new Error("set cleanup");
-    },
-    async removeItem(key) {
-      if (fail.remove) throw new Error("remove");
-      values.delete(key);
-    },
-  };
+  device.values.clear();
+  Object.assign(device.fail, { get: false, set: false, remove: false, legacy: false });
+  return { ...secureSessionStorage, invalidateItem: invalidateSecureItem, fail: device.fail };
 }
 
 const read = (path) => readFile(new URL(`../apps/mobile/${path}`, import.meta.url), "utf8");
@@ -99,7 +115,11 @@ test("a record left behind by a failed logout purge does not count after the nex
   const storage = fakeStorage();
   const store = createAiConsentStore(storage);
   await store.grant(USER, LOGIN_1);
+  storage.fail.remove = true;
+  await assert.rejects(clearSecureLocalStorage());
+  storage.fail.remove = false;
   assert.equal(await store.has(USER, LOGIN_2), false);
+  assert.equal(await createAiConsentStore(storage).has(USER, LOGIN_2), false);
   await store.grant(USER, LOGIN_2);
   assert.equal(await store.has(USER, LOGIN_2), true);
 });
@@ -107,10 +127,12 @@ test("a record left behind by a failed logout purge does not count after the nex
 test("a failed grant or read never counts as consent", async () => {
   const storage = fakeStorage();
   const store = createAiConsentStore(storage);
-  storage.fail.setAfterWrite = true;
+  // The record is written, then the cleanup of older data fails.
+  storage.fail.legacy = true;
   await assert.rejects(store.grant(USER, LOGIN_1));
+  storage.fail.legacy = false;
   assert.equal(await store.has(USER, LOGIN_1), false);
-  storage.fail.setAfterWrite = false;
+  assert.equal(await createAiConsentStore(storage).has(USER, LOGIN_1), false);
   await store.grant(USER, LOGIN_1);
   storage.fail.get = true;
   assert.equal(await store.has(USER, LOGIN_1), false);

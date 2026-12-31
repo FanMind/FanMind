@@ -38,7 +38,6 @@ Generated from current Project Memory. Chat memory is a navigation hint only; ch
 
 ## Deferred owner actions
 
-- FM-MOB-OWNER-002 — Complete the closed Google Play test cohort
 - FM-GOV-OWNER-001 — Protect `main`
 
 ## Mandatory new-chat / project-entry rule

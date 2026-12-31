@@ -2,7 +2,6 @@ import {
   aiConsentSessionId,
   aiConsentStorageKey,
   createAiConsentRecord,
-  createAiConsentRevocation,
   isValidAiConsentRecord,
 } from "./aiConsentPolicy.mjs";
 
@@ -31,7 +30,18 @@ export function createAiConsentStore(storage) {
       const sessionId = aiConsentSessionId(accessToken);
       if (!key || !sessionId) throw new Error("ai_consent_session_missing");
       blocked.add(key);
-      await storage.setItem(key, createAiConsentRecord(sessionId));
+      try {
+        await storage.setItem(key, createAiConsentRecord(sessionId));
+      } catch (error) {
+        // The record may have been written before the failure. The user is told
+        // that nothing was saved, so it must not count after a restart either.
+        try {
+          await storage.invalidateItem(key);
+        } catch {
+          // The block above still holds while the app runs.
+        }
+        throw error;
+      }
       blocked.delete(key);
     },
 
@@ -42,9 +52,9 @@ export function createAiConsentStore(storage) {
       try {
         await storage.removeItem(key);
       } catch {
-        // Deleting failed: overwrite the record so it stays invalid after a
+        // Deleting failed: void the record in place so it stays invalid after a
         // restart. If that fails too, the caller must tell the user.
-        await storage.setItem(key, createAiConsentRevocation());
+        await storage.invalidateItem(key);
       }
     },
   });

@@ -264,6 +264,21 @@ async function removeItemInternal(key: string): Promise<void> {
   await unregisterKey(key);
 }
 
+async function invalidateItemInternal(key: string): Promise<void> {
+  assertSecureStorageLogicalKey(key);
+  const count = await readChunkCount(key);
+  for (let index = 0; index < count; index += 1) {
+    await SecureStore.setItemAsync(chunkKey(key, index), "-", SECURE_OPTIONS);
+  }
+}
+
+// Overwrites a stored value in place, without deleting anything first, for
+// callers that must void a value although deleting it failed. The key stays
+// registered, so the next logout purge retries the deletion.
+export function invalidateSecureItem(key: string): Promise<void> {
+  return secureStorageOperations.run(() => invalidateItemInternal(key));
+}
+
 export function clearSecureLocalStorage(): Promise<void> {
   return secureStorageOperations.run(clearSecureLocalStorageInternal);
 }

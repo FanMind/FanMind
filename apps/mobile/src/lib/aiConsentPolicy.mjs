@@ -46,10 +46,6 @@ export function aiConsentSessionId(accessToken) {
   }
 }
 
-export function createAiConsentRevocation() {
-  return JSON.stringify({ version: 0 });
-}
-
 export function createAiConsentRecord(sessionId, now = new Date()) {
   return JSON.stringify({
     version: AI_CONSENT_VERSION,
