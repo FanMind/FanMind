@@ -72,7 +72,8 @@ const sections: PrivacySection[] = [
           und Follow-ups manuell zu organisieren. FanMind ist kein Bot und versendet keine
           Nachrichten automatisch. Antwortvorschläge werden vom Menschen geprüft, kopiert,
           angepasst oder verworfen. Den Versand löst immer ein Mensch aus: in der Regel im
-          jeweiligen Kanal außerhalb von FanMind, bei verbundenem WhatsApp auch durch Klick auf
+          jeweiligen Kanal außerhalb von FanMind, bei verbundenem WhatsApp und, soweit
+          freigeschaltet, bei Facebook- und Instagram-Direktnachrichten auch durch Klick auf
           den Sendeknopf in FanMind.
         </p>
       </>
@@ -395,8 +396,15 @@ const sections: PrivacySection[] = [
           Seite bzw. dem Konto einschließlich
           bereits vorhandener Unterhaltungen; Kommentare unter eigenen Beiträgen samt Angaben zu
           diesen Beiträgen; Name und plattformbezogene ID der schreibenden Personen, Zeitstempel,
-          Nachrichten- und Kommentar-IDs, Links und Angaben zu Anhängen. FanMind sendet über
-          Facebook und Instagram nicht; Antworten sendest du selbst im Kanal.
+          Nachrichten- und Kommentar-IDs, Links und Angaben zu Anhängen. Kommentare beantwortest du
+          selbst im Kanal. Direktnachrichten ebenso, außer das Senden aus FanMind ist für dein
+          Konto freigeschaltet: Dann wird eine Antwort nur gesendet, wenn du den Sendeknopf
+          drückst, und nur innerhalb von 24 Stunden nach der letzten Nachricht der Person; dabei
+          gehen die Empfängerkennung und der Text an Meta. Vor dem Senden fragt FanMind bei Meta ab,
+          wer die letzte eingehende Nachricht geschrieben hat, und sendet nur an diese Person. Damit nichts doppelt gesendet wird,
+          speichert FanMind technische Kennungen und Prüfwerte ohne Nachrichtentext. Text und
+          Verfasser von Beiträgen mit Kommentaren ruft FanMind bei Meta ab; angezeigt wird der Text
+          nur bei eigenen Beiträgen deiner Seite, gespeichert wird er nicht.
         </p>
         <p>
           <strong>WhatsApp.</strong> Nutzer mit freigeschaltetem Konto können eine eigene
