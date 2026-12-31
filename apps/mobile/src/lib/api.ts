@@ -18,7 +18,7 @@ export async function requestReplySuggestions(input: {
     return { data: null, error: "Bitte füge zuerst eine eingehende Nachricht ein." };
   }
 
-  if (!(await hasAiConsent(input.userId))) {
+  if (!(await hasAiConsent(input.userId, input.accessToken))) {
     return { data: null, error: AI_CONSENT_REQUIRED };
   }
 
@@ -70,7 +70,7 @@ export async function requestFanAnalysis(input: {
   analysisMode: "short" | "standard" | "detailed";
   analysisInstruction?: string;
 }): Promise<{ data: FanAnalysisResponse | null; error: string | null }> {
-  if (!(await hasAiConsent(input.userId))) {
+  if (!(await hasAiConsent(input.userId, input.accessToken))) {
     return { data: null, error: AI_CONSENT_REQUIRED };
   }
 

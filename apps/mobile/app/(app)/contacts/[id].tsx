@@ -409,7 +409,7 @@ export default function ContactDetailScreen() {
 
   async function generateSuggestions() {
     if (!session?.access_token || !contact) return;
-    if (!(await hasAiConsent(session.user.id))) {
+    if (!(await hasAiConsent(session.user.id, session.access_token))) {
       setError(null);
       setNotice(null);
       setAiConsentVisible(true);
@@ -433,7 +433,7 @@ export default function ContactDetailScreen() {
   async function acceptAiConsent() {
     setAiConsentBusy(true);
     try {
-      await grantAiConsent(session?.user.id);
+      await grantAiConsent(session?.user.id, session?.access_token);
     } catch {
       setError("Einwilligung konnte nicht gespeichert werden. Es wurde nichts an die KI gesendet.");
       setAiConsentVisible(false);

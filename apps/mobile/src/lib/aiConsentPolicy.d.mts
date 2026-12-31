@@ -19,6 +19,8 @@ export type AiConsentText = {
 export const AI_CONSENT_VERSION: number;
 export const AI_CONSENT_TEXT: Readonly<Record<AiConsentLanguage, AiConsentText>>;
 export function aiConsentStorageKey(userId: unknown): string | null;
-export function createAiConsentRecord(now?: Date): string;
-export function isValidAiConsentRecord(raw: unknown): boolean;
+export function aiConsentSessionId(accessToken: unknown): string | null;
+export function createAiConsentRevocation(): string;
+export function createAiConsentRecord(sessionId: string, now?: Date): string;
+export function isValidAiConsentRecord(raw: unknown, sessionId: unknown): boolean;
 export function preferredAiConsentLanguage(locale: unknown): AiConsentLanguage;

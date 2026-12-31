@@ -4,12 +4,42 @@ import test from "node:test";
 
 import {
   AI_CONSENT_TEXT,
+  aiConsentSessionId,
   aiConsentStorageKey,
   createAiConsentRecord,
   isValidAiConsentRecord,
   preferredAiConsentLanguage,
 } from "../apps/mobile/src/lib/aiConsentPolicy.mjs";
+import { createAiConsentStore } from "../apps/mobile/src/lib/aiConsentStore.mjs";
 import { assertSecureStorageLogicalKey } from "../apps/mobile/src/lib/secureStorageKeyPolicy.mjs";
+
+const USER = "0f8fad5b-d9cb-469f-a165-70867728950e";
+const token = (sessionId, extra = {}) =>
+  `h.${Buffer.from(JSON.stringify({ session_id: sessionId, ...extra })).toString("base64url")}.s`;
+const LOGIN_1 = token("11111111-0000-4000-8000-000000000001");
+const LOGIN_2 = token("22222222-0000-4000-8000-000000000002");
+
+function fakeStorage() {
+  const values = new Map();
+  const fail = { get: false, set: false, remove: false };
+  return {
+    values,
+    fail,
+    async getItem(key) {
+      if (fail.get) throw new Error("get");
+      return values.get(key) ?? null;
+    },
+    async setItem(key, value) {
+      if (fail.set) throw new Error("set");
+      values.set(key, value);
+      if (fail.setAfterWrite) throw new Error("set cleanup");
+    },
+    async removeItem(key) {
+      if (fail.remove) throw new Error("remove");
+      values.delete(key);
+    },
+  };
+}
 
 const read = (path) => readFile(new URL(`../apps/mobile/${path}`, import.meta.url), "utf8");
 
@@ -18,10 +48,76 @@ test("consent is account-bound, versioned and fail-closed", () => {
   assert.equal(assertSecureStorageLogicalKey(key), key);
   assert.equal(aiConsentStorageKey(undefined), null);
   assert.equal(aiConsentStorageKey("a/b"), null);
-  assert.equal(isValidAiConsentRecord(createAiConsentRecord()), true);
+  assert.equal(isValidAiConsentRecord(createAiConsentRecord("s1"), "s1"), true);
+  assert.equal(isValidAiConsentRecord(createAiConsentRecord("s1"), "s2"), false);
+  assert.equal(isValidAiConsentRecord(createAiConsentRecord(undefined), undefined), false);
   for (const raw of [null, "", "true", "{}", "x", '{"version":0,"grantedAt":"2026-12-29T00:00:00Z"}', '{"version":1}']) {
-    assert.equal(isValidAiConsentRecord(raw), false);
+    assert.equal(isValidAiConsentRecord(raw, "s1"), false);
   }
+});
+
+test("the login session is read from the access token or treated as missing", () => {
+  assert.equal(aiConsentSessionId(LOGIN_1), "11111111-0000-4000-8000-000000000001");
+  assert.equal(aiConsentSessionId(token("s1", { name: "Jürgen ✓ ÿ?>" })), "s1");
+  for (const bad of [undefined, null, "", "x", "a.b.c", token(undefined), token("a/b"), token(7)]) {
+    assert.equal(aiConsentSessionId(bad), null);
+  }
+});
+
+test("consent is limited to the account and login that granted it", async () => {
+  const store = createAiConsentStore(fakeStorage());
+  assert.equal(await store.has(USER, LOGIN_1), false);
+  await assert.rejects(store.grant(USER, undefined));
+  await store.grant(USER, LOGIN_1);
+  assert.equal(await store.has(USER, LOGIN_1), true);
+  assert.equal(await store.has("another-user", LOGIN_1), false);
+  assert.equal(await store.has(USER, undefined), false);
+});
+
+test("withdrawal holds when the record cannot be deleted, also after a restart", async () => {
+  const storage = fakeStorage();
+  const store = createAiConsentStore(storage);
+  await store.grant(USER, LOGIN_1);
+  storage.fail.remove = true;
+  await store.revoke(USER);
+  assert.equal(await store.has(USER, LOGIN_1), false);
+  assert.equal(await createAiConsentStore(storage).has(USER, LOGIN_1), false);
+});
+
+test("withdrawal reports a completely failing storage and still blocks AI", async () => {
+  const storage = fakeStorage();
+  const store = createAiConsentStore(storage);
+  await store.grant(USER, LOGIN_1);
+  storage.fail.remove = true;
+  storage.fail.set = true;
+  await assert.rejects(store.revoke(USER));
+  assert.equal(await store.has(USER, LOGIN_1), false);
+  assert.equal(await createAiConsentStore(storage).has(USER, LOGIN_2), false);
+});
+
+test("a record left behind by a failed logout purge does not count after the next login", async () => {
+  const storage = fakeStorage();
+  const store = createAiConsentStore(storage);
+  await store.grant(USER, LOGIN_1);
+  assert.equal(await store.has(USER, LOGIN_2), false);
+  await store.grant(USER, LOGIN_2);
+  assert.equal(await store.has(USER, LOGIN_2), true);
+});
+
+test("a failed grant or read never counts as consent", async () => {
+  const storage = fakeStorage();
+  const store = createAiConsentStore(storage);
+  storage.fail.setAfterWrite = true;
+  await assert.rejects(store.grant(USER, LOGIN_1));
+  assert.equal(await store.has(USER, LOGIN_1), false);
+  storage.fail.setAfterWrite = false;
+  await store.grant(USER, LOGIN_1);
+  storage.fail.get = true;
+  assert.equal(await store.has(USER, LOGIN_1), false);
+});
+
+test("the account tab links the privacy policy", async () => {
+  assert.match(await read("app/(app)/settings.tsx"), /openURL\("https:\/\/fanmind\.ch\/datenschutz"\)/u);
 });
 
 test("consent text exists in German and English and names the recipient", () => {

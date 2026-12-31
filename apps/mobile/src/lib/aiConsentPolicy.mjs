@@ -9,20 +9,44 @@ export function aiConsentStorageKey(userId) {
   return `fanmind.ai-consent.${userId}`;
 }
 
-export function createAiConsentRecord(now = new Date()) {
+// The Supabase access token carries a session_id that survives token refreshes
+// and changes with every login. Anything unreadable means "no session".
+export function aiConsentSessionId(accessToken) {
+  if (typeof accessToken !== "string") return null;
+  try {
+    const payload = accessToken.split(".")[1].replace(/-/gu, "+").replace(/_/gu, "/");
+    const sessionId = JSON.parse(
+      atob(payload.padEnd(Math.ceil(payload.length / 4) * 4, "=")),
+    )?.session_id;
+    return typeof sessionId === "string" && /^[A-Za-z0-9-]{1,128}$/u.test(sessionId)
+      ? sessionId
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export function createAiConsentRevocation() {
+  return JSON.stringify({ version: 0 });
+}
+
+export function createAiConsentRecord(sessionId, now = new Date()) {
   return JSON.stringify({
     version: AI_CONSENT_VERSION,
+    sessionId,
     grantedAt: now.toISOString(),
   });
 }
 
-// Fail closed: anything but a record for the current version means "no consent".
-export function isValidAiConsentRecord(raw) {
-  if (typeof raw !== "string") return false;
+// Fail closed: anything but a record for the current version and login session
+// means "no consent".
+export function isValidAiConsentRecord(raw, sessionId) {
+  if (typeof raw !== "string" || typeof sessionId !== "string") return false;
   try {
     const record = JSON.parse(raw);
     return (
       record?.version === AI_CONSENT_VERSION &&
+      record.sessionId === sessionId &&
       typeof record.grantedAt === "string" &&
       Number.isFinite(Date.parse(record.grantedAt))
     );

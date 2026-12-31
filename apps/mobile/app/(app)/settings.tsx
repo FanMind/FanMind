@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Linking, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 
 import {
@@ -35,6 +35,7 @@ export default function SettingsScreen() {
     useState<MobilePushRegistrationStatus | null>(null);
 
   const userId = session?.user.id;
+  const accessToken = session?.access_token;
   const [aiConsent, setAiConsent] = useState(false);
   const [aiConsentError, setAiConsentError] = useState<string | null>(null);
 
@@ -42,23 +43,23 @@ export default function SettingsScreen() {
   useFocusEffect(
     useCallback(() => {
       let active = true;
-      void hasAiConsent(userId).then((granted) => {
+      void hasAiConsent(userId, accessToken).then((granted) => {
         if (active) setAiConsent(granted);
       });
       return () => {
         active = false;
       };
-    }, [userId]),
+    }, [accessToken, userId]),
   );
 
   async function withdrawAiConsent() {
     setAiConsentError(null);
     try {
       await revokeAiConsent(userId);
-      setAiConsent(false);
     } catch {
-      setAiConsentError("Widerruf konnte nicht gespeichert werden. Bitte melde dich ab, um ihn sicher zu entfernen.");
+      setAiConsentError("Bis zum Schließen der App wird nichts mehr an die KI gesendet. Der Widerruf konnte aber nicht dauerhaft gespeichert werden. Bitte melde dich ab: Danach gilt die alte Einwilligung nicht mehr.");
     }
+    setAiConsent(false);
   }
 
   const loadPushStatus = useCallback(async () => {
@@ -231,6 +232,11 @@ export default function SettingsScreen() {
           Abo-Kündigung getrennt, zeigt den Bearbeitungsstatus und ist leicht
           auffindbar, ohne Support-E-Mail oder Telefonanruf.
         </Text>
+        <SecondaryButton
+          onPress={() => void Linking.openURL("https://fanmind.ch/datenschutz")}
+        >
+          Datenschutzerklärung öffnen
+        </SecondaryButton>
         <SecondaryButton onPress={() => router.push("/(app)/account-deletion")}>
           Vollständige Account-Löschung verwalten
         </SecondaryButton>

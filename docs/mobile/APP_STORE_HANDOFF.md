@@ -1,4 +1,4 @@
-# Apple App Store Handoff – FanMind iPhone 1.0.0
+# Apple App Store Handoff – FanMind iPhone 1.0.1
 
 ## Status und Grenze
 
@@ -19,7 +19,7 @@ nicht erfunden.
 | Feld | Vorbereiteter Wert |
 |---|---|
 | App-Name | FanMind |
-| Version | `1.0.0` |
+| Version | `1.0.1` |
 | Bundle Identifier | `ch.fanmind.app` |
 | Plattform | iPhone-only; `supportsTablet=false` |
 | Kategorie | Business; sekundär Productivity |
