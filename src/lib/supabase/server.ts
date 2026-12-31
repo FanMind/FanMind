@@ -18,6 +18,10 @@ export type { NormalizedMessageAttachment as ConversationMessageAttachment } fro
 
 import { cookies } from "next/headers";
 import {
+  dismissAnalysisDisabledNotice,
+  readAnalysisDisabledNotice,
+} from "@/lib/analysisDisabledNotice.mjs";
+import {
   getBillingProvider,
   getInitialBillingStatus,
   getPaymentCollectionMethod,
@@ -1823,6 +1827,31 @@ function isMissingWorkspaceAnalysisSettingsSchema(error: Error): boolean {
       message.includes("does not exist") ||
       message.includes("could not find the table"))
   );
+}
+
+// Owner-only; both run with the user's own token so that RLS decides.
+export async function getWorkspaceAnalysisDisabledNotice(
+  userId: string,
+  workspace: WorkspaceDashboardRow,
+): Promise<boolean> {
+  return readAnalysisDisabledNotice({
+    userId,
+    workspace,
+    accessToken: await getAccessToken(),
+    select: postgrestSelect<{ workspace_id?: string }>,
+  });
+}
+
+export async function dismissWorkspaceAnalysisDisabledNotice(
+  userId: string,
+  workspace: WorkspaceDashboardRow,
+): Promise<boolean> {
+  return dismissAnalysisDisabledNotice({
+    userId,
+    workspace,
+    accessToken: await getAccessToken(),
+    remove: postgrestDelete,
+  });
 }
 
 export async function upsertFacebookSocialConnection(
@@ -3686,6 +3715,42 @@ export async function archiveWorkspaceContactServer(input: {
   return { contact: result.data, error: null };
 }
 
+/**
+ * One transaction in the database. The caller has already resolved the
+ * Workspace of the signed-in user; the function is service-role only.
+ */
+export async function mergeWorkspaceContactsAtomic(input: {
+  workspaceId: string;
+  targetContactId: string;
+  /** The first id is the contact the user picked. */
+  sourceContactIds: string[];
+}): Promise<{ error: Error | null }> {
+  const workspaceError = assertContactWorkspaceInput(input.workspaceId);
+  if (workspaceError) return { error: workspaceError };
+
+  const accessToken = getContactServiceAccessToken();
+  if (!accessToken) return { error: missingContactServiceRoleError() };
+
+  const result = await postgrestRequest(
+    "rpc/merge_workspace_contacts",
+    "POST",
+    {
+      p_workspace_id: input.workspaceId,
+      p_target_contact_id: input.targetContactId,
+      p_source_contact_ids: input.sourceContactIds,
+      p_block_creator:
+        process.env.FANMIND_CREATOR_INTELLIGENCE_ENABLED === "true",
+      p_require_whatsapp: isWhatsAppEnabledForWorkspace(
+        process.env,
+        input.workspaceId,
+      ),
+    },
+    accessToken,
+  );
+  return { error: result.error };
+}
+
+// Step-by-step merge, used only while merge_workspace_contacts() is missing.
 export async function mergeWorkspaceContacts(input: {
   workspaceId: string;
   sourceContactId: string;
@@ -8423,7 +8488,9 @@ export async function loadWhatsAppCloudReplyContext(input: {
   };
 }
 
-type WhatsAppSendRow = {
+type OneClickSendTable = "whatsapp_cloud_send_requests" | "meta_reply_send_requests";
+
+type OneClickSendRow = {
   id: string;
   request_key: string;
   content_sha256: string;
@@ -8431,7 +8498,7 @@ type WhatsAppSendRow = {
   created_at: string;
 };
 
-export async function claimWhatsAppCloudSend(input: {
+type OneClickSendInput = {
   workspaceId: string;
   socialConnectionId: string;
   conversationId: string;
@@ -8439,17 +8506,24 @@ export async function claimWhatsAppCloudSend(input: {
   contentSha256: string;
   userId: string;
   repeatBlockedSince: string;
-}): Promise<
+};
+
+// Send log of the one-click replies: keys and hashes only, never text or token.
+async function claimOneClickSend(
+  table: OneClickSendTable,
+  extraColumns: Record<string, string>,
+  input: OneClickSendInput,
+): Promise<
   | { outcome: "claimed"; id: string }
-  | { outcome: "duplicate"; status: WhatsAppSendRow["status"] }
+  | { outcome: "duplicate"; status: OneClickSendRow["status"] }
   | { outcome: "repeat" }
   | { outcome: "unavailable" }
 > {
   const service = getServiceAccessToken();
   if (!service) return { outcome: "unavailable" };
   const columns = "id,request_key,content_sha256,status,created_at";
-  const recent = await postgrestSelect<WhatsAppSendRow[]>(
-    "whatsapp_cloud_send_requests",
+  const recent = await postgrestSelect<OneClickSendRow[]>(
+    table,
     service,
     columns,
     [["workspace_id", input.workspaceId], ["conversation_id", input.conversationId]],
@@ -8475,14 +8549,15 @@ export async function claimWhatsAppCloudSend(input: {
   // A request that never got an answer must not block this text forever.
   for (const row of rows) {
     if (row.status === "sending" && Date.parse(row.created_at) < since) {
-      await finishWhatsAppCloudSend({ id: row.id, status: "unknown", providerMessageId: null, errorCode: "outcome_unknown" });
+      await finishOneClickSend(table, { id: row.id, status: "unknown", providerMessageId: null, errorCode: "outcome_unknown" });
     }
   }
   // The unique constraints decide between two parallel clicks.
   const inserted = await postgrestRequest<{ id: string }>(
-    "whatsapp_cloud_send_requests",
+    table,
     "POST",
     {
+      ...extraColumns,
       workspace_id: input.workspaceId,
       social_connection_id: input.socialConnectionId,
       conversation_id: input.conversationId,
@@ -8497,14 +8572,27 @@ export async function claimWhatsAppCloudSend(input: {
   return { outcome: "claimed", id: inserted.data.id };
 }
 
-export async function finishWhatsAppCloudSend(input: {
+export async function claimWhatsAppCloudSend(input: OneClickSendInput) {
+  return claimOneClickSend("whatsapp_cloud_send_requests", {}, input);
+}
+
+type OneClickSendResult = {
   id: string;
   status: "accepted" | "failed" | "unknown";
   providerMessageId: string | null;
   errorCode: string | null;
-}): Promise<void> {
+};
+
+export async function finishWhatsAppCloudSend(input: OneClickSendResult): Promise<void> {
+  await finishOneClickSend("whatsapp_cloud_send_requests", input);
+}
+
+async function finishOneClickSend(
+  table: OneClickSendTable,
+  input: OneClickSendResult,
+): Promise<void> {
   const result = await postgrestUpdate(
-    "whatsapp_cloud_send_requests",
+    table,
     {
       status: input.status,
       provider_message_id: input.providerMessageId,
@@ -8515,7 +8603,7 @@ export async function finishWhatsAppCloudSend(input: {
     [["id", input.id]],
   );
   // The row stays "sending" then; its request key still cannot be used again.
-  if (result.error) console.error("WhatsApp send state not saved", { errorCode: "send_state" });
+  if (result.error) console.error("Reply send state not saved", { errorCode: "send_state" });
 }
 
 export async function saveWhatsAppCloudOutboundMessage(input: {
@@ -8544,6 +8632,153 @@ export async function saveWhatsAppCloudOutboundMessage(input: {
     getServiceAccessToken(),
   );
   return !result.error;
+}
+
+// --- Facebook and Instagram direct messages: human-triggered reply (server only) ---
+
+export async function loadMetaReplyContext(input: {
+  workspaceId: string;
+  conversationId: string;
+}): Promise<{
+  platform: "facebook" | "instagram";
+  connection: { id: string; page_id: string; page_name: string | null; page_access_token_encrypted: string };
+  conversation: { id: string; contact_id: string; external_thread_id: string };
+  lastInboundAt: string | null;
+  lastInboundMessageId: string | null;
+} | null> {
+  const service = getServiceAccessToken();
+  if (!service) return null;
+  const conversation = await postgrestSelect<{
+    id: string;
+    contact_id: string;
+    external_thread_id: string | null;
+    source_platform: string | null;
+    source_type: string | null;
+  }>(
+    "conversations",
+    service,
+    "id,contact_id,external_thread_id,source_platform,source_type",
+    [["workspace_id", input.workspaceId], ["id", input.conversationId]],
+    1,
+    true,
+  );
+  const platform = conversation.data?.source_platform;
+  const threadId = conversation.data?.external_thread_id;
+  if (
+    conversation.error || !conversation.data || !threadId ||
+    (platform !== "facebook" && platform !== "instagram") ||
+    // Direct messages only; comment threads are never answered from here.
+    conversation.data.source_type !== `${platform}_messages`
+  ) {
+    return null;
+  }
+  const connections = await postgrestSelect<{
+    id: string;
+    page_id: string;
+    page_name: string | null;
+    page_access_token_encrypted: string;
+  }[]>(
+    "social_connections",
+    service,
+    "id,page_id,page_name,page_access_token_encrypted",
+    [["workspace_id", input.workspaceId], ["platform", platform], ["status", "connected"]],
+    10,
+  );
+  if (connections.error) return null;
+  const rows = connections.data ?? [];
+  // "{page}:{person}" must match the connected page. An imported Facebook
+  // thread ID names no page, so it needs exactly one connection.
+  const connection = threadId.includes(":")
+    ? rows.find((row) => threadId.startsWith(`${row.page_id}:`))
+    : rows.length === 1 ? rows[0] : undefined;
+  if (!connection?.page_access_token_encrypted) return null;
+  const inbound = await postgrestSelect<{ created_at: string; external_message_id: string | null }[]>(
+    "conversation_messages",
+    service,
+    "created_at,external_message_id",
+    [
+      ["workspace_id", input.workspaceId],
+      ["conversation_id", input.conversationId],
+      ["source_platform", platform],
+      ["source_type", `${platform}_messages`],
+      ["direction", "inbound"],
+    ],
+    20,
+    false,
+    "created_at.desc",
+  );
+  if (inbound.error) return null;
+  // Only a message that came from Meta opens the window, not a manual entry.
+  const newest = (inbound.data ?? []).find((row) => row.external_message_id);
+  return {
+    platform,
+    connection,
+    conversation: {
+      id: conversation.data.id,
+      contact_id: conversation.data.contact_id,
+      external_thread_id: threadId,
+    },
+    lastInboundAt: newest?.created_at ?? null,
+    lastInboundMessageId: newest?.external_message_id ?? null,
+  };
+}
+
+export async function claimMetaReplySend(
+  input: OneClickSendInput & { platform: "facebook" | "instagram" },
+) {
+  const { platform, ...send } = input;
+  return claimOneClickSend("meta_reply_send_requests", { platform }, send);
+}
+
+export async function finishMetaReplySend(input: OneClickSendResult): Promise<void> {
+  await finishOneClickSend("meta_reply_send_requests", input);
+}
+
+export async function saveMetaReplyOutboundMessage(input: {
+  workspaceId: string;
+  platform: "facebook" | "instagram";
+  connection: { page_name: string | null };
+  conversation: { id: string; contact_id: string; external_thread_id: string };
+  messageId: string;
+  content: string;
+}): Promise<boolean> {
+  // Same duplicate check as webhook and import: Meta's echo of this message
+  // carries the same ID and is stored only once.
+  const result = await createMetaTestConversationMessage({
+    workspaceId: input.workspaceId,
+    contactId: input.conversation.contact_id,
+    sourcePlatform: input.platform,
+    sourceType: `${input.platform}_messages`,
+    messageType: "dm",
+    messageKind: "text",
+    direction: "outbound",
+    content: input.content,
+    externalMessageId: input.messageId,
+    externalThreadId: input.conversation.external_thread_id,
+    authorLabel: input.connection.page_name ?? "FanMind",
+  });
+  return !result.error;
+}
+
+// Encrypted Page token for reading post texts on the contact page.
+export async function getFacebookPageTokenEncrypted(input: {
+  workspaceId: string;
+  connectionId: string;
+}): Promise<string | null> {
+  const result = await postgrestSelect<{ page_access_token_encrypted: string | null }>(
+    "social_connections",
+    getServiceAccessToken(),
+    "page_access_token_encrypted",
+    [
+      ["workspace_id", input.workspaceId],
+      ["id", input.connectionId],
+      ["platform", "facebook"],
+      ["status", "connected"],
+    ],
+    1,
+    true,
+  );
+  return result.data?.page_access_token_encrypted ?? null;
 }
 
 // Phone number on contacts. The column exists only after its SQL draft is

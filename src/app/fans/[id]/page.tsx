@@ -8,6 +8,7 @@ import {
   getContactMemories,
   getContactReplyTarget,
   getContactWhatsAppPhone,
+  getFacebookPageTokenEncrypted,
   getFanAnalysisReport,
   getOpenFollowupCount,
   getWorkspaceContact,
@@ -70,6 +71,13 @@ import { showUnfinished } from "@/lib/unfinishedFeatures";
 import { FanActionMenu } from "./FanActionMenu";
 import { ManualSaveForm } from "./ManualSaveForm";
 import { WhatsAppReplyBox } from "./WhatsAppReplyBox";
+import { MetaReplyBox } from "./MetaReplyBox";
+import {
+  evaluateMetaReplyWindow,
+  selectMetaReplyBoxes,
+} from "@/lib/metaReplyPolicy.mjs";
+import { commentPostIds, loadFacebookPostTexts } from "@/lib/facebookPostTextPolicy.mjs";
+import { decryptToken } from "@/lib/facebookIntegration";
 import { WhatsAppPhoneBox } from "./WhatsAppPhoneBox";
 import { phoneFromWhatsAppContact } from "@/lib/whatsappContactPhonePolicy.mjs";
 import {
@@ -106,6 +114,7 @@ type FanDetailPageProps = {
 
 type FanDetailWorkspaceProps = {
   whatsappReply?: import("react").ReactNode;
+  facebookPostTexts?: Record<string, string>;
   workspace: WorkspaceDashboardRow;
   userDisplayName: string;
   contact: ContactRow | null;
@@ -225,6 +234,7 @@ function FanDetailWorkspace({
   locale,
   userEmail,
   whatsappReply,
+  facebookPostTexts,
 }: FanDetailWorkspaceProps) {
   const memberReadOnly = workspace.role.trim().toLowerCase() !== "owner";
   const { mainNavigation, settingsNavigation, savedViews } =
@@ -319,6 +329,7 @@ function FanDetailWorkspace({
             locale={locale}
             readOnly={memberReadOnly}
             whatsappReply={whatsappReply}
+            facebookPostTexts={facebookPostTexts}
           />
         ) : (
           <FanNotFound locale={locale} />
@@ -355,8 +366,10 @@ function FanDetailContent({
   locale,
   readOnly,
   whatsappReply,
+  facebookPostTexts,
 }: {
   whatsappReply?: import("react").ReactNode;
+  facebookPostTexts?: Record<string, string>;
   workspaceName: string;
   contact: ContactRow;
   memories: MemoryRow[];
@@ -660,6 +673,12 @@ function FanDetailContent({
                             {wtSourceLabel(locale, item.sourceContext.contextLabel)}
                           </span>
                         </div>
+                        {item.postId && facebookPostTexts?.[item.postId] ? (
+                          <blockquote className={styles.postText}>
+                            <strong>{locale === "en" ? "Post" : "Beitrag"}</strong>
+                            <span>{facebookPostTexts[item.postId]}</span>
+                          </blockquote>
+                        ) : null}
                         <p>{item.text}</p>
                         <AttachmentPreview
                           attachments={item.attachments}
@@ -1605,6 +1624,10 @@ function buildMessageTimeline(
     text: message.original_text_excerpt || message.content,
     attachments: message.attachments ?? [],
     sourceContext: getMessageSourceContext(message),
+    postId:
+      message.source_platform === "facebook" && message.message_type === "comment"
+        ? message.external_post_id
+        : null,
     replyAction: buildReplyTargetAction(message, null, {
       fallbackContactLabel: contact.display_name,
       fallbackContactId: contact.handle,
@@ -1967,6 +1990,14 @@ function formatNotice(
     return locale === "en"
       ? "Fans were merged."
       : "Fans wurden zusammengeführt.";
+  if (value === "contacts_merge_not_allowed")
+    return locale === "en"
+      ? "Nothing was changed: one of the contacts is archived or has already been merged. Please reload the page."
+      : "Nichts wurde geändert: Einer der Kontakte ist archiviert oder wurde bereits zusammengeführt. Bitte die Seite neu laden.";
+  if (value === "contacts_merge_retry_failed")
+    return locale === "en"
+      ? "Nothing was changed: the contacts are being updated right now. Please repeat the merge."
+      : "Nichts wurde geändert: Die Kontakte werden gerade bearbeitet. Bitte das Zusammenführen wiederholen.";
   if (value === "contacts_merge_failed")
     return locale === "en"
       ? "Fans could not be merged. Please check the target fan and try again."
@@ -2197,11 +2228,55 @@ export default async function FanDetailPage({
           )
       : undefined;
 
+  // Server-side only for display; the send route checks everything again.
+  const metaReplies =
+    workspaceOwner && !areDemoConnectionsDisabled(user, workspace)
+      ? selectMetaReplyBoxes(process.env, workspace.id, messagesResult?.messages ?? [])
+      : [];
+
+  // Post texts for comments (pages_read_engagement): read now, never stored.
+  const facebookPostIds =
+    workspaceOwner &&
+    !areDemoConnectionsDisabled(user, workspace) &&
+    workspaceProcessingAllowed &&
+    facebookConnection?.scopes?.includes("pages_read_engagement")
+      ? commentPostIds(messagesResult?.messages ?? [], facebookConnection.page_id)
+      : [];
+  let facebookPostTexts: Record<string, string> = {};
+  if (facebookConnection && facebookPostIds.length) {
+    try {
+      const encrypted = await getFacebookPageTokenEncrypted({
+        workspaceId: workspace.id,
+        connectionId: facebookConnection.id,
+      });
+      facebookPostTexts = await loadFacebookPostTexts({
+        pageId: facebookConnection.page_id,
+        postIds: facebookPostIds,
+        token: encrypted ? decryptToken(encrypted) : null,
+        fetch,
+      });
+    } catch {
+      facebookPostTexts = {};
+    }
+  }
+
   return (
     <main className={dashboardStyles.page}>
       <FanDetailWorkspace
+        facebookPostTexts={facebookPostTexts}
         whatsappReply={
-          whatsappShown ? (
+          <>
+          {metaReplies.map(({ platform, lastInbound }) => (
+            <MetaReplyBox
+              key={lastInbound.conversation_id}
+              platform={platform}
+              conversationId={lastInbound.conversation_id}
+              windowOpen={evaluateMetaReplyWindow(lastInbound.created_at).open}
+              closesAt={evaluateMetaReplyWindow(lastInbound.created_at).closesAt}
+              locale={locale}
+            />
+          ))}
+          {whatsappShown ? (
             <>
               <WhatsAppPhoneBox
                 contactId={contact.id}
@@ -2219,7 +2294,8 @@ export default async function FanDetailPage({
                 />
               ) : null}
             </>
-          ) : null
+          ) : null}
+          </>
         }
         workspace={workspace}
         userDisplayName={getUserDisplayName(user.user_metadata, workspace.name)}

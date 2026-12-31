@@ -33,7 +33,7 @@ class Redirected extends Error {
   }
 }
 
-async function start(platform, type, flags = showUnfinished) {
+async function start(platform, type, flags = showUnfinished, released = true) {
   const requested = [];
   const dependencies = {
     "next/navigation": { redirect: (location) => { throw new Redirected(location); } },
@@ -58,6 +58,7 @@ async function start(platform, type, flags = showUnfinished) {
     },
     "@/lib/instagramUnifiedPolicy.mjs": { assertUnifiedOperator: () => {} },
     "@/lib/metaIntegrationPolicy.mjs": { canManageMetaConnections: () => true },
+    "@/lib/channelAvailability.mjs": { isMetaChannelEnabled: () => released },
     "@/lib/supabase/server": { getSupabaseServerUser: async () => ({ data: { user: { id: "user-1" } } }) },
     "@/lib/demoMode": { areDemoConnectionsDisabled: () => false },
     "@/lib/workspaceAuthorization": {
@@ -103,4 +104,12 @@ test("the switch brings the insights authorization back", async () => {
   const flags = { ...showUnfinished, insightsPermissions: true };
   assert.ok((await start("facebook", "facebook_insights", flags)).requested.includes("read_insights"));
   assert.ok((await start("instagram", "instagram_insights", flags)).requested.includes("instagram_business_manage_insights"));
+});
+
+test("a switched off channel starts no authorization at the provider", async () => {
+  for (const platform of ["facebook", "instagram"]) {
+    const result = await start(platform, `${platform}_messages`, showUnfinished, false);
+    assert.equal(result.location, `/channels?${platform}_error=channel_unavailable`);
+    assert.deepEqual(result.requested, []);
+  }
 });

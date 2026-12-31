@@ -162,6 +162,99 @@ function sandboxCustomerChainAbsenceSql() {
  );`;
 }
 
+// Catalogue only: every reference must be the validated, enforced composite key.
+// The receipts table is optional, exactly as in the controlled script.
+function contactReferenceBindingStateSql() {
+ return `WITH wanted(child,name,parent,child_columns,parent_columns,on_update,optional) AS (VALUES
+  ('conversations','conversations_contact_id_fkey','contacts',ARRAY['workspace_id','contact_id'],ARRAY['workspace_id','id'],'a',false),
+  ('conversation_messages','conversation_messages_contact_id_fkey','contacts',ARRAY['workspace_id','contact_id'],ARRAY['workspace_id','id'],'a',false),
+  ('conversation_messages','conversation_messages_conversation_id_fkey','conversations',ARRAY['workspace_id','contact_id','conversation_id'],ARRAY['workspace_id','contact_id','id'],'c',false),
+  ('memories','memories_contact_id_fkey','contacts',ARRAY['workspace_id','contact_id'],ARRAY['workspace_id','id'],'a',false),
+  ('followups','followups_contact_id_fkey','contacts',ARRAY['workspace_id','contact_id'],ARRAY['workspace_id','id'],'a',false),
+  ('website_chat_message_receipts','website_chat_message_receipts_conversation_id_fkey','conversations',ARRAY['workspace_id','contact_id','conversation_id'],ARRAY['workspace_id','contact_id','id'],'c',true)
+ )
+ SELECT coalesce(bool_and(
+  (SELECT count(*)=1 FROM pg_constraint k WHERE k.contype='f'
+    AND k.conrelid=to_regclass('public.'||w.child) AND k.confrelid=to_regclass('public.'||w.parent))
+  AND EXISTS(SELECT FROM pg_constraint k WHERE k.contype='f' AND k.conname=w.name
+    AND k.conrelid=to_regclass('public.'||w.child) AND k.confrelid=to_regclass('public.'||w.parent)
+    AND k.convalidated AND NOT k.condeferrable
+    AND k.confdeltype='c' AND k.confupdtype=w.on_update::"char" AND k.confmatchtype='s'
+    AND (SELECT array_agg(a.attname::text ORDER BY u.ord) FROM unnest(k.conkey) WITH ORDINALITY u(num,ord)
+      JOIN pg_attribute a ON a.attrelid=k.conrelid AND a.attnum=u.num)=w.child_columns
+    AND (SELECT array_agg(a.attname::text ORDER BY u.ord) FROM unnest(k.confkey) WITH ORDINALITY u(num,ord)
+      JOIN pg_attribute a ON a.attrelid=k.confrelid AND a.attnum=u.num)=w.parent_columns
+    AND NOT EXISTS(SELECT FROM pg_trigger t WHERE t.tgconstraint=k.oid AND t.tgenabled NOT IN('O','A')))
+  AND NOT EXISTS(SELECT FROM pg_attribute a WHERE a.attrelid=to_regclass('public.'||w.child)
+    AND a.attname::text=ANY(w.child_columns) AND NOT a.attnotnull)
+ ),false) FROM wanted w WHERE NOT w.optional OR to_regclass('public.'||w.child) IS NOT NULL;`;
+}
+
+// Exact function: owner, attributes, signature, body and the complete ACL.
+function websiteChatHandoffMergeStateSql() {
+ return `SELECT (
+  (SELECT count(*)=1 FROM pg_proc WHERE pronamespace=to_regnamespace('public') AND proname='request_website_chat_handoff')
+  AND EXISTS(SELECT FROM pg_proc p
+   WHERE p.oid=to_regprocedure('public.request_website_chat_handoff(uuid,text,text,uuid,text,text)')
+   AND ${exactPostgresFunction} AND NOT p.prosecdef AND p.provolatile='v'
+   AND p.prolang=(SELECT oid FROM pg_language WHERE lanname='plpgsql')
+   AND p.proconfig=ARRAY['search_path=public, pg_temp']
+   AND p.proargnames=ARRAY['p_public_installation_id','p_origin','p_visitor_subject_hash','p_client_handoff_id','p_email','p_consent_version','accepted','duplicate','conversation_id','handoff_id']
+   AND pg_get_function_result(p.oid)='TABLE(accepted boolean, duplicate boolean, conversation_id uuid, handoff_id uuid)'
+   AND md5(p.prosrc)='a2860d13302d4e5656f82cfe627c7f96'
+   AND has_function_privilege('service_role',p.oid,'EXECUTE')
+   AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
+   AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')
+   AND NOT EXISTS(SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl
+    WHERE acl.grantee<>p.proowner AND (acl.grantee<>to_regrole('service_role') OR acl.is_grantable)))
+ );`;
+}
+
+// Exact function and statement trigger. A replaced (emergency) body, a disabled
+// or row-level trigger or any extra grant blocks. tgtype 10 is BEFORE DELETE
+// on statement level.
+function accountDeletionSerializeStateSql() {
+ return `SELECT (
+  (SELECT count(*)=1 FROM pg_proc WHERE pronamespace=to_regnamespace('public') AND proname='serialize_account_deletion')
+  AND EXISTS(SELECT FROM pg_proc p
+   WHERE p.oid=to_regprocedure('public.serialize_account_deletion()')
+   AND p.proowner=to_regrole('postgres') AND p.prokind='f' AND NOT p.prosecdef AND NOT p.proleakproof
+   AND NOT p.proisstrict AND NOT p.proretset AND p.provolatile='v' AND p.proparallel='u'
+   AND p.prolang=(SELECT oid FROM pg_language WHERE lanname='plpgsql')
+   AND p.prorettype='pg_catalog.trigger'::regtype
+   AND p.proconfig=ARRAY['search_path=""','lock_timeout=8s']
+   AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='7ec5f6bbd64791dd8bc36407741f351496dfbaed521883301f4c3abbe8332c01'
+   AND NOT EXISTS(SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl
+    WHERE acl.grantee<>p.proowner))
+  AND EXISTS(SELECT FROM pg_trigger t
+   WHERE t.tgrelid=to_regclass('auth.users') AND t.tgname='fanmind_serialize_account_deletion'
+   AND t.tgfoid=to_regprocedure('public.serialize_account_deletion()')
+   AND NOT t.tgisinternal AND t.tgenabled IN('O','A') AND t.tgqual IS NULL
+   AND t.tgtype=10)
+ );`;
+}
+
+// Exact function: one overload, owner, attributes, body and the complete ACL.
+function contactMergeFunctionStateSql() {
+ return `SELECT (
+  (SELECT count(*)=1 FROM pg_proc WHERE pronamespace=to_regnamespace('public') AND proname='merge_workspace_contacts')
+  AND EXISTS(SELECT FROM pg_proc p
+   WHERE p.oid=to_regprocedure('public.merge_workspace_contacts(uuid,uuid,uuid[],boolean,boolean)')
+   AND p.proowner=to_regrole('postgres') AND p.prokind='f' AND NOT p.proretset AND p.prorettype='jsonb'::regtype
+   AND NOT p.proleakproof AND NOT p.proisstrict AND p.proparallel='u' AND NOT p.prosecdef AND p.provolatile='v'
+   AND p.pronargdefaults=0 AND p.provariadic=0 AND p.prosupport=0
+   AND p.prolang=(SELECT oid FROM pg_language WHERE lanname='plpgsql')
+   AND p.proconfig=ARRAY['search_path=public, pg_temp']
+   AND p.proargnames=ARRAY['p_workspace_id','p_target_contact_id','p_source_contact_ids','p_block_creator','p_require_whatsapp']
+   AND md5(replace(p.prosrc,chr(13),''))='6d19358332af793df41b4e9185f9ea72'
+   AND has_function_privilege('service_role',p.oid,'EXECUTE')
+   AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
+   AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')
+   AND NOT EXISTS(SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl
+    WHERE acl.grantee<>p.proowner AND (acl.grantee<>to_regrole('service_role') OR acl.is_grantable)))
+ );`;
+}
+
 export function monthlySqlQueries(id){
  const adapter=sqlAdapter(id);
  const source=readFileSync(adapter.path,'utf8');
@@ -176,6 +269,11 @@ export function monthlySqlQueries(id){
   {query:workspaceProvisioningBoundarySql(),accept:raw=>raw==='t'},
  ];
  if(id==='workspace_fields')return [{query:workspaceFieldProtectionStateSql(),accept:raw=>raw==='t'}];
+ // A recovery adapter proves the very same installed state as its forward one.
+ if(id==='contact_reference_binding'||id==='contact_reference_binding_rollback')return [{query:contactReferenceBindingStateSql(),accept:raw=>raw==='t'}];
+ if(id==='website_chat_handoff_merge'||id==='website_chat_handoff_merge_rollback')return [{query:websiteChatHandoffMergeStateSql(),accept:raw=>raw==='t'}];
+ if(id==='account_deletion_serialize'||id==='account_deletion_serialize_rollback')return [{query:accountDeletionSerializeStateSql(),accept:raw=>raw==='t'}];
+ if(id==='contact_merge_function'||id==='contact_merge_function_rollback')return [{query:contactMergeFunctionStateSql(),accept:raw=>raw==='t'}];
  if(id==='capacity_writer'){
   sourcePackage();const ref=JSON.parse(readFileSync(REFERENCE,'utf8'));
   if(sha256(JSON.stringify(ref.catalogue))!==ref.catalogue_sha256)fail();

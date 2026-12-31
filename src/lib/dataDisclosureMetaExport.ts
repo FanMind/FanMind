@@ -75,6 +75,7 @@ export type DisclosureMetaDataset = {
     | "content_metrics"
     | "conversation_reports"
     | "analysis_settings"
+    | "analysis_disabled_notices"
     | "creators"
     | "creator_voices"
     | "creator_playbooks"
@@ -136,6 +137,7 @@ const DATASETS: DatasetDefinition[] = [
   { key: "content_metrics", table: "content_metric_snapshots", scope: "workspace", order: "captured_at.asc.nullsfirst,id.asc", optionalUntilInstalled: true },
   { key: "conversation_reports", table: "communication_analysis_reports", scope: "workspace", order: "created_at.asc.nullsfirst,id.asc", optionalUntilInstalled: true },
   { key: "analysis_settings", table: "workspace_analysis_settings", scope: "workspace", order: "workspace_id.asc", optionalUntilInstalled: true },
+  { key: "analysis_disabled_notices", table: "workspace_analysis_disabled_notices", scope: "workspace", order: "disabled_at.asc,id.asc", optionalUntilInstalled: true },
   { key: "creators", table: "creators", scope: "workspace", order: "id.asc", optionalUntilInstalled: true },
   { key: "creator_voices", table: "creator_voice_profiles", scope: "workspace", order: "creator_id.asc", optionalUntilInstalled: true },
   { key: "creator_playbooks", table: "creator_sales_playbooks", scope: "workspace", order: "creator_id.asc", optionalUntilInstalled: true },
@@ -246,10 +248,17 @@ async function fetchPage(input: {
   }
   if (!response.ok) {
     const body = await response.json().catch(() => null);
+    // A missing table is PGRST205 from PostgREST 13 and the database's 42P01
+    // from PostgREST 12. A 42P01 naming any other relation is a real error.
+    const table = input.definition.table;
     return {
       ok: false,
       missingSchema:
-        response.status === 404 && body?.code === "PGRST205",
+        response.status === 404 &&
+        (body?.code === "PGRST205" ||
+          (body?.code === "42P01" &&
+            (body.message === `relation "public.${table}" does not exist` ||
+              body.message === `relation "${table}" does not exist`))),
       message: `${input.definition.table}: HTTP ${response.status}`,
     };
   }

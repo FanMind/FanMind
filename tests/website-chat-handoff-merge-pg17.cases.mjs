@@ -5,6 +5,7 @@ import {execFileSync, spawn} from "node:child_process";
 import {existsSync, readFileSync, readdirSync} from "node:fs";
 import test from "node:test";
 
+import {monthlySqlQueries} from "../scripts/operations/monthly-release-sql-verify.mjs";
 import {buildBoundedFanAnalysisPayload} from "../src/lib/aiExecutionPolicy.mjs";
 
 const container = process.env.FANMIND_CREATOR_PG17_CONTAINER_ID ?? "";
@@ -93,6 +94,12 @@ const footprint = (db, where = "true") => run(db, `select md5(coalesce(string_ag
   select to_jsonb(t)::text from public.website_chat_handoffs t where ${where}) x(r);`);
 const definition = (db) => run(db, `select pg_get_functiondef(p.oid)||proowner||proacl::text||obj_description(p.oid) from pg_proc p where proname='request_website_chat_handoff';`);
 
+// The monthly release evidence query, run as the collector runs it.
+function monthlyProof(db) {
+  const [check] = monthlySqlQueries("website_chat_handoff_merge");
+  return check.accept(run(db, `begin isolation level repeatable read read only; set local row_security=off; set local search_path=pg_catalog,public; ${check.query} rollback;`));
+}
+
 // Same tables and order as mergeWorkspaceContacts() (one request each).
 function merge(db, source, target) {
   for (const table of ["conversations", "conversation_messages", "memories", "followups", "contact_reply_targets", "conversation_summaries", "contact_ai_profiles", "fan_analysis_reports"]) {
@@ -121,10 +128,29 @@ test("native PG17 website-chat handoff after a contact merge", {skip: !enabled},
           const original = definition(db);
 
           // Applied twice. No rows change.
+          assert.equal(monthlyProof(db), false, "monthly evidence must block before the fix");
           run(db, controlled(FIX));
           const fixed = definition(db);
           run(db, controlled(FIX));
           assert.equal(definition(db), fixed);
+          assert.equal(monthlyProof(db), true, "monthly evidence must accept the installed state");
+          // Drift blocks the monthly evidence; every probe is rolled back.
+          const [check] = monthlySqlQueries("website_chat_handoff_merge");
+          const signature = "public.request_website_chat_handoff(uuid,text,text,uuid,text,text)";
+          for (const drift of [
+            `grant execute on function ${signature} to anon;`,
+            `revoke execute on function ${signature} from service_role;`,
+            `alter function ${signature} security definer;`,
+            `alter function ${signature} set search_path = public;`,
+            `alter function ${signature} stable;`,
+            `alter function ${signature} strict;`,
+            `alter function ${signature} leakproof;`,
+            `alter function ${signature} parallel safe;`,
+            `alter function ${signature} reset search_path;`,
+            `create role monthly_probe_owner nologin; grant create on schema public to monthly_probe_owner; alter function ${signature} owner to monthly_probe_owner;`,
+            `create role monthly_probe_extra nologin; grant execute on function ${signature} to monthly_probe_extra;`,
+            `grant execute on function ${signature} to service_role with grant option;`,
+          ]) assert.equal(check.accept(run(db, `begin; ${drift} set local search_path=pg_catalog,public; ${check.query} rollback;`)), false, drift);
           assert.notEqual(fixed, original);
           assert.equal(footprint(db), untouched);
 
@@ -199,6 +225,7 @@ test("native PG17 website-chat handoff after a contact merge", {skip: !enabled},
           // Rollback restores the previous definition, twice; rows stay.
           const kept = footprint(db);
           run(db, controlled(`${FIX}_rollback`));
+          assert.equal(monthlyProof(db), false, "monthly evidence must block after the rollback");
           run(db, controlled(`${FIX}_rollback`));
           assert.equal(definition(db), original);
           assert.equal(footprint(db), kept);

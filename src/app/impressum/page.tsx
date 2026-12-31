@@ -167,8 +167,8 @@ export default function ImpressumPage() {
             </p>
             <h3>Roadmap</h3>
             <p>
-              Geplante Integrationen und Erweiterungen werden als „Geplant“,
-              „Coming Soon“ oder „In Arbeit“ gekennzeichnet. Sie werden erst
+              Geplante Integrationen und Erweiterungen werden als „Geplant“
+              oder „In Arbeit“ gekennzeichnet. Sie werden erst
               nach technischer, rechtlicher und produktseitiger Prüfung
               umgesetzt.
             </p>

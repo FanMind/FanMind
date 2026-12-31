@@ -4,6 +4,7 @@
  */
 const sharedErrors = [
   "callback",
+  "channel_unavailable",
   "config",
   "demo_disabled",
   "disconnect_unconfirmed",

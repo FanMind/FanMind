@@ -55,7 +55,7 @@ const expectedTables=[
   'profiles','workspace_members','workspaces','contacts','memories','followups','conversations',
   'conversation_messages','conversation_summaries','contact_reply_targets','fan_analysis_reports',
   'contact_ai_profiles','workspace_voice_profiles','ai_usage_events','meta_webhook_events',
-  'content_sources','content_metric_snapshots','communication_analysis_reports','workspace_analysis_settings',
+  'content_sources','content_metric_snapshots','communication_analysis_reports','workspace_analysis_settings','workspace_analysis_disabled_notices',
   'creators','creator_voice_profiles','creator_sales_playbooks','creator_commercial_events','creator_confirmed_chat_learning',
   'workspace_chat_admin_capabilities','chat_characters','chat_character_media','chat_character_media_policies','chat_character_media_folders','chat_character_fans','chat_character_current_facts','chat_character_conversations','chat_character_messages',
 ];
@@ -90,6 +90,28 @@ test('complete disclosure enumerates every browser-readable Production Creator d
   assert.equal(h.calls.find(x=>x.table==='conversation_messages').url.searchParams.get('source_platform'),null,'all channels must be exported');
   assert.equal(h.calls.find(x=>x.table==='creator_confirmed_chat_learning').url.searchParams.get('order'),'generated_at.asc,proposal_id.asc');
   assert.ok(!h.calls.some(x=>x.table==='workspace_ai_prompt_settings'),'a table absent from current Production must not be invented as stored data');
+});
+
+test('switched-off analysis notices are exported in full, optional until installed and labelled',async()=>{
+  const table='workspace_analysis_disabled_notices';
+  const row={id:'notice-1',workspace_id:workspace,disabled_at:'2026-12-31T10:00:00Z'};
+  const installed=collectorFixture(x=>x.table===table?jsonResponse([row]):undefined);
+  const data=(await installed.run()).find(x=>x.key==='analysis_disabled_notices');
+  assert.deepEqual(JSON.parse(JSON.stringify(data.rows)),[row]);
+  assert.equal(installed.calls.find(x=>x.table===table).url.searchParams.get('order'),'disabled_at.asc,id.asc');
+
+  const missing=collectorFixture(x=>x.table===table?jsonResponse({code:'PGRST205'},404):undefined);
+  assert.equal((await missing.run()).find(x=>x.key==='analysis_disabled_notices').rows.length,0);
+  const denied=collectorFixture(x=>x.table===table?jsonResponse({code:'42501'},403):undefined);
+  await assert.rejects(denied.run(),DisclosureFailure);
+  const foreign=collectorFixture(x=>x.table===table?jsonResponse([{...row,workspace_id:'foreign-workspace'}]):undefined);
+  await assert.rejects(foreign.run(),DisclosureFailure);
+
+  for(const [lang,label] of [['de',/Hinweise auf abgeschaltete Analysen/],['en',/Notices about switched-off analyses/]]) {
+    const h=routeFixture({datasets:[{key:'analysis_disabled_notices',rows:[row]}]});
+    assert.equal((await h.run(lang)).status,200);
+    const lines=h.lines().join('\n');assert.match(lines,label);assert.match(lines,/2026-12-31T10:00:00Z/);
+  }
 });
 
 test('confirmed-chat learning is mandatory only on installed Staging and remains compatible on Production preinstall',async()=>{
@@ -261,7 +283,7 @@ for(const locale of ['de','en']) for(const stage of ['auth','workspace','contact
 
 test('missing workspace is helpful and anonymous access still redirects to login',async()=>{
   const h=routeFixture({noWorkspace:true});const response=await h.run();assert.equal(response.status,404);assert.match(await response.text(),/Zurück zum Profil/);assert.equal(h.pdfCalls(),0);
-  const anonymous=routeFixture({anonymous:true});const redirect=await anonymous.run();assert.equal(redirect.status,307);assert.equal(redirect.headers.get('Location'),'https://fanmind.invalid/login');assert.equal(redirect.headers.get('Cache-Control'),'private, no-store');assert.equal(anonymous.pdfCalls(),0);
+  const anonymous=routeFixture({anonymous:true});const redirect=await anonymous.run();assert.equal(redirect.status,307);assert.equal(redirect.headers.get('Location'),'/login');assert.equal(redirect.headers.get('Cache-Control'),'private, no-store');assert.equal(anonymous.pdfCalls(),0);
 });
 
 test('untrusted locale is never reflected in error HTML or retry links',async()=>{
@@ -378,6 +400,23 @@ test('audited Production content preinstall permits only a missing-table respons
  }
  const stored=[{id:'content-1',workspace_id:workspace,body:'PRESERVE_INSTALLED_DATA'}];
  const data=await collectorFixture(({table})=>table==='content_sources'?jsonResponse(stored):undefined).run();assert.equal(data.find(d=>d.key==='content_sources').rows[0].body,'PRESERVE_INSTALLED_DATA');
+});
+test('a missing optional table is recognised from PostgREST 12 and 13, never another error',async()=>{
+ const table='content_metric_snapshots';
+ const only=make=>collectorFixture(x=>x.table===table?make():undefined);
+ const undefinedTable=name=>({code:'42P01',details:null,hint:null,message:`relation "${name}" does not exist`});
+ for(const body of [{code:'PGRST205'},undefinedTable(`public.${table}`),undefinedTable(table)]){
+  const datasets=await only(()=>jsonResponse(body,404)).run();
+  assert.equal(datasets.find(d=>d.key==='content_metrics').rows.length,0);
+ }
+ for(const make of [
+  ()=>jsonResponse(undefinedTable('public.another_table'),404),
+  ()=>jsonResponse({code:'42P01'},404),
+  ()=>jsonResponse(undefinedTable(`public.${table}`),400),
+  ()=>jsonResponse({...undefinedTable(`public.${table}`),code:'42501'},404),
+ ])await assert.rejects(only(make).run(),DisclosureFailure);
+ // Required tables stay required with either answer.
+ await assert.rejects(collectorFixture(x=>x.table==='contacts'?jsonResponse(undefinedTable('public.contacts'),404):undefined).run(),DisclosureFailure);
 });
 test('an optional dataset never discards an earlier page or masks generic schema and permission errors',async()=>{
  const rows=Array.from({length:500},(_,i)=>({id:'metric-'+i,workspace_id:workspace}));

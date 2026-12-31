@@ -150,14 +150,16 @@ test('real selection route rejects foreign user/Workspace and expired pending st
   for (const pending of [null,{userId:'foreign',workspaceId:'workspace-1'},{userId:'user-1',workspaceId:'foreign'}]) {
     let calls=0;
     const response = () => ({cookies:{set(){} }});
+    function NextResponse(){return response();}
+    NextResponse.json=response;
     const route=load('src/app/api/integrations/facebook/select/route.ts',{
-      'next/cache':{revalidatePath(){}},'next/server':{NextResponse:{redirect:response,json:response}},
+      'next/cache':{revalidatePath(){}},'next/server':{NextResponse},
       '@/lib/demoMode':{areDemoConnectionsDisabled:()=>false},
       '@/lib/facebookConnectionFlow':{completeFacebookOAuthConnection:async()=>{calls++;return {ok:true}}},
       '@/lib/facebookIntegration':{verifyPendingFacebookPageSelection:()=>pending},
       '@/lib/facebookPageSelectionPolicy.mjs':selection,
       '@/lib/httpMutationPolicy.mjs':{isTrustedFanMindMutationRequest:()=>true},
-      '@/lib/metaIntegrationPolicy.mjs':{canManageMetaConnections:()=>true},
+      '@/lib/channelAvailability.mjs':{isMetaChannelEnabled:()=>true},'@/lib/metaIntegrationPolicy.mjs':{canManageMetaConnections:()=>true},
       '@/lib/supabase/server':{getSupabaseServerUser:async()=>({data:{user:{id:'user-1'}}})},
       '@/lib/workspaceAuthorization':{requireActiveAuthorizedWorkspace:async()=>({user:{id:'user-1'},workspace:{id:'workspace-1',role:'owner'}})},
     });

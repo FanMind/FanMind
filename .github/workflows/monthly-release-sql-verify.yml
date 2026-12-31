@@ -4,7 +4,7 @@ on:
     inputs:
       adapter:
         type: choice
-        options: [checkout_contract, workspace_provisioning, capacity_writer, media_catalogue, support_consent, media_storage, workspace_fields, sandbox_customer_chain_absent]
+        options: [checkout_contract, workspace_provisioning, capacity_writer, media_catalogue, support_consent, media_storage, workspace_fields, sandbox_customer_chain_absent, contact_reference_binding, contact_reference_binding_rollback, website_chat_handoff_merge, website_chat_handoff_merge_rollback, account_deletion_serialize, account_deletion_serialize_rollback, contact_merge_function, contact_merge_function_rollback]
         required: true
       reviewed_commit:
         description: Exact reviewed current Main candidate (not an automatic latest-Main selection)
@@ -53,7 +53,7 @@ jobs:
           [[ "$REVIEWED" =~ ^[a-f0-9]{40}$ && "$PRODUCTION_BASE" =~ ^[a-f0-9]{40}$ && "$EXPECTED_LIVE" =~ ^[a-f0-9]{40}$ && "$SQL_SHA" =~ ^[a-f0-9]{64}$ ]]
           [[ "$REVIEWED" == "$GITHUB_SHA" && "$CONFIRMATION" == 'verify-monthly-sql-only' ]]
           [[ "$EXPECTED_LIVE" == "$PRODUCTION_BASE" || "$EXPECTED_LIVE" == "$REVIEWED" ]]
-          case "$SQL_ADAPTER" in checkout_contract|workspace_provisioning|capacity_writer|media_catalogue|support_consent|media_storage|workspace_fields|sandbox_customer_chain_absent) ;; *) exit 1 ;; esac
+          case "$SQL_ADAPTER" in checkout_contract|workspace_provisioning|capacity_writer|media_catalogue|support_consent|media_storage|workspace_fields|sandbox_customer_chain_absent|contact_reference_binding|contact_reference_binding_rollback|website_chat_handoff_merge|website_chat_handoff_merge_rollback|account_deletion_serialize|account_deletion_serialize_rollback|contact_merge_function|contact_merge_function_rollback) ;; *) exit 1 ;; esac
           cd /var/www/fanmind
           exec 9>.monthly-release.lock
           flock -n 9

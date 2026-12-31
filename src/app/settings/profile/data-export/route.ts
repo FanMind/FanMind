@@ -67,7 +67,10 @@ export async function GET(request: Request) {
     const { data, error: authError } = await getSupabaseServerUser();
     if (authError) return disclosureFailure(locale, 500);
     if (!data.user) {
-      const response = NextResponse.redirect(new URL("/login", request.url));
+      const response = new NextResponse(null, {
+        status: 307,
+        headers: { Location: "/login" },
+      });
       response.headers.set("Cache-Control", "private, no-store");
       return response;
     }
@@ -271,6 +274,7 @@ const SECTION_LABELS: Record<
   content_metrics: { de: "Social-Metrik-Snapshots", en: "Social metric snapshots" },
   conversation_reports: { de: "Kommunikationsanalysen", en: "Communication analyses" },
   analysis_settings: { de: "Analyse- und Aufbewahrungseinstellungen", en: "Analysis and retention settings" },
+  analysis_disabled_notices: { de: "Hinweise auf abgeschaltete Analysen", en: "Notices about switched-off analyses" },
   creators: { de: "Creator-Persona", en: "Creator persona" },
   creator_voices: { de: "Freigegebener Creator-Schreibstil", en: "Approved Creator writing style" },
   creator_playbooks: { de: "Creator Sales Playbook", en: "Creator sales playbook" },

@@ -1,5 +1,6 @@
 import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
+import { isMetaChannelEnabled } from "@/lib/channelAvailability.mjs";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
 import { completeFacebookOAuthConnection } from "@/lib/facebookConnectionFlow";
 import { verifyPendingFacebookPageSelection } from "@/lib/facebookIntegration";
@@ -7,7 +8,7 @@ import {
   FACEBOOK_PAGE_SELECTION_COOKIE,
   normalizeFacebookPageSelectionId,
 } from "@/lib/facebookPageSelectionPolicy.mjs";
-import { isTrustedFanMindMutationRequest } from "@/lib/httpMutationPolicy.mjs";
+import { isTrustedFanMindMutationRequest, readBoundedFormDataRequest } from "@/lib/httpMutationPolicy.mjs";
 import { canManageMetaConnections } from "@/lib/metaIntegrationPolicy.mjs";
 import {
   getSupabaseServerUser,
@@ -16,13 +17,17 @@ import { requireActiveAuthorizedWorkspace } from "@/lib/workspaceAuthorization";
 
 export const dynamic = "force-dynamic";
 
+const MAX_PAGE_SELECTION_BODY_BYTES = 8_000;
+
 export async function POST(request: NextRequest) {
   if (!isTrustedFanMindMutationRequest(request)) {
     return NextResponse.json({ error: "origin_forbidden" }, { status: 403 });
   }
 
   const { data } = await getSupabaseServerUser();
-  if (!data.user) return redirectResponse(request, "/login");
+  if (!data.user) return redirectResponse("/login");
+  if (!isMetaChannelEnabled(process.env, "facebook"))
+    return clearAndRedirect(request, "/channels?facebook_error=channel_unavailable");
 
   let activeContext;
   try {
@@ -55,12 +60,15 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const formData = await request.formData();
+  const parsed = await readBoundedFormDataRequest(request, MAX_PAGE_SELECTION_BODY_BYTES);
+  if (!parsed.ok && parsed.reason === "payload_too_large") {
+    return NextResponse.json({ error: "invalid_request" }, { status: 413 });
+  }
   const selectedPageId = normalizeFacebookPageSelectionId(
-    formData.get("page_id"),
+    parsed.ok ? parsed.value.get("page_id") : null,
   );
   if (!selectedPageId) {
-    return redirectResponse(request, "/channels/facebook/select?error=invalid");
+    return redirectResponse("/channels/facebook/select?error=invalid");
   }
 
   try {
@@ -73,10 +81,7 @@ export async function POST(request: NextRequest) {
     });
     if (!result.ok) {
       if (result.errorCode === "page_selection_invalid") {
-        return redirectResponse(
-          request,
-          "/channels/facebook/select?error=invalid",
-        );
+        return redirectResponse("/channels/facebook/select?error=invalid");
       }
       return clearAndRedirect(
         request,
@@ -97,12 +102,14 @@ export async function POST(request: NextRequest) {
   }
 }
 
-function redirectResponse(request: NextRequest, path: string): NextResponse {
-  return NextResponse.redirect(new URL(path, request.url), 303);
+// Relative on purpose: behind the reverse proxy `request.url` is the internal
+// address, which CSP `form-action 'self'` blocks after the form POST.
+function redirectResponse(path: string): NextResponse {
+  return new NextResponse(null, { status: 303, headers: { Location: path } });
 }
 
 function clearAndRedirect(request: NextRequest, path: string): NextResponse {
-  const response = redirectResponse(request, path);
+  const response = redirectResponse(path);
   response.cookies.set(FACEBOOK_PAGE_SELECTION_COOKIE, "", {
     httpOnly: true,
     sameSite: "lax",

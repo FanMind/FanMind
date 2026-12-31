@@ -72,7 +72,8 @@ const sections: PrivacySection[] = [
           und Follow-ups manuell zu organisieren. FanMind ist kein Bot und versendet keine
           Nachrichten automatisch. Antwortvorschläge werden vom Menschen geprüft, kopiert,
           angepasst oder verworfen. Den Versand löst immer ein Mensch aus: in der Regel im
-          jeweiligen Kanal außerhalb von FanMind, bei verbundenem WhatsApp auch durch Klick auf
+          jeweiligen Kanal außerhalb von FanMind, bei verbundenem WhatsApp und, soweit
+          freigeschaltet, bei Facebook- und Instagram-Direktnachrichten auch durch Klick auf
           den Sendeknopf in FanMind.
         </p>
       </>
@@ -395,16 +396,26 @@ const sections: PrivacySection[] = [
           Seite bzw. dem Konto einschließlich
           bereits vorhandener Unterhaltungen; Kommentare unter eigenen Beiträgen samt Angaben zu
           diesen Beiträgen; Name und plattformbezogene ID der schreibenden Personen, Zeitstempel,
-          Nachrichten- und Kommentar-IDs, Links und Angaben zu Anhängen. FanMind sendet über
-          Facebook und Instagram nicht; Antworten sendest du selbst im Kanal.
+          Nachrichten- und Kommentar-IDs, Links und Angaben zu Anhängen. Kommentare beantwortest du
+          selbst im Kanal. Direktnachrichten ebenso, außer das Senden aus FanMind ist für dein
+          Konto freigeschaltet: Dann wird eine Antwort nur gesendet, wenn du den Sendeknopf
+          drückst, und nur innerhalb von 24 Stunden nach der letzten Nachricht der Person; dabei
+          gehen die Empfängerkennung und der Text an Meta. Vor dem Senden fragt FanMind bei Meta ab,
+          wer die letzte eingehende Nachricht geschrieben hat, und sendet nur an diese Person. Damit nichts doppelt gesendet wird,
+          speichert FanMind technische Kennungen und Prüfwerte ohne Nachrichtentext. Text und
+          Verfasser von Beiträgen mit Kommentaren ruft FanMind bei Meta ab; angezeigt wird der Text
+          nur bei eigenen Beiträgen deiner Seite, gespeichert wird er nicht.
         </p>
         <p>
-          <strong>WhatsApp.</strong> Nutzer mit freigeschaltetem Konto können eine eigene
+          <strong>WhatsApp.</strong> WhatsApp ist derzeit nicht allgemein verfügbar. Nutzer mit
+          freigeschaltetem Konto können eine eigene
           WhatsApp-Business-Nummer über die WhatsApp Cloud API von Meta verbinden. Dafür trägst du
           Konto-ID, Nummer-ID und einen bei Meta erzeugten Zugriffstoken in FanMind ein, bei Bedarf
           auch die PIN zur Registrierung der Nummer. FanMind speichert die Kennungen, die angezeigte
           Nummer, den Kontonamen und den Zugriffstoken (verschlüsselt, dazu dessen letzte vier
-          Zeichen). Die PIN wird an Meta weitergegeben und nicht gespeichert. Von Personen, die an
+          Zeichen). Die PIN wird an Meta weitergegeben und nicht gespeichert. Beim
+          Verbinden prüft FanMind deine Angaben mit dem Zugriffstoken bei Meta und meldet sich dort für
+          den Empfang der Nachrichten an. Von Personen, die an
           diese Nummer schreiben, verarbeitet FanMind Telefonnummer, Profilname, Textnachrichten,
           Nachrichten-ID und Zeitstempel. Bilder, Sprachnachrichten und Dateien werden nicht
           übernommen. Eine Antwort wird nur gesendet, wenn du den Sendeknopf drückst, und nur
@@ -424,11 +435,16 @@ const sections: PrivacySection[] = [
           und WhatsApp gelten deren Datenschutzrichtlinien.
         </p>
         <p>
-          <strong>Trennen und Löschen.</strong> Beim Trennen entfernt FanMind den gespeicherten
-          Zugriffstoken. Angaben zur Verbindung und bereits übernommene Kontakte, Nachrichten und
-          Kommentare bleiben gespeichert, bis sie im Workspace oder mit dem Konto gelöscht werden.
-          Die Berechtigung bzw. den Token kannst du zusätzlich bei Meta entziehen. Auch wer nur an
-          eine verbundene Seite oder Nummer geschrieben hat, kann die Löschung verlangen:{" "}
+          <strong>Trennen und Löschen.</strong> Beim Trennen entfernt FanMind den bei sich gespeicherten
+          Zugriffstoken. Die bei Meta erteilte Berechtigung und die dortige Anmeldung für
+          Benachrichtigungen hebt FanMind dabei nicht auf. Entferne deshalb zusätzlich bei Meta die
+          Freigabe für FanMind bzw. widerrufe den Zugriffstoken. Meldet Meta nach dem Trennen noch
+          Ereignisse, übernimmt FanMind sie nicht als Nachrichten oder Kommentare; es können gekürzte
+          Diagnosedaten entstehen (siehe Speicherdauer). Angaben zur Verbindung bleiben bis zur
+          Löschung des Workspace gespeichert. Bereits übernommene Kontakte, Nachrichten und Kommentare
+          bleiben gespeichert, bis sie im Workspace gelöscht werden oder der Workspace gelöscht wird.
+          Auch wer nur an eine verbundene Seite, ein Konto oder eine Nummer geschrieben hat, kann die
+          Löschung verlangen:{" "}
           <a href="mailto:fanmind@fanmind.ch">fanmind@fanmind.ch</a>. Anleitung:{" "}
           <Link href="/account-deletion">https://fanmind.ch/account-deletion</Link>
         </p>
@@ -547,7 +563,8 @@ const sections: PrivacySection[] = [
           <li>OpenAI für KI-Antwortvorschläge und Analysefunktionen, soweit ausgelöst.</li>
           <li>Stripe für Zahlungsabwicklung, soweit Checkout produktiv aktiviert ist.</li>
           <li>E-Mail-Dienstleister, soweit aktiv.</li>
-          <li>Meta/Facebook für den consent-gesteuerten Meta Pixel ausschließlich nach ausdrücklicher Marketing-Einwilligung sowie für Kanäle nur, soweit ein Nutzer sie produktiv verbindet oder eine Integration produktiv freigegeben ist.</li>
+          <li>Meta (Facebook, Instagram, WhatsApp), soweit ein Nutzer einen dieser Kanäle verbindet: Anmeldung bzw. Verbindung und Empfang oder Abruf von Nachrichten und Kommentaren, bei WhatsApp auch Versand der vom Nutzer ausgelösten Antworten. Eine Verarbeitung durch Meta außerhalb der EU/des EWR kann nicht ausgeschlossen werden.</li>
+          <li>Meta für den Meta Pixel ausschließlich nach ausdrücklicher Marketing-Einwilligung.</li>
           <li>GitHub/GitHub Actions für Code und Deployment, nicht als regulärer Empfänger von Workspace-Inhalten.</li>
           <li>Steuerberatung, Buchhaltung, Rechtsberatung, Behörden oder Gerichte, soweit erforderlich.</li>
         </ul>
@@ -584,6 +601,7 @@ const sections: PrivacySection[] = [
         <li>Account- und Workspace-Daten werden für die Dauer des Nutzerkontos, Vertrags oder freigegebenen Zugangs gespeichert. Bestätigte Account-Löschanfragen haben ein reguläres Bearbeitungsziel von höchstens 30 Tagen; laufende Verträge, notwendige Eigentumsübertragung oder gesetzliche Pflichten können einzelne Schritte begründet blockieren.</li>
         <li>Kontakt-, Fan-, Nachrichten-, Kontaktwissen- und Follow-up-Daten bleiben für die Dauer des Workspace oder bis zur Löschung durch Nutzer oder Kunde gespeichert, soweit keine Pflichten entgegenstehen.</li>
         <li>Verbindungsdaten zu Facebook, Instagram und WhatsApp bleiben auch nach dem Trennen bis zur Löschung des Workspace gespeichert; der Zugriffstoken wird beim Trennen entfernt. Technische WhatsApp-Empfangsquittungen ohne Nachrichtentext (Kennungen der Nummer und der Nachricht, Prüfwert, Status und Zeitpunkte) bleiben auch nach Löschung eines Kontakts gespeichert, damit erneut zugestellte Nachrichten erkannt werden; sie werden mit der Löschung des Workspace gelöscht.</li>
+        <li>Aus Facebook, Instagram und WhatsApp übernommene Kontakte, Nachrichten und Kommentare werden derzeit nicht automatisch nach einer festen Frist gelöscht. Sie bleiben, bis sie im Workspace gelöscht werden oder der Workspace gelöscht wird.</li>
         <li>KI-Ausgaben und Analyseberichte werden gespeichert, solange sie im Workspace vorhanden sind oder für Nachvollziehbarkeit, Support und Produktfunktion erforderlich sind.</li>
         <li>Die verschlüsselte Mobile-Offline-Kontaktübersicht ist auf 50 Einträge und 24 Stunden begrenzt. Die vorbereitete, noch zustellungsfreie Mobile-Push-Registrierung läuft 30 Tage nach der letzten bestätigten Aktivität ab.</li>
         <li>Zahlungs- und Rechnungsdaten werden gemäß gesetzlichen Aufbewahrungspflichten gespeichert.</li>
@@ -715,7 +733,7 @@ export default function DatenschutzPage() {
         <section className={styles.hero} aria-labelledby="privacy-title">
           <h1 id="privacy-title">Datenschutzerklärung</h1>
           <p>Transparenz zur Verarbeitung personenbezogener Daten bei FanMind</p>
-          <span className={styles.statusPill}>▣ Stand: 29. Dezember 2026</span>
+          <span className={styles.statusPill}>▣ Stand: 31. Dezember 2026</span>
         </section>
 
         <article className={styles.timeline} aria-label="Datenschutzerklärung Inhalt">

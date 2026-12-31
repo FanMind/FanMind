@@ -91,6 +91,8 @@ test("top fan, chat link and merge notices exist in German and English", async (
     "top_fan_unknown_contact",
     "contacts_merged",
     "contacts_merge_failed",
+    "contacts_merge_not_allowed",
+    "contacts_merge_retry_failed",
   ];
   const list = await read("src/app/fans/page.tsx");
   for (const code of listCodes) {
@@ -170,6 +172,14 @@ test("every notice of the contact list has its exact German and English wording"
     top_fan_unknown_contact: [
       "Kontakt-ID fehlt oder ist unbekannt.",
       "Contact ID is missing or unknown.",
+    ],
+    contacts_merge_not_allowed: [
+      "Nichts wurde geändert: Einer der Kontakte ist archiviert oder wurde bereits zusammengeführt. Bitte die Seite neu laden.",
+      "Nothing was changed: one of the contacts is archived or has already been merged. Please reload the page.",
+    ],
+    contacts_merge_retry_failed: [
+      "Nichts wurde geändert: Die Kontakte werden gerade bearbeitet. Bitte das Zusammenführen wiederholen.",
+      "Nothing was changed: the contacts are being updated right now. Please repeat the merge.",
     ],
     contacts_merge_failed: [
       "Fans konnten nicht zusammengeführt werden. Bitte Ziel-Fan prüfen und erneut versuchen.",

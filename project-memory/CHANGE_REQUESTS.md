@@ -7,6 +7,19 @@
 - Recovery: revert the bounded source change. Issue #1219 live acceptance remains separate/open.
 - Follow-up requested: private Character media inventory with image analysis/search and grounded existing-vs-custom availability. Separate controlled storage/provider scope; only configured/approved prices and delivery windows may support custom-order promises. No media uploaded/analyzed or storage/provider activated by this PR.
 
+## FM-CR-BACKUP-CONTRACT-WORKSPACE-20261231 — Backup contract for the pending production SQL
+- Date: 2026-12-31. Status: IN_REVIEW. Risk R4.
+- Scope: the backup/restore authorization contract accepts the exact WhatsApp, account-deletion and account-workspace function sets (complete or absent only); read-only precheck, postcheck and rollback for 20261228220000.
+- Boundary: repository only; no Staging or Production query, apply or deployment.
+
+## FM-CR-MISSING-QUEUE-POSTGREST12-20261231 — Contact deletion and export with PostgREST 12
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R3 (contact deletion and data export); no data, schema or permission change.
+- Scope: PostgREST 12 answers a missing table with `42P01`, PostgREST 13 with `PGRST205`. Contact deletion (absent Meta catch-up queue) and the optional datasets of the data export accept `42P01` only with HTTP 404 and only when the message names exactly the requested table. Other errors still abort. Regression tests added.
+- Boundary: source only; no SQL, backup contract change, deployment or database query. The Production PostgREST version is not known.
+- Recovery: revert the merge commit.
+
 ## FM-CR-034 — Harden the merged ChatAdmin fan postflight
 - Date: 2026-09-27
 - Status: IN_PROGRESS
@@ -683,3 +696,96 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: controlled SQL `20261230140000_contact_reference_workspace_binding.sql` with rollback, not applied: composite foreign keys for `conversations`, `conversation_messages`, `memories`, `followups` and, where present, `website_chat_message_receipts`. PostgreSQL 17 proof `tests/contact-reference-binding-pg17.cases.mjs` added to CI; schema document updated.
 - Boundary: controlled SQL, not applied. No Staging or Production SQL, deployment or data change; RLS policies unchanged. Every apply needs its own exact authorization.
 - Recovery: revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
+
+## FM-CR-ANALYSIS-DISABLED-NOTICE-20261231 — Tell the Workspace owner that analyses were switched off
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 source (database, controlled SQL, data export); nothing applied.
+- Scope: controlled SQL `20261231120000_analysis_disabled_notice.sql` with rollback: when an account deletion switches another Workspace's analyses off, its owner gets an in-app notice on the dashboard (German and English), dismissible by the owner. The row holds Workspace and time only and is part of the data export. PostgreSQL 17 proof added to CI.
+- Boundary: the SQL is not applied. Apply together with `20261230120000` and before the first account deletion; earlier switch-offs are not recorded. No Staging or Production SQL, deployment, data change or message; every apply needs its own exact authorization.
+- Recovery: revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
+
+## FM-CR-BACKUP-CONTRACT-SQL-GUARD-20261231 — Keep controlled SQL inside the backup authorization contract
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 source (database, controlled SQL); nothing applied.
+- Finding: the unapplied `20261231120000_analysis_disabled_notice.sql` added three SECURITY DEFINER functions in public (39 to 42). Reproduced on disposable PostgreSQL 17: the backup authorization contract then fails with `authorization_security_definer_boundary_invalid`, which stops the database backup and the restore drill. `20261231130000_meta_reply_send_requests.sql` passes.
+- Scope: the three notice functions are SECURITY INVOKER. The record trigger runs before the settings row update, cleanup before the settings row delete (both inside the foreign key action as table owner); `service_role` gets `select (workspace_id), delete` on the notice table so that switching analyses on still clears it. New static CI test reads all repository SQL against the reviewed contract profile. The contract itself is unchanged.
+- Open: the test lists existing files with public SECURITY DEFINER functions outside the reviewed profile. Before any of them is applied to a backed-up database, check it against the contract.
+- Boundary: no Staging or Production SQL, deployment, data change or message.
+- Recovery: revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
+
+## FM-CR-PUBLIC-PAGES-PHONE-20261231 — Public pages on phones
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R2
+- Scope: landing, login, register and forgot-password presentation: larger DE/EN click area with a focus outline, swipeable roadmap with a visible next card on small screens, two feature cards per row on phones, and the forgot-password button text kept together.
+- Boundary: presentation only; no auth logic, SQL, provider, billing or Production action.
+- Recovery: revert the merge commit.
+
+## FM-CR-FORM-REDIRECT-ORIGIN-20261231 — Redirects must not expose the internal proxy origin
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R3 (integration and admin redirects); no data or permission change.
+- Scope: Facebook Page selection and signed-out data export send a relative Location; the two admin settings routes use getSafeAdminRedirectUrl. Cause: request.url behind the proxy is the internal address, which CSP form-action blocked after the Page selection POST. Regression tests added.
+- Boundary: source only; no deployment, Staging run, SQL or provider action. Staging acceptance of the Facebook connection is still open.
+- Recovery: revert the merge commit.
+
+## FM-CR-MONTHLY-SQL-PROOFS-20261231 — Monthly SQL evidence for contact binding and handoff merge
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 source (release gate); nothing applied.
+- Scope: read-only `SQL_PROOFS` adapters for the four controlled SQL files of PR 1668 and PR 1672, including a `NOT_IN_EFFECT` decision for the two rollback files; workflow allowlist, tests and PostgreSQL 17 proofs. The pinned checksums of `monthly-release-control.mjs` and `monthly-release-sql-verify.mjs` in `docs/operations/capacity-sandbox-schema-staging.json` are updated, so a later Staging capacity-schema run needs the new manifest SHA256.
+- Boundary: no Staging or Production SQL, workflow run or deployment. Other controlled SQL files without an adapter still block the monthly release.
+- Recovery: revert the merge commit.
+
+## FM-CR-ACCOUNT-DELETION-SERIALIZE-20261231 — Serialize Auth user deletions
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 source (database trigger on `auth.users`); nothing applied.
+- Scope: controlled SQL `20261231140000_account_deletion_serialize.sql` with rollback. Two concurrent Auth user deletions can deadlock (cascade of own Workspaces against `ON DELETE SET NULL` in the other's rows). A statement-level trigger takes a transaction advisory lock. No data, grant, key or RLS policy changes. Read-only `SQL_PROOFS` adapters, PostgreSQL 17 proof `tests/account-deletion-serialize-pg17.cases.mjs` added to CI. The pinned checksums in `docs/operations/capacity-sandbox-schema-staging.json` are updated, so a later Staging capacity-schema run needs the new manifest SHA256.
+- Boundary: not applied to Staging or Production; no workflow run or deployment. A direct concurrent write to `workspace_analysis_settings` is not covered. A deletion waiting longer than 8s aborts with SQLSTATE 55P03 and must be repeated. Every apply needs its own exact authorization.
+- Recovery: revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
+
+## FM-CR-WINDOWS-TESTS-20261231 — Repository tests on Windows checkouts
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R1 (tests only).
+- Scope: the Production Meta remote guard test uses the bash shipped with Git on Windows; three test files normalize CRLF to LF while reading. Assertions and patterns are unchanged.
+- Boundary: no source, workflow, SQL, deployment or target change.
+- Recovery: revert the merge commit.
+
+## FM-CR-CONTACT-MERGE-ATOMIC-20261231 — Contact merge as one database transaction
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 source (customer data); nothing applied.
+- Scope: controlled SQL `20261231160000_merge_workspace_contacts.sql` with rollback adds `merge_workspace_contacts()` (service-role only, invoker). The app calls it and keeps the previous step-by-step merge only while the function does not exist. Archived targets are refused, a repeat writes nothing, existing AI profile, report and reply target of the target are kept and the source rows stay on the archived contact. No trigger or definer function. Busy rows end the merge with `contact_merge_busy`; late rows stay on the archived contact until a repeat. Known limits: see the pull request. Monthly read-only evidence adapters and PostgreSQL 17 proof included.
+- Boundary: no Staging or Production SQL, workflow run or deployment. Applying the SQL needs a separate approval.
+- Recovery: run the rollback SQL and revert the merge commit.
+
+## FM-CR-META-REPLY-20261231 — Click-only Facebook and Instagram replies, post text for comments
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner approval of 2026-12-31 to build both, needed for Meta App Review.
+- Risk: R4 source (message sending, controlled SQL, privacy text); nothing applied or enabled.
+- Scope: the owner can answer Facebook and Instagram direct messages from the contact page by clicking send, within 24 hours; comments are not answered. Post texts of commented Facebook posts are read on demand. Send log `meta_reply_send_requests` as controlled SQL `20261231130000` with rollback; account deletion verifies it. Two passages of the privacy page changed. Connect permissions unchanged.
+- Boundary: off unless `FANMIND_META_REPLY_ENABLED=true`; without the table nothing is sent. No SQL applied, no deployment, no Meta request. Privacy wording needs legal review; every apply and activation needs its own authorization.
+- Recovery: set the switch to false or revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
+
+## FM-CR-APPROVED-LEGAL-TEXTS-20261231 — Carry the Owner-approved legal wording onto current main
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 (public privacy, terms and imprint wording); no code path, data or permission change.
+- Source: Owner approved the channel privacy additions (30.12. proposal A-G as pre-reviewed) and, on 31.12., removing "Coming Soon" from imprint and terms and marking WhatsApp as not generally available.
+- Scope: `datenschutz`, `account-deletion`, `agb`, `impressum` pages; "Stand" dates of privacy policy and terms set to 2026-12-31 (recheck against the actual release day).
+- Not included: WhatsApp send-log retention sentence (only valid once the send log is applied to Production), terms sentence on the Facebook/Instagram send button, Facebook/Instagram send-log retention, Creator sales-strategy disclosure.
+- Boundary: source only; no legal advice, deployment, SQL or provider action. Not merged.
+- Recovery: revert the merge commit.
+
+## FM-CR-CHANNEL-RELEASE-20261231 — Only tested channels in Production, old landing images removed
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner rule that only channels with a passed test are switched on at launch; owner approval to remove three old landing images (backup taken before).
+- Risk: R3 source (channel access, message sending); nothing deployed or configured.
+- Scope: Facebook and Instagram take new or renewed connections and click replies only with `FANMIND_FACEBOOK_ENABLED=true` or `FANMIND_INSTAGRAM_ENABLED=true`. Unset means off, except in the staging, test and development runtimes. Server routes enforce it; receiving, syncing and disconnecting stay. WhatsApp keeps `FANMIND_WHATSAPP_ENABLED`; a stored number stays removable while it is off. Unused `Landingpage-dashboard.png`, `-Fans.png` and `-KI.png` deleted.
+- Recovery: set the switch or revert the merge commit.

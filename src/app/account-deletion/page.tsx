@@ -76,7 +76,10 @@ export default async function AccountDeletionPage({ searchParams }: AccountDelet
             <p>
               With a FanMind account: open the contact and choose &quot;Delete contact and
               data&quot;, or delete the whole account as described above. Disconnecting alone does
-              not delete messages.
+              not delete messages. While the connection exists, messages from the same person may be
+              imported again. Disconnecting in FanMind does not revoke the permission at Meta; please
+              remove it there as well. Technical WhatsApp delivery receipts without message text remain
+              stored after a contact is deleted, until the workspace is deleted.
             </p>
             <p>
               Without a FanMind account (you messaged a Page, account or number that uses FanMind):
@@ -96,6 +99,10 @@ export default async function AccountDeletionPage({ searchParams }: AccountDelet
             <p>
               Mit FanMind-Konto: Kontakt öffnen und &quot;Kontakt und Daten löschen&quot; wählen oder
               das ganze Konto wie oben löschen. Verbindung trennen allein löscht keine Nachrichten.
+              Solange die Verbindung besteht, können Nachrichten derselben Person erneut übernommen
+              werden. Beim Trennen hebt FanMind die Freigabe bei Meta nicht auf; entferne sie zusätzlich
+              bei Meta. Technische WhatsApp-Empfangsquittungen ohne Nachrichtentext bleiben auch nach dem
+              Löschen eines Kontakts bis zur Löschung des Workspace gespeichert.
             </p>
             <p>
               Ohne FanMind-Konto (du hast einer Seite, einem Konto oder einer Nummer geschrieben, die
