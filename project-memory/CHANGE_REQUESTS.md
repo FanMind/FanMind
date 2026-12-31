@@ -684,6 +684,14 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: controlled SQL, not applied. No Staging or Production SQL, deployment or data change; RLS policies unchanged. Every apply needs its own exact authorization.
 - Recovery: revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
 
+## FM-CR-FORM-REDIRECT-ORIGIN-20261231 — Redirects must not expose the internal proxy origin
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R3 (integration and admin redirects); no data or permission change.
+- Scope: Facebook Page selection and signed-out data export send a relative Location; the two admin settings routes use getSafeAdminRedirectUrl. Cause: request.url behind the proxy is the internal address, which CSP form-action blocked after the Page selection POST. Regression tests added.
+- Boundary: source only; no deployment, Staging run, SQL or provider action. Staging acceptance of the Facebook connection is still open.
+- Recovery: revert the merge commit.
+
 ## FM-CR-MONTHLY-SQL-PROOFS-20261231 — Monthly SQL evidence for contact binding and handoff merge
 - Date: 2026-12-31
 - Status: SOURCE_COMPLETE_PENDING_PR_CI

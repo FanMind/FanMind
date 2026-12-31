@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePlatformAdmin } from "@/lib/admin";
+import { getSafeAdminRedirectUrl } from "@/lib/adminRedirects";
 import {
   isTrustedFanMindMutationRequest,
   readBoundedFormDataRequest,
@@ -42,7 +43,7 @@ export async function POST(request: NextRequest) {
       !isPaymentTermsActivationEnabled()
     )
   ) {
-    const destination = new URL("/admin/settings", request.url);
+    const destination = getSafeAdminRedirectUrl(request, "/admin/settings");
     destination.searchParams.set("daily_test_plan", "not_ready");
     return NextResponse.redirect(destination, { status: 303 });
   }
@@ -52,7 +53,7 @@ export async function POST(request: NextRequest) {
   try {
     ({ revision } = await setPublicDailyTestPlanEnabled(enabled, updatedBy));
   } catch (error) {
-    const destination = new URL("/admin/settings", request.url);
+    const destination = getSafeAdminRedirectUrl(request, "/admin/settings");
     destination.searchParams.set(
       "daily_test_plan",
       error instanceof Error && error.message === "daily_beta_cleanup_required"
@@ -68,18 +69,18 @@ export async function POST(request: NextRequest) {
       try {
         await markPublicDailyTestPlanCleanupComplete(revision, updatedBy);
       } catch {
-        const destination = new URL("/admin/settings", request.url);
+        const destination = getSafeAdminRedirectUrl(request, "/admin/settings");
         destination.searchParams.set("daily_test_plan", "disabled_cleanup_required");
         return NextResponse.redirect(destination, { status: 303 });
       }
     } else {
-      const destination = new URL("/admin/settings", request.url);
+      const destination = getSafeAdminRedirectUrl(request, "/admin/settings");
       destination.searchParams.set("daily_test_plan", "disabled_cleanup_required");
       return NextResponse.redirect(destination, { status: 303 });
     }
   }
 
-  const destination = new URL("/admin/settings", request.url);
+  const destination = getSafeAdminRedirectUrl(request, "/admin/settings");
   destination.searchParams.set("daily_test_plan", enabled ? "enabled" : "disabled");
   return NextResponse.redirect(destination, { status: 303 });
 }

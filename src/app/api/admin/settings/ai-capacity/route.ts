@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePlatformAdmin } from "@/lib/admin";
+import { getSafeAdminRedirectUrl } from "@/lib/adminRedirects";
 import { parseEurBudgetToMicrocents, updateAiCapacityAdminPolicy } from "@/lib/aiCapacityAdmin";
 import { isTrustedFanMindMutationRequest, readBoundedFormDataRequest } from "@/lib/httpMutationPolicy.mjs";
 
@@ -26,7 +27,7 @@ export async function POST(request: NextRequest) {
   const budget312 = parseEurBudgetToMicrocents(form.get("budget_312_eur"));
 
   if (!Number.isSafeInteger(revision) || revision < 1 || [budget99, budget199, budget312].includes(undefined)) {
-    const destination = new URL("/admin/settings?ai_capacity=invalid", request.url);
+    const destination = getSafeAdminRedirectUrl(request, "/admin/settings?ai_capacity=invalid");
     return NextResponse.redirect(destination, { status: 303 });
   }
 
@@ -60,5 +61,5 @@ export async function POST(request: NextRequest) {
         : result.error === "invalid_policy"
           ? "invalid"
           : "failed";
-  return NextResponse.redirect(new URL("/admin/settings?ai_capacity=" + code, request.url), { status: 303 });
+  return NextResponse.redirect(getSafeAdminRedirectUrl(request, "/admin/settings?ai_capacity=" + code), { status: 303 });
 }
