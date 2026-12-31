@@ -18,6 +18,10 @@ export type { NormalizedMessageAttachment as ConversationMessageAttachment } fro
 
 import { cookies } from "next/headers";
 import {
+  dismissAnalysisDisabledNotice,
+  readAnalysisDisabledNotice,
+} from "@/lib/analysisDisabledNotice.mjs";
+import {
   getBillingProvider,
   getInitialBillingStatus,
   getPaymentCollectionMethod,
@@ -1823,6 +1827,31 @@ function isMissingWorkspaceAnalysisSettingsSchema(error: Error): boolean {
       message.includes("does not exist") ||
       message.includes("could not find the table"))
   );
+}
+
+// Owner-only; both run with the user's own token so that RLS decides.
+export async function getWorkspaceAnalysisDisabledNotice(
+  userId: string,
+  workspace: WorkspaceDashboardRow,
+): Promise<boolean> {
+  return readAnalysisDisabledNotice({
+    userId,
+    workspace,
+    accessToken: await getAccessToken(),
+    select: postgrestSelect<{ workspace_id?: string }>,
+  });
+}
+
+export async function dismissWorkspaceAnalysisDisabledNotice(
+  userId: string,
+  workspace: WorkspaceDashboardRow,
+): Promise<boolean> {
+  return dismissAnalysisDisabledNotice({
+    userId,
+    workspace,
+    accessToken: await getAccessToken(),
+    remove: postgrestDelete,
+  });
 }
 
 export async function upsertFacebookSocialConnection(

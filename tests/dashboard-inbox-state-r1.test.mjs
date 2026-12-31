@@ -28,6 +28,7 @@ const message = { id: "msg-b", contact_id: "fan-b", content: "Fixture message", 
 async function render(lang, { contacts = { contacts: [] }, tasks = { followups: [] }, messages = { messages: [] } } = {}) {
   const { default: page } = loadModule("src/app/dashboard/page.tsx", {
     "react/jsx-runtime": jsx, "next/link": { default: "a" }, "next/navigation": {},
+    "next/cache": {}, "@/components/AnalysisDisabledNotice": { AnalysisDisabledNotice: () => null },
     "./dashboard.module.css": { default: {} },
     "../settings/accountMetadata": {},
     "@/components/WorkspaceShell": { WorkspaceShell: ({ children }) => children },
@@ -37,6 +38,7 @@ async function render(lang, { contacts = { contacts: [] }, tasks = { followups: 
       getSupabaseServerUser: () => ({ data: { user: {} } }),
       getWorkspaceContacts: () => contacts, getWorkspaceOpenFollowups: () => tasks,
       getWorkspaceUnseenInboundMessages: () => messages,
+      getWorkspaceAnalysisDisabledNotice: () => false,
     },
     "@/lib/workspaceAuthorization": { getUserAuthorizedWorkspaceDashboard: () => ({ workspace: { id: "fixture", member_safe_projection: true } }) },
     "@/lib/preActivation": { getPreActivationRedirect: () => null },

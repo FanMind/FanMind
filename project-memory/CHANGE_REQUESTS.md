@@ -684,6 +684,14 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: controlled SQL, not applied. No Staging or Production SQL, deployment or data change; RLS policies unchanged. Every apply needs its own exact authorization.
 - Recovery: revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
 
+## FM-CR-ANALYSIS-DISABLED-NOTICE-20261231 — Tell the Workspace owner that analyses were switched off
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 source (database, controlled SQL, data export); nothing applied.
+- Scope: controlled SQL `20261231120000_analysis_disabled_notice.sql` with rollback: when an account deletion switches another Workspace's analyses off, its owner gets an in-app notice on the dashboard (German and English), dismissible by the owner. The row holds Workspace and time only and is part of the data export. PostgreSQL 17 proof added to CI.
+- Boundary: the SQL is not applied. Apply together with `20261230120000` and before the first account deletion; earlier switch-offs are not recorded. No Staging or Production SQL, deployment, data change or message; every apply needs its own exact authorization.
+- Recovery: revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
+
 ## FM-CR-PUBLIC-PAGES-PHONE-20261231 — Public pages on phones
 - Date: 2026-12-31
 - Status: SOURCE_COMPLETE_PENDING_PR_CI

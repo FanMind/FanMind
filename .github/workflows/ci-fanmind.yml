@@ -383,7 +383,7 @@ jobs:
           creator_pid=$!
 
           FANMIND_CREATOR_PG17_CONTAINER_ID="$INTEGRATION_CONTAINER_ID" \
-            node --test --test-concurrency=1 tests/social-provider-pg17.test.mjs tests/social-provider-schema-pg17.test.mjs tests/support-retention-pg17.test.mjs tests/website-chat-handoff-merge-pg17.cases.mjs &
+            node --test --test-concurrency=1 tests/social-provider-pg17.test.mjs tests/social-provider-schema-pg17.test.mjs tests/support-retention-pg17.test.mjs tests/website-chat-handoff-merge-pg17.cases.mjs tests/analysis-disabled-notice-pg17.test.mjs &
           integration_pid=$!
 
           result=0
