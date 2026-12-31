@@ -3715,6 +3715,42 @@ export async function archiveWorkspaceContactServer(input: {
   return { contact: result.data, error: null };
 }
 
+/**
+ * One transaction in the database. The caller has already resolved the
+ * Workspace of the signed-in user; the function is service-role only.
+ */
+export async function mergeWorkspaceContactsAtomic(input: {
+  workspaceId: string;
+  targetContactId: string;
+  /** The first id is the contact the user picked. */
+  sourceContactIds: string[];
+}): Promise<{ error: Error | null }> {
+  const workspaceError = assertContactWorkspaceInput(input.workspaceId);
+  if (workspaceError) return { error: workspaceError };
+
+  const accessToken = getContactServiceAccessToken();
+  if (!accessToken) return { error: missingContactServiceRoleError() };
+
+  const result = await postgrestRequest(
+    "rpc/merge_workspace_contacts",
+    "POST",
+    {
+      p_workspace_id: input.workspaceId,
+      p_target_contact_id: input.targetContactId,
+      p_source_contact_ids: input.sourceContactIds,
+      p_block_creator:
+        process.env.FANMIND_CREATOR_INTELLIGENCE_ENABLED === "true",
+      p_require_whatsapp: isWhatsAppEnabledForWorkspace(
+        process.env,
+        input.workspaceId,
+      ),
+    },
+    accessToken,
+  );
+  return { error: result.error };
+}
+
+// Step-by-step merge, used only while merge_workspace_contacts() is missing.
 export async function mergeWorkspaceContacts(input: {
   workspaceId: string;
   sourceContactId: string;
