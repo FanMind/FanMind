@@ -723,3 +723,11 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: controlled SQL `20261231140000_account_deletion_serialize.sql` with rollback. Two concurrent Auth user deletions can deadlock (cascade of own Workspaces against `ON DELETE SET NULL` in the other's rows). A statement-level trigger takes a transaction advisory lock. No data, grant, key or RLS policy changes. Read-only `SQL_PROOFS` adapters, PostgreSQL 17 proof `tests/account-deletion-serialize-pg17.cases.mjs` added to CI. The pinned checksums in `docs/operations/capacity-sandbox-schema-staging.json` are updated, so a later Staging capacity-schema run needs the new manifest SHA256.
 - Boundary: not applied to Staging or Production; no workflow run or deployment. A direct concurrent write to `workspace_analysis_settings` is not covered. A deletion waiting longer than 8s aborts with SQLSTATE 55P03 and must be repeated. Every apply needs its own exact authorization.
 - Recovery: revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
+
+## FM-CR-WINDOWS-TESTS-20261231 — Repository tests on Windows checkouts
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R1 (tests only).
+- Scope: the Production Meta remote guard test uses the bash shipped with Git on Windows; three test files normalize CRLF to LF while reading. Assertions and patterns are unchanged.
+- Boundary: no source, workflow, SQL, deployment or target change.
+- Recovery: revert the merge commit.
