@@ -22,7 +22,7 @@ export async function POST(request: NextRequest) {
   }
 
   const { data } = await getSupabaseServerUser();
-  if (!data.user) return redirectResponse(request, "/login");
+  if (!data.user) return redirectResponse("/login");
 
   let activeContext;
   try {
@@ -60,7 +60,7 @@ export async function POST(request: NextRequest) {
     formData.get("page_id"),
   );
   if (!selectedPageId) {
-    return redirectResponse(request, "/channels/facebook/select?error=invalid");
+    return redirectResponse("/channels/facebook/select?error=invalid");
   }
 
   try {
@@ -73,10 +73,7 @@ export async function POST(request: NextRequest) {
     });
     if (!result.ok) {
       if (result.errorCode === "page_selection_invalid") {
-        return redirectResponse(
-          request,
-          "/channels/facebook/select?error=invalid",
-        );
+        return redirectResponse("/channels/facebook/select?error=invalid");
       }
       return clearAndRedirect(
         request,
@@ -97,12 +94,14 @@ export async function POST(request: NextRequest) {
   }
 }
 
-function redirectResponse(request: NextRequest, path: string): NextResponse {
-  return NextResponse.redirect(new URL(path, request.url), 303);
+// Relative on purpose: behind the reverse proxy `request.url` is the internal
+// address, which CSP `form-action 'self'` blocks after the form POST.
+function redirectResponse(path: string): NextResponse {
+  return new NextResponse(null, { status: 303, headers: { Location: path } });
 }
 
 function clearAndRedirect(request: NextRequest, path: string): NextResponse {
-  const response = redirectResponse(request, path);
+  const response = redirectResponse(path);
   response.cookies.set(FACEBOOK_PAGE_SELECTION_COOKIE, "", {
     httpOnly: true,
     sameSite: "lax",
