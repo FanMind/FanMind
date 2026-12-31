@@ -715,3 +715,11 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: read-only `SQL_PROOFS` adapters for the four controlled SQL files of PR 1668 and PR 1672, including a `NOT_IN_EFFECT` decision for the two rollback files; workflow allowlist, tests and PostgreSQL 17 proofs. The pinned checksums of `monthly-release-control.mjs` and `monthly-release-sql-verify.mjs` in `docs/operations/capacity-sandbox-schema-staging.json` are updated, so a later Staging capacity-schema run needs the new manifest SHA256.
 - Boundary: no Staging or Production SQL, workflow run or deployment. Other controlled SQL files without an adapter still block the monthly release.
 - Recovery: revert the merge commit.
+
+## FM-CR-WINDOWS-TESTS-20261231 — Repository tests on Windows checkouts
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R1 (tests only).
+- Scope: the Production Meta remote guard test uses the bash shipped with Git on Windows; three test files normalize CRLF to LF while reading. Assertions and patterns are unchanged.
+- Boundary: no source, workflow, SQL, deployment or target change.
+- Recovery: revert the merge commit.
