@@ -149,8 +149,8 @@ test("every notice of the contact list has its exact German and English wording"
       "Contact could not be identified.",
     ],
     contact_delete_verification_failed: [
-      "Der Kontakt wurde gelöscht, aber die vollständige Löschung der bestätigten Chat-Lerndaten konnte danach nicht verifiziert werden. Bitte nicht erneut löschen; Admin-Reconciliation ist erforderlich.",
-      "The contact was deleted, but the complete deletion of the confirmed chat learning data could not be verified afterwards. Please do not delete it again; admin reconciliation is required.",
+      "Kontakt gelöscht. Ob alle Lerndaten entfernt wurden, konnten wir nicht bestätigen. Bitte nicht erneut löschen, sondern den Support kontaktieren.",
+      "Contact was deleted, but we could not confirm that all learning data was removed. Please do not delete it again; contact support instead.",
     ],
     fan_update_failed: [
       "Kanäle konnten nicht aktualisiert werden. Bitte erneut versuchen oder Admin prüfen.",

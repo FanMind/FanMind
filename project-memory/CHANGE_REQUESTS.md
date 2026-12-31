@@ -1,3 +1,12 @@
+## FM-CR-UI-ACCEPTANCE-FINDINGS-20261231 — Plain wording and last contact after the surface check
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: findings of the surface acceptance on the Staging site.
+- Risk: R2 (user interface and wording); no database, permission, send check, channel switch, legal or consent text change.
+- Scope: connected Facebook and Instagram dialogs show account, last fetch with new messages and comment approval; developer wording removed; the instruction and the login note name the own click where it is enabled; "Letzter Kontakt" on the fan page is the newest stored message instead of the last change of the contact row; plain wording for the unconfirmed learning deletion; small usability items.
+- Boundary: source only; no deployment or provider action.
+- Recovery: revert the merge commit.
+
 ## FM-CR-CHATADMIN-USABILITY-20261105 — Fan scrolling, contextual curiosity and editable replies
 - Source: Bernd confirmed natural interested follow-ups, requested editing one of three suggestions before use, and removal of the permanently reserved bottom status area.
 - Scope/status: R2 repository-only implementation in PR #1424; exact final CI/browser acceptance pending. No runtime acceptance claimed.
@@ -798,6 +807,15 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: Facebook and Instagram take new or renewed connections and click replies only with `FANMIND_FACEBOOK_ENABLED=true` or `FANMIND_INSTAGRAM_ENABLED=true`. Unset means off, except in the staging, test and development runtimes. Server routes enforce it; receiving, syncing and disconnecting stay. WhatsApp keeps `FANMIND_WHATSAPP_ENABLED`; a stored number stays removable while it is off. Unused `Landingpage-dashboard.png`, `-Fans.png` and `-KI.png` deleted.
 - Recovery: set the switch or revert the merge commit.
 
+## FM-CR-STAGING-CHAT-LEARNING-PREINSTALL-20261231 — Staging learning state back to preinstall
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 (deletion verification and data export, FM-CONTRACT-DISCLOSURE-DELETE-001); no data, schema or permission change.
+- Source: Staging write E2E run 53006518343 reported `contact_delete_verification_failed` after a successful contact deletion. The source said `installed` since #1173, but the Staging database has no `creator_confirmed_chat_learning` table.
+- Scope: Staging rollout state back to `preinstall` in both readers, parity and ordering tests, runbook. Only a missing table is tolerated; surviving rows and other errors still fail. Before any APPLY the state must be `installed` again.
+- Boundary: source only; no SQL, database query, workflow dispatch or deployment. The controlled SQL stays unapplied.
+- Recovery: revert the merge commit.
+
 ## FM-CR-LEGAL-GO-LIVE-20270101 — Meta recipient paragraph and "Stand" date for go-live
 - Date: 2026-12-31
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
@@ -806,4 +824,22 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: the Meta channel recipient item in `datenschutz` now also names replies to Facebook and Instagram direct messages where enabled; "Stand" of privacy policy and terms set to 1 January 2027. Supersedes the 2026-12-31 date of `FM-CR-APPROVED-LEGAL-TEXTS-20261231`. The previous fanmind.ch wording (commit bb799466) is retained as text outside the repository.
 - Not included: any other sentence. The terms still mention the send button for WhatsApp only.
 - Boundary: source only; no legal advice, deployment, SQL or provider action. Not merged.
+- Recovery: revert the merge commit.
+
+## FM-CR-PRODUCTION-CONTENT-SOURCES-DELETION-20261231 — Account deletion without the Production content table
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 (account deletion verification, FM-CONTRACT-DISCLOSURE-DELETE-001); no data, schema or permission change.
+- Source: Production has no `content_sources` table (confirmed read-only on 2026-12-31), but the deletion processor required it. The account was deleted, verification ended with `deletion_verification_failed`, the request stayed `processing` and no completion mail was sent.
+- Scope: the processor accepts a missing `content_sources` only with `FANMIND_RUNTIME_ENVIRONMENT=production` while the source state is `preinstall`, and only for HTTP 404 with `PGRST205` or `42P01` naming exactly this table. Parity test with `dataDisclosureMetaExport.ts`. Staging, unknown and unset runtimes still require the table.
+- Boundary: source only; no SQL, database write, workflow dispatch or deployment. The host needs the new processor and `FANMIND_RUNTIME_ENVIRONMENT=production` in its env file.
+- Recovery: revert the merge commit.
+
+## FM-CR-PRODUCTION-SETTINGS-CHECK-20261231 — Value-free Production settings check
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R3 (new read-only Production workflow); no data, schema, permission or server change.
+- Source: preparation of the fanmind.ch switch-over; the Owner needs the state of the channel, reply, Creator and payment switches without reading values.
+- Scope: manual, main-only workflow `production-settings-check.yml` on the Production runner, bound to the live release and the deployment concurrency group. Prints fixed states only; red when the runtime name is not `production` or a listed release switch is `true`. Tests with invented files; runbook `docs/operations/PRODUCTION_SETTINGS_CHECK.md`.
+- Boundary: source only; no workflow dispatch, SSH, deployment or setting change. The running process is not inspected.
 - Recovery: revert the merge commit.

@@ -271,7 +271,7 @@ const SECTION_LABELS: Record<
   connections: { de: "Social-Verbindungen ohne Tokens", en: "Social connections without tokens" },
   meta_webhook_events: { de: "Gespeicherte Meta-Webhook-Ereignisse", en: "Stored Meta webhook events" },
   content_sources: { de: "Eigene Social-Inhalte und Metadaten", en: "Own social content and metadata" },
-  content_metrics: { de: "Social-Metrik-Snapshots", en: "Social metric snapshots" },
+  content_metrics: { de: "Gespeicherte Beitragszahlen", en: "Saved post figures" },
   conversation_reports: { de: "Kommunikationsanalysen", en: "Communication analyses" },
   analysis_settings: { de: "Analyse- und Aufbewahrungseinstellungen", en: "Analysis and retention settings" },
   analysis_disabled_notices: { de: "Hinweise auf abgeschaltete Analysen", en: "Notices about switched-off analyses" },

@@ -1,4 +1,6 @@
-export const CONFIRMED_CHAT_LEARNING_STAGING_SCHEMA_STATE = "installed";
+// Staging stays "preinstall" while its database has no learning table. Switch to
+// "installed" (together with dataDisclosureMetaExport.ts) before any APPLY.
+export const CONFIRMED_CHAT_LEARNING_STAGING_SCHEMA_STATE = "preinstall";
 
 export function getConfirmedChatLearningSchemaState(environment = process.env) {
   return String(environment?.FANMIND_RUNTIME_ENVIRONMENT ?? "")

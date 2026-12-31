@@ -11,9 +11,9 @@ const userId='synthetic-owner';
 const email='owner@example.invalid';
 const row={workspace_id:workspace,provider:'x',external_account_id:'synthetic-account',display_name:'Synthetic Creator',expires_at:'2026-09-12T12:00:00Z',connected_at:'2026-09-11T12:00:00Z'};
 
-function load(path,deps,env={}) {
+function load(path,deps,env={},rewrite=source=>source) {
   const exports={};
-  const code=ts.transpileModule(readFileSync(path,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+  const code=ts.transpileModule(rewrite(readFileSync(path,'utf8')),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   runInNewContext(code,{exports,URL,Request,Response,AbortSignal,Buffer,TextDecoder,process:{env},require:name=>{assert.ok(Object.hasOwn(deps,name),name);return deps[name]}});
   return exports;
 }
@@ -60,14 +60,14 @@ const expectedTables=[
   'workspace_chat_admin_capabilities','chat_characters','chat_character_media','chat_character_media_policies','chat_character_media_folders','chat_character_fans','chat_character_current_facts','chat_character_conversations','chat_character_messages',
 ];
 
-function collectorFixture(override=()=>undefined,token='synthetic-user-jwt',runtime='production') {
+function collectorFixture(override=()=>undefined,token='synthetic-user-jwt',runtime='production',rewrite=undefined) {
   const calls=[];
   const config={SUPABASE_ACCESS_TOKEN_COOKIE:'cookie',getSupabaseHeaders:value=>({Authorization:`Bearer ${value}`}),getSupabaseRestUrl:table=>`https://synthetic.invalid/rest/v1/${table}`};
   const disclosure=load('src/lib/dataDisclosureMetaExport.ts',{
     'next/headers':{cookies:async()=>({get:()=>token?{value:token}:undefined})},
     '@/lib/supabase/config':config,
     '@/lib/dataDisclosurePagination':{DataDisclosureExportError:DisclosureFailure},
-  },{FANMIND_RUNTIME_ENVIRONMENT:runtime});
+  },{FANMIND_RUNTIME_ENVIRONMENT:runtime},rewrite);
   const collector=disclosure.getWorkspaceMetaDataForDisclosure;
   const fetchImpl=async(url,options)=>{
     const table=url.pathname.split('/').at(-1);const offset=Number(url.searchParams.get('offset')||0);calls.push({table,offset,url,options});
@@ -114,11 +114,28 @@ test('switched-off analysis notices are exported in full, optional until install
   }
 });
 
-test('confirmed-chat learning is mandatory only on installed Staging and remains compatible on Production preinstall',async()=>{
+test('confirmed-chat learning is optional while every runtime is preinstall and mandatory once Staging is installed',async()=>{
   const missingResponse=({table})=>table==='creator_confirmed_chat_learning'?jsonResponse({code:'PGRST205'},404):undefined;
   const staging=collectorFixture(missingResponse,'synthetic-user-jwt','staging');
-  assert.equal(staging.rolloutState,'installed');assert.equal(staging.isOptional('preinstall'),true);assert.equal(staging.isOptional('installed'),false);
-  await assert.rejects(staging.run(),DisclosureFailure);
+  assert.equal(staging.rolloutState,'preinstall');assert.equal(staging.isOptional('preinstall'),true);assert.equal(staging.isOptional('installed'),false);
+  assert.equal((await staging.run()).find(x=>x.key==='creator_confirmed_chat_learning').rows.length,0);
+
+  // The later switch back to "installed" must again reject a missing table.
+  const switched=collectorFixture(missingResponse,'synthetic-user-jwt','staging',source=>{
+    const next=source.replace(/(STAGING_SCHEMA_STATE: ConfirmedChatLearningSchemaState =\s*)"preinstall"/u,'$1"installed"');
+    assert.notEqual(next,source);return next;
+  });
+  assert.equal(switched.rolloutState,'installed');
+  await assert.rejects(switched.run(),DisclosureFailure);
+
+  // While preinstall, an existing table is still exported and other errors abort.
+  const learning={proposal_id:'proposal-1',workspace_id:workspace};
+  const present=collectorFixture(({table})=>table==='creator_confirmed_chat_learning'?jsonResponse([learning]):undefined,'synthetic-user-jwt','staging');
+  assert.deepEqual(JSON.parse(JSON.stringify((await present.run()).find(x=>x.key==='creator_confirmed_chat_learning').rows)),[learning]);
+  for(const answer of [()=>jsonResponse({code:'42501'},403),()=>jsonResponse({code:'XX000'},500),()=>{throw new Error('network')},()=>jsonResponse([{...learning,workspace_id:'foreign-workspace'}])]) {
+    const failing=collectorFixture(({table})=>table==='creator_confirmed_chat_learning'?answer():undefined,'synthetic-user-jwt','staging');
+    await assert.rejects(failing.run(),DisclosureFailure);
+  }
 
   const production=collectorFixture(missingResponse,'synthetic-user-jwt','production');
   assert.equal(production.rolloutState,'preinstall');
