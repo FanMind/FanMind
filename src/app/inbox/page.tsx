@@ -107,14 +107,14 @@ const inboxTranslations: Record<string, string> = {
   "Workspace-Daten und verbundene Messenger-Eingänge": "Workspace data and connected messenger inboxes",
   "Die Arbeitsliste zeigt gespeicherte Gespräche und ergänzt offene Follow-ups von Fans, für die noch kein Gespräch aufgeführt ist.":
     "The queue uses stored conversations and adds open follow-ups that are not yet covered by a conversation for the same fan.",
-  "Inbox Suche": "Inbox search",
-  "Inbox Kennzahlen": "Inbox metrics",
+  "Posteingang durchsuchen": "Inbox search",
+  "Kennzahlen zum Posteingang": "Inbox metrics",
   "Offene Konversationen": "Open conversations",
   "Kontakte konnten nicht geladen werden.": "Contacts could not be loaded.",
   "Follow-ups konnten nicht geladen werden.": "Follow-ups could not be loaded.",
   "Gespräche konnten nicht geladen werden.": "Conversations could not be loaded.",
-  "Inbox Filter": "Inbox filters",
-  "Inbox Regeln": "Inbox rules",
+  "Filter für den Posteingang": "Inbox filters",
+  "Regeln für den Posteingang": "Inbox rules",
   "Regeln der Arbeitsliste": "Queue rules",
   "VIP zuerst": "VIP first",
   "Käufer priorisieren": "Prioritize buyers",
@@ -143,7 +143,7 @@ const inboxTranslations: Record<string, string> = {
   "Follow-up planen": "Plan follow-up",
   "Keine passenden Nachrichten gefunden.": "No matching messages found.",
   "Keine Einträge für diesen Filter.": "No queue entries for this filter.",
-  "Passe den Suchbegriff an oder lösche die Suche, um alle passenden Inbox-Einträge zu sehen.":
+  "Passe den Suchbegriff an oder lösche die Suche, um alle passenden Einträge im Posteingang zu sehen.":
     "Change the search term or clear the search to see all matching inbox entries.",
   "Lege Fans oder offene Follow-ups an, um die manuelle Arbeitsliste zu füllen. Verbundene Messenger-Eingänge erscheinen hier, ohne dass Antworten automatisch gesendet werden.":
     "Add fans or open follow-ups to fill the manual work queue. Connected messenger messages appear here without sending replies automatically.",
@@ -186,14 +186,16 @@ const inboxTranslations: Record<string, string> = {
   "Status, Tags, Follow-ups": "Status, tags, follow-ups",
   "Kontext + Tags vorhanden": "Context and tags available",
   "Ø Antwortzeit": "Average response time",
-  "lokal abgeleitet": "derived locally",
+  "aus deinen Daten berechnet": "calculated from your data",
+  Posteingang: "Inbox",
+  "Team-Posteingang": "Team inbox",
   "Das Gespräch wurde dir zugewiesen.": "Conversation assigned to you.",
   "Das Gespräch wurde für das Team freigegeben.": "Conversation released to the team.",
   "Teamzugang im Nur-Lese-Modus: Zuweisen, Freigeben, Antworten vorbereiten und Follow-ups planen ist nur für den Workspace-Inhaber möglich.":
     "Read-only team access: assigning, releasing, preparing replies, and planning follow-ups is available only to the workspace owner.",
   "Das Gespräch konnte nicht eindeutig bestimmt werden.": "Conversation could not be identified unambiguously.",
   "Das Gespräch ist in diesem Workspace nicht verfügbar.": "Conversation is not available in this workspace.",
-  "Zuweisung wurde nicht geändert. Bitte aktualisiere die Inbox und versuche es erneut.":
+  "Zuweisung wurde nicht geändert. Bitte aktualisiere den Posteingang und versuche es erneut.":
     "Assignment was not changed. Refresh the inbox and try again.",
 };
 
@@ -325,7 +327,7 @@ function InboxWorkspace({
       settingsNavigation={settingsNavigation}
       savedViews={savedViews}
       header={{
-        title: "Inbox",
+        title: inboxText(locale, "Posteingang"),
         subtitle: inboxText(locale, "Priorisierte Arbeitsliste für eingehende Nachrichten, Follow-ups und KI-vorbereitete Antworten."),
         searchPlaceholder: inboxText(locale, "Suche nach Fan, Kanal, Nachricht, Segment …"),
         primaryActionLabel: inboxText(locale, "Zur Fanliste"),
@@ -338,7 +340,7 @@ function InboxWorkspace({
       locale={locale}
     >
       <div className={styles.inboxStack}>
-        <section className={styles.introBar} aria-label={inboxText(locale, "Inbox Suche")}>
+        <section className={styles.introBar} aria-label={inboxText(locale, "Posteingang durchsuchen")}>
           <div>
             <p className={dashboardStyles.eyebrow}>{inboxText(locale, "Manuelle Arbeitsliste")}</p>
             <h2>{inboxText(locale, "Workspace-Daten und verbundene Messenger-Eingänge")}</h2>
@@ -366,7 +368,7 @@ function InboxWorkspace({
           </p>
         ) : null}
 
-        <section className={styles.kpiGrid} aria-label={inboxText(locale, "Inbox Kennzahlen")}>
+        <section className={styles.kpiGrid} aria-label={inboxText(locale, "Kennzahlen zum Posteingang")}>
           {kpis.map((kpi) => (
             <article className={styles.kpiCard} key={kpi.label}>
               <span>{inboxText(locale, kpi.label)}</span>
@@ -432,7 +434,7 @@ function InboxWorkspace({
               ))}
             </nav>
             <p>{inboxText(locale, "Direktnachrichten und Kommentare unter Beiträgen bleiben getrennt. Antworten öffnet den Originalkanal; du sendest dort selbst.")}</p>
-            <nav className={styles.filterBar} aria-label={inboxText(locale, "Inbox Filter")}>
+            <nav className={styles.filterBar} aria-label={inboxText(locale, "Filter für den Posteingang")}>
               {filterChips.map((chip) => (
                 <Link
                   className={
@@ -461,7 +463,7 @@ function InboxWorkspace({
             )}
           </section>
 
-          <aside className={styles.sideRail} aria-label={inboxText(locale, "Inbox Regeln")}>
+          <aside className={styles.sideRail} aria-label={inboxText(locale, "Regeln für den Posteingang")}>
             <InfoCard
               title={inboxText(locale, "Regeln der Arbeitsliste")}
               items={[
@@ -664,7 +666,7 @@ function EmptyState({ hasSearch, locale }: { hasSearch: boolean; locale: FanMind
       </strong>
       <p>
         {hasSearch
-          ? inboxText(locale, "Passe den Suchbegriff an oder lösche die Suche, um alle passenden Inbox-Einträge zu sehen.")
+          ? inboxText(locale, "Passe den Suchbegriff an oder lösche die Suche, um alle passenden Einträge im Posteingang zu sehen.")
           : inboxText(locale, "Lege Fans oder offene Follow-ups an, um die manuelle Arbeitsliste zu füllen. Verbundene Messenger-Eingänge erscheinen hier, ohne dass Antworten automatisch gesendet werden.")}
       </p>
     </div>
@@ -745,7 +747,7 @@ function buildConversationInboxQueue(
         priority,
         priorityScore: getPriorityScore(priority),
         waitingMinutes,
-        owner: conversation.assigned_owner || "Team Inbox",
+        owner: conversation.assigned_owner || inboxText(locale, "Team-Posteingang"),
         aiStatus: formatAiStatus(conversation.ai_status),
         nextStep: conversation.next_step || "Antwort vorbereiten",
         replyTargetUrl,
@@ -861,7 +863,7 @@ function createQueueItem(
     priority,
     priorityScore: getPriorityScore(priority) + (latestFollowup ? 20 : 0),
     waitingMinutes,
-    owner: "Team Inbox",
+    owner: inboxText(locale, "Team-Posteingang"),
     aiStatus:
       hasContext && hasTags
         ? "KI-ready"
@@ -1192,7 +1194,7 @@ function getInboxKpis(items: InboxQueueItem[], locale: FanMindLanguage) {
     {
       label: "Ø Antwortzeit",
       value: formatInboxAverageResponseTime(averageMinutes, locale),
-      meta: "lokal abgeleitet",
+      meta: "aus deinen Daten berechnet",
     },
   ];
 }
@@ -1306,7 +1308,7 @@ function getNoticeMessage(notice: string, locale: FanMindLanguage): string | nul
     conversation_missing: "Das Gespräch konnte nicht eindeutig bestimmt werden.",
     conversation_forbidden: "Das Gespräch ist in diesem Workspace nicht verfügbar.",
     assignment_failed:
-      "Zuweisung wurde nicht geändert. Bitte aktualisiere die Inbox und versuche es erneut.",
+      "Zuweisung wurde nicht geändert. Bitte aktualisiere den Posteingang und versuche es erneut.",
   };
 
   return Object.hasOwn(messages, notice)

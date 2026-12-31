@@ -303,7 +303,7 @@ test("owner completes writes while member proves read-only Staging core and CSV 
   ).toBeVisible();
 
   await page.goto("/inbox");
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Posteingang" })).toBeVisible();
   await expect(page.getByText(CONTACT_NAME).first()).toBeVisible();
   await expect(page.getByText(INBOUND_MESSAGE).first()).toBeVisible();
   await expect(page.getByText("Antworten nie automatisch senden")).toBeVisible();

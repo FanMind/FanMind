@@ -278,10 +278,8 @@ test("Meta channel UI fails closed on incomplete config and exposes real Faceboo
     channels,
     /__fanmind_comment_cursor_v1__:[\s\S]*weitere Kommentare warten auf Fortsetzung/u,
   );
-  assert.match(
-    channels,
-    /Kommentare verarbeitet bis:[\s\S]*last_comment_fetch_at/u,
-  );
+  // The customer dialog shows one last fetch and the comment approval, not the comment high-water mark.
+  assert.doesNotMatch(channels, /Kommentare verarbeitet bis:/u);
   assert.match(
     facebookActions,
     /left\.createdTime \? Date\.parse\(left\.createdTime\)[\s\S]*right\.createdTime \? Date\.parse\(right\.createdTime\)/u,
@@ -540,9 +538,9 @@ test("Instagram Business Login is workspace-bound and subscribes only authorized
   assert.match(callback, /subscribeInstagramAccount/u);
   assert.match(callback, /updateInstagramWebhookSubscribed/u);
   assert.match(disconnect, /isTrustedFanMindMutationRequest/u);
-  assert.match(channels, /Inkrementeller Webhook/u);
+  assert.doesNotMatch(channels, /Inkrementeller Webhook/u);
   assert.match(channels, /Instagram-DMs jetzt synchronisieren/u);
-  assert.match(channels, /KI-Kontext je Stufe 50\/100\/150/u);
+  assert.doesNotMatch(channels, /KI-Kontext je Stufe/u);
   assert.match(channels, /Persönliche fremde Posts/u);
   assert.match(webhook, /process\.env\.INSTAGRAM_APP_SECRET/u);
 });

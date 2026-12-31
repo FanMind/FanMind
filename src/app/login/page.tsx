@@ -549,8 +549,8 @@ export default function LoginPage({ searchParams }: LoginPageProps) {
                 </strong>
                 <p>
                   {language === "en"
-                    ? "FanMind prepares replies for manual review. Planned channel connections are activated only after technical and legal validation; the final message is sent by the user in the original channel."
-                    : "FanMind bereitet Antworten zur manuellen Prüfung vor. Geplante Kanalverbindungen werden erst nach technischer und rechtlicher Prüfung aktiviert; die finale Nachricht sendet der Nutzer selbst im Originalkanal."}
+                    ? "FanMind prepares replies for manual review. Planned channel connections are activated only after technical and legal validation. You send every reply yourself, in the original channel or, where enabled, with your own click in FanMind."
+                    : "FanMind bereitet Antworten zur manuellen Prüfung vor. Geplante Kanalverbindungen werden erst nach technischer und rechtlicher Prüfung aktiviert. Du sendest jede Antwort selbst, im Originalkanal oder, wo freigeschaltet, mit deinem Klick in FanMind."}
                 </p>
               </div>
             </div>

@@ -79,7 +79,7 @@ export function SupportConversation({children,locale="de"}:{children?:ReactNode;
   {status==="unavailable"?<p role="alert">{t("Gespräch nicht verfügbar.")} <button onClick={()=>void load()}>{t("Erneut laden")}</button></p>:<>
    {more&&<button disabled={status!=="ready"} onClick={()=>void older()}>{t("Ältere Nachrichten laden")}</button>}
    <div className="fm-support-turns" role="log" aria-label={t("Gesprächsverlauf")} tabIndex={0} aria-live="polite">
-    {!turns.length&&status==="ready"&&<p className="fm-help-muted">{t("Stelle uns eine Frage zu FanMind. Deine Antworten bleiben hier gespeichert.")}</p>}
+    {!turns.length&&status==="ready"&&<p className="fm-help-muted">{t("Stelle uns eine Frage zu FanMind. Die Antworten bleiben hier gespeichert.")}</p>}
     {turns.map(turn=><article key={turn.request_id}><p className="fm-support-question"><strong>{t("Du")}</strong>{shownQuestion(turn.question)}</p><p className="fm-support-answer"><strong>Support</strong>{turn.answer}</p></article>)}
    </div>
    {status==="retry"&&<p role="alert">{t("Antwort nicht bestätigt. Die Wiederholung verwendet dieselbe Anfragekennung.")}</p>}

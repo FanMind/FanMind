@@ -53,7 +53,6 @@ export function WhatsAppConnectionBox({
         <>
           <ul className={styles.compactStatusList}>
             <li>{t("Verbundene Nummer:", "Connected number:")} {connection.display_name ?? "-"}</li>
-            <li>{t("Token verschlüsselt auf dem Server:", "Token encrypted on the server:")} {connection.has_access_token ? t("ja", "yes") : t("nein", "no")}</li>
             <li>{available
               ? t("Antworten sendest du auf der Fan-Seite, immer mit eigenem Klick, innerhalb von 24 Stunden.", "You send replies on the fan page, always with your own click, within 24 hours.")
               : t("WhatsApp ist derzeit nicht verfügbar. Du kannst die gespeicherte Nummer trennen.", "WhatsApp is currently unavailable. You can disconnect the stored number.")}</li>
