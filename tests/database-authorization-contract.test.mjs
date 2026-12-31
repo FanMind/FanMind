@@ -484,7 +484,7 @@ test("rejects count-only, partial and permission-drifted expansions", async () =
   assert.throws(
     () => validateAuthorizationContract({
       ...fullReceipt(),
-      databaseRestrictedSecurityDefinerFunctionCount: 14,
+      databaseRestrictedSecurityDefinerFunctionCount: 21,
     }),
     /authorization_contract_security_definers_invalid/u,
   );
@@ -1057,5 +1057,106 @@ test("reviewed39 rejects partial/replaced cohorts, type tricks and legacy fallba
   for(const legacy of [AUTHORIZATION_PAYLOAD,{...REVIEWED_39_PAYLOAD,public_security_definer_function_count:20,restricted_security_definer_function_count:13}]){
     const options=connectionOptions();options.env.FAKE_AUTHORIZATION_PAYLOAD=JSON.stringify({...legacy,reviewed_recovery_cohort_count:1});
     await assert.rejects(captureDatabaseAuthorizationContract(options),/authorization_security_definer_boundary_invalid/u);
+  }
+});
+
+const WHATSAPP_STATES=[[0,0,0,0,0,0],[5,5,0,5,4,1],[6,5,1,6,5,1]];
+const withWhatsApp=(base,[total,foundation,link,publicDelta,restrictedDelta,triggers])=>({
+  ...base,
+  whatsapp_function_count:total,
+  whatsapp_foundation_match_count:foundation,
+  whatsapp_link_match_count:link,
+  whatsapp_trigger_count:triggers,
+  whatsapp_trigger_match_count:triggers,
+  public_security_definer_function_count:base.public_security_definer_function_count+publicDelta,
+  restricted_security_definer_function_count:base.restricted_security_definer_function_count+restrictedDelta,
+});
+
+test("accepts only complete WhatsApp cohorts on top of a reviewed base", async()=>{
+  const capture=(payload)=>{
+    const options=connectionOptions();
+    options.env.FAKE_AUTHORIZATION_PAYLOAD=JSON.stringify(payload);
+    return captureDatabaseAuthorizationContract(options);
+  };
+  for(const state of WHATSAPP_STATES){
+    assert.equal((await capture(withWhatsApp(AUTHORIZATION_PAYLOAD,state))).restrictedSecurityDefinerFunctionCount,
+      AUTHORIZATION_PAYLOAD.restricted_security_definer_function_count+state[4]);
+  }
+  const good=withWhatsApp(AUTHORIZATION_PAYLOAD,WHATSAPP_STATES[2]);
+  for(const change of [
+    {whatsapp_function_count:4},{whatsapp_function_count:7},{whatsapp_function_count:"6"},
+    {whatsapp_foundation_match_count:4},{whatsapp_link_match_count:0},
+    {whatsapp_trigger_count:0},{whatsapp_trigger_count:2},{whatsapp_trigger_match_count:0},
+    {public_security_definer_function_count:good.public_security_definer_function_count+1},
+    {restricted_security_definer_function_count:good.restricted_security_definer_function_count-1},
+    {public_security_definer_function_count:String(good.public_security_definer_function_count)},
+  ]){
+    await assert.rejects(capture({...good,...change}),/authorization_security_definer_boundary_invalid/u,JSON.stringify(change));
+  }
+});
+
+const deletionState=(base,[total,match,triggers,triggerMatch,publicDelta,restrictedDelta])=>({
+  ...base,
+  account_deletion_function_count:total,
+  account_deletion_match_count:match,
+  account_deletion_trigger_count:triggers,
+  account_deletion_trigger_match_count:triggerMatch,
+  public_security_definer_function_count:base.public_security_definer_function_count+publicDelta,
+  restricted_security_definer_function_count:base.restricted_security_definer_function_count+restrictedDelta,
+});
+
+test("accepts only the complete account deletion cohort, alone or with WhatsApp", async()=>{
+  const capture=(payload)=>{
+    const options=connectionOptions();
+    options.env.FAKE_AUTHORIZATION_PAYLOAD=JSON.stringify(payload);
+    return captureDatabaseAuthorizationContract(options);
+  };
+  const complete=[4,4,3,3,4,1];
+  for(const state of WHATSAPP_STATES){
+    const base=withWhatsApp(AUTHORIZATION_PAYLOAD,state);
+    assert.equal((await capture(deletionState(base,complete))).restrictedSecurityDefinerFunctionCount,
+      base.restricted_security_definer_function_count+1);
+  }
+  const good=deletionState(AUTHORIZATION_PAYLOAD,complete);
+  for(const change of [
+    {account_deletion_function_count:3},{account_deletion_function_count:5},{account_deletion_function_count:"4"},
+    {account_deletion_match_count:3},{account_deletion_trigger_count:2},{account_deletion_trigger_count:4},
+    {account_deletion_trigger_match_count:2},
+    {public_security_definer_function_count:good.public_security_definer_function_count+1},
+    {restricted_security_definer_function_count:good.restricted_security_definer_function_count-1},
+  ]){
+    await assert.rejects(capture({...good,...change}),/authorization_security_definer_boundary_invalid/u,JSON.stringify(change));
+  }
+});
+
+test("accepts only the complete account workspace pair, on top of every other cohort", async()=>{
+  const capture=(payload)=>{
+    const options=connectionOptions();
+    options.env.FAKE_AUTHORIZATION_PAYLOAD=JSON.stringify(payload);
+    return captureDatabaseAuthorizationContract(options);
+  };
+  const withWorkspace=(base,[total,match,publicDelta,restrictedDelta])=>({
+    ...base,
+    account_workspace_function_count:total,
+    account_workspace_match_count:match,
+    public_security_definer_function_count:base.public_security_definer_function_count+publicDelta,
+    restricted_security_definer_function_count:base.restricted_security_definer_function_count+restrictedDelta,
+  });
+  for(const whatsapp of WHATSAPP_STATES){
+    for(const deletion of [[0,0,0,0,0,0],[4,4,3,3,4,1]]){
+      const base=deletionState(withWhatsApp(AUTHORIZATION_PAYLOAD,whatsapp),deletion);
+      assert.equal((await capture(withWorkspace(base,[2,2,2,1]))).restrictedSecurityDefinerFunctionCount,
+        base.restricted_security_definer_function_count+1);
+    }
+  }
+  const good=withWorkspace(AUTHORIZATION_PAYLOAD,[2,2,2,1]);
+  for(const change of [
+    {account_workspace_function_count:1},{account_workspace_function_count:3},{account_workspace_function_count:"2"},
+    {account_workspace_match_count:1},{account_workspace_match_count:0},
+    {public_security_definer_function_count:good.public_security_definer_function_count+1},
+    {restricted_security_definer_function_count:good.restricted_security_definer_function_count-1},
+    {restricted_security_definer_function_count:good.restricted_security_definer_function_count+1},
+  ]){
+    await assert.rejects(capture({...good,...change}),/authorization_security_definer_boundary_invalid/u,JSON.stringify(change));
   }
 });
