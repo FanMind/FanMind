@@ -36,7 +36,8 @@ import {
 } from "../src/lib/metaRuntimeConfigPolicy.mjs";
 
 async function source(path) {
-  return readFile(path, "utf8");
+  // Patterns are written for LF; a Windows checkout may use CRLF.
+  return (await readFile(path, "utf8")).replace(/\r\n/gu, "\n");
 }
 
 test("Meta runtime configuration rejects deploy placeholders and binds callbacks to the active app", () => {

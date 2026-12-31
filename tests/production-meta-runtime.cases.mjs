@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { resolve } from 'node:path';
 import './server-channel-runtime.cases.mjs';
 import './runtime-archive-imports.cases.mjs';
 import './production-whatsapp-subscription.cases.mjs';
@@ -68,7 +69,7 @@ test('actual Production transaction snapshots first, verifies reload and rolls b
 });
 
 test('automatic registration validation cannot reach the protected host job or deployment lock',()=>{
- const workflow=readFileSync('.github/workflows/production-meta-runtime.yml','utf8');
+ const workflow=readFileSync('.github/workflows/production-meta-runtime.yml','utf8').replace(/\r\n/gu,'\n');
  const validation=workflow.split('  validate:')[1].split('  control:')[0];
  const host=workflow.split('  control:')[1];
  assert.match(workflow,/push:\n    branches: \[main\]\n    paths: \[.github\/workflows\/production-meta-runtime.yml\]/u);
@@ -83,14 +84,17 @@ test('automatic registration validation cannot reach the protected host job or d
 });
 
 test('Production remote guard accepts the existing transferred-repository aliases and rejects foreign remotes',()=>{
- const workflow=readFileSync('.github/workflows/production-meta-runtime.yml','utf8');
+ // Windows has no /bin/bash: use the bash shipped with Git, never the WSL launcher, which would drop META_TEST_REMOTE.
+ const bash=process.platform==='win32'?resolve(execFileSync('git',['--exec-path'],{encoding:'utf8'}).trim(),'../../../bin/bash.exe'):'/bin/bash';
+ // A CRLF checkout must not leak carriage returns into the extracted shell code.
+ const workflow=readFileSync('.github/workflows/production-meta-runtime.yml','utf8').replace(/\r\n/gu,'\n');
  const guard=workflow.match(/          case "\$\(git remote get-url origin\)" in[\s\S]*?          esac/u)[0]
    .replace('"$(git remote get-url origin)"','"$META_TEST_REMOTE"');
  for(const remote of ['git@github.com:FanMind/FanMind.git','https://github.com/FanMind/FanMind.git','git@github.com:Bernds-tech/FanMind.git','https://github.com/Bernds-tech/FanMind.git']){
-  assert.equal(spawnSync('/bin/bash',['-c',guard],{env:{META_TEST_REMOTE:remote}}).status,0);
+  assert.equal(spawnSync(bash,['-c',guard],{env:{META_TEST_REMOTE:remote}}).status,0);
  }
  for(const remote of ['https://github.com/foreign/FanMind.git','git@github.com:FanMind/other.git','https://github.com.evil.invalid/FanMind/FanMind.git','https://user:secret@github.com/FanMind/FanMind.git','']){
-  const result=spawnSync('/bin/bash',['-c',guard],{env:{META_TEST_REMOTE:remote},encoding:'utf8'});
+  const result=spawnSync(bash,['-c',guard],{env:{META_TEST_REMOTE:remote},encoding:'utf8'});
   assert.notEqual(result.status,0);assert.equal(result.stdout.trim(),'PRODUCTION_META_SOURCE=remote_rejected');
  }
 });
