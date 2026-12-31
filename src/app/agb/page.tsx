@@ -114,7 +114,7 @@ const sections: TermsSection[] = [
           <li>automatische Nachrichtenversendung, Scraping oder autonome Kommunikation</li>
           <li>vollständige Social-Media-Synchronisierung oder Kampagnenversand</li>
           <li>vollständige Analytics-Suite oder Enterprise-Rollen/Rechte</li>
-          <li>Integrationen und Funktionen, die als „In Arbeit“, „Geplant“, „Coming Soon“ oder „Roadmap“ gekennzeichnet sind</li>
+          <li>Integrationen und Funktionen, die als „In Arbeit“, „Geplant“ oder „Roadmap“ gekennzeichnet sind</li>
         </ul>
       </>
     ),
@@ -148,6 +148,7 @@ const sections: TermsSection[] = [
         <p>
           Der Versand wird immer von Nutzerinnen und Nutzern selbst ausgelöst: in der Regel manuell
           im jeweiligen Kanal außerhalb von FanMind, bei freigeschaltetem und verbundenem WhatsApp
+          (derzeit nicht allgemein verfügbar)
           auch durch Klick auf den Sendeknopf in FanMind. Kunden bleiben für Inhalt, Tonalität,
           Timing und Rechtmäßigkeit ihrer Kommunikation verantwortlich.
         </p>
@@ -272,7 +273,7 @@ const sections: TermsSection[] = [
           Sicherheit, Stabilität, Produktentwicklung oder rechtliche Anforderungen erforderlich ist.
         </p>
         <p>
-          Als „In Arbeit“, „Geplant“, „Coming Soon“ oder „Roadmap“ gekennzeichnete Funktionen
+          Als „In Arbeit“, „Geplant“ oder „Roadmap“ gekennzeichnete Funktionen
           begründen keinen Anspruch auf bestimmte Umsetzung oder einen bestimmten Zeitpunkt.
         </p>
       </>
@@ -420,7 +421,7 @@ export default function AgbPage() {
         <header className={styles.hero}>
           <h1>AGB / VERTRAGSBEDINGUNGEN</h1>
           <p className={styles.subtitle}>für die Nutzung von FanMind</p>
-          <p className={styles.stand}>Stand: 30. Dezember 2026</p>
+          <p className={styles.stand}>Stand: 31. Dezember 2026</p>
           <p className={styles.intro}>
             Diese Vertragsbedingungen regeln das Vertragsverhältnis zwischen FanMind und Kundinnen
             und Kunden sowie registrierten Nutzerinnen und Nutzern, soweit keine
