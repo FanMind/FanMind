@@ -20,6 +20,11 @@ export function getSafeAdminRedirectUrl(request: NextRequest, path: string): URL
   return new URL(path, origin);
 }
 
+// A path beginning with "//" names another host when it is used as a redirect target.
+function rejectProtocolRelative(url: URL): string | null {
+  return url.pathname.startsWith("//") ? null : `${url.pathname}${url.search}${url.hash}`;
+}
+
 export function getSafeAdminRefererPath(request: NextRequest): string | null {
   const referer = request.headers.get("referer");
   if (!referer) return null;
@@ -28,9 +33,13 @@ export function getSafeAdminRefererPath(request: NextRequest): string | null {
     const refererUrl = new URL(referer);
     const allowedOrigins = new Set([getSafeAdminRedirectUrl(request, "/").origin, requestOrigin(request)]);
     if (!allowedOrigins.has(refererUrl.origin)) return null;
-    return `${refererUrl.pathname}${refererUrl.search}${refererUrl.hash}`;
+    return rejectProtocolRelative(refererUrl);
   } catch {
-    return referer.startsWith("/") && !referer.startsWith("//") ? referer : null;
+    if (!referer.startsWith("/")) return null;
+    // Parse like a browser does, so "/\\host" and "/.//host" are caught as well.
+    const base = "https://fanmind.invalid";
+    const relativeUrl = new URL(referer, base);
+    return relativeUrl.origin === base ? rejectProtocolRelative(relativeUrl) : null;
   }
 }
 

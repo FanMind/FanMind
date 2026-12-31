@@ -192,6 +192,26 @@ function assertAdminRedirect(response, query) {
   assert.equal(response.headers.get("location"), `${publicOrigin}/admin/settings?${query}`);
 }
 
+test("Admin referer paths never start with two slashes", () => {
+  const refererPath = (referer) =>
+    adminRedirects.getSafeAdminRefererPath({ nextUrl: new URL(internal), headers: new Headers({ referer }) });
+  for (const referer of [
+    `${publicOrigin}//attacker.example/x`,
+    `${publicOrigin}/.//attacker.example/x`,
+    `${publicOrigin}/\\attacker.example/x`,
+    "//attacker.example/x",
+    "/\\attacker.example/x",
+    "/\t/attacker.example/x",
+    "/.//attacker.example/x",
+    "/a/..//attacker.example/x",
+  ]) {
+    assert.equal(refererPath(referer), null, referer);
+  }
+  for (const referer of [`${publicOrigin}/admin/billing?tab=customers#top`, "/admin/billing?tab=customers#top"]) {
+    assert.equal(refererPath(referer), "/admin/billing?tab=customers#top", referer);
+  }
+});
+
 test("Admin daily test plan redirects use the public origin", async () => {
   for (const [enabled, options, code] of [
     ["true", { ready: false }, "not_ready"],
