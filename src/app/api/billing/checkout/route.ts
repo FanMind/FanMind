@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDemoWorkspace, isTemporaryDemoUser } from "@/lib/demoMode";
+import { BILLING_CLOSED_CODE, billingClosedMessage, isBillingOpen } from "@/lib/billingOpenPolicy.mjs";
 import { canBookDaily } from "@/lib/dailyAccess";
 import { isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
 import {
@@ -40,6 +41,10 @@ export async function POST(request: NextRequest) {
       },
       { status: 503, headers: { "Retry-After": "60" } },
     );
+  }
+
+  if (!isBillingOpen()) {
+    return NextResponse.json({ error: billingClosedMessage(), code: BILLING_CLOSED_CODE }, { status: 403 });
   }
 
   const { data } = await getSupabaseServerUser();

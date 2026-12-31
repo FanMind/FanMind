@@ -3,6 +3,7 @@ import { shouldShowBillingCheckoutAction, isWorkspaceBillingSuspended } from "@/
 import { isPlatformAdminEmail } from "@/lib/admin";
 import { isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
 import { isDemoWorkspace, isTemporaryDemoUser } from "@/lib/demoMode";
+import { isBillingOpen } from "@/lib/billingOpenPolicy.mjs";
 import { canBookDaily } from "@/lib/dailyAccess";
 import { PAYMENT_TERMS_ACTIVATION_BLOCK_CODE } from "@/lib/paymentTermsActivationPolicy.mjs";
 import { hasCurrentWorkspacePaymentTermsEvidence } from "@/lib/paymentTermsServerEvidence";
@@ -61,6 +62,9 @@ async function startCheckout(request: Request, method: "GET" | "POST") {
 
   const isDemo = isDemoWorkspace(workspace);
   if (isDemo) return redirectTo("/dashboard");
+
+  // The start page explains that payment is not available yet.
+  if (!isBillingOpen()) return redirectTo("/billing/start");
 
   if (!(await hasCurrentWorkspacePaymentTermsEvidence(workspace.id, data.user.id))) {
     return redirectTo(

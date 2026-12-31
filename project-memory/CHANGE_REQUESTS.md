@@ -20,6 +20,13 @@
 - Boundary: source only; no SQL, backup contract change, deployment or database query. The Production PostgREST version is not known.
 - Recovery: revert the merge commit.
 
+## FM-CR-BILLING-OPEN-SWITCH-20261231 — New payments closed during the free test phase
+- Date: 2026-12-31. Status: SOURCE_COMPLETE_PENDING_PR_CI. Risk R4 (payments).
+- Scope: `FANMIND_BILLING_OPEN` opens new payments only on exact `true`; Staging stays open. The shared Stripe Checkout boundary and both Checkout routes refuse otherwise. Setup, billing start, onboarding, cancel and suspended pages show the free test phase instead of a payment step (DE/EN).
+- Unchanged: webhook, cancellation, invoices, write freeze, consent texts, legal texts, entitlements and database.
+- Boundary: repository only; no runtime setting, deployment, Stripe or database access. See `docs/operations/BILLING_OPEN_SWITCH.md`.
+- Recovery: revert the merge commit.
+
 ## FM-CR-034 — Harden the merged ChatAdmin fan postflight
 - Date: 2026-09-27
 - Status: IN_PROGRESS

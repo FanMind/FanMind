@@ -55,6 +55,7 @@ function billing() {
   const billingModule = load(source("src/lib/stripeBilling.ts"), {
     "@/lib/dailyAccess": access,
     "@/lib/runtimeProductSettings": { getPublicDailyTestPlanEnabled: async () => true },
+    "@/lib/billingOpenPolicy.mjs": { isBillingOpen: () => true },
     "@/lib/internalDailyTestReadinessPolicy.mjs": { isInternalDailyTestBillingRuntimeReady: () => true },
     "@/lib/stripeBillingWriteFreeze.mjs": { isStripeBillingWriteFrozen: () => false },
     "@/lib/stripeClient": { getStripeClient: () => { providerReads++; return null; } },
@@ -84,6 +85,7 @@ function checkoutDependencies(user, workspace, sessions) {
     "next/server": { NextResponse: { json, redirect: (url, init) => new Response(null, { ...init, headers: { location: String(url) } }) } },
     "@/lib/dailyAccess": access,
     "@/lib/admin": { isPlatformAdminEmail: () => false },
+    "@/lib/billingOpenPolicy.mjs": { isBillingOpen: () => true },
     "@/lib/demoMode": { isDemoWorkspace: () => false, isTemporaryDemoUser: () => false },
     "@/lib/adminCrmAccessPolicy.mjs": { isAdminCrmAccessWorkspace: () => false },
     "@/lib/billing": { isWorkspaceBillingSuspended: () => false, shouldShowBillingCheckoutAction: () => true },

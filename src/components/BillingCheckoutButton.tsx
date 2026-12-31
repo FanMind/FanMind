@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { PlanId } from "@/config/plans";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
+import { BILLING_CLOSED_CODE, billingClosedMessage } from "@/lib/billingOpenPolicy.mjs";
 import { st } from "@/lib/settingsCopy";
 import styles from "./BillingCheckoutButton.module.css";
 
@@ -14,7 +15,9 @@ type CheckoutMessage = {
   text: string;
 };
 
-function getCheckoutMessage(status: number, error?: string, code?: string): CheckoutMessage {
+function getCheckoutMessage(status: number, error: string | undefined, code: string | undefined, locale: FanMindLanguage): CheckoutMessage {
+  if (code === BILLING_CLOSED_CODE) return { kind: "payment", text: billingClosedMessage(locale) };
+
   if (status === 401) {
     return { kind: "session", text: "Deine Sitzung ist abgelaufen. Bitte melde dich erneut an, um die Zahlung fortzusetzen." };
   }
@@ -60,7 +63,7 @@ export function BillingCheckoutButton({ planId, commercialOption, label = "Weite
         window.location.href = payload.url;
         return;
       }
-      setMessage(getCheckoutMessage(response.status, payload.error, payload.code));
+      setMessage(getCheckoutMessage(response.status, payload.error, payload.code, locale));
     } catch {
       setMessage({ kind: "generic", text: "Die Zahlung konnte nicht gestartet werden. Bitte kontaktiere FanMind." });
     } finally {

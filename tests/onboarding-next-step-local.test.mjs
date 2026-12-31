@@ -6,19 +6,22 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { renderToStaticMarkup } from 'react-dom/server';
+import * as billingOpenPolicy from '../src/lib/billingOpenPolicy.mjs';
 
 const filename = join(import.meta.dirname, '../src/app/onboarding/page.tsx');
 const source = readFileSync(filename, 'utf8');
-async function render({ plan = 'starter', contacts = [], completedFixture = false } = {}) {
+async function render({ plan = 'starter', contacts = [], completedFixture = false, open = true, unpaidAccount = false, checkoutAction = false, locale = 'de' } = {}) {
   const workspace = { id: 'fixture', name: 'Fixture', plan_id: plan };
   const modules = {
     'react/jsx-runtime': jsxRuntime,
     'next/link': { default: 'a' },
     'next/navigation': {},
     '@/components/WorkspaceShell': { WorkspaceShell: ({ children }) => children },
-    '@/components/BillingCheckoutButton': {},
+    '@/components/BillingCheckoutButton': { BillingCheckoutButton: () => 'CHECKOUT' },
+    '@/lib/billingOpenPolicy.mjs': { ...billingOpenPolicy, isBillingOpen: () => open },
+    '@/lib/accountWorkspace': { isUnpaidAccountWorkspace: () => unpaidAccount },
     '@/components/CapacityPackageSelection': { CapacityPackageSelection: () => null },
-    '@/lib/billing': { shouldShowBillingCheckoutAction: () => false },
+    '@/lib/billing': { shouldShowBillingCheckoutAction: () => checkoutAction, getBillingCheckoutActionLabel: () => 'Zahlung starten' },
     '@/lib/dashboardFeatures': Object.fromEntries(
       ['getCustomerOptionLabel', 'getWorkspacePlanLabel', 'getWorkspacePlanStatus'].map(key => [key, () => 'Fixture'])
     ),
@@ -31,7 +34,7 @@ async function render({ plan = 'starter', contacts = [], completedFixture = fals
     },
     '@/lib/workspaceCopy': { wt: (_, text) => text, wtError: (_, message) => message },
     '@/lib/settingsCopy': { st: (_, text) => text },
-    '@/lib/workspaceLocale': { resolveWorkspaceLocale: async () => 'de' },
+    '@/lib/workspaceLocale': { resolveWorkspaceLocale: async () => locale },
     '../settings/accountMetadata': { generateAccountMetadata: async () => ({}) },
     '../dashboard/dashboard.module.css': { default: new Proxy({}, { get: (_, key) => key }) },
   };
@@ -108,4 +111,18 @@ test('Offene Zustände zeigen genau eine gültige Hauptaktion und keinen CSV-Ein
       assert.match(ai, /href="\/fans\/test-fan"/);
     }
   }
+});
+test('Geschlossene Bezahlung zeigt den Wartehinweis statt eines Zahlungsknopfs', async () => {
+  for (const locale of ['de', 'en']) {
+    const message = billingOpenPolicy.billingClosedMessage(locale);
+    for (const state of [{ checkoutAction: true }, { unpaidAccount: true }]) {
+      const html = await render({ ...state, open: false, locale });
+      assert.ok(html.includes(message));
+      assert.doesNotMatch(html, /CHECKOUT|\/billing\/start/);
+    }
+    assert.ok(!(await render({ open: false, locale })).includes(message), 'active access needs no notice');
+  }
+  const open = await render({ checkoutAction: true });
+  assert.match(open, /CHECKOUT/);
+  assert.ok(!open.includes(billingOpenPolicy.billingClosedMessage('de')));
 });

@@ -4,6 +4,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import * as capacityPolicy from "../src/lib/capacityRegistrationPolicy.mjs";
+import * as billingOpenPolicy from "../src/lib/billingOpenPolicy.mjs";
 import * as termsPolicy from "../src/lib/paymentTermsActivationPolicy.mjs";
 import * as mutationPolicy from "../src/lib/httpMutationPolicy.mjs";
 import * as billingTarget from "../src/lib/capacityBillingTarget.mjs";
@@ -147,6 +148,7 @@ function harness({
   authenticated = true,
   locale = "de",
   workspaceProvisioningReady = true,
+  billingOpen = true,
   stripeConfig = readyStripeConfig,
   dailyEnabled = true,
   capacitySandboxAdmitted = false,
@@ -190,6 +192,7 @@ function harness({
     "@/lib/accountWorkspace": {
       ensureAccountWorkspace: async (account) => { accountCalls.push(account); return accountWorkspaceReady; },
     },
+    "@/lib/billingOpenPolicy.mjs": { ...billingOpenPolicy, isBillingOpen: () => billingOpen },
     "@/lib/stripeCapacityCheckout": { capacityChainLivemode: () => false },
     "@/components/CapacityPackageSelection": { CapacityPackageSelection: "capacity-selection" },
     "@/components/DocumentLanguage": { DocumentLanguage: "document-language" },
@@ -541,6 +544,23 @@ test("setup retains anonymous, existing-workspace and deleted-demo redirects bef
   }
 });
 
+test("setup with closed payments offers only the free Workspace and explains the wait", async () => {
+  for (const locale of ["de", "en"]) {
+    for (const capacitySandboxAdmitted of [false, true]) {
+      const h = harness({ billingOpen: false, capacitySandboxAdmitted, locale });
+      const tree = await h.page.default({ searchParams: Promise.resolve({}) });
+      const content = textContent(tree);
+      assert.ok(content.includes(billingOpenPolicy.billingClosedMessage(locale)));
+      assert.match(content, locale === "en" ? /wait for us to activate your access/u : /wartest du auf die Freischaltung/u);
+      assert.doesNotMatch(content, /€/u);
+      const forms = nodesMatching(tree, (node) => node.type === "form");
+      assert.equal(forms.filter((node) => node.props.action === h.page.createAccountWorkspace).length, 1);
+      assert.equal(forms.filter((node) => [h.page.provisionWorkspace, h.page.prepareCapacityWorkspace].includes(node.props.action)).length, 0);
+      assert.equal(nodesMatching(tree, (node) => node.type === "capacity-selection").length, 0);
+    }
+  }
+});
+
 // Exercise the actual Checkout route after field protection is decoupled from
 // historical consent: missing server evidence must still stop provider work.
 test("Checkout denies an incomplete Starter without server consent before any Stripe call", async () => {
@@ -576,6 +596,7 @@ test("Checkout denies an incomplete Starter without server consent before any St
     },
     "@/lib/stripeBillingWriteFreeze.mjs": { isStripeBillingWriteFrozen: () => false },
     "@/lib/internalDailyTestReadinessPolicy.mjs": {},
+    "@/lib/billingOpenPolicy.mjs": { ...billingOpenPolicy, isBillingOpen: () => true },
     "@/lib/dailyAccess": { canBookDaily: () => true },
     "@/lib/runtimeProductSettings": {},
     "@/lib/supabase/server": {
@@ -764,6 +785,7 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
     "@/lib/workspaceProvisioning": {},
     "@/lib/stripeBillingWriteFreeze.mjs": { isStripeBillingWriteFrozen: () => false },
     "@/lib/internalDailyTestReadinessPolicy.mjs": {},
+    "@/lib/billingOpenPolicy.mjs": { ...billingOpenPolicy, isBillingOpen: () => true },
     "@/lib/dailyAccess": { canBookDaily: () => true },
     "@/lib/runtimeProductSettings": {},
     "@/lib/stripeWorkspacePolicy.mjs": {},

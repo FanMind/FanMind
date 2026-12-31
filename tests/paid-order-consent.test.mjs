@@ -3,6 +3,7 @@ import fs from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
+import * as billingOpenPolicy from "../src/lib/billingOpenPolicy.mjs";
 import * as termsPolicy from "../src/lib/paymentTermsActivationPolicy.mjs";
 
 const revision = termsPolicy.CURRENT_PAYMENT_TERMS_VERSION;
@@ -107,7 +108,7 @@ test("checkout start survives repeated address parameters and shows known texts 
   const element = (type, props) => typeof type === "function" ? type(props) : { type, props };
   const text = (node) => Array.isArray(node) ? node.map(text).join(" ")
     : typeof node === "string" ? node : node?.props ? text(node.props.children) : "";
-  const render = async ({ error, status, language, terms }) => {
+  const render = async ({ error, status, language, terms, open = true }) => {
     const page = load("src/app/billing/start/page.tsx", {
       "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "fragment" },
       "next/navigation": { redirect: (path) => { throw Error(path); } },
@@ -118,6 +119,8 @@ test("checkout start survives repeated address parameters and shows known texts 
         getSupabaseServerUser: async () => ({ data: { user: { id: "u", email: "owner@example.invalid" } } }),
         getUserWorkspaceDashboard: async () => ({ workspace: { id: "w", name: "W", owner_user_id: "u", plan_id: "capacity_99", billing_status: status } }),
       },
+      "@/components/DocumentLanguage": { DocumentLanguage: "document-language" },
+      "@/lib/billingOpenPolicy.mjs": { ...billingOpenPolicy, isBillingOpen: () => open },
       "@/lib/accountWorkspace": { isUnpaidAccountWorkspace: () => false },
       "@/lib/stripeCapacityCheckout": { capacityChainLivemode: () => false },
       "@/lib/admin": { isPlatformAdminEmail: () => false },
@@ -161,6 +164,15 @@ test("checkout start survives repeated address parameters and shows known texts 
     assert.match(await pay(code), message);
     assert.match(await pay([code, "x"]), message);
     assert.doesNotMatch(await pay(["x", code]), message);
+  }
+  // Closed payments: the owner reads that access is waiting, never a payment step.
+  for (const [language, waiting] of [["de", /wartet auf die Freischaltung/u], ["en", /waiting for activation/u]]) {
+    for (const terms of [true, false]) {
+      const closed = await render({ error: "payment-start", status: "pending", language, terms, open: false });
+      assert.match(closed, waiting);
+      assert.ok(closed.includes(billingOpenPolicy.billingClosedMessage(language)));
+      assert.doesNotMatch(closed, /€|Stripe|Kreditkarte|Zahlungsbedingungen|Payment Terms|Weiter zur Zahlung|Schließe deine Zahlung/u);
+    }
   }
 });
 

@@ -2,8 +2,10 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import buttonStyles from "@/components/BillingCheckoutButton.module.css";
 import { CapacityPurchaseForm } from "@/components/CapacityPurchaseForm";
+import { DocumentLanguage } from "@/components/DocumentLanguage";
 import { FanMindLogo } from "@/components/FanMindLogo";
 import { isUnpaidAccountWorkspace } from "@/lib/accountWorkspace";
+import { billingClosedMessage, isBillingOpen } from "@/lib/billingOpenPolicy.mjs";
 import { canPrepareCapacitySandboxWorkspace, prepareCapacitySandboxWorkspace } from "@/lib/capacitySandboxWorkspace";
 import { capacityChainLivemode } from "@/lib/stripeCapacityCheckout";
 import { PaidOrderConsent } from "@/components/PaidOrderConsent";
@@ -152,6 +154,42 @@ function PaymentTermsForm({ language, error }: { language: "de" | "en"; error?: 
   );
 }
 
+// Shown while new payments are closed: no package, price, consent or payment step.
+function AwaitingActivation({ language }: { language: "de" | "en" }) {
+  const english = language === "en";
+  return (
+    <main className={styles.shell}>
+      <DocumentLanguage language={language} />
+      <section className={styles.overlay} aria-label={english ? "Waiting for activation" : "Warten auf Freischaltung"}>
+        <div className={styles.topbar}>
+          <div className={styles.brandBlock}>
+            <FanMindLogo className={styles.logo} compact href="/" ariaLabel={english ? "Open FanMind homepage" : "FanMind Startseite öffnen"} />
+            <p>{english ? "Setup" : "Einrichtung"}</p>
+          </div>
+          <ol className={`${styles.progress} ${styles.progressTwoSteps}`} aria-label={english ? "Setup progress" : "Fortschritt der Einrichtung"}>
+            {(english ? ["Account created", "Activation"] : ["Konto erstellt", "Freischaltung"]).map((step, index) => (
+              <li className={index === 1 ? styles.activeStep : undefined} key={step} aria-current={index === 1 ? "step" : undefined}>
+                <span>{index + 1}</span>
+                {step}
+              </li>
+            ))}
+          </ol>
+        </div>
+        <header className={styles.header}>
+          <h1>{english ? "Your access is waiting for activation" : "Dein Zugang wartet auf die Freischaltung"}</h1>
+          <p>{billingClosedMessage(language)}</p>
+        </header>
+        <div className={styles.infoBox} role="status">
+          {english
+            ? "Your workspace has been created. No subscription has started and you do not need to do anything else. Once your access is active, you go straight to the dashboard after signing in. Questions: fanmind@fanmind.ch"
+            : "Dein Workspace ist angelegt. Es wurde kein Abo gestartet und du musst nichts weiter tun. Sobald dein Zugang frei ist, kommst du nach der Anmeldung direkt ins Dashboard. Fragen: fanmind@fanmind.ch"}
+        </div>
+        <Link className={styles.logout} href="/logout" prefetch={false}>{english ? "Sign out" : "Abmelden"}</Link>
+      </section>
+    </main>
+  );
+}
+
 export default async function BillingStartPage({ searchParams }: { searchParams?: Promise<{ error?: string | string[]; lang?: string | string[] }> }) {
   const params = await searchParams;
   // A repeated parameter arrives as a list; the first value counts.
@@ -200,6 +238,9 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
   if (workspace?.billing_status === "active" || redirectTarget === "/dashboard") redirect("/dashboard");
   if (redirectTarget === "/billing/pending") redirect("/billing/pending");
   if (redirectTarget === "/billing/suspended") redirect("/billing/suspended");
+  if (!isBillingOpen()) {
+    return <AwaitingActivation language={await resolveWorkspaceLocale({ lang: params?.lang, user: data.user })} />;
+  }
 
   const paymentTermsReady = workspace
     ? await hasCurrentWorkspacePaymentTermsEvidence(workspace.id, data.user.id)

@@ -118,3 +118,7 @@
   .facts div { padding-bottom: 7px; }
   .checkoutFooter { margin-top: 14px; }
 }
+
+@media (min-width: 821px) {
+  .progressTwoSteps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

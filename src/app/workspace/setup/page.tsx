@@ -18,6 +18,7 @@ import {
   PAYMENT_TERMS_ACTIVATION_BLOCK_CODE,
 } from "@/lib/paymentTermsActivationPolicy.mjs";
 import { getPublicDailyTestPlanEnabled } from "@/lib/runtimeProductSettings";
+import { billingClosedMessage, isBillingOpen } from "@/lib/billingOpenPolicy.mjs";
 import { canBookDaily } from "@/lib/dailyAccess";
 import { getStripeConfigStatus } from "@/lib/stripeBilling";
 import { capacityChainLivemode } from "@/lib/stripeCapacityCheckout";
@@ -152,8 +153,9 @@ export default async function WorkspaceSetupPage({
   if (existingWorkspaceResult.error?.message === "TEMPORARY_DEMO_DELETED") redirect("/login?demo_deleted=1");
   if (existingWorkspaceResult.workspace) redirect(getBillingContinuationHref(existingWorkspaceResult.workspace));
 
+  const billingOpen = isBillingOpen();
   const dailyBetaEnabled = await getPublicDailyTestPlanEnabled();
-  const dailyVisible = dailyBetaEnabled && canBookDaily(data.user);
+  const dailyVisible = billingOpen && dailyBetaEnabled && canBookDaily(data.user);
   const dailyPreferred = dailyVisible &&
     data.user.user_metadata?.registration_option_preference === "internal_daily_test";
   const activationEnabled = isPaymentTermsActivationEnabled();
@@ -169,7 +171,7 @@ export default async function WorkspaceSetupPage({
   const errorCode = Array.isArray(params?.error) ? params.error[0] : params?.error;
   const capacityPackages = <CapacityPackageSelection language={locale} preference={data.user.user_metadata?.registration_plan_preference} />;
 
-  const purchaseAvailable = canPrepareCapacitySandboxWorkspace(data.user);
+  const purchaseAvailable = billingOpen && canPrepareCapacitySandboxWorkspace(data.user);
 
   return (
     <main className={styles.page}>
@@ -184,7 +186,9 @@ export default async function WorkspaceSetupPage({
             {locale === "en" ? "Your account is ready" : "Dein Konto ist bereit"}
           </h1>
           <p>
-            {purchaseAvailable
+            {!billingOpen
+              ? `${locale === "en" ? "Your registration is complete." : "Deine Registrierung ist abgeschlossen."} ${billingClosedMessage(locale)}`
+              : purchaseAvailable
               ? locale === "en"
                 ? "Your registration is complete. Choose your package. No subscription has started."
                 : "Deine Registrierung ist abgeschlossen. Wähle dein Paket. Es wurde kein Abo gestartet."
@@ -194,15 +198,15 @@ export default async function WorkspaceSetupPage({
           </p>
         </div>
 
-        <div className={styles.emptyState} aria-label={locale === "en" ? "Monthly packages" : "Monatspakete"}>
+        <div className={styles.emptyState} aria-label={!billingOpen ? "Workspace" : locale === "en" ? "Monthly packages" : "Monatspakete"}>
           {purchaseAvailable
             ? <CapacityPurchaseForm action={prepareCapacityWorkspace} buttonClassName={styles.primaryButton} language={locale} live={capacityChainLivemode()} preference={data.user.user_metadata?.registration_plan_preference} />
             : <>
               <form action={createAccountWorkspace}>
-                <p>{locale === "en" ? "Create your Workspace now, free of charge. You can choose a package once activation is available." : "Lege deinen Workspace jetzt kostenlos an. Ein Paket kannst du wählen, sobald die Aktivierung verfügbar ist."}</p>
+                <p>{!billingOpen ? locale === "en" ? "Create your Workspace now, free of charge. After that you wait for us to activate your access." : "Lege deinen Workspace jetzt kostenlos an. Danach wartest du auf die Freischaltung durch uns." : locale === "en" ? "Create your Workspace now, free of charge. You can choose a package once activation is available." : "Lege deinen Workspace jetzt kostenlos an. Ein Paket kannst du wählen, sobald die Aktivierung verfügbar ist."}</p>
                 <button type="submit" className={styles.primaryButton}>{locale === "en" ? "Create free Workspace" : "Kostenlosen Workspace anlegen"}</button>
               </form>
-              {capacityPackages}
+              {billingOpen ? capacityPackages : null}
             </>}
           <p>{locale === "en" ? "Your account is free. No paid package is activated here and no subscription has started." : "Dein Konto ist kostenlos. Hier wird kein kostenpflichtiges Paket aktiviert und es wurde kein Abo gestartet."}</p>
           {!activationEnabled && <Link className={styles.primaryButton} href={locale === "en" ? "/login?demo=1&lang=en" : "/login?demo=1"}>

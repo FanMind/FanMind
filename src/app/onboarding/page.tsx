@@ -17,6 +17,8 @@ import {
   type ContactRow,
   type WorkspaceDashboardRow,
 } from "@/lib/supabase/server";
+import { billingClosedMessage, isBillingOpen } from "@/lib/billingOpenPolicy.mjs";
+import { isUnpaidAccountWorkspace } from "@/lib/accountWorkspace";
 import { getBillingCheckoutActionLabel, shouldShowBillingCheckoutAction } from "@/lib/billing";
 import { getCustomerOptionLabel, getWorkspacePlanLabel, getWorkspacePlanStatus } from "@/lib/dashboardFeatures";
 import styles from "../dashboard/dashboard.module.css";
@@ -187,6 +189,8 @@ function OnboardingWorkspace({
   const nextStep = steps.find((step) => step.status === "next");
   const nextAction = nextStep?.actions?.find((action) => action.href === "/fans#new-fan-modal")
     ?? nextStep?.actions?.[0];
+  const billingOpen = isBillingOpen();
+  const awaitingActivation = !billingOpen && (isUnpaidAccountWorkspace(workspace) || shouldShowBillingCheckoutAction(workspace));
   const allDone = steps.length > 0 && completedCount === steps.length;
 
   return (
@@ -322,7 +326,13 @@ function OnboardingWorkspace({
               <dd>{contacts.length.toLocaleString(locale === "en" ? "en-GB" : "de-DE")}</dd>
             </div>
           </dl>
-          {shouldShowBillingCheckoutAction(workspace) ? (
+          {awaitingActivation ? (
+            <div className={styles.emptyState} role="status">
+              <strong>{locale === "en" ? "Your access is waiting for activation" : "Dein Zugang wartet auf die Freischaltung"}</strong>
+              <p>{billingClosedMessage(locale)}</p>
+            </div>
+          ) : null}
+          {billingOpen && shouldShowBillingCheckoutAction(workspace) ? (
             <div className={styles.emptyState}>
               <strong>{t("Dein Zugang wurde erstellt. Starte jetzt die Zahlung, um FanMind freizuschalten.")}</strong>
               <p>{t("Öffne die sichere Zahlungsseite, damit FanMind deinen Zugang nach bestätigter Zahlung aktualisieren kann.")}</p>

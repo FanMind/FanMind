@@ -80,6 +80,7 @@ test("isolated Staging deploy carries only an explicit true or false billing fre
 const ts = await import("typescript");
 const { runInNewContext } = await import("node:vm");
 const freezePolicy = await import("../src/lib/stripeBillingWriteFreeze.mjs");
+const openPolicy = await import("../src/lib/billingOpenPolicy.mjs");
 const taxPolicy = await import("../src/lib/stripeTaxPolicy.mjs");
 const workspacePolicy = await import("../src/lib/stripeWorkspacePolicy.mjs");
 const compiledBilling = ts.default.transpileModule(
@@ -89,8 +90,9 @@ const compiledBilling = ts.default.transpileModule(
 
 const paymentMethodPolicy = await import("../src/lib/stripePaymentMethodPolicy.mjs");
 
-function billingHarness(frozen) {
+function billingHarness(frozen, open = "true") {
   const environment = {
+    FANMIND_BILLING_OPEN: open,
     FANMIND_STRIPE_BILLING_WRITE_FREEZE: frozen,
     STRIPE_SECRET_KEY: "synthetic-not-a-key",
     STRIPE_WEBHOOK_SECRET: "synthetic-not-a-secret",
@@ -119,6 +121,10 @@ function billingHarness(frozen) {
     "@/lib/stripeBillingWriteFreeze.mjs": {
       ...freezePolicy,
       isStripeBillingWriteFrozen: () => freezePolicy.isStripeBillingWriteFrozen(environment),
+    },
+    "@/lib/billingOpenPolicy.mjs": {
+      ...openPolicy,
+      isBillingOpen: () => openPolicy.isBillingOpen(environment),
     },
     "@/lib/internalDailyTestReadinessPolicy.mjs": {
       isInternalDailyTestBillingRuntimeReady: () => true,
@@ -182,6 +188,83 @@ for (const [planId, option] of [
     assert.equal(harness.calls[0].wallet_options.link.display, "never");
   });
 }
+
+test("new payments are closed unless opened on purpose; Staging stays open", () => {
+  for (const environment of [undefined, {}, { FANMIND_RUNTIME_ENVIRONMENT: "production" }, { FANMIND_RUNTIME_ENVIRONMENT: "Staging" },
+    ...["", "false", "TRUE", "1", " true "].map((value) => ({ FANMIND_BILLING_OPEN: value, FANMIND_RUNTIME_ENVIRONMENT: "production" }))]) {
+    assert.equal(openPolicy.isBillingOpen(environment ?? {}), false, JSON.stringify(environment));
+  }
+  assert.equal(openPolicy.isBillingOpen({ FANMIND_BILLING_OPEN: "true", FANMIND_RUNTIME_ENVIRONMENT: "production" }), true);
+  assert.equal(openPolicy.isBillingOpen({ FANMIND_RUNTIME_ENVIRONMENT: "staging" }), true);
+});
+
+test("closed payments stop every plan before Stripe; the freeze keeps its own code", async () => {
+  for (const [planId, option] of [["starter", "starter_paid_setup"], ["starter", "starter_no_setup_commitment"], ["pilot", "internal_daily_test"]]) {
+    for (const open of [undefined, "false"]) {
+      const harness = billingHarness("false", open ?? "");
+      const plan = harness.billing.resolveCheckoutPlan(planId, option);
+      const result = await harness.billing.createStripeCheckoutSession({ plan, userId: "u", workspaceId: "w" });
+      assert.equal(result.code, openPolicy.BILLING_CLOSED_CODE);
+      assert.equal(result.url, undefined);
+      assert.equal(harness.clientReads(), 0);
+    }
+  }
+  const capacity = billingHarness("false", "");
+  assert.equal((await capacity.billing.createStripeCheckoutSession({ plan: { billingContract: "capacity_v2" }, userId: "u", workspaceId: "w" })).code,
+    openPolicy.BILLING_CLOSED_CODE);
+  assert.equal(capacity.clientReads(), 0);
+  const frozen = billingHarness("true", "");
+  assert.equal((await frozen.billing.createStripeCheckoutSession({ plan: frozen.billing.resolveCheckoutPlan("starter", "starter_paid_setup"), userId: "u", workspaceId: "w" })).code,
+    freezePolicy.STRIPE_BILLING_WRITE_FREEZE_CODE);
+});
+
+test("both checkout routes refuse closed payments, also for a crafted call by an existing Starter", async () => {
+  const unused = new Proxy({}, { get() { return () => { throw new Error("unexpected_side_effect"); }; } });
+  const load = (path, dependencies) => {
+    const exports = {};
+    runInNewContext(ts.default.transpileModule(fs.readFileSync(path, "utf8"), {
+      compilerOptions: { module: ts.default.ModuleKind.CommonJS, target: ts.default.ScriptTarget.ES2022 },
+    }).outputText, { exports, URL, Response, process: { env: {} }, require: (name) => dependencies[name] ?? unused });
+    return exports;
+  };
+  const shared = {
+    "next/server": { NextResponse: { json: (body, init) => Response.json(body, init), redirect: (url, init) => new Response(null, { ...init, headers: { location: String(url) } }) } },
+    "@/lib/billingOpenPolicy.mjs": { ...openPolicy, isBillingOpen: () => false },
+    "@/lib/httpMutationPolicy.mjs": { isTrustedMutationRequest: () => true },
+  };
+  for (const frozen of [false, true]) {
+    const api = load("src/app/api/billing/checkout/route.ts", { ...shared,
+      "@/lib/stripeBillingWriteFreeze.mjs": { ...freezePolicy, isStripeBillingWriteFrozen: () => frozen } });
+    const response = await api.POST(new Request("https://fanmind.invalid/api/billing/checkout", {
+      method: "POST", body: JSON.stringify({ planId: "starter", commercialOption: "starter_paid_setup" }) }));
+    assert.equal(response.status, frozen ? 503 : 403);
+    assert.equal((await response.json()).code, frozen ? freezePolicy.STRIPE_BILLING_WRITE_FREEZE_CODE : openPolicy.BILLING_CLOSED_CODE);
+  }
+  const page = load("src/app/billing/checkout/route.ts", { ...shared,
+    "@/lib/admin": { isPlatformAdminEmail: () => false },
+    "@/lib/demoMode": { isDemoWorkspace: () => false, isTemporaryDemoUser: () => false },
+    "@/lib/adminCrmAccessPolicy.mjs": { isAdminCrmAccessWorkspace: () => false },
+    "@/lib/billing": { isWorkspaceBillingSuspended: () => false },
+    "@/lib/preActivation": { getPreActivationRedirect: () => "/billing/start" },
+    "@/lib/stripeBilling": { getAppUrl: () => "https://fanmind.invalid" },
+    "@/lib/supabase/server": {
+      getSupabaseServerUser: async () => ({ data: { user: { id: "u" } } }),
+      getUserWorkspaceDashboard: async () => ({ workspace: { id: "w", owner_user_id: "u", plan_id: "starter", commercial_option: "starter_paid_setup" } }),
+    } });
+  for (const method of ["GET", "POST"]) {
+    const response = await page[method](new Request("https://fanmind.invalid/billing/checkout", { method }));
+    assert.equal(response.headers.get("location"), "https://fanmind.invalid/billing/start");
+  }
+});
+
+test("closed payments leave webhook and cancellation code untouched", async () => {
+  for (const path of ["src/app/api/stripe/webhook/route.ts", "src/app/settings/actions.ts", "src/lib/customerBilling.ts", "src/lib/capacityPackageManagement.ts"]) {
+    assert.doesNotMatch(fs.readFileSync(path, "utf8"), /billingOpenPolicy/u, path);
+  }
+  const harness = billingHarness("false", "");
+  await harness.billing.updateStripeSubscriptionCancellation({ subscriptionId: "sub_synthetic", cancelAtPeriodEnd: true, workspaceId: "w", action: "request" });
+  assert.equal(harness.clientReads(), 1, "cancellation still reaches Stripe");
+});
 
 test("legacy billing projection remains retryable without database access while frozen", async () => {
   const harness = billingHarness("true");

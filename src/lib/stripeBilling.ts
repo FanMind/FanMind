@@ -18,6 +18,7 @@ import {
   STRIPE_BILLING_WRITE_FREEZE_CODE,
   STRIPE_BILLING_WRITE_FREEZE_MESSAGE,
 } from "@/lib/stripeBillingWriteFreeze.mjs";
+import { BILLING_CLOSED_CODE, billingClosedMessage, isBillingOpen } from "@/lib/billingOpenPolicy.mjs";
 import { isInternalDailyTestBillingRuntimeReady } from "@/lib/internalDailyTestReadinessPolicy.mjs";
 import { getPublicDailyTestPlanEnabled } from "@/lib/runtimeProductSettings";
 import { canBookDaily } from "@/lib/dailyAccess";
@@ -269,6 +270,7 @@ export async function createStripeCheckoutSession(input: {
       code: STRIPE_BILLING_WRITE_FREEZE_CODE,
     };
   }
+  if (!isBillingOpen()) return { error: billingClosedMessage(), code: BILLING_CLOSED_CODE };
   const stripe = getStripeClient();
   const appUrl = getAppUrl();
   const stripeConfig = getStripeConfigStatus();
