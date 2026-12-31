@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { isMetaChannelEnabled } from "@/lib/channelAvailability.mjs";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
 import {
   fetchFacebookPages,
@@ -31,6 +32,8 @@ export default async function FacebookPageSelectionPage({
     redirect("/channels?facebook_error=processing");
   }
   const { user, workspace } = authorization;
+  if (!isMetaChannelEnabled(process.env, "facebook"))
+    redirect("/channels?facebook_error=channel_unavailable");
   if (!canManageMetaConnections(workspace.role))
     redirect("/channels?facebook_error=role");
   if (areDemoConnectionsDisabled(user, workspace))

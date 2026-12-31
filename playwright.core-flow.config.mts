@@ -76,6 +76,8 @@ export default defineConfig({
         HOSTNAME: "127.0.0.1",
         PORT: "3100",
         // Isolated browser fixtures intercept both OAuth routes; these are not real apps.
+        FANMIND_FACEBOOK_ENABLED: "true",
+        FANMIND_INSTAGRAM_ENABLED: "true",
         META_APP_ID: "123456789012345",
         META_APP_SECRET: "fanmind-synthetic-meta-secret",
         INSTAGRAM_REDIRECT_URI: `${APP_ORIGIN}/api/integrations/instagram/callback`,

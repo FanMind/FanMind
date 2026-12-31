@@ -2,6 +2,7 @@ import { stagingFacebookOAuthContinuation } from "@/lib/facebookStagingIngressPo
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { redirect } from "next/navigation";
+import { isMetaChannelEnabled } from "@/lib/channelAvailability.mjs";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
 import {
   createPendingFacebookPageSelection,
@@ -34,6 +35,21 @@ export async function GET(request: Request) {
     const continuation = stagingFacebookOAuthContinuation(request, process.env, state);
     if (continuation) return continuation;
     redirect("/login");
+  }
+  if (!isMetaChannelEnabled(process.env, "facebook")) {
+    // Nothing can be picked any more, so the pending Page selection goes too.
+    const response = NextResponse.redirect(
+      new URL("/channels?facebook_error=channel_unavailable", appOrigin),
+      302,
+    );
+    response.cookies.set(FACEBOOK_PAGE_SELECTION_COOKIE, "", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: appOrigin.startsWith("https://"),
+      path: "/",
+      maxAge: 0,
+    });
+    return response;
   }
   if (!code || !state || state.userId !== data.user.id) {
     return redirectToChannels(appOrigin, "facebook_error=oauth");
