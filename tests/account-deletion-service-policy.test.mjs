@@ -168,7 +168,10 @@ test("account deletion resume inventory is controlled, unapplied and required be
 });
 
 // Runs the real server action with the database answering through a fake fetch.
-async function runContactDeletion(queueAnswer) {
+async function runContactDeletion(queueAnswer, {
+  schemaState = "preinstall",
+  learningAnswer = () => Response.json([]),
+} = {}) {
   const source = await readFile("src/app/fans/[id]/contextActions.ts", "utf8");
   const code = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
@@ -180,6 +183,7 @@ async function runContactDeletion(queueAnswer) {
       return Response.json({ code: "PGRST202" }, { status: 404 });
     }
     if (resource === "meta_conversation_catchup_jobs") return queueAnswer();
+    if (resource === "creator_confirmed_chat_learning") return learningAnswer();
     if (resource === "contacts" && options.method === "DELETE") {
       deletes.push(resource);
       return Response.json([{ id: "contact-1", workspace_id: "workspace-1" }]);
@@ -196,7 +200,7 @@ async function runContactDeletion(queueAnswer) {
     "@/lib/workspaceAuthorization": {
       requireContactInActiveAuthorizedWorkspace: async () => ({ workspace: { id: "workspace-1" } }),
     },
-    "@/lib/dataDisclosureMetaExport": { CONFIRMED_CHAT_LEARNING_SCHEMA_STATE: "preinstall" },
+    "@/lib/dataDisclosureMetaExport": { CONFIRMED_CHAT_LEARNING_SCHEMA_STATE: schemaState },
     "@/lib/confirmedChatLearningDeletionVerification.mjs": { verifyConfirmedChatLearningContactDeletion },
     "../manualSave": { runManualSave: async () => ({}) },
   };
@@ -244,5 +248,41 @@ test("contact deletion treats an absent Meta queue alike on PostgREST 12 and 13 
     const result = await runContactDeletion(queueAnswer);
     assert.equal(result.deletes, 0);
     assert.match(result.target, /notice=contact_delete_failed/u);
+  }
+});
+
+// The state the Staging runtime really hands to the contact deletion action.
+async function stagingLearningSchemaState() {
+  const source = await readFile("src/lib/dataDisclosureMetaExport.ts", "utf8");
+  const exports = {};
+  runInNewContext(ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, {
+    exports,
+    process: { env: { FANMIND_RUNTIME_ENVIRONMENT: "staging" } },
+    require: () => ({}),
+  });
+  return exports.CONFIRMED_CHAT_LEARNING_SCHEMA_STATE;
+}
+
+test("Staging contact deletion succeeds without the learning table and still fails on a surviving row or other errors", async () => {
+  const schemaState = await stagingLearningSchemaState();
+  const noQueue = () => Response.json([]);
+  const run = (learningAnswer) => runContactDeletion(noQueue, { schemaState, learningAnswer });
+  const missing = () => Response.json({
+    code: "PGRST205",
+    message: "Could not find the table 'public.creator_confirmed_chat_learning' in the schema cache",
+  }, { status: 404 });
+
+  assert.equal((await run(missing)).target, "/fans?notice=contact_deleted");
+  assert.equal((await run(() => Response.json([]))).target, "/fans?notice=contact_deleted");
+
+  for (const learningAnswer of [
+    () => Response.json([{ proposal_id: "survivor" }]),
+    () => Response.json({ code: "42501", message: "permission denied" }, { status: 403 }),
+    () => Response.json({ code: "XX000", message: "internal error" }, { status: 500 }),
+    () => { throw new Error("network"); },
+  ]) {
+    assert.match((await run(learningAnswer)).target, /notice=contact_delete_verification_failed/u);
   }
 });

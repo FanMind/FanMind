@@ -71,8 +71,33 @@ test("confirmed-chat rollout runner pins the reviewed SQL and stays offline in c
   assert.match(result.stdout, /CREATOR_CONFIRMED_CHAT_MIGRATION_CONTRACT=verified/u);
   assert.match(result.stdout, /CREATOR_CONFIRMED_CHAT_FOUNDATION_CONTRACT=verified/u);
   assert.match(result.stdout, /CREATOR_CONFIRMED_CHAT_MIGRATION_SHA256=[0-9a-f]{64}/u);
-  assert.match(result.stdout, /CREATOR_CONFIRMED_CHAT_STAGING_SOURCE_STATE=installed/u);
+  assert.match(result.stdout, /CREATOR_CONFIRMED_CHAT_STAGING_SOURCE_STATE=preinstall/u);
   assert.match(result.stdout, /CREATOR_CONFIRMED_CHAT_APPLY=not_requested/u);
+});
+
+test("a later APPLY still requires the reviewed source state to be switched to installed first", async () => {
+  const runner = await readFile(runnerPath, "utf8");
+  const start = runner.indexOf("function runDatabaseMode(");
+  const end = runner.indexOf("export function main(", start);
+  assert.ok(start >= 0 && end > start);
+  const refuse = (marker) => {
+    throw new Error(marker);
+  };
+  for (const [target, expected] of [
+    ["absent", "source_state_not_installed"],
+    ["installed", "installed_target_with_preinstall_source"],
+  ]) {
+    const inputs = [];
+    const runDatabaseMode = new Function(
+      "fail", "databaseState", "clean", "buildAtomicApplySql",
+      `${runner.slice(start, end)}; return runDatabaseMode;`,
+    )(refuse, () => target, String, () => "apply-sql");
+    assert.throws(
+      () => runDatabaseMode("apply", "migration", "verify-sql", "preinstall", {}, (input) => inputs.push(input)),
+      { message: expected },
+    );
+    assert.deepEqual(inputs, ["verify-sql"], "nothing but the read-only verifier may run");
+  }
 });
 
 test("generic confirmed-chat runner keeps apply structurally disabled", () => {

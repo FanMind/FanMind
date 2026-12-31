@@ -346,19 +346,19 @@ test("contact delete wires verification after both RPC and legacy success paths 
   assert.doesNotMatch(verificationFailureSection, /contactPath\(/u);
 });
 
-test("confirmed-chat deletion readers keep Staging installed while Production and unknown runtimes remain preinstall", async () => {
+test("confirmed-chat deletion readers keep every runtime preinstall until the Staging schema is applied", async () => {
   const disclosureSource = await readFile("src/lib/dataDisclosureMetaExport.ts", "utf8");
-  assert.equal(CONFIRMED_CHAT_LEARNING_STAGING_SCHEMA_STATE, "installed");
+  assert.equal(CONFIRMED_CHAT_LEARNING_STAGING_SCHEMA_STATE, "preinstall");
   assert.equal(
     getConfirmedChatLearningSchemaState({ FANMIND_RUNTIME_ENVIRONMENT: "staging" }),
-    "installed",
+    "preinstall",
   );
   assert.equal(
     getConfirmedChatLearningSchemaState({ FANMIND_RUNTIME_ENVIRONMENT: "production" }),
     "preinstall",
   );
   assert.equal(getConfirmedChatLearningSchemaState({}), "preinstall");
-  for (const [runtime, expected] of [["staging", "installed"], [" StAgInG ", "installed"], ["production", "preinstall"], ["unknown", "preinstall"], ["", "preinstall"]]) {
+  for (const [runtime, expected] of [["staging", "preinstall"], [" StAgInG ", "preinstall"], ["production", "preinstall"], ["unknown", "preinstall"], ["", "preinstall"]]) {
     const moduleUrl = new URL("../src/lib/confirmedChatLearningDeletionVerification.mjs", import.meta.url).href;
     const imported = spawnSync(process.execPath, ["--input-type=module", "--eval",
       `import { CONFIRMED_CHAT_LEARNING_SCHEMA_STATE } from ${JSON.stringify(moduleUrl)}; process.stdout.write(CONFIRMED_CHAT_LEARNING_SCHEMA_STATE);`], {
@@ -369,7 +369,7 @@ test("confirmed-chat deletion readers keep Staging installed while Production an
   }
   assert.match(
     disclosureSource,
-    /CONFIRMED_CHAT_LEARNING_STAGING_SCHEMA_STATE:[\s\S]*=\s*\n?\s*"installed";/u,
+    /CONFIRMED_CHAT_LEARNING_STAGING_SCHEMA_STATE:[\s\S]*=\s*\n?\s*"preinstall";/u,
   );
   assert.match(
     disclosureSource,
@@ -377,12 +377,20 @@ test("confirmed-chat deletion readers keep Staging installed while Production an
   );
 });
 
+test("disclosure export and deletion verifier declare the same Staging rollout state", async () => {
+  const disclosureSource = await readFile("src/lib/dataDisclosureMetaExport.ts", "utf8");
+  const declared = disclosureSource.match(
+    /CONFIRMED_CHAT_LEARNING_STAGING_SCHEMA_STATE: ConfirmedChatLearningSchemaState =\s*"(preinstall|installed)";/u,
+  )?.[1];
+  assert.equal(declared, CONFIRMED_CHAT_LEARNING_STAGING_SCHEMA_STATE);
+});
+
 test("Fans list renders a dedicated error after contact deletion succeeds but learning verification fails", async () => {
   const source = await readFile("src/app/fans/page.tsx", "utf8");
   assert.match(source, /contact_delete_verification_failed:/u);
   assert.match(
     source,
-    /Der Kontakt wurde gelöscht, aber die vollständige Löschung der bestätigten Chat-Lerndaten konnte danach nicht verifiziert werden\./u,
+    /Kontakt gelöscht\. Ob alle Lerndaten entfernt wurden, konnten wir nicht bestätigen\./u,
   );
   assert.match(source, /function isErrorNotice[\s\S]*notice\.endsWith\("_failed"\)/u);
 });
