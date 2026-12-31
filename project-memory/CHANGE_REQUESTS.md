@@ -692,6 +692,16 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: the SQL is not applied. Apply together with `20261230120000` and before the first account deletion; earlier switch-offs are not recorded. No Staging or Production SQL, deployment, data change or message; every apply needs its own exact authorization.
 - Recovery: revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
 
+## FM-CR-BACKUP-CONTRACT-SQL-GUARD-20261231 — Keep controlled SQL inside the backup authorization contract
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 source (database, controlled SQL); nothing applied.
+- Finding: the unapplied `20261231120000_analysis_disabled_notice.sql` added three SECURITY DEFINER functions in public (39 to 42). Reproduced on disposable PostgreSQL 17: the backup authorization contract then fails with `authorization_security_definer_boundary_invalid`, which stops the database backup and the restore drill. `20261231130000_meta_reply_send_requests.sql` passes.
+- Scope: the three notice functions are SECURITY INVOKER. The record trigger runs before the settings row update, cleanup before the settings row delete (both inside the foreign key action as table owner); `service_role` gets `select (workspace_id), delete` on the notice table so that switching analyses on still clears it. New static CI test reads all repository SQL against the reviewed contract profile. The contract itself is unchanged.
+- Open: the test lists existing files with public SECURITY DEFINER functions outside the reviewed profile. Before any of them is applied to a backed-up database, check it against the contract.
+- Boundary: no Staging or Production SQL, deployment, data change or message.
+- Recovery: revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
+
 ## FM-CR-PUBLIC-PAGES-PHONE-20261231 — Public pages on phones
 - Date: 2026-12-31
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
@@ -756,3 +766,13 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: manual workflow `enable-production-webhook-log-boundary.yml` (inspect, apply, rollback) with its transformation script, tests and runbook section in `docs/operations/META_PRODUCTION_OAUTH.md`. Staging workflow and scripts are unchanged.
 - Boundary: no workflow run, host, nginx or environment change. The real Production site file is not versioned and was not read. Every run needs its own Owner approval.
 - Recovery: before any run, revert the merge commit; after an apply, run `rollback`.
+
+## FM-CR-APPROVED-LEGAL-TEXTS-20261231 — Carry the Owner-approved legal wording onto current main
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 (public privacy, terms and imprint wording); no code path, data or permission change.
+- Source: Owner approved the channel privacy additions (30.12. proposal A-G as pre-reviewed) and, on 31.12., removing "Coming Soon" from imprint and terms and marking WhatsApp as not generally available.
+- Scope: `datenschutz`, `account-deletion`, `agb`, `impressum` pages; "Stand" dates of privacy policy and terms set to 2026-12-31 (recheck against the actual release day).
+- Not included: WhatsApp send-log retention sentence (only valid once the send log is applied to Production), terms sentence on the Facebook/Instagram send button, Facebook/Instagram send-log retention, Creator sales-strategy disclosure.
+- Boundary: source only; no legal advice, deployment, SQL or provider action. Not merged.
+- Recovery: revert the merge commit.

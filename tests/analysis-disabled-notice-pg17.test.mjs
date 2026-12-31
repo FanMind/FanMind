@@ -72,6 +72,24 @@ update public.workspace_analysis_settings set confirmed_by='${HELPER}', confirme
 const CONFIRMED = "legal_basis_status='confirmed',transparency_status='confirmed',data_processing_agreement_status='confirmed',retention_status='confirmed',data_subject_rights_status='confirmed'";
 const enable = (workspace, user) => `insert into public.workspace_analysis_settings(workspace_id) values('${workspace}') on conflict do nothing;
 update public.workspace_analysis_settings set ${CONFIRMED}, confirmed_by='${user}', confirmed_at=now(), fan_analysis_enabled=true where workspace_id='${workspace}';`;
+// As in Supabase: the tables belong to a role without superuser rights, and the
+// Auth role that deletes accounts has no rights in public at all. Superuser
+// deletions would hide a missing right of a SECURITY INVOKER trigger.
+const ROLES = `do $$ begin
+ if not exists(select 1 from pg_roles where rolname='notice_table_owner') then create role notice_table_owner nologin nosuperuser bypassrls; end if;
+ if not exists(select 1 from pg_roles where rolname='notice_auth_admin') then create role notice_auth_admin nologin nosuperuser; end if;
+end $$;
+grant usage on schema auth to notice_table_owner,notice_auth_admin;
+grant references,select on auth.users to notice_table_owner;
+grant execute on function auth.uid() to notice_table_owner;
+grant select,delete on auth.users to notice_auth_admin;
+do $$ declare t record; begin
+ for t in select tablename from pg_tables where schemaname='public' loop
+  execute format('alter table public.%I owner to notice_table_owner', t.tablename);
+ end loop;
+end $$;
+grant select,insert,update,delete on public.workspaces,public.workspace_analysis_settings to service_role;`;
+const AUTH = "set role notice_auth_admin;";
 const notices = () => run("select coalesce(string_agg(workspace_id::text, ',' order by workspace_id::text), '') from public.workspace_analysis_disabled_notices;");
 const as = (user, query) => run(`set role authenticated; set request.jwt.claim.sub = '${user}'; ${query}`);
 const countAs = (user) => as(user, "select count(*) from public.workspace_analysis_disabled_notices;");
@@ -84,13 +102,16 @@ test("native PG17 analysis-disabled notice: cascade, owner-only rights, re-enabl
     run(file("20261230120000_account_deletion_restrict_release"));
     run(file("20261231120000_analysis_disabled_notice"));
     run(file("20261231120000_analysis_disabled_notice")); // idempotent
+    run(ROLES);
+    // The database backup accepts no further SECURITY DEFINER function in public.
+    assert.equal(run("select count(*) from pg_proc where pronamespace='public'::regnamespace and prosecdef;"), "0");
 
     run(enable(AFFECTED, HELPER) + enable(OWN, HELPER));
     // A direct update is still rejected by the CHECK and records nothing.
     assert.throws(() => run(`update public.workspace_analysis_settings set confirmed_by=null where workspace_id='${AFFECTED}';`));
     assert.equal(notices(), "");
 
-    run(`delete from auth.users where id='${HELPER}';`);
+    run(`${AUTH} delete from auth.users where id='${HELPER}';`);
     // Only the foreign workspace that lost an enabled analysis.
     assert.equal(notices(), AFFECTED);
     assert.equal(run(`select fan_analysis_enabled from public.workspace_analysis_settings where workspace_id='${AFFECTED}';`), "f");
@@ -112,16 +133,26 @@ test("native PG17 analysis-disabled notice: cascade, owner-only rights, re-enabl
     as(OWNER, "delete from public.workspace_analysis_disabled_notices;");
     assert.equal(notices(), "");
 
-    // Disappears when the analyses are switched on again.
+    // Disappears when the server switches the analyses on again.
+    const confirmerLeaves = () => run(`insert into auth.users values('${HELPER}') on conflict do nothing;` + enable(AFFECTED, HELPER) + `${AUTH} delete from auth.users where id='${HELPER}';`);
     run(enable(AFFECTED, OTHER));
-    run(`insert into auth.users values('${HELPER}');` + enable(AFFECTED, HELPER) + `delete from auth.users where id='${HELPER}';`);
+    confirmerLeaves();
     assert.equal(notices(), AFFECTED);
-    run(enable(AFFECTED, OWNER));
+    run("set role service_role;" + enable(AFFECTED, OWNER));
     assert.equal(notices(), "");
 
-    // The notice goes with its workspace.
-    run(`insert into auth.users values('${HELPER}');` + enable(AFFECTED, HELPER) + `delete from auth.users where id='${HELPER}';`);
-    run(`delete from public.workspaces where id='${AFFECTED}';`);
+    // The notice goes with its workspace, whoever deletes it.
+    for (const role of ["service_role", "notice_table_owner"]) {
+      run(`insert into public.workspaces values('${AFFECTED}','${OWNER}') on conflict do nothing;`);
+      confirmerLeaves();
+      assert.equal(notices(), AFFECTED);
+      run(`set role ${role}; delete from public.workspaces where id='${AFFECTED}';`);
+      assert.equal(notices(), "");
+    }
+    // Also with its owner's account.
+    run(`insert into public.workspaces values('${AFFECTED}','${OWNER}');`);
+    confirmerLeaves();
+    run(`${AUTH} delete from auth.users where id='${OWNER}';`);
     assert.equal(notices(), "");
 
     run(file("20261231120000_analysis_disabled_notice_rollback"));
@@ -135,6 +166,40 @@ test("native PG17 analysis-disabled notice: cascade, owner-only rights, re-enabl
   }
 });
 
+// An earlier draft removed the notices by a definer trigger on workspaces.
+const EARLIER_DRAFT = `create or replace function public.remove_analysis_disabled_notices()
+returns trigger language plpgsql security definer set search_path = '' as $f$
+begin
+  delete from public.workspace_analysis_disabled_notices where workspace_id = old.id;
+  return null;
+end $f$;
+create trigger workspaces_remove_analysis_disabled_notices after delete on public.workspaces
+  for each row execute function public.remove_analysis_disabled_notices();`;
+
+test("native PG17 analysis-disabled notice: the trigger of an earlier draft is replaced and rolled back", { skip: !enabled }, () => {
+  run(`drop database if exists ${database} with (force);`, "postgres");
+  run(`create database ${database};`, "postgres");
+  const earlierTriggers = () => run("select count(*) from pg_trigger where tgname='workspaces_remove_analysis_disabled_notices';");
+  try {
+    run(BASE);
+    run(file("20261230120000_account_deletion_restrict_release"));
+    run(file("20261231120000_analysis_disabled_notice"));
+    run(EARLIER_DRAFT);
+    run(file("20261231120000_analysis_disabled_notice"));
+    assert.equal(earlierTriggers(), "0");
+    assert.equal(run("select count(*) from pg_proc where pronamespace='public'::regnamespace and prosecdef;"), "0");
+    run(`delete from public.workspaces where id='${AFFECTED}';`);
+
+    run(EARLIER_DRAFT);
+    run(file("20261231120000_analysis_disabled_notice_rollback"));
+    assert.equal(earlierTriggers(), "0");
+    assert.equal(run("select to_regprocedure('public.remove_analysis_disabled_notices()') is null;"), "t");
+    run(`delete from public.workspaces where id='${UNTOUCHED}';`);
+  } finally {
+    run(`drop database if exists ${database} with (force);`, "postgres");
+  }
+});
+
 // The notice must never make an account deletion fail or wait.
 test("native PG17 analysis-disabled notice: account deletion neither waits nor deadlocks", { skip: !enabled, timeout: 300_000 }, async () => {
   run(`drop database if exists ${database} with (force);`, "postgres");
@@ -143,11 +208,12 @@ test("native PG17 analysis-disabled notice: account deletion neither waits nor d
     run(BASE);
     run(file("20261230120000_account_deletion_restrict_release"));
     run(file("20261231120000_analysis_disabled_notice"));
+    run(ROLES);
     const seed = () => run(`insert into auth.users values('${HELPER}'),('${OWNER}') on conflict do nothing;
 insert into public.workspaces values('${AFFECTED}','${OWNER}') on conflict do nothing;
 delete from public.workspace_analysis_disabled_notices;` + enable(AFFECTED, HELPER));
     // Any wait for a lock fails the deletion instead of passing late.
-    const remove = (user) => run(`set lock_timeout = '500ms'; delete from auth.users where id='${user}';`);
+    const remove = (user) => run(`${AUTH} set lock_timeout = '500ms'; delete from auth.users where id='${user}';`);
     const rows = () => run(`select count(*) from public.workspace_analysis_disabled_notices where workspace_id='${AFFECTED}';`);
 
     // Workspace row locked, and its holder then writes the settings row: with a
@@ -175,7 +241,7 @@ delete from public.workspace_analysis_disabled_notices;` + enable(AFFECTED, HELP
     // Owner and confirmer deleted at the same time.
     for (let round = 0; round < 30; round += 1) {
       seed();
-      await Promise.all([OWNER, HELPER].map((user) => runAsync(`delete from auth.users where id='${user}'`)));
+      await Promise.all([OWNER, HELPER].map((user) => runAsync(`${AUTH} delete from auth.users where id='${user}'`)));
       assert.equal(run(`select count(*) from auth.users where id in ('${OWNER}','${HELPER}');`), "0");
       assert.equal(rows(), "0");
     }
