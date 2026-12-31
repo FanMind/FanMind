@@ -9,14 +9,34 @@ export function aiConsentStorageKey(userId) {
   return `fanmind.ai-consent.${userId}`;
 }
 
+const BASE64URL = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
+// Own decoder: the app must not depend on a runtime-provided atob. Bytes become
+// single characters, which is enough to read the ASCII session_id.
+function decodeBase64Url(value) {
+  let bits = 0;
+  let bitCount = 0;
+  let decoded = "";
+  for (const character of value.replace(/=+$/u, "")) {
+    const index = BASE64URL.indexOf(character);
+    if (index < 0) throw new Error("invalid_base64url");
+    bits = ((bits << 6) | index) & 0xffff;
+    bitCount += 6;
+    if (bitCount >= 8) {
+      bitCount -= 8;
+      decoded += String.fromCharCode((bits >> bitCount) & 0xff);
+    }
+  }
+  return decoded;
+}
+
 // The Supabase access token carries a session_id that survives token refreshes
 // and changes with every login. Anything unreadable means "no session".
 export function aiConsentSessionId(accessToken) {
   if (typeof accessToken !== "string") return null;
   try {
-    const payload = accessToken.split(".")[1].replace(/-/gu, "+").replace(/_/gu, "/");
     const sessionId = JSON.parse(
-      atob(payload.padEnd(Math.ceil(payload.length / 4) * 4, "=")),
+      decodeBase64Url(accessToken.split(".")[1]),
     )?.session_id;
     return typeof sessionId === "string" && /^[A-Za-z0-9-]{1,128}$/u.test(sessionId)
       ? sessionId
