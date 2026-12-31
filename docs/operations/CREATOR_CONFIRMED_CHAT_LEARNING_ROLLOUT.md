@@ -20,9 +20,9 @@ This acceptance is repository-source-only. It does not accept a target/reference
 
 ## Status
 
-`STAGING_SOURCE_INSTALLED_PRODUCTION_PREINSTALL_FOUNDATION_MISSING`. This runbook covers the repository-controlled migration runner for `supabase/controlled/20260923023000_creator_confirmed_chat_learning.sql`. It does not authorize or perform Staging/Production APPLY, ACCEPT, customer mutation, provider activation or runtime learning activation.
+`STAGING_SOURCE_PREINSTALL_PRODUCTION_PREINSTALL_FOUNDATION_MISSING`. This runbook covers the repository-controlled migration runner for `supabase/controlled/20260923023000_creator_confirmed_chat_learning.sql`. It does not authorize or perform Staging/Production APPLY, ACCEPT, customer mutation, provider activation or runtime learning activation.
 
-The reviewed **Staging** source state is now `CONFIRMED_CHAT_LEARNING_STAGING_SCHEMA_STATE="installed"`. Runtime readers resolve that state to `installed` only when `FANMIND_RUNTIME_ENVIRONMENT=staging`; Production, unknown and other runtimes remain `preinstall`. This prevents an ordinary Production deploy from requiring a controlled table that has not been installed there. The Staging state only makes Staging disclosure/deletion readers fail closed when the table is absent. It does **not** prove that any target contains the schema and does **not** authorize APPLY. A fresh exact-target read-only VERIFY must still prove the isolated Staging target `ABSENT`.
+The reviewed **Staging** source state is `CONFIRMED_CHAT_LEARNING_STAGING_SCHEMA_STATE="preinstall"`, the same as Production and unknown runtimes. It was set to `installed` by #1173 ahead of any APPLY and returned to `preinstall` on 2026-12-31: the learning table is absent from the Staging database, so contact deletion on Staging reported `contact_delete_verification_failed` although the contact was deleted. In `preinstall` only a missing table is tolerated; a surviving row and any other error still fail closed. The state must be switched back to `installed` before any future APPLY (see ordering below). It does **not** prove that any target contains the schema and does **not** authorize APPLY. A fresh exact-target read-only VERIFY must still prove the isolated Staging target `ABSENT`.
 
 ## Actual read-only observation — 2026-09-26
 
@@ -72,7 +72,7 @@ A later protected workflow may supply these values from its environment. Do not 
 ## Mandatory ordering before any APPLY
 
 1. Preserve the reviewed runner/checksum and the now-merged disclosure/deletion reader chain.
-2. Keep the reviewed Staging source state `installed` while Production remains `preinstall`, and pass exact-head CI/review/deploy for this target-aware reader state before relying on it.
+2. Switch the reviewed Staging source state from `preinstall` to `installed` in both `confirmedChatLearningDeletionVerification.mjs` and `dataDisclosureMetaExport.ts` while Production remains `preinstall`, and pass exact-head CI/review/deploy for this target-aware reader state before relying on it. From then until the APPLY has succeeded, Staging contact deletion, account deletion verification and data export fail closed, so switch only when the APPLY is actually scheduled.
 3. Run a fresh target-bound read-only VERIFY. `ABSENT` is the only acceptable pre-apply target state.
 4. Build and review a separate protected, release-bound APPLY path that consumes the exact deployed Staging release, a fresh `ABSENT` VERIFY receipt, and action-time owner/environment authorization. The generic runner in this scope rejects `--apply` with `apply_protected_path_required`.
 5. Only that later protected path may unlock the isolated-Staging write after binding all prerequisites; static confirmation strings alone are insufficient.

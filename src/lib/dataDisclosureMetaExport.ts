@@ -15,8 +15,11 @@ export type ConfirmedChatLearningSchemaState = "preinstall" | "installed";
 // Staging may move ahead of Production because the controlled schema is applied
 // separately per target. Unknown/non-Staging runtimes stay preinstall fail-safe
 // until a later reviewed Production rollout changes that explicit boundary.
+// Staging is "preinstall" too while its database has no learning table. Switch to
+// "installed" (together with confirmedChatLearningDeletionVerification.mjs)
+// before any APPLY.
 export const CONFIRMED_CHAT_LEARNING_STAGING_SCHEMA_STATE: ConfirmedChatLearningSchemaState =
-  "installed";
+  "preinstall";
 
 export function getConfirmedChatLearningSchemaState(
   runtimeEnvironment = process.env["FANMIND_RUNTIME_ENVIRONMENT"],

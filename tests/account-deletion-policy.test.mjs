@@ -1472,3 +1472,40 @@ test("the dry run reports blocking rows and the number of foreign Workspaces wit
   assert.doesNotMatch(lines.join("\n"), new RegExp(`${FOREIGN_WORKSPACE_ID}|${USER_ID}`, "u"));
   assert.equal(mock.calls.some((call) => ["DELETE", "PATCH"].includes(call.method)), false);
 });
+
+test("Staging account deletion completes without the learning table and still fails on a surviving row or other errors", async () => {
+  const run = async (learningAnswer) => {
+    const mock = makeProcessorFetch();
+    const queries = [];
+    const fetchImpl = async (url, init) => {
+      if (String(url).includes("/rest/v1/creator_confirmed_chat_learning?")) {
+        queries.push(String(url));
+        return learningAnswer();
+      }
+      return mock.fetchImpl(url, init);
+    };
+    const outcome = await processAccountDeletion({
+      env: { ...EXECUTION_ENV, FANMIND_RUNTIME_ENVIRONMENT: "staging" },
+      requestId: REQUEST_ID,
+      execute: true,
+      confirmation: REQUEST_ID,
+      fetchImpl,
+      log: () => undefined,
+      now: new Date("2026-07-24T12:00:00.000Z"),
+    }).then((result) => result.finalStatus, (error) => error.code);
+    assert.ok(queries.length > 0, "the learning table must still be checked");
+    return outcome;
+  };
+  const answer = (body, status) => () => Response.json(body, { status });
+  const missing = answer({ code: "PGRST205", message: "Could not find the table in the schema cache" }, 404);
+
+  assert.equal(await run(missing), "completed");
+  for (const learningAnswer of [
+    answer([{ proposal_id: "survivor" }], 200),
+    answer({ code: "42501", message: "permission denied" }, 403),
+    answer({ code: "XX000", message: "internal error" }, 500),
+    () => { throw new Error("network"); },
+  ]) {
+    assert.equal(await run(learningAnswer), "deletion_verification_failed");
+  }
+});

@@ -789,3 +789,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Risk: R3 source (channel access, message sending); nothing deployed or configured.
 - Scope: Facebook and Instagram take new or renewed connections and click replies only with `FANMIND_FACEBOOK_ENABLED=true` or `FANMIND_INSTAGRAM_ENABLED=true`. Unset means off, except in the staging, test and development runtimes. Server routes enforce it; receiving, syncing and disconnecting stay. WhatsApp keeps `FANMIND_WHATSAPP_ENABLED`; a stored number stays removable while it is off. Unused `Landingpage-dashboard.png`, `-Fans.png` and `-KI.png` deleted.
 - Recovery: set the switch or revert the merge commit.
+
+## FM-CR-STAGING-CHAT-LEARNING-PREINSTALL-20261231 — Staging learning state back to preinstall
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 (deletion verification and data export, FM-CONTRACT-DISCLOSURE-DELETE-001); no data, schema or permission change.
+- Source: Staging write E2E run 53006518343 reported `contact_delete_verification_failed` after a successful contact deletion. The source said `installed` since #1173, but the Staging database has no `creator_confirmed_chat_learning` table.
+- Scope: Staging rollout state back to `preinstall` in both readers, parity and ordering tests, runbook. Only a missing table is tolerated; surviving rows and other errors still fail. Before any APPLY the state must be `installed` again.
+- Boundary: source only; no SQL, database query, workflow dispatch or deployment. The controlled SQL stays unapplied.
+- Recovery: revert the merge commit.
