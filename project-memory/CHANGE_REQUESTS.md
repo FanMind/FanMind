@@ -691,3 +691,11 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: landing, login, register and forgot-password presentation: larger DE/EN click area with a focus outline, swipeable roadmap with a visible next card on small screens, two feature cards per row on phones, and the forgot-password button text kept together.
 - Boundary: presentation only; no auth logic, SQL, provider, billing or Production action.
 - Recovery: revert the merge commit.
+
+## FM-CR-FORM-REDIRECT-ORIGIN-20261231 — Redirects must not expose the internal proxy origin
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R3 (integration and admin redirects); no data or permission change.
+- Scope: Facebook Page selection and signed-out data export send a relative Location; the two admin settings routes use getSafeAdminRedirectUrl. Cause: request.url behind the proxy is the internal address, which CSP form-action blocked after the Page selection POST. Regression tests added.
+- Boundary: source only; no deployment, Staging run, SQL or provider action. Staging acceptance of the Facebook connection is still open.
+- Recovery: revert the merge commit.

@@ -1,0 +1,223 @@
+// Behind the reverse proxy `request.url` carries the internal address, so no
+// redirect may derive its Location from it (CSP `form-action 'self'` blocks it).
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import test from "node:test";
+import { runInNewContext } from "node:vm";
+import { NextResponse } from "next/server.js";
+import ts from "typescript";
+
+import * as selection from "../src/lib/facebookPageSelectionPolicy.mjs";
+
+const internal = "https://localhost:3001";
+const publicOrigin = "https://staging.fanmind.ch";
+
+function load(path, dependencies, env = {}) {
+  const exports = {};
+  const code = ts.transpileModule(readFileSync(path, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  runInNewContext(code, {
+    exports,
+    URL,
+    Error,
+    process: { env },
+    require(name) {
+      assert.ok(name in dependencies, name);
+      return dependencies[name];
+    },
+  });
+  return exports;
+}
+
+function request(path) {
+  const url = new URL(path, internal);
+  return {
+    url: url.href,
+    nextUrl: url,
+    headers: new Headers({ accept: "text/html" }),
+    cookies: { get: () => ({ value: "encrypted" }) },
+    formData: async () => new Map([["page_id", "22"]]),
+  };
+}
+
+function selectRoute({
+  user = { id: "user-1" },
+  inactive = false,
+  contextUser = "user-1",
+  manage = true,
+  demo = false,
+  pending = { userId: "user-1", workspaceId: "workspace-1", connectionType: "facebook_messages" },
+  pageId = "22",
+  result = { ok: true, connectedType: "facebook_messages", initialImport: "complete" },
+  throws = false,
+} = {}) {
+  const route = load("src/app/api/integrations/facebook/select/route.ts", {
+    "next/cache": { revalidatePath() {} },
+    "next/server": { NextResponse },
+    "@/lib/demoMode": { areDemoConnectionsDisabled: () => demo },
+    "@/lib/facebookConnectionFlow": {
+      completeFacebookOAuthConnection: async () => {
+        if (throws) throw new Error("provider");
+        return result;
+      },
+    },
+    "@/lib/facebookIntegration": { verifyPendingFacebookPageSelection: () => pending },
+    "@/lib/facebookPageSelectionPolicy.mjs": selection,
+    "@/lib/httpMutationPolicy.mjs": { isTrustedFanMindMutationRequest: () => true },
+    "@/lib/metaIntegrationPolicy.mjs": { canManageMetaConnections: () => manage },
+    "@/lib/supabase/server": { getSupabaseServerUser: async () => ({ data: { user } }) },
+    "@/lib/workspaceAuthorization": {
+      requireActiveAuthorizedWorkspace: async () => {
+        if (inactive) throw new Error("inactive");
+        return { user: { id: contextUser }, workspace: { id: "workspace-1", role: "owner" } };
+      },
+    },
+  });
+  const incoming = request("/api/integrations/facebook/select");
+  incoming.formData = async () => new Map([["page_id", pageId]]);
+  return route.POST(incoming);
+}
+
+test("Facebook Page selection never redirects to the internal proxy origin", async () => {
+  const channels = "/channels?facebook_error=";
+  const invalid = "/channels/facebook/select?error=invalid";
+  const expired = `${channels}page_selection_expired`;
+  for (const [options, location, clearsCookie] of [
+    [{}, "/channels?connected=facebook_messages&meta_import=complete", true],
+    [{ user: null }, "/login", false],
+    [{ inactive: true }, `${channels}workspace_inactive`, true],
+    [{ contextUser: "foreign" }, `${channels}workspace`, true],
+    [{ manage: false }, `${channels}role`, true],
+    [{ demo: true }, `${channels}demo_disabled`, true],
+    [{ pending: null }, expired, true],
+    [{ pageId: "not a page!" }, invalid, false],
+    [{ result: { ok: false, errorCode: "page_selection_invalid" } }, invalid, false],
+    [{ result: { ok: false, errorCode: "callback_failed" } }, `${channels}callback_failed&type=facebook_messages`, true],
+    [{ throws: true }, `${channels}callback`, true],
+  ]) {
+    const response = await selectRoute(options);
+    assert.equal(response.status, 303, location);
+    assert.equal(response.headers.get("location"), location);
+    const cookie = response.headers.get("set-cookie");
+    if (!clearsCookie) {
+      assert.equal(cookie, null, location);
+      continue;
+    }
+    assert.ok(cookie.startsWith(`${selection.FACEBOOK_PAGE_SELECTION_COOKIE}=;`), cookie);
+    for (const attribute of [/Max-Age=0/i, /HttpOnly/i, /Secure/i, /SameSite=lax/i, /Path=\//i]) {
+      assert.match(cookie, attribute);
+    }
+  }
+});
+
+test("signed-out data export keeps a relative login redirect and its cache header", async () => {
+  const unused = {};
+  const route = load("src/app/settings/profile/data-export/route.ts", {
+    "next/server": { NextResponse },
+    "@/lib/dashboardFeatures": unused,
+    "@/lib/dataDisclosureExport": unused,
+    "@/lib/dataDisclosureMetaExport": unused,
+    "@/lib/dataDisclosurePrivateExport": unused,
+    "@/lib/dataDisclosurePdf": unused,
+    "@/lib/dataDisclosureAuthProjection": unused,
+    "@/lib/supabase/server": { getSupabaseServerUser: async () => ({ data: { user: null } }) },
+  });
+  const response = await route.GET(request("/settings/profile/data-export"));
+  assert.equal(response.status, 307);
+  assert.equal(response.headers.get("location"), "/login");
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+});
+
+const adminRedirects = load(
+  "src/lib/adminRedirects.ts",
+  { "next/server": { NextResponse } },
+  { NEXT_PUBLIC_APP_URL: publicOrigin },
+);
+
+function assertAdminRedirect(response, query) {
+  assert.equal(response.status, 303);
+  assert.equal(response.headers.get("location"), `${publicOrigin}/admin/settings?${query}`);
+}
+
+test("Admin daily test plan redirects use the public origin", async () => {
+  for (const [enabled, options, code] of [
+    ["true", { ready: false }, "not_ready"],
+    ["true", { saveError: "daily_beta_cleanup_required" }, "disabled_cleanup_required"],
+    ["true", { saveError: "other" }, "busy"],
+    ["false", { markFails: true }, "disabled_cleanup_required"],
+    ["false", { expired: false }, "disabled_cleanup_required"],
+    ["true", {}, "enabled"],
+    ["false", {}, "disabled"],
+  ]) {
+    const { ready = true, saveError, markFails = false, expired = true } = options;
+    const route = load("src/app/api/admin/settings/daily-test-plan/route.ts", {
+      "next/server": { NextResponse },
+      "@/lib/admin": { requirePlatformAdmin: async () => ({ id: "admin" }) },
+      "@/lib/adminRedirects": adminRedirects,
+      "@/lib/httpMutationPolicy.mjs": {
+        isTrustedFanMindMutationRequest: () => true,
+        readBoundedFormDataRequest: async () => ({ ok: true, value: new Map([["enabled", enabled]]) }),
+      },
+      "@/lib/runtimeProductSettings": {
+        setPublicDailyTestPlanEnabled: async () => {
+          if (saveError) throw new Error(saveError);
+          return { revision: "r1" };
+        },
+        markPublicDailyTestPlanCleanupComplete: async () => {
+          if (markFails) throw new Error("write");
+        },
+      },
+      "@/lib/supabase/server": { isInternalDailyTestWorkspaceProvisioningReady: async () => ready },
+      "@/lib/stripeBilling": {
+        expireOpenInternalDailyTestCheckoutSessions: async () => expired,
+        getStripeConfigStatus: () => ({}),
+      },
+      "@/lib/internalDailyTestReadinessPolicy.mjs": {
+        isInternalDailyTestBillingRuntimeReady: () => true,
+        isInternalDailyTestStripeReady: () => true,
+      },
+      "@/lib/paymentTermsActivationPolicy.mjs": { isPaymentTermsActivationEnabled: () => true },
+    });
+    assertAdminRedirect(await route.POST(request("/api/admin/settings/daily-test-plan")), `daily_test_plan=${code}`);
+  }
+});
+
+test("Admin AI capacity redirects use the public origin", async () => {
+  for (const [revision, code] of [["0", "invalid"], ["1", "updated"]]) {
+    const route = load("src/app/api/admin/settings/ai-capacity/route.ts", {
+      "next/server": { NextResponse },
+      "@/lib/admin": { requirePlatformAdmin: async () => ({ id: "admin" }) },
+      "@/lib/adminRedirects": adminRedirects,
+      "@/lib/aiCapacityAdmin": {
+        parseEurBudgetToMicrocents: () => null,
+        updateAiCapacityAdminPolicy: async () => ({ ok: true }),
+      },
+      "@/lib/httpMutationPolicy.mjs": {
+        isTrustedFanMindMutationRequest: () => true,
+        readBoundedFormDataRequest: async () => ({ ok: true, value: new Map([["revision", revision]]) }),
+      },
+    });
+    assertAdminRedirect(await route.POST(request("/api/admin/settings/ai-capacity")), `ai_capacity=${code}`);
+  }
+});
+
+function redirectsFromRequestUrl(source) {
+  const fromRequest = String.raw`new URL\([^;]*?,\s*request\.(?:url|nextUrl)\b`;
+  if (new RegExp(String.raw`redirect\(\s*${fromRequest}`, "u").test(source)) return true;
+  const assigned = source.matchAll(new RegExp(String.raw`(?:const|let)\s+(\w+)\s*=\s*${fromRequest}`, "gu"));
+  return [...assigned].some(([, name]) => new RegExp(String.raw`redirect\(\s*${name}\b`, "u").test(source));
+}
+
+test("no route in src/app builds a redirect from request.url", () => {
+  assert.equal(redirectsFromRequestUrl('NextResponse.redirect(new URL("/a", request.url), 303)'), true);
+  assert.equal(redirectsFromRequestUrl('const to = new URL("/a", request.url);\nreturn NextResponse.redirect(to);'), true);
+  assert.equal(redirectsFromRequestUrl('new NextRequest(new URL("/api/a", request.url), {})'), false);
+
+  const offenders = readdirSync("src/app", { recursive: true })
+    .filter((file) => /\.tsx?$/u.test(file))
+    .map((file) => join("src/app", file))
+    .filter((file) => redirectsFromRequestUrl(readFileSync(file, "utf8")));
+  assert.deepEqual(offenders, []);
+});
