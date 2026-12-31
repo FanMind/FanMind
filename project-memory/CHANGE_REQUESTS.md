@@ -825,3 +825,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: the processor accepts a missing `content_sources` only with `FANMIND_RUNTIME_ENVIRONMENT=production` while the source state is `preinstall`, and only for HTTP 404 with `PGRST205` or `42P01` naming exactly this table. Parity test with `dataDisclosureMetaExport.ts`. Staging, unknown and unset runtimes still require the table.
 - Boundary: source only; no SQL, database write, workflow dispatch or deployment. The host needs the new processor and `FANMIND_RUNTIME_ENVIRONMENT=production` in its env file.
 - Recovery: revert the merge commit.
+
+## FM-CR-PRODUCTION-SETTINGS-CHECK-20261231 — Value-free Production settings check
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R3 (new read-only Production workflow); no data, schema, permission or server change.
+- Source: preparation of the fanmind.ch switch-over; the Owner needs the state of the channel, reply, Creator and payment switches without reading values.
+- Scope: manual, main-only workflow `production-settings-check.yml` on the Production runner, bound to the live release and the deployment concurrency group. Prints fixed states only; red when the runtime name is not `production` or a listed release switch is `true`. Tests with invented files; runbook `docs/operations/PRODUCTION_SETTINGS_CHECK.md`.
+- Boundary: source only; no workflow dispatch, SSH, deployment or setting change. The running process is not inspected.
+- Recovery: revert the merge commit.
