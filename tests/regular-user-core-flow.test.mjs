@@ -623,7 +623,7 @@ test("every code of the contact page is readable text in both languages and erro
   ]);
   for (const code of [...success, "top_fan_unknown_contact", "top_fan_forbidden",
     "reply_target_storage_unavailable", "demo_external_actions_disabled",
-    "contacts_merge_failed", "knowledge_update_failed", "knowledge_delete_failed",
+    "contacts_merge_failed", "contacts_merge_not_allowed", "knowledge_update_failed", "knowledge_delete_failed",
     "knowledge_update_invalid", "knowledge_delete_invalid", "contact_delete_failed",
     "followup_status_invalid", "facebook_sync_failed", "instagram_sync_failed"]) {
     assert.ok(codes.has(code), `${code} must be covered`);

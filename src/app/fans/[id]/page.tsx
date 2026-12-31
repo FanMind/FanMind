@@ -1967,6 +1967,10 @@ function formatNotice(
     return locale === "en"
       ? "Fans were merged."
       : "Fans wurden zusammengeführt.";
+  if (value === "contacts_merge_not_allowed")
+    return locale === "en"
+      ? "Nothing was changed: one of the contacts is archived or has already been merged. Please reload the page."
+      : "Nichts wurde geändert: Einer der Kontakte ist archiviert oder wurde bereits zusammengeführt. Bitte die Seite neu laden.";
   if (value === "contacts_merge_failed")
     return locale === "en"
       ? "Fans could not be merged. Please check the target fan and try again."

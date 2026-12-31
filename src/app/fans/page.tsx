@@ -1126,6 +1126,10 @@ function formatNotice(
         ? "Contact ID is missing or unknown."
         : "Kontakt-ID fehlt oder ist unbekannt.",
     // Nothing else from the address may be shown here, neither codes nor text.
+    contacts_merge_not_allowed:
+      locale === "en"
+        ? "Nothing was changed: one of the contacts is archived or has already been merged. Please reload the page."
+        : "Nichts wurde geändert: Einer der Kontakte ist archiviert oder wurde bereits zusammengeführt. Bitte die Seite neu laden.",
     contacts_merge_failed:
       locale === "en"
         ? "Fans could not be merged. Please check the target fan and try again."

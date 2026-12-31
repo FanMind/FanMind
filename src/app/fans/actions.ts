@@ -14,6 +14,7 @@ import {
   archiveWorkspaceContact,
   archiveWorkspaceContactServer,
   mergeWorkspaceContacts,
+  mergeWorkspaceContactsAtomic,
   getContactConversationChannels,
   getWorkspaceContact,
   getWorkspaceContacts,
@@ -25,6 +26,7 @@ import {
   type ContactRow,
   type ContactUpdateResult,
 } from "@/lib/supabase/server";
+import { mergeContactGroup } from "@/lib/contactMergePolicy.mjs";
 import {
   requireActiveAuthorizedWorkspace,
   requireContactInActiveAuthorizedWorkspace,
@@ -658,6 +660,7 @@ export async function archiveFan(formData: FormData) {
 export async function mergeFanContacts(formData: FormData) {
   const returnTo = getMergeReturnPath(formValue(formData, "return_to"));
   let targetContactId = "";
+  let outcome: "merged" | "blocked" | "failed" = "failed";
 
   try {
     const workspace = await getCurrentWorkspaceOrThrow();
@@ -699,19 +702,36 @@ export async function mergeFanContacts(formData: FormData) {
       throw new Error("Keine Quellkontakte zum Zusammenführen gefunden.");
     }
 
-    for (const sourceContact of sourceGroup) {
-      const result = await mergeWorkspaceContacts({
-        workspaceId: workspace.id,
-        sourceContactId: sourceContact.id,
-        targetContactId,
-      });
-      assertUpdatedContact(
-        result,
-        `Kontakt ${sourceContact.id} konnte nicht zusammengeführt werden.`,
-      );
-    }
+    outcome = await mergeContactGroup({
+      atomic: () =>
+        mergeWorkspaceContactsAtomic({
+          workspaceId: workspace.id,
+          targetContactId,
+          sourceContactIds: Array.from(
+            new Set([sourceContactId, ...sourceGroup.map(({ id }) => id)]),
+          ),
+        }),
+      stepwise: async () => {
+        for (const sourceContact of sourceGroup) {
+          const result = await mergeWorkspaceContacts({
+            workspaceId: workspace.id,
+            sourceContactId: sourceContact.id,
+            targetContactId,
+          });
+          assertUpdatedContact(
+            result,
+            `Kontakt ${sourceContact.id} konnte nicht zusammengeführt werden.`,
+          );
+        }
+      },
+    });
   } catch {
     redirectMergeFailed(returnTo);
+  }
+
+  if (outcome === "failed") redirectMergeFailed(returnTo);
+  if (outcome === "blocked") {
+    redirect(`${returnTo}?notice=contacts_merge_not_allowed#fans-list`);
   }
 
   revalidatePath("/fans");

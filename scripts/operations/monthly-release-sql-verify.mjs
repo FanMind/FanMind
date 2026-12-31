@@ -234,6 +234,27 @@ function accountDeletionSerializeStateSql() {
  );`;
 }
 
+// Exact function: one overload, owner, attributes, body and the complete ACL.
+function contactMergeFunctionStateSql() {
+ return `SELECT (
+  (SELECT count(*)=1 FROM pg_proc WHERE pronamespace=to_regnamespace('public') AND proname='merge_workspace_contacts')
+  AND EXISTS(SELECT FROM pg_proc p
+   WHERE p.oid=to_regprocedure('public.merge_workspace_contacts(uuid,uuid,uuid[],boolean,boolean)')
+   AND p.proowner=to_regrole('postgres') AND p.prokind='f' AND NOT p.proretset AND p.prorettype='jsonb'::regtype
+   AND NOT p.proleakproof AND NOT p.proisstrict AND p.proparallel='u' AND NOT p.prosecdef AND p.provolatile='v'
+   AND p.pronargdefaults=0 AND p.provariadic=0 AND p.prosupport=0
+   AND p.prolang=(SELECT oid FROM pg_language WHERE lanname='plpgsql')
+   AND p.proconfig=ARRAY['search_path=public, pg_temp']
+   AND p.proargnames=ARRAY['p_workspace_id','p_target_contact_id','p_source_contact_ids','p_block_creator','p_require_whatsapp']
+   AND md5(replace(p.prosrc,chr(13),''))='8ca4ae32add80669e36fd24ca374a0bf'
+   AND has_function_privilege('service_role',p.oid,'EXECUTE')
+   AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
+   AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')
+   AND NOT EXISTS(SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl
+    WHERE acl.grantee<>p.proowner AND (acl.grantee<>to_regrole('service_role') OR acl.is_grantable)))
+ );`;
+}
+
 export function monthlySqlQueries(id){
  const adapter=sqlAdapter(id);
  const source=readFileSync(adapter.path,'utf8');
@@ -252,6 +273,7 @@ export function monthlySqlQueries(id){
  if(id==='contact_reference_binding'||id==='contact_reference_binding_rollback')return [{query:contactReferenceBindingStateSql(),accept:raw=>raw==='t'}];
  if(id==='website_chat_handoff_merge'||id==='website_chat_handoff_merge_rollback')return [{query:websiteChatHandoffMergeStateSql(),accept:raw=>raw==='t'}];
  if(id==='account_deletion_serialize'||id==='account_deletion_serialize_rollback')return [{query:accountDeletionSerializeStateSql(),accept:raw=>raw==='t'}];
+ if(id==='contact_merge_function'||id==='contact_merge_function_rollback')return [{query:contactMergeFunctionStateSql(),accept:raw=>raw==='t'}];
  if(id==='capacity_writer'){
   sourcePackage();const ref=JSON.parse(readFileSync(REFERENCE,'utf8'));
   if(sha256(JSON.stringify(ref.catalogue))!==ref.catalogue_sha256)fail();
