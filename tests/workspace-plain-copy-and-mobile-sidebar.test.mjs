@@ -148,6 +148,14 @@ test("every notice of the contact list has its exact German and English wording"
       "Kontakt wurde gelöscht. Weitere Einträge mit gleichem Namen oder Handle bestehen noch. Sie sind nicht sicher damit verknüpft und wurden nicht gelöscht. Bitte einzeln prüfen.",
       "Contact was deleted. Other entries with the same name or handle still exist. They are not reliably linked to it and were not deleted. Please check them one by one.",
     ],
+    contact_delete_unchecked_failed: [
+      "Wir konnten nicht prüfen, ob alles gelöscht wurde. Bitte die Fans-Liste prüfen und den Support kontaktieren.",
+      "We could not check whether everything was deleted. Please check the Fans list and contact support.",
+    ],
+    contact_delete_remaining_failed: [
+      "Es wurde nicht alles gelöscht: Archivierte Einträge dieses Fans bestehen noch. Bitte den Support kontaktieren.",
+      "Not everything was deleted: archived entries of this fan still exist. Please contact support.",
+    ],
     contact_delete_invalid: [
       "Kontakt wurde nicht erkannt.",
       "Contact could not be identified.",

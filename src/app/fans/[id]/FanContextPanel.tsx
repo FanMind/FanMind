@@ -24,7 +24,7 @@ import {
   deleteContactAndCreatorData,
   updateManualMemory,
 } from "./contextActions";
-import type { ContactDeletionPlan } from "@/lib/contactDeletionScope.mjs";
+import { deletionConfirmation, type ContactDeletionPlan } from "@/lib/contactDeletionScope.mjs";
 import { formatPlatformLabel, normalizePlatform } from "@/lib/contactPlatform";
 import { FollowupStatusForm } from "@/app/followups/FollowupStatusForm";
 import { FanAnalysisReport } from "./FanAnalysisReport";
@@ -48,6 +48,7 @@ type Props = {
   analysisGenerationEnabled: boolean;
   analysisGenerationError?: string;
   deletionPlan: ContactDeletionPlan | null;
+  unverifiedIds: string;
 };
 
 const tabs: Array<{ id: ContextTab; icon: FanMindFunctionIconKey; de: string; en: string }> = [
@@ -56,34 +57,6 @@ const tabs: Array<{ id: ContextTab; icon: FanMindFunctionIconKey; de: string; en
   { id: "followups", icon: "followups", de: "Follow-ups", en: "Follow-ups" },
   { id: "analysis", icon: "analytics", de: "Analyse", en: "Analysis" },
 ];
-
-// Names how much the deletion removes, so nobody deletes more than expected.
-function deleteConfirmation(plan: ContactDeletionPlan | null, locale: FanMindLanguage): string {
-  const en = locale === "en";
-  const question = en
-    ? "Permanently delete this contact and all related conversations, messages, knowledge, follow-ups, analyses and confirmed commercial evidence?"
-    : "Diesen Kontakt und alle zugehörigen Conversations, Nachrichten, Wissenseinträge, Follow-ups, Analysen und bestätigten Commercial-Belege endgültig löschen?";
-  if (!plan) return question;
-
-  const count = plan.ids.length;
-  const channels = Array.from(
-    new Set(plan.platforms.map((platform) => formatPlatformLabel(normalizePlatform(platform)))),
-  )
-    .map((label) => wt(locale, label))
-    .join(", ");
-  const archived = plan.archivedCount
-    ? en ? `; archived among them: ${plan.archivedCount}` : `; davon archiviert: ${plan.archivedCount}`
-    : "";
-  const affected = en
-    ? `Entries of this fan that will be deleted: ${count} (channels: ${channels}${archived}).`
-    : `Gelöschte Einträge dieses Fans: ${count} (Kanäle: ${channels}${archived}).`;
-  const kept = plan.lookalikeCount
-    ? en
-      ? `\nNot deleted: ${plan.lookalikeCount} more with the same name or handle that are not reliably linked.`
-      : `\nNicht gelöscht: ${plan.lookalikeCount} weitere mit gleichem Namen oder Handle, die nicht sicher verknüpft sind.`
-    : "";
-  return `${question}\n\n${affected}${kept}`;
-}
 
 function tabFromHash(): ContextTab {
   if (window.location.hash === "#followups") return "followups";
@@ -118,6 +91,7 @@ export function FanContextPanel({
   analysisGenerationEnabled,
   analysisGenerationError,
   deletionPlan,
+  unverifiedIds,
 }: Props) {
   // The server never sees the hash, so it is read once after hydration.
   const hydrated = useSyncExternalStore(
@@ -249,13 +223,30 @@ export function FanContextPanel({
           className={polishStyles.deleteContact}
           action={deleteContactAndCreatorData}
           onSubmit={(event) => {
-            const confirmed = window.confirm(deleteConfirmation(deletionPlan, locale));
+            // Without the list of entries nothing can be confirmed.
+            if (!deletionPlan) {
+              event.preventDefault();
+              window.alert(
+                locale === "en"
+                  ? "Nothing was deleted: the entries of this fan could not be loaded. Please reload the page and try again."
+                  : "Es wurde nichts gelöscht: Die Einträge dieses Fans konnten nicht geladen werden. Bitte die Seite neu laden und erneut versuchen.",
+              );
+              return;
+            }
+            const confirmed = window.confirm(
+              deletionConfirmation({
+                plan: deletionPlan,
+                locale,
+                channelLabel: (platform) => wt(locale, formatPlatformLabel(normalizePlatform(platform))),
+              }),
+            );
             if (!confirmed) event.preventDefault();
           }}
         >
           <input name="contact_id" type="hidden" value={contact.id} />
           <input name="lang" type="hidden" value={locale} />
           <input name="confirmed_ids" type="hidden" value={deletionPlan?.ids.join(",") ?? ""} />
+          <input name="unverified_ids" type="hidden" value={unverifiedIds} />
           <button className={polishStyles.deleteButton} type="submit">
             {locale === "en" ? "Delete contact and data" : "Kontakt und Daten löschen"}
           </button>

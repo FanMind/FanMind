@@ -23,6 +23,14 @@ function formValue(formData: FormData, name: string): string {
   return String(formData.get(name) ?? "").trim();
 }
 
+/** Contact ids of a hidden form field. */
+function idList(formData: FormData, name: string): string[] {
+  return formValue(formData, name)
+    .split(",")
+    .filter((id) => /^[A-Za-z0-9-]{1,64}$/u.test(id))
+    .slice(0, 500);
+}
+
 function localeFromForm(formData: FormData): "de" | "en" {
   return formValue(formData, "lang") === "en" ? "en" : "de";
 }
@@ -36,6 +44,19 @@ function contactPath(
   const params = new URLSearchParams({ notice });
   if (locale === "en") params.set("lang", "en");
   return `/fans/${encodeURIComponent(contactId)}?${params.toString()}#${hash}`;
+}
+
+/** The contact page hands these ids to the next attempt, which checks them again. */
+function retryPath(
+  contactId: string,
+  locale: "de" | "en",
+  notice: string,
+  unverified: string[],
+): string {
+  const path = contactPath(contactId, locale, notice);
+  return unverified.length
+    ? path.replace("#", `&unverified=${encodeURIComponent(unverified.join(","))}#`)
+    : path;
 }
 
 function followupsPath(
@@ -350,26 +371,36 @@ export async function deleteContactAndCreatorData(formData: FormData) {
     await requireContactInActiveAuthorizedWorkspace(contactId);
   const key = serviceRoleKey();
   if (!key) redirect(contactPath(contactId, locale, "contact_delete_failed"));
+  // Deleted in an earlier attempt, but their learning data is not confirmed yet.
+  const carried = idList(formData, "unverified_ids");
 
   // A fan can consist of several rows: one per channel and merged sources.
-  const contacts = await loadWorkspaceContactLinks({
-    fetchImpl: fetch,
-    tableUrl: getSupabaseRestUrl("contacts"),
-    headers: getSupabaseHeaders(key),
-    workspaceId: workspace.id,
-  });
-  if (!contacts) redirect(contactPath(contactId, locale, "contact_delete_failed"));
+  const loadContacts = () =>
+    loadWorkspaceContactLinks({
+      fetchImpl: fetch,
+      tableUrl: getSupabaseRestUrl("contacts"),
+      headers: getSupabaseHeaders(key),
+      workspaceId: workspace.id,
+      signal: AbortSignal.timeout(20_000),
+    });
+  const contacts = await loadContacts();
+  if (!contacts) redirect(retryPath(contactId, locale, "contact_delete_failed", carried));
   const plan = planContactDeletion({
     contacts,
     contactId,
     workspaceId: workspace.id,
     groupKey: getFanGroupKey,
   });
-  // Never delete more than the confirmation on the page has named.
-  const confirmed = new Set(formValue(formData, "confirmed_ids").split(","));
-  if (plan.ids.some((id) => id !== contactId && !confirmed.has(id))) {
+  // Delete exactly what was confirmed: nothing more, and nothing confirmed may
+  // be left behind. Confirmed entries that are already gone are fine.
+  const confirmed = new Set(idList(formData, "confirmed_ids"));
+  const existing = new Set(contacts.map((row) => row.id));
+  if (
+    plan.ids.some((id) => id !== contactId && !confirmed.has(id)) ||
+    [...confirmed].some((id) => existing.has(id) && !plan.ids.includes(id))
+  ) {
     revalidatePath(`/fans/${contactId}`);
-    redirect(contactPath(contactId, locale, "contact_delete_changed_failed"));
+    redirect(retryPath(contactId, locale, "contact_delete_changed_failed", carried));
   }
 
   // The same delete and checks for every single entry.
@@ -414,42 +445,77 @@ export async function deleteContactAndCreatorData(formData: FormData) {
     return deleted;
   };
 
-  let deletedCount = 0;
-  const verifications: Array<{ ok: boolean }> = [];
+  const deletedIds: string[] = [];
   for (const entryId of plan.ids) {
     const deleted = await deleteEntry(entryId);
     // Stop at the first failure: the remaining entries stay linked.
     if (!deleted) break;
-    deletedCount += 1;
-    verifications.push(
-      await verifyConfirmedChatLearningContactDeletion({
-        fetchImpl: fetch,
-        tableUrl: getSupabaseRestUrl("creator_confirmed_chat_learning"),
-        headers: getSupabaseHeaders(key),
-        workspaceId: workspace.id,
-        contactId: entryId,
-        schemaState: CONFIRMED_CHAT_LEARNING_SCHEMA_STATE,
-      }),
-    );
+    deletedIds.push(entryId);
+  }
+  const deletedCount = deletedIds.length;
+
+  const unverified: string[] = [];
+  for (const entryId of new Set([...carried, ...deletedIds])) {
+    const verification = await verifyConfirmedChatLearningContactDeletion({
+      fetchImpl: fetch,
+      tableUrl: getSupabaseRestUrl("creator_confirmed_chat_learning"),
+      headers: getSupabaseHeaders(key),
+      workspaceId: workspace.id,
+      contactId: entryId,
+      schemaState: CONFIRMED_CHAT_LEARNING_SCHEMA_STATE,
+    });
+    if (!verification.ok) unverified.push(entryId);
   }
 
-  const learningVerification = {
-    ok: verifications.every((verification) => verification.ok),
-  };
   if (deletedCount < plan.ids.length) {
     revalidatePath(`/fans/${contactId}`);
     redirect(
-      contactPath(
+      retryPath(
         contactId,
         locale,
-        !deletedCount
-          ? "contact_delete_failed"
-          : learningVerification.ok
+        unverified.length
+          ? "contact_delete_partial_unverified_failed"
+          : deletedCount
             ? "contact_delete_partial_failed"
-            : "contact_delete_partial_unverified_failed",
+            : "contact_delete_failed",
+        unverified,
       ),
     );
   }
+
+  // Read again: success only when nothing confirmed or linked is left.
+  const after = await loadContacts();
+  if (!after) {
+    redirect(`/fans?notice=contact_delete_unchecked_failed${locale === "en" ? "&lang=en" : ""}#fans-list`);
+  }
+  const stillThere = new Set(after.map((row) => row.id));
+  const remaining = planContactDeletion({
+    contacts: after,
+    contactId,
+    workspaceId: workspace.id,
+    groupKey: getFanGroupKey,
+    alsoFrom: [...plan.ids, ...confirmed],
+  }).ids.filter((id) => stillThere.has(id));
+  if (remaining.length) {
+    const open = after.find(
+      (row) => remaining.includes(row.id) && row.status?.trim().toLowerCase() !== "archived",
+    );
+    if (open) {
+      redirect(
+        retryPath(
+          open.id,
+          locale,
+          unverified.length
+            ? "contact_delete_partial_unverified_failed"
+            : "contact_delete_partial_failed",
+          unverified,
+        ),
+      );
+    }
+    redirect(`/fans?notice=contact_delete_remaining_failed${locale === "en" ? "&lang=en" : ""}#fans-list`);
+  }
+
+  const learningVerification = { ok: !unverified.length };
   if (!learningVerification.ok) {
     redirect(
       `/fans?notice=contact_delete_verification_failed${

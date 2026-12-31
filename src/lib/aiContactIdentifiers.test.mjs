@@ -150,6 +150,17 @@ test("merge identifiers are removed with CRLF, inside nested notes and before tr
   assert.doesNotMatch(cut, /WhatsApp-Nummer|\+43/u);
 });
 
+test("channel entry lines with contact ids do not reach the provider", () => {
+  const notes = (internalNotes) =>
+    executionPolicy.buildBoundedFanAnalysisPayload({ contact: { internalNotes } }).payload.contact.internalNotes;
+  const link = "[Kanaleintrag] Weiterer Kanal von Kontakt 30000000-0000-4000-8000-000000000001.";
+  assert.equal(notes(`${link}\r\nMag kurze Antworten.`), "Mag kurze Antworten.");
+  assert.equal(
+    notes(`A\nNotizen aus Quelle: [Kanaleintrag] Aus dem Zusammenführen in Kontakt 30000000-0000-4000-8000-000000000001.\nB`),
+    "A\n\nB",
+  );
+});
+
 test("the filter still matches the note labels written by the contact merge", () => {
   const server = readFileSync("src/lib/supabase/server.ts", "utf8");
   const phone = readFileSync("src/lib/whatsappContactPhonePolicy.mjs", "utf8");

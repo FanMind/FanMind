@@ -107,6 +107,7 @@ type FanDetailPageProps = {
     notice?: string | string[];
     inbound?: string | string[];
     outbound?: string | string[];
+    unverified?: string | string[];
     seen_message?: string | string[];
     channel?: string | string[];
     source?: string | string[];
@@ -140,6 +141,7 @@ type FanDetailWorkspaceProps = {
   fanAnalysisGenerationEnabled: boolean;
   fanAnalysisGenerationError?: string;
   deletionPlan: ContactDeletionPlan | null;
+  unverifiedIds: string;
   activeChannel: ConversationChannelKey;
   activeSource: string;
   facebookMessengerLastSyncedAt?: string | null;
@@ -228,6 +230,7 @@ function FanDetailWorkspace({
   fanAnalysisGenerationEnabled,
   fanAnalysisGenerationError,
   deletionPlan,
+  unverifiedIds,
   activeChannel,
   activeSource,
   facebookMessengerLastSyncedAt,
@@ -325,6 +328,7 @@ function FanDetailWorkspace({
             fanAnalysisGenerationEnabled={fanAnalysisGenerationEnabled}
             fanAnalysisGenerationError={fanAnalysisGenerationError}
             deletionPlan={deletionPlan}
+            unverifiedIds={unverifiedIds}
             activeChannel={activeChannel}
             activeSource={activeSource}
             facebookMessengerLastSyncedAt={facebookMessengerLastSyncedAt}
@@ -364,6 +368,7 @@ function FanDetailContent({
   fanAnalysisGenerationEnabled,
   fanAnalysisGenerationError,
   deletionPlan,
+  unverifiedIds,
   activeChannel,
   activeSource,
   facebookMessengerLastSyncedAt,
@@ -396,6 +401,7 @@ function FanDetailContent({
   fanAnalysisGenerationEnabled: boolean;
   fanAnalysisGenerationError?: string;
   deletionPlan: ContactDeletionPlan | null;
+  unverifiedIds: string;
   activeChannel: ConversationChannelKey;
   activeSource: string;
   facebookMessengerLastSyncedAt?: string | null;
@@ -850,6 +856,7 @@ function FanDetailContent({
             analysisGenerationEnabled={fanAnalysisGenerationEnabled}
             analysisGenerationError={fanAnalysisGenerationError}
             deletionPlan={deletionPlan}
+            unverifiedIds={unverifiedIds}
           />
         </aside>
       </section>
@@ -2134,11 +2141,6 @@ export default async function FanDetailPage({
         )
       : [];
 
-  // What the delete button names; the action checks it again.
-  const deletionPlan = workspaceOwner
-    ? await getContactDeletionPlan(workspace.id, contact.id)
-    : null;
-
   if (workspaceOwner && contact) {
     await Promise.all(
       [contact.id, ...relatedContactIds].map((contactId) =>
@@ -2173,6 +2175,7 @@ export default async function FanDetailPage({
     fanAnalysisCapabilityResult,
     facebookReplyTargetResult,
     conversationChannelsResult,
+    deletionPlan,
   ] = workspace
     ? await Promise.all([
         contact
@@ -2199,8 +2202,12 @@ export default async function FanDetailPage({
         contact && workspaceOwner
           ? getContactConversationChannels(workspace.id, contact.id)
           : Promise.resolve(null),
+        // What the delete button names; the action checks it again.
+        contact && workspaceOwner
+          ? getContactDeletionPlan(workspace.id, contact.id)
+          : Promise.resolve(null),
       ])
-    : [null, null, null, null, null, null, null, null, null, null];
+    : [null, null, null, null, null, null, null, null, null, null, null];
 
   let messagesResult = initialMessagesResult;
 
@@ -2397,6 +2404,7 @@ export default async function FanDetailPage({
         }
         fanAnalysisGenerationError={fanAnalysisCapabilityResult?.error?.message}
         deletionPlan={deletionPlan}
+        unverifiedIds={normalizeParam(pageSearchParams?.unverified)}
         activeChannel={activeChannel}
         activeSource={activeSource}
         facebookMessengerLastSyncedAt={

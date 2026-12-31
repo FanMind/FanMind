@@ -1109,6 +1109,14 @@ function formatNotice(
       locale === "en"
         ? "Contact was deleted. Other entries with the same name or handle still exist. They are not reliably linked to it and were not deleted. Please check them one by one."
         : "Kontakt wurde gelöscht. Weitere Einträge mit gleichem Namen oder Handle bestehen noch. Sie sind nicht sicher damit verknüpft und wurden nicht gelöscht. Bitte einzeln prüfen.",
+    contact_delete_unchecked_failed:
+      locale === "en"
+        ? "We could not check whether everything was deleted. Please check the Fans list and contact support."
+        : "Wir konnten nicht prüfen, ob alles gelöscht wurde. Bitte die Fans-Liste prüfen und den Support kontaktieren.",
+    contact_delete_remaining_failed:
+      locale === "en"
+        ? "Not everything was deleted: archived entries of this fan still exist. Please contact support."
+        : "Es wurde nicht alles gelöscht: Archivierte Einträge dieses Fans bestehen noch. Bitte den Support kontaktieren.",
     contact_delete_invalid:
       locale === "en"
         ? "Contact could not be identified."

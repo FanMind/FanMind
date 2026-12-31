@@ -320,7 +320,7 @@ const channelEntry = (id, target, extra = {}) => contact(id, {
 
 // The real action against a stateful fake database without the newer SQL.
 async function fanDatabase(rows) {
-  const state = { rows: [...rows], deleted: [], verified: [], failDelete: new Set(), busy: new Set(), pageSize: 2 };
+  const state = { rows: [...rows], deleted: [], verified: [], failDelete: new Set(), busy: new Set(), pageSize: 2, reads: 0, failRead: 0, unconfirmed: new Set(), learning: [] };
   const fetchImpl = async (url, options = {}) => {
     const address = new URL(url);
     const resource = address.pathname.replace("/rest/v1/", "");
@@ -333,14 +333,20 @@ async function fanDatabase(rows) {
     }
     if (resource === "creator_confirmed_chat_learning") {
       state.verified.push(filter("contact_id"));
-      return Response.json([]);
+      return Response.json(state.unconfirmed.has(filter("contact_id")) ? [{ proposal_id: "survivor" }] : []);
     }
     assert.equal(resource, "contacts");
     assert.equal(filter("workspace_id"), "workspace-1");
     const own = state.rows.filter((row) => row.workspace_id === filter("workspace_id"));
     if (options.method !== "DELETE") {
-      const offset = Number(address.searchParams.get("offset"));
-      return Response.json(own.slice(offset, offset + state.pageSize));
+      state.reads += 1;
+      if (state.failRead === state.reads) return Response.json({}, { status: 500 });
+      const after = address.searchParams.get("id")?.replace(/^gt\./u, "") ?? "";
+      const offset = Number(address.searchParams.get("offset") ?? 0);
+      const page = own.filter((row) => row.id > after).sort((left, right) => (left.id < right.id ? -1 : 1))
+        .slice(offset, offset + state.pageSize);
+      state.onRead?.(state);
+      return Response.json(page);
     }
     const id = filter("id");
     if (state.failDelete.has(id)) return Response.json({}, { status: 500 });
@@ -374,10 +380,11 @@ async function fanDatabase(rows) {
   state.confirmation = (contactId) => contactDeletionScope.planContactDeletion({
     contacts: state.rows, contactId, workspaceId: "workspace-1", groupKey: identity.getFanGroupKey,
   });
-  state.delete = async (contactId, confirmed = state.confirmation(contactId).ids) => {
+  state.delete = async (contactId, confirmed = state.confirmation(contactId).ids, unverified = "") => {
     const formData = new FormData();
     formData.set("contact_id", contactId);
     formData.set("confirmed_ids", confirmed.join(","));
+    formData.set("unverified_ids", unverified);
     return (await action.deleteContactAndCreatorData(formData).catch((error) => error)).target;
   };
   state.left = () => state.rows.map((row) => row.id).sort();
@@ -493,4 +500,81 @@ test("the Fans list opens the entry with the data, not the newer channel entry",
   assert.equal(contactDeletionScope.pickPrimaryContact([entry, target]).id, "target");
   assert.equal(contactDeletionScope.pickPrimaryContact([entry, contact("plain")]).id, "plain");
   assert.equal(contactDeletionScope.pickPrimaryContact([entry]).id, "channel");
+});
+
+const trio = () => [contact("a"), channelEntry("b", "a"), channelEntry("c", "a")];
+
+test("a confirmed entry that is no longer linked stops the deletion", async () => {
+  const database = await fanDatabase(trio());
+  const confirmed = [...database.confirmation("a").ids];
+  database.rows[1].internal_notes = `Notiz\n${database.rows[1].internal_notes}`;
+  assert.match(await database.delete("a", confirmed), /notice=contact_delete_changed_failed/u);
+  assert.deepEqual(database.deleted, []);
+});
+
+test("paging by id misses no row when one disappears between two pages", async () => {
+  const database = await fanDatabase([contact("a0"), contact("a1"), channelEntry("b", "z"), contact("z")]);
+  database.onRead = (state) => {
+    state.onRead = null;
+    state.rows = state.rows.filter((row) => row.id !== "a0");
+  };
+  const rows = await contactDeletionScope.loadWorkspaceContactLinks({
+    workspaceId: "workspace-1", headers: {}, tableUrl: "https://synthetic.invalid/rest/v1/contacts",
+    fetchImpl: async (url) => {
+      const after = url.searchParams.get("id")?.slice(3) ?? "";
+      const offset = Number(url.searchParams.get("offset") ?? 0);
+      const page = database.rows.filter((row) => row.id > after).slice(offset, offset + 2);
+      database.onRead?.(database);
+      return Response.json(page);
+    },
+  });
+  assert.deepEqual(rows.map((row) => row.id), ["a0", "a1", "b", "z"]);
+});
+
+test("success is reported only when a second read finds nothing linked or confirmed", async () => {
+  // A further linked entry appears while the deletion runs.
+  const appeared = await fanDatabase(trio());
+  appeared.onRead = (state) => {
+    if (state.reads === 3) state.rows.push(channelEntry("d", "b"));
+  };
+  assert.match(await appeared.delete("a"), /^\/fans\/d\?notice=contact_delete_partial_failed/u);
+
+  const hidden = await fanDatabase(trio());
+  hidden.onRead = (state) => {
+    if (state.reads === 3) state.rows.push(mergedSource("d", "b"));
+  };
+  assert.match(await hidden.delete("a"), /notice=contact_delete_remaining_failed/u);
+
+  const unreadable = await fanDatabase(trio());
+  unreadable.pageSize = 10;
+  unreadable.failRead = 3;
+  assert.match(await unreadable.delete("a"), /notice=contact_delete_unchecked_failed/u);
+});
+
+test("unconfirmed learning data is checked again and blocks full success", async () => {
+  const database = await fanDatabase(trio());
+  database.unconfirmed.add("c");
+  database.failDelete.add("a");
+  const first = await database.delete("a");
+  assert.match(first, /notice=contact_delete_partial_unverified_failed&unverified=c#/u);
+  database.failDelete.clear();
+  database.verified.length = 0;
+  assert.match(await database.delete("a", undefined, "c"), /notice=contact_delete_verification_failed/u);
+  assert.ok(database.verified.includes("c"));
+
+  const later = await fanDatabase([contact("a")]);
+  assert.equal(await later.delete("a", undefined, "c"), "/fans?notice=contact_deleted");
+  assert.ok(later.verified.includes("c"));
+});
+
+test("the confirmation names every entry, points out other names and cuts long lists", () => {
+  const rows = [contact("a"), ...Array.from({ length: 11 }, (_, index) => channelEntry(`b${index}`, "a")),
+    mergedSource("x", "a", { display_name: "Berta\n- Fremd", handle: "12345678901234567" })];
+  const plan = contactDeletionScope.planContactDeletion({ contacts: rows, contactId: "a", workspaceId: "workspace-1", groupKey: (row) => row.id });
+  for (const [locale, other, archived, more] of [["de", "ANDERER NAME", "archiviert", "und 3 weitere"], ["en", "DIFFERENT NAME", "archived", "and 3 more"]]) {
+    const text = contactDeletionScope.deletionConfirmation({ plan, locale, channelLabel: (value) => value });
+    assert.match(text, new RegExp(`- Anna \\(@anna, instagram\\)\n- ${other}: Berta - Fremd \\(…234567, instagram, ${archived}\\)\n- Anna`, "u"));
+    assert.ok(text.includes(more), text);
+    assert.equal(text.split("\n").filter((line) => line.startsWith("- ")).length, 10);
+  }
 });

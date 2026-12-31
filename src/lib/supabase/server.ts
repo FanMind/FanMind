@@ -3324,6 +3324,8 @@ export async function getContactDeletionPlan(
     tableUrl: getSupabaseRestUrl("contacts"),
     headers: getSupabaseHeaders(accessToken),
     workspaceId,
+    // The contact page must not wait for a slow answer.
+    signal: AbortSignal.timeout(8_000),
   });
   return contacts
     ? planContactDeletion({ contacts, contactId, workspaceId, groupKey: getFanGroupKey })

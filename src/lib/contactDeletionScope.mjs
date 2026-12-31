@@ -51,27 +51,72 @@ export function pickPrimaryContact(contacts) {
  * All entries of the Workspace, archived ones included, or null when they could
  * not be read completely.
  */
-export async function loadWorkspaceContactLinks({ fetchImpl, tableUrl, headers, workspaceId }) {
+export async function loadWorkspaceContactLinks({ fetchImpl, tableUrl, headers, workspaceId, signal }) {
   const rows = new Map();
+  let lastId = "";
   for (;;) {
     const url = new URL(tableUrl);
     url.searchParams.set("workspace_id", `eq.${workspaceId}`);
     url.searchParams.set("select", COLUMNS);
     url.searchParams.set("order", "id.asc");
     url.searchParams.set("limit", String(PAGE_SIZE));
-    url.searchParams.set("offset", String(rows.size));
-    const response = await fetchImpl(url, { headers, cache: "no-store" }).catch(() => null);
+    // By id, not by offset: a row deleted meanwhile must not hide another one.
+    if (lastId) url.searchParams.set("id", `gt.${lastId}`);
+    const response = await fetchImpl(url, { headers, cache: "no-store", signal }).catch(() => null);
     if (!response?.ok) return null;
     const page = await response.json().catch(() => null);
     if (!Array.isArray(page)) return null;
     // The server may cap a page below PAGE_SIZE, so only an empty page ends it.
-    const before = rows.size;
+    if (!page.length) return [...rows.values()];
     for (const row of page) {
-      if (row?.workspace_id !== workspaceId || typeof row.id !== "string") return null;
+      // A repeated id means the pages do not advance: never a partial list.
+      if (row?.workspace_id !== workspaceId || typeof row.id !== "string" || rows.has(row.id)) return null;
       rows.set(row.id, row);
     }
-    if (rows.size === before) return [...rows.values()];
+    lastId = page.at(-1).id;
   }
+}
+
+function nameKey(contact) {
+  return String(contact?.display_name ?? "").trim().toLowerCase();
+}
+
+const LISTED_ENTRIES = 10;
+
+// Stored values stay on their own line; long sender ids show their last digits.
+function shown(value) {
+  const text = String(value ?? "").replace(/\s+/gu, " ").trim();
+  if (/^(?:[0-9a-f-]{36}:\d+|\d{14,})$/iu.test(text)) return `…${text.slice(-6)}`;
+  return text.length > 60 ? `${text.slice(0, 59)}…` : text;
+}
+
+/** The text of the confirmation before "delete contact and data". */
+export function deletionConfirmation({ plan, locale, channelLabel }) {
+  const en = locale === "en";
+  const question = en
+    ? "Permanently delete this contact and all related conversations, messages, knowledge, follow-ups, analyses and confirmed commercial evidence?"
+    : "Diesen Kontakt und alle zugehörigen Conversations, Nachrichten, Wissenseinträge, Follow-ups, Analysen und bestätigten Commercial-Belege endgültig löschen?";
+  const count = plan.ids.length;
+  const heading = en
+    ? `Entries of this fan that will be deleted: ${count}`
+    : `Gelöschte Einträge dieses Fans: ${count}`;
+  const lines = plan.entries.slice(0, LISTED_ENTRIES).map((entry) => {
+    const details = [
+      shown(entry.handle) || (en ? "no handle" : "kein Handle"),
+      channelLabel(entry.platform),
+      ...(entry.archived ? [en ? "archived" : "archiviert"] : []),
+    ].join(", ");
+    const warning = entry.otherName ? (en ? "DIFFERENT NAME: " : "ANDERER NAME: ") : "";
+    return `- ${warning}${shown(entry.name) || (en ? "no name" : "ohne Namen")} (${details})`;
+  });
+  const more = plan.entries.length - lines.length;
+  if (more > 0) lines.push(en ? `and ${more} more` : `und ${more} weitere`);
+  const kept = plan.lookalikeCount
+    ? en
+      ? `\n\nNot deleted: ${plan.lookalikeCount} more with the same name or handle that are not reliably linked.`
+      : `\n\nNicht gelöscht: ${plan.lookalikeCount} weitere mit gleichem Namen oder Handle, die nicht sicher verknüpft sind.`
+    : "";
+  return `${question}\n\n${heading}\n${lines.join("\n")}${kept}`;
 }
 
 /**
@@ -80,7 +125,7 @@ export async function loadWorkspaceContactLinks({ fetchImpl, tableUrl, headers, 
  * the same button finds the rest again. lookalikes are entries that look like
  * the same fan (same groupKey) but have no stored link; they are never deleted.
  */
-export function planContactDeletion({ contacts, contactId, workspaceId, groupKey }) {
+export function planContactDeletion({ contacts, contactId, workspaceId, groupKey, alsoFrom = [] }) {
   const rows = new Map(
     contacts.filter((row) => row.workspace_id === workspaceId).map((row) => [row.id, row]),
   );
@@ -93,7 +138,7 @@ export function planContactDeletion({ contacts, contactId, workspaceId, groupKey
     connect(row.id, linked);
     connect(linked, row.id);
   }
-  const found = new Set([contactId]);
+  const found = new Set([contactId, ...alsoFrom]);
   for (const id of found) {
     for (const next of links.get(id) ?? []) found.add(next);
   }
@@ -103,8 +148,23 @@ export function planContactDeletion({ contacts, contactId, workspaceId, groupKey
   const lookalikes = [...rows.values()].filter(
     (row) => !found.has(row.id) && keys.has(groupKey(row)) && !rows.has(mergedIntoId(row)),
   );
+  // The clicked entry first, then other names, so a cut list cannot hide them.
+  const anchorName = nameKey(rows.get(contactId));
+  const listed = entries
+    .map((row) => ({
+      id: row.id,
+      name: row.display_name,
+      handle: row.handle,
+      platform: row.source_platform,
+      archived: isArchived(row),
+      otherName: nameKey(row) !== anchorName,
+    }))
+    .sort((left, right) =>
+      Number(right.id === contactId) - Number(left.id === contactId) ||
+      Number(right.otherName) - Number(left.otherName));
   return {
     ids,
+    entries: listed,
     platforms: entries.map((row) => row.source_platform),
     archivedCount: entries.filter(isArchived).length,
     lookalikeCount: lookalikes.length,

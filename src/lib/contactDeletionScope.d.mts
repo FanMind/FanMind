@@ -8,8 +8,18 @@ export type ContactLinkRow = {
   internal_notes: string | null;
 };
 
+export type ContactDeletionEntry = {
+  id: string;
+  name: string;
+  handle: string | null;
+  platform: string | null;
+  archived: boolean;
+  otherName: boolean;
+};
+
 export type ContactDeletionPlan = {
   ids: string[];
+  entries: ContactDeletionEntry[];
   platforms: Array<string | null>;
   archivedCount: number;
   lookalikeCount: number;
@@ -23,10 +33,17 @@ export function loadWorkspaceContactLinks(input: {
   tableUrl: string;
   headers: HeadersInit;
   workspaceId: string;
+  signal?: AbortSignal;
 }): Promise<ContactLinkRow[] | null>;
 export function planContactDeletion(input: {
   contacts: ContactLinkRow[];
   contactId: string;
   workspaceId: string;
   groupKey: (contact: ContactLinkRow) => string;
+  alsoFrom?: string[];
 }): ContactDeletionPlan;
+export function deletionConfirmation(input: {
+  plan: ContactDeletionPlan;
+  locale: "de" | "en";
+  channelLabel: (platform: string | null) => string;
+}): string;
