@@ -157,7 +157,8 @@ after a few seconds. The step restores on an interrupt, but nothing can restore
 after a hard kill.
 
 `rollback` also runs while `fanmind.ch` is down or `nginx -t` already fails. It
-then only reports this and keeps the restored file. It does not start a stopped
+then only reports this and keeps the restored file. The run still ends red when
+nginx was not reloaded or `fanmind.ch` still fails. It does not start a stopped
 nginx.
 
 Not covered: a separate HTTPS server for `www.fanmind.ch` is not edited. After

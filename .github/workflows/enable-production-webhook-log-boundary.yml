@@ -174,24 +174,26 @@ jobs:
             NGINX_WAS_VALID=no
           fi
           # The site file is taken from the configuration nginx reports.
-          if ! DECLARED="$(sudo nginx -T 2>/dev/null | "$NODE" "$TOOL" locate)"; then
+          if [ "$NGINX_WAS_VALID" = no ] || ! DECLARED="$(sudo nginx -T 2>/dev/null | "$NODE" "$TOOL" locate)"; then
             [ "$ACTION" = rollback ] || abort "The fanmind.ch site file was not identified. Nothing was changed."
             # Without a readable configuration, the one backup of that run names the file.
             FOUND="$(sudo find "$NGINX_DIR/sites-available" -maxdepth 1 -type f -name "*.before-webhook-blocks.run-$BACKUP_RUN")"
             if [ -z "$FOUND" ] || [ "$(printf '%s\n' "$FOUND" | wc -l)" -ne 1 ]; then
               abort "No single backup of that run exists. Nothing was changed."
             fi
-            FOUND="${FOUND%.before-webhook-blocks.run-*}"
-            DECLARED="$NGINX_DIR/sites-enabled/${FOUND##*/}"
+            DECLARED="${FOUND%.before-webhook-blocks.run-*}"
           fi
           CONFIG="$(sudo readlink -f "$DECLARED")"
           NAME="${CONFIG##*/}"
           if [ "$CONFIG" != "$NGINX_DIR/sites-available/$NAME" ] || [[ "$NAME" == *staging* ]]; then
             abort "The fanmind.ch site file is not in the expected place. Nothing was changed."
           fi
-          if [ "$(sudo readlink -f "$NGINX_DIR/sites-enabled/${DECLARED##*/}")" != "$CONFIG" ]; then
-            abort "The enabled fanmind.ch site is not the expected file. Nothing was changed."
-          fi
+          # The link may be named differently from the file: it is found by its target.
+          ENABLED_LINKS=0
+          for link in "$NGINX_DIR"/sites-enabled/*; do
+            if [ "$(sudo readlink -f "$link")" = "$CONFIG" ]; then ENABLED_LINKS=$((ENABLED_LINKS + 1)); fi
+          done
+          [ "$ENABLED_LINKS" -eq 1 ] || abort "Not exactly one enabled link leads to the fanmind.ch site file. Nothing was changed."
           sudo test -f "$CONFIG" || abort "The fanmind.ch site file is missing. Nothing was changed."
 
           WORK="$(mktemp -d "$RUNNER_TEMP/fanmind-production-nginx.XXXXXX")"
@@ -273,12 +275,14 @@ jobs:
             # Something was already broken: the restored file stays, whatever follows.
             if [ "$NGINX_WAS_VALID" = no ] || [ "$PRODUCTION_WAS_UP" = no ]; then
               trap - EXIT INT TERM HUP
-              if sudo systemctl reload nginx; then echo "NGINX_RELOADED=yes"; else echo "NGINX_RELOADED=no"; fi
+              local reloaded=no healthy=no
+              if sudo systemctl reload nginx; then reloaded=yes; fi
+              echo "NGINX_RELOADED=$reloaded"
               sleep 5
-              if check_site https://fanmind.ch; then
-                echo "PRODUCTION_AFTER_OK=yes"
-              else
-                echo "PRODUCTION_AFTER_OK=no"
+              if check_site https://fanmind.ch; then healthy=yes; fi
+              echo "PRODUCTION_AFTER_OK=$healthy"
+              if [ "$reloaded" != yes ] || [ "$healthy" != yes ]; then
+                abort "The file was restored and stays, but nginx was not reloaded or fanmind.ch still fails. Act on the host."
               fi
               return 0
             fi

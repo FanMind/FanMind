@@ -158,7 +158,9 @@ async function runStep({ action = "apply", configuration = site, env = {}, root 
   root ??= (await mkdtemp(join(tmpdir(), "fanmind-production-webhook-"))).replaceAll("\\", "/");
   const config = `${root}/sites-available/fanmind`;
   if (fresh) {
-    spawnSync("bash", ["-c", `mkdir -p "${root}/sites-available"`]);
+    spawnSync("bash", ["-c", `mkdir -p "${root}/sites-available" "${root}/sites-enabled"`]);
+    // Stands in for the symlink: the file holds the link target.
+    await writeFile(`${root}/sites-enabled/fanmind`, config);
     await writeFile(config, configuration);
     await writeFile(`${root}/access.log`, "GET /old?hub.verify_token=synthetic-never-printed\n");
   }
@@ -173,7 +175,15 @@ async function runStep({ action = "apply", configuration = site, env = {}, root 
   const stubs = `
 sudo() { "$@"; }
 sleep() { :; }
-readlink() { echo "${config}"; }
+readlink() {
+  # nginx -T names /etc/nginx; the files live in the temporary directory.
+  local path="$2"
+  case "$path" in /etc/nginx/*) path="${root}\${path#/etc/nginx}" ;; esac
+  case "$path" in
+    */sites-enabled/*) if [ -f "$path" ]; then cat "$path"; else echo "$path"; fi ;;
+    *) echo "$path" ;;
+  esac
+}
 changed() { grep -q 'fanmind-webhook-log-boundary' "${config}"; }
 cp() {
   if [ "\${RACE:-}" = 1 ] && [[ "\${@: -1}" == *.before-webhook-blocks.* ]]; then echo '# concurrent edit' >> "${config}"; fi
@@ -192,6 +202,7 @@ nginx() {
 }
 systemctl() {
   echo "$*" >> "${root}/systemctl.trace"
+  if [ "\${RELOAD_BROKEN:-}" = 1 ] && [ "$1" = reload ]; then return 1; fi
   if [ "\${FAIL_RELOAD:-}" = 1 ] && [ "$1" = reload ] && changed; then return 1; fi
 }
 curl() {
@@ -312,16 +323,46 @@ test("every failure after the install restores the backup and ends red", async (
   }
 });
 
-test("rollback works while nginx or fanmind.ch is already broken", async () => {
-  for (const [label, env] of [["invalid configuration", { BROKEN: "1" }], ["site down", { SITE_DOWN: "1" }]]) {
+test("rollback works while the configuration is invalid and ends green once nginx and the site are fine", async () => {
+  const applied = await runStep({});
+  const back = await runStep({ action: "rollback", root: applied.root, env: { BACKUP_RUN: "7-1", GITHUB_RUN_ID: "8", BROKEN: "1" } });
+  assert.equal(back.status, 0, back.output);
+  assert.equal(back.configuration, site);
+  assert.equal(back.reloads, 2);
+  assert.match(back.output, /ROLLBACK_COMPLETE=yes/u);
+  assert.doesNotMatch(back.output, /Restoring the previous|NGINX_BOUNDARY_REASON/u);
+});
+
+test("rollback keeps the restored file but ends red while the disturbance remains", async () => {
+  for (const [label, env, line] of [
+    ["site down", { SITE_DOWN: "1" }, /PRODUCTION_AFTER_OK=no/u],
+    ["reload fails", { BROKEN: "1", RELOAD_BROKEN: "1" }, /NGINX_RELOADED=no/u],
+  ]) {
     const applied = await runStep({});
-    const extra = { BACKUP_RUN: "7-1", GITHUB_RUN_ID: "8", ...env };
-    const back = await runStep({ action: "rollback", root: applied.root, env: extra });
-    assert.equal(back.status, 0, `${label}: ${back.output}`);
+    const back = await runStep({ action: "rollback", root: applied.root, env: { BACKUP_RUN: "7-1", GITHUB_RUN_ID: "8", ...env } });
+    assert.notEqual(back.status, 0, `${label}: ${back.output}`);
+    assert.match(back.output, line, label);
+    assert.match(back.output, /The file was restored and stays/u, label);
+    assert.doesNotMatch(back.output, /ROLLBACK_COMPLETE|Restoring the previous/u, label);
     assert.equal(back.configuration, site, label);
-    assert.equal(back.reloads, 2, label);
-    assert.match(back.output, /ROLLBACK_COMPLETE=yes/u, label);
-    assert.doesNotMatch(back.output, /Restoring the previous/u, label);
+  }
+});
+
+test("the enabled link is found by its target and must be the only one", async () => {
+  for (const [label, links, succeeds] of [
+    ["other link name", ["fanmind.conf"], true],
+    ["two links", ["fanmind", "fanmind.conf"], false],
+    ["no link", [], false],
+  ]) {
+    const applied = await runStep({});
+    const enabled = `${applied.root}/sites-enabled`;
+    // An unrelated target takes the place of the removed link.
+    await writeFile(`${enabled}/fanmind`, links.includes("fanmind") ? `${applied.root}/sites-available/fanmind` : "/elsewhere");
+    if (links.includes("fanmind.conf")) await writeFile(`${enabled}/fanmind.conf`, `${applied.root}/sites-available/fanmind`);
+    const back = await runStep({ action: "rollback", root: applied.root, env: { BACKUP_RUN: "7-1", GITHUB_RUN_ID: "8", BROKEN: "1" } });
+    assert.equal(back.status === 0, succeeds, `${label}: ${back.output}`);
+    assert.equal(back.configuration, succeeds ? site : applied.configuration, label);
+    if (!succeeds) assert.match(back.output, /Not exactly one enabled link/u, label);
   }
 });
 
