@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
-import { registerHooks } from "node:module";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
+
+import ts from "typescript";
 
 import {
   AI_CONSENT_TEXT,
@@ -37,18 +41,22 @@ const STUBS = {
     export async function deleteLegacySecureStoreValue() {}`,
 };
 const SOURCE = new URL("../apps/mobile/src/", import.meta.url);
-registerHooks({
-  resolve(specifier, context, next) {
-    if (STUBS[specifier]) {
-      return { url: `data:text/javascript,${encodeURIComponent(STUBS[specifier])}`, shortCircuit: true };
-    }
-    if (!specifier.startsWith("@/")) return next(specifier, context);
-    const path = specifier.slice(2);
-    return next(new URL(path.endsWith(".mjs") ? path : `${path}.ts`, SOURCE).href, context);
-  },
-});
+// Transpiled here because the CI Node version neither strips types nor has registerHooks.
+const dataModule = (code) => `data:text/javascript,${encodeURIComponent(code)}`;
+const secureStorageModule = ts
+  .transpileModule(await readFile(new URL("lib/secureStorage.ts", SOURCE), "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  })
+  .outputText.replace(/(from\s+)"([^"]+)"/g, (_, from, specifier) => {
+    const target = STUBS[specifier]
+      ? dataModule(STUBS[specifier])
+      : new URL(specifier.replace(/^@\//, ""), SOURCE).href;
+    return `${from}"${target}"`;
+  });
+const secureStoragePath = join(await mkdtemp(join(tmpdir(), "fanmind-consent-")), "secureStorage.mjs");
+await writeFile(secureStoragePath, secureStorageModule);
 const { clearSecureLocalStorage, invalidateSecureItem, secureSessionStorage } = await import(
-  new URL("lib/secureStorage.ts", SOURCE).href
+  pathToFileURL(secureStoragePath).href
 );
 
 function fakeStorage() {
