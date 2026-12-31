@@ -563,7 +563,7 @@ const sections: PrivacySection[] = [
           <li>OpenAI für KI-Antwortvorschläge und Analysefunktionen, soweit ausgelöst.</li>
           <li>Stripe für Zahlungsabwicklung, soweit Checkout produktiv aktiviert ist.</li>
           <li>E-Mail-Dienstleister, soweit aktiv.</li>
-          <li>Meta (Facebook, Instagram, WhatsApp), soweit ein Nutzer einen dieser Kanäle verbindet: Anmeldung bzw. Verbindung und Empfang oder Abruf von Nachrichten und Kommentaren, bei WhatsApp auch Versand der vom Nutzer ausgelösten Antworten. Eine Verarbeitung durch Meta außerhalb der EU/des EWR kann nicht ausgeschlossen werden.</li>
+          <li>Meta (Facebook, Instagram, WhatsApp), soweit ein Nutzer einen dieser Kanäle verbindet: Anmeldung bzw. Verbindung und Empfang oder Abruf von Nachrichten und Kommentaren, bei WhatsApp und, soweit freigeschaltet, bei Facebook- und Instagram-Direktnachrichten auch Versand der vom Nutzer ausgelösten Antworten. Eine Verarbeitung durch Meta außerhalb der EU/des EWR kann nicht ausgeschlossen werden.</li>
           <li>Meta für den Meta Pixel ausschließlich nach ausdrücklicher Marketing-Einwilligung.</li>
           <li>GitHub/GitHub Actions für Code und Deployment, nicht als regulärer Empfänger von Workspace-Inhalten.</li>
           <li>Steuerberatung, Buchhaltung, Rechtsberatung, Behörden oder Gerichte, soweit erforderlich.</li>
@@ -733,7 +733,7 @@ export default function DatenschutzPage() {
         <section className={styles.hero} aria-labelledby="privacy-title">
           <h1 id="privacy-title">Datenschutzerklärung</h1>
           <p>Transparenz zur Verarbeitung personenbezogener Daten bei FanMind</p>
-          <span className={styles.statusPill}>▣ Stand: 31. Dezember 2026</span>
+          <span className={styles.statusPill}>▣ Stand: 1. Januar 2027</span>
         </section>
 
         <article className={styles.timeline} aria-label="Datenschutzerklärung Inhalt">
