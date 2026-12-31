@@ -9,6 +9,7 @@ import { NextResponse } from "next/server.js";
 import ts from "typescript";
 
 import * as selection from "../src/lib/facebookPageSelectionPolicy.mjs";
+import { readBoundedFormDataRequest } from "../src/lib/httpMutationPolicy.mjs";
 
 const internal = "https://localhost:3001";
 const publicOrigin = "https://staging.fanmind.ch";
@@ -52,6 +53,10 @@ function selectRoute({
   pageId = "22",
   result = { ok: true, connectedType: "facebook_messages", initialImport: "complete" },
   throws = false,
+  body = new URLSearchParams({ page_id: pageId }).toString(),
+  contentType = "application/x-www-form-urlencoded",
+  declaredLength,
+  onComplete = () => {},
 } = {}) {
   const route = load("src/app/api/integrations/facebook/select/route.ts", {
     "next/cache": { revalidatePath() {} },
@@ -59,13 +64,14 @@ function selectRoute({
     "@/lib/demoMode": { areDemoConnectionsDisabled: () => demo },
     "@/lib/facebookConnectionFlow": {
       completeFacebookOAuthConnection: async () => {
+        onComplete();
         if (throws) throw new Error("provider");
         return result;
       },
     },
     "@/lib/facebookIntegration": { verifyPendingFacebookPageSelection: () => pending },
     "@/lib/facebookPageSelectionPolicy.mjs": selection,
-    "@/lib/httpMutationPolicy.mjs": { isTrustedFanMindMutationRequest: () => true },
+    "@/lib/httpMutationPolicy.mjs": { isTrustedFanMindMutationRequest: () => true, readBoundedFormDataRequest },
     "@/lib/metaIntegrationPolicy.mjs": { canManageMetaConnections: () => manage },
     "@/lib/supabase/server": { getSupabaseServerUser: async () => ({ data: { user } }) },
     "@/lib/workspaceAuthorization": {
@@ -76,9 +82,54 @@ function selectRoute({
     },
   });
   const incoming = request("/api/integrations/facebook/select");
-  incoming.formData = async () => new Map([["page_id", pageId]]);
+  incoming.headers = new Headers({ "content-type": contentType });
+  if (declaredLength !== undefined) incoming.headers.set("content-length", declaredLength);
+  incoming.body = new Response(body).body;
+  incoming.formData = () => new Response(body, { headers: { "content-type": contentType } }).formData();
   return route.POST(incoming);
 }
+
+test("Facebook Page selection reads only a bounded form body", async () => {
+  let completed = 0;
+  const onComplete = () => completed++;
+  const oversized = `page_id=22&padding=${"x".repeat(8_000)}`;
+
+  // Without Content-Length the limit has to hold while streaming.
+  for (const options of [{ body: oversized }, { declaredLength: "8001" }]) {
+    const response = await selectRoute({ ...options, onComplete });
+    assert.equal(response.status, 413);
+  }
+  for (const options of [
+    { contentType: "text/plain" },
+    { contentType: "multipart/form-data; boundary=missing" },
+    { declaredLength: "abc" },
+  ]) {
+    const response = await selectRoute({ ...options, onComplete });
+    assert.equal(response.status, 303);
+    assert.equal(response.headers.get("location"), "/channels/facebook/select?error=invalid");
+  }
+  assert.equal(completed, 0);
+
+  const accepted = await selectRoute({ onComplete });
+  assert.equal(accepted.status, 303);
+  assert.equal(completed, 1);
+});
+
+test("Admin redirects ignore request headers when no public URL is configured", () => {
+  const unconfigured = load("src/lib/adminRedirects.ts", { "next/server": { NextResponse } });
+  const incoming = request("/api/admin/inquiries/1/status");
+  incoming.headers = new Headers({
+    accept: "text/html",
+    host: "attacker.example",
+    "x-forwarded-host": "attacker.example",
+    "x-forwarded-proto": "https",
+    referer: "https://attacker.example/admin/billing",
+  });
+
+  assert.equal(unconfigured.getSafeAdminRedirectUrl(incoming, "/admin/inquiries").href, `${internal}/admin/inquiries`);
+  assert.equal(unconfigured.redirectAdminHtml(incoming, "/admin/billing").headers.get("location"), `${internal}/admin/billing`);
+  assert.equal(unconfigured.getSafeAdminRefererPath(incoming), null);
+});
 
 test("Facebook Page selection never redirects to the internal proxy origin", async () => {
   const channels = "/channels?facebook_error=";

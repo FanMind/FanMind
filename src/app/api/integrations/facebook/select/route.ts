@@ -7,7 +7,7 @@ import {
   FACEBOOK_PAGE_SELECTION_COOKIE,
   normalizeFacebookPageSelectionId,
 } from "@/lib/facebookPageSelectionPolicy.mjs";
-import { isTrustedFanMindMutationRequest } from "@/lib/httpMutationPolicy.mjs";
+import { isTrustedFanMindMutationRequest, readBoundedFormDataRequest } from "@/lib/httpMutationPolicy.mjs";
 import { canManageMetaConnections } from "@/lib/metaIntegrationPolicy.mjs";
 import {
   getSupabaseServerUser,
@@ -15,6 +15,8 @@ import {
 import { requireActiveAuthorizedWorkspace } from "@/lib/workspaceAuthorization";
 
 export const dynamic = "force-dynamic";
+
+const MAX_PAGE_SELECTION_BODY_BYTES = 8_000;
 
 export async function POST(request: NextRequest) {
   if (!isTrustedFanMindMutationRequest(request)) {
@@ -55,9 +57,12 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const formData = await request.formData();
+  const parsed = await readBoundedFormDataRequest(request, MAX_PAGE_SELECTION_BODY_BYTES);
+  if (!parsed.ok && parsed.reason === "payload_too_large") {
+    return NextResponse.json({ error: "invalid_request" }, { status: 413 });
+  }
   const selectedPageId = normalizeFacebookPageSelectionId(
-    formData.get("page_id"),
+    parsed.ok ? parsed.value.get("page_id") : null,
   );
   if (!selectedPageId) {
     return redirectResponse("/channels/facebook/select?error=invalid");
