@@ -9,6 +9,11 @@ import {
 import { requireContactInActiveAuthorizedWorkspace } from "@/lib/workspaceAuthorization";
 import { CONFIRMED_CHAT_LEARNING_SCHEMA_STATE } from "@/lib/dataDisclosureMetaExport";
 import { verifyConfirmedChatLearningContactDeletion } from "@/lib/confirmedChatLearningDeletionVerification.mjs";
+import {
+  loadWorkspaceContactLinks,
+  planContactDeletion,
+} from "@/lib/contactDeletionScope.mjs";
+import { getFanGroupKey } from "@/lib/fanIdentity";
 import { runManualSave, type ManualSaveState } from "../manualSave";
 
 const MEMORY_TYPES = new Set(["note", "preference", "promise"]);
@@ -346,56 +351,105 @@ export async function deleteContactAndCreatorData(formData: FormData) {
   const key = serviceRoleKey();
   if (!key) redirect(contactPath(contactId, locale, "contact_delete_failed"));
 
-  const url = new URL(getSupabaseRestUrl("rpc/delete_contact_with_meta_catchup"));
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      ...getSupabaseHeaders(key),
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      p_workspace_id: workspace.id,
-      p_contact_id: contactId,
-    }),
-    cache: "no-store",
-  }).catch(() => null);
+  // A fan can consist of several rows: one per channel and merged sources.
+  const contacts = await loadWorkspaceContactLinks({
+    fetchImpl: fetch,
+    tableUrl: getSupabaseRestUrl("contacts"),
+    headers: getSupabaseHeaders(key),
+    workspaceId: workspace.id,
+  });
+  if (!contacts) redirect(contactPath(contactId, locale, "contact_delete_failed"));
+  const plan = planContactDeletion({
+    contacts,
+    contactId,
+    workspaceId: workspace.id,
+    groupKey: getFanGroupKey,
+  });
+  // Never delete more than the confirmation on the page has named.
+  const confirmed = new Set(formValue(formData, "confirmed_ids").split(","));
+  if (plan.ids.some((id) => id !== contactId && !confirmed.has(id))) {
+    revalidatePath(`/fans/${contactId}`);
+    redirect(contactPath(contactId, locale, "contact_delete_changed_failed"));
+  }
 
-  let deleted = false;
-  if (response?.ok) {
-    const rows = await response.json().catch(() => null);
-    deleted =
-      Array.isArray(rows) &&
-      rows.length === 1 &&
-      rows[0]?.deleted_contact_id === contactId &&
-      rows[0]?.deleted_workspace_id === workspace.id;
-  } else if (response) {
-    const payload = await response.json().catch(() => null);
-    if (isMissingPostgrestResource(response.status, payload)) {
-      // Rollout-order compatibility only: if the atomic RPC has not been
-      // installed yet, preserve the historical exact-tenant delete path only
-      // when the Meta catch-up table is absent or proves there is no dependent
-      // row. If the queue exists with any row, fail closed until the reviewed
-      // RPC contract is installed; never delete around that FK.
-      deleted = await legacyDeleteContactIfNoMetaQueueDependency(
-        workspace.id,
-        contactId,
-        key,
-      );
+  // The same delete and checks for every single entry.
+  const deleteEntry = async (contactId: string): Promise<boolean> => {
+    const url = new URL(getSupabaseRestUrl("rpc/delete_contact_with_meta_catchup"));
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        ...getSupabaseHeaders(key),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        p_workspace_id: workspace.id,
+        p_contact_id: contactId,
+      }),
+      cache: "no-store",
+    }).catch(() => null);
+
+    let deleted = false;
+    if (response?.ok) {
+      const rows = await response.json().catch(() => null);
+      deleted =
+        Array.isArray(rows) &&
+        rows.length === 1 &&
+        rows[0]?.deleted_contact_id === contactId &&
+        rows[0]?.deleted_workspace_id === workspace.id;
+    } else if (response) {
+      const payload = await response.json().catch(() => null);
+      if (isMissingPostgrestResource(response.status, payload)) {
+        // Rollout-order compatibility only: if the atomic RPC has not been
+        // installed yet, preserve the historical exact-tenant delete path only
+        // when the Meta catch-up table is absent or proves there is no dependent
+        // row. If the queue exists with any row, fail closed until the reviewed
+        // RPC contract is installed; never delete around that FK.
+        deleted = await legacyDeleteContactIfNoMetaQueueDependency(
+          workspace.id,
+          contactId,
+          key,
+        );
+      }
     }
-  }
-  if (!deleted) {
-    redirect(contactPath(contactId, locale, "contact_delete_failed"));
+    return deleted;
+  };
+
+  let deletedCount = 0;
+  const verifications: Array<{ ok: boolean }> = [];
+  for (const entryId of plan.ids) {
+    const deleted = await deleteEntry(entryId);
+    // Stop at the first failure: the remaining entries stay linked.
+    if (!deleted) break;
+    deletedCount += 1;
+    verifications.push(
+      await verifyConfirmedChatLearningContactDeletion({
+        fetchImpl: fetch,
+        tableUrl: getSupabaseRestUrl("creator_confirmed_chat_learning"),
+        headers: getSupabaseHeaders(key),
+        workspaceId: workspace.id,
+        contactId: entryId,
+        schemaState: CONFIRMED_CHAT_LEARNING_SCHEMA_STATE,
+      }),
+    );
   }
 
-  const learningVerification =
-    await verifyConfirmedChatLearningContactDeletion({
-      fetchImpl: fetch,
-      tableUrl: getSupabaseRestUrl("creator_confirmed_chat_learning"),
-      headers: getSupabaseHeaders(key),
-      workspaceId: workspace.id,
-      contactId,
-      schemaState: CONFIRMED_CHAT_LEARNING_SCHEMA_STATE,
-    });
+  const learningVerification = {
+    ok: verifications.every((verification) => verification.ok),
+  };
+  if (deletedCount < plan.ids.length) {
+    revalidatePath(`/fans/${contactId}`);
+    redirect(
+      contactPath(
+        contactId,
+        locale,
+        !deletedCount
+          ? "contact_delete_failed"
+          : learningVerification.ok
+            ? "contact_delete_partial_failed"
+            : "contact_delete_partial_unverified_failed",
+      ),
+    );
+  }
   if (!learningVerification.ok) {
     redirect(
       `/fans?notice=contact_delete_verification_failed${
@@ -407,5 +461,8 @@ export async function deleteContactAndCreatorData(formData: FormData) {
   revalidatePath("/fans");
   revalidatePath("/dashboard");
   revalidatePath("/followups");
-  redirect(`/fans?notice=contact_deleted${locale === "en" ? "&lang=en" : ""}`);
+  const notice = plan.lookalikeCount
+    ? "contact_deleted_others_remain"
+    : "contact_deleted";
+  redirect(`/fans?notice=${notice}${locale === "en" ? "&lang=en" : ""}`);
 }

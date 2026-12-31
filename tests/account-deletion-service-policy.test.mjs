@@ -1,3 +1,4 @@
+import * as contactDeletionScope from "../src/lib/contactDeletionScope.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -202,6 +203,8 @@ async function runContactDeletion(queueAnswer, {
     },
     "@/lib/dataDisclosureMetaExport": { CONFIRMED_CHAT_LEARNING_SCHEMA_STATE: schemaState },
     "@/lib/confirmedChatLearningDeletionVerification.mjs": { verifyConfirmedChatLearningContactDeletion },
+    "@/lib/contactDeletionScope.mjs": contactDeletionScope,
+    "@/lib/fanIdentity": await fanIdentity(),
     "../manualSave": { runManualSave: async () => ({}) },
   };
   const exports = {};
@@ -285,4 +288,209 @@ test("Staging contact deletion succeeds without the learning table and still fai
   ]) {
     assert.match((await run(learningAnswer)).target, /notice=contact_delete_verification_failed/u);
   }
+});
+
+// A fan can consist of several contact rows. Only stored links connect them.
+async function loadTypeScript(path, deps, globals = {}) {
+  const exports = {};
+  runInNewContext(ts.transpileModule(await readFile(path, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText, { exports, URL, URLSearchParams, FormData, ...globals, require: (name) => deps[name] ?? {} });
+  return exports;
+}
+
+function fanIdentity() {
+  return loadTypeScript("src/lib/fanIdentity.ts", {});
+}
+
+const contact = (id, extra = {}) => ({
+  id, workspace_id: "workspace-1", display_name: "Anna", handle: "@anna",
+  source_platform: "instagram", status: "new", internal_notes: null, ...extra,
+});
+const mergedSource = (id, target, extra = {}) => contact(id, {
+  status: "archived",
+  internal_notes: `Alte Notiz\n\n[Archiviert] Zusammengeführt in Kontakt ${target}.`,
+  ...extra,
+});
+const channelEntry = (id, target, extra = {}) => contact(id, {
+  source_platform: "facebook",
+  internal_notes: `[Kanaleintrag] Aus dem Zusammenführen in Kontakt ${target}.`,
+  ...extra,
+});
+
+// The real action against a stateful fake database without the newer SQL.
+async function fanDatabase(rows) {
+  const state = { rows: [...rows], deleted: [], verified: [], failDelete: new Set(), busy: new Set(), pageSize: 2 };
+  const fetchImpl = async (url, options = {}) => {
+    const address = new URL(url);
+    const resource = address.pathname.replace("/rest/v1/", "");
+    const filter = (name) => address.searchParams.get(name)?.replace(/^eq\./u, "");
+    if (resource === "rpc/delete_contact_with_meta_catchup") {
+      return Response.json({ code: "PGRST202" }, { status: 404 });
+    }
+    if (resource === "meta_conversation_catchup_jobs") {
+      return Response.json(state.busy.has(filter("contact_id")) ? [{ id: "job-1" }] : []);
+    }
+    if (resource === "creator_confirmed_chat_learning") {
+      state.verified.push(filter("contact_id"));
+      return Response.json([]);
+    }
+    assert.equal(resource, "contacts");
+    assert.equal(filter("workspace_id"), "workspace-1");
+    const own = state.rows.filter((row) => row.workspace_id === filter("workspace_id"));
+    if (options.method !== "DELETE") {
+      const offset = Number(address.searchParams.get("offset"));
+      return Response.json(own.slice(offset, offset + state.pageSize));
+    }
+    const id = filter("id");
+    if (state.failDelete.has(id)) return Response.json({}, { status: 500 });
+    const removed = own.filter((row) => row.id === id);
+    state.rows = state.rows.filter((row) => !removed.includes(row));
+    state.deleted.push(...removed.map((row) => row.id));
+    return Response.json(removed);
+  };
+  const identity = await fanIdentity();
+  const action = await loadTypeScript("src/app/fans/[id]/contextActions.ts", {
+    "next/cache": { revalidatePath: () => {} },
+    "next/navigation": { redirect: (target) => { throw Object.assign(new Error("redirect"), { target }); } },
+    "@/lib/supabase/config": {
+      getSupabaseHeaders: () => ({}),
+      getSupabaseRestUrl: (path) => `https://synthetic.invalid/rest/v1/${path}`,
+    },
+    "@/lib/workspaceAuthorization": {
+      requireContactInActiveAuthorizedWorkspace: async (id) => {
+        assert.ok(state.rows.some((row) => row.id === id && row.workspace_id === "workspace-1"), "not authorized");
+        return { workspace: { id: "workspace-1" } };
+      },
+    },
+    "@/lib/dataDisclosureMetaExport": { CONFIRMED_CHAT_LEARNING_SCHEMA_STATE: "preinstall" },
+    "@/lib/confirmedChatLearningDeletionVerification.mjs": { verifyConfirmedChatLearningContactDeletion },
+    "@/lib/contactDeletionScope.mjs": contactDeletionScope,
+    "@/lib/fanIdentity": identity,
+  }, {
+    AbortSignal, fetch: fetchImpl, process: { env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic-service-key" } },
+  });
+  // What the contact page puts into the form.
+  state.confirmation = (contactId) => contactDeletionScope.planContactDeletion({
+    contacts: state.rows, contactId, workspaceId: "workspace-1", groupKey: identity.getFanGroupKey,
+  });
+  state.delete = async (contactId, confirmed = state.confirmation(contactId).ids) => {
+    const formData = new FormData();
+    formData.set("contact_id", contactId);
+    formData.set("confirmed_ids", confirmed.join(","));
+    return (await action.deleteContactAndCreatorData(formData).catch((error) => error)).target;
+  };
+  state.left = () => state.rows.map((row) => row.id).sort();
+  return state;
+}
+
+test("a fan created with two channels stores the link and is deleted completely", async () => {
+  const created = [];
+  const actions = await loadTypeScript("src/app/fans/actions.ts", {
+    "next/cache": { revalidatePath: () => {} },
+    "next/navigation": { redirect: () => {} },
+    "@/lib/workspaceAuthorization": { requireActiveAuthorizedWorkspace: async () => ({ workspace: { id: "workspace-1" } }) },
+    "@/lib/contactPlatform": { normalizePlatform: (value) => value },
+    "@/lib/contactDeletionScope.mjs": contactDeletionScope,
+    "@/lib/supabase/server": {
+      createWorkspaceContactServer: async (input) => {
+        const row = contact(`contact-${created.length + 1}`, {
+          source_platform: input.sourcePlatform, internal_notes: input.internalNotes ?? null,
+        });
+        created.push(row);
+        return { contact: row, error: null };
+      },
+    },
+  });
+  const formData = new FormData();
+  formData.set("display_name", "Anna");
+  formData.append("source_platforms", "instagram");
+  formData.append("source_platforms", "facebook");
+  await actions.createFan(formData);
+  assert.equal(created.length, 2);
+
+  for (const anchor of ["contact-1", "contact-2"]) {
+    const database = await fanDatabase(created);
+    assert.equal(await database.delete(anchor), "/fans?notice=contact_deleted");
+    assert.deepEqual(database.left(), []);
+    assert.deepEqual([...database.verified].sort(), ["contact-1", "contact-2"]);
+  }
+});
+
+const mergedFan = () => [
+  contact("target"),
+  mergedSource("source", "target", { display_name: "Anni", handle: "@anni" }),
+  mergedSource("older", "source"),
+  channelEntry("channel", "target"),
+  contact("stranger", { internal_notes: "Gleicher Name, anderer Mensch" }),
+  contact("foreign", { workspace_id: "workspace-2", internal_notes: "[Kanaleintrag] Weiterer Kanal von Kontakt target." }),
+];
+
+test("a merged fan loses all linked rows; a namesake and another Workspace stay", async () => {
+  for (const anchor of ["target", "channel"]) {
+    const database = await fanDatabase(mergedFan());
+    assert.equal(database.confirmation(anchor).ids.length, 4);
+    assert.equal(database.confirmation(anchor).lookalikeCount, 1);
+    assert.equal(await database.delete(anchor), "/fans?notice=contact_deleted_others_remain");
+    assert.deepEqual(database.left(), ["foreign", "stranger"]);
+    assert.equal(database.deleted.at(-1), anchor);
+  }
+  const namesake = await fanDatabase(mergedFan());
+  assert.equal(await namesake.delete("stranger"), "/fans?notice=contact_deleted_others_remain");
+  assert.deepEqual(namesake.left(), ["channel", "foreign", "older", "source", "target"]);
+});
+
+test("a partial failure is reported and the same button finishes the rest", async () => {
+  for (const failing of ["target", "source", "older", "channel"]) {
+    for (const reason of ["failDelete", "busy"]) {
+      const database = await fanDatabase(mergedFan());
+      database[reason].add(failing);
+      const target = await database.delete("channel");
+      assert.match(target, /^\/fans\/channel\?notice=contact_delete_(?:partial_)?failed/u, `${reason} ${failing}`);
+      assert.ok(database.rows.some((row) => row.id === "channel") && database.rows.some((row) => row.id === failing));
+      database[reason].clear();
+      assert.equal(await database.delete("channel"), "/fans?notice=contact_deleted_others_remain");
+      assert.deepEqual(database.left(), ["foreign", "stranger"], `${reason} ${failing}`);
+    }
+  }
+});
+
+test("nothing is deleted beyond the confirmed entries", async () => {
+  const database = await fanDatabase(mergedFan());
+  assert.match(await database.delete("target", ["target", "channel"]), /notice=contact_delete_changed_failed/u);
+  assert.match(await database.delete("target", []), /notice=contact_delete_changed_failed/u);
+  assert.deepEqual(database.deleted, []);
+});
+
+test("equal names, taken back sources and copied note lines are no link", async () => {
+  const database = await fanDatabase([
+    contact("target", {
+      internal_notes: "Kontakt taken-back (Anna) wurde in diesen Kontakt zusammengeführt.\n[Kanaleintrag] Aus dem Zusammenführen in Kontakt other.",
+    }),
+    contact("taken-back", {
+      status: "archived",
+      internal_notes: "[Archiviert] Zusammengeführt in Kontakt target.\n\n[Archiviert] Kanal Instagram in der Fan-Bearbeitung abgewählt.",
+    }),
+    contact("active-again", { internal_notes: "[Archiviert] Zusammengeführt in Kontakt target." }),
+    contact("other"),
+  ]);
+  assert.deepEqual([...database.confirmation("target").ids], ["target"]);
+  assert.equal(database.confirmation("target").lookalikeCount, 3);
+  // A channel entry that was merged elsewhere belongs to its merge target only.
+  const moved = await fanDatabase([
+    contact("first"), contact("second"),
+    mergedSource("moved", "second", {
+      internal_notes: "[Kanaleintrag] Aus dem Zusammenführen in Kontakt first.\n\n[Archiviert] Zusammengeführt in Kontakt second.",
+    }),
+  ]);
+  assert.deepEqual([...moved.confirmation("first").ids], ["first"]);
+  assert.deepEqual([...moved.confirmation("second").ids].sort(), ["moved", "second"]);
+});
+
+test("the Fans list opens the entry with the data, not the newer channel entry", () => {
+  const target = contact("target", { internal_notes: "Kontakt source (Anna) wurde in diesen Kontakt zusammengeführt." });
+  const entry = channelEntry("channel", "target");
+  assert.equal(contactDeletionScope.pickPrimaryContact([entry, target]).id, "target");
+  assert.equal(contactDeletionScope.pickPrimaryContact([entry, contact("plain")]).id, "plain");
+  assert.equal(contactDeletionScope.pickPrimaryContact([entry]).id, "channel");
 });

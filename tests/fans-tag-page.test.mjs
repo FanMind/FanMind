@@ -66,6 +66,7 @@ test("FansPage applies tag, text and channel within the authorized member worksp
       getWorkspaceFollowupKpis: async (id) => { kpiReads.push(id); return { openFollowupCount: 1, followupCompletionRate: null }; },
     },
     "@/lib/fanIdentity": { getFanGroupKey: (contact) => contact.id },
+    "@/lib/contactDeletionScope.mjs": { pickPrimaryContact: (contacts) => contacts[0] },
     "@/lib/contactPlatform": { PLATFORM_OPTIONS: [], normalizePlatform: (v) => v, formatPlatformLabel: (v) => v },
   });
   const root = await page({ searchParams: Promise.resolve({

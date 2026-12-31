@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { getPreActivationRedirect } from "@/lib/preActivation";
 import {
   getContactConversationChannels,
+  getContactDeletionPlan,
   getContactConversationMessages,
   getContactFollowups,
   getContactMemories,
@@ -53,6 +54,7 @@ import { wt, wtSourceLabel } from "@/lib/workspaceCopy";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
 import { getWorkspaceKpiStatsFromContacts } from "@/lib/workspaceKpiStats";
 import { getFanGroupKey } from "@/lib/fanIdentity";
+import type { ContactDeletionPlan } from "@/lib/contactDeletionScope.mjs";
 import dashboardStyles from "../../dashboard/dashboard.module.css";
 import { formatPlatformLabel } from "@/lib/contactPlatform";
 import { getChannelSourceLabel } from "@/lib/channelSources";
@@ -137,6 +139,7 @@ type FanDetailWorkspaceProps = {
   fanAnalysisReportError?: string;
   fanAnalysisGenerationEnabled: boolean;
   fanAnalysisGenerationError?: string;
+  deletionPlan: ContactDeletionPlan | null;
   activeChannel: ConversationChannelKey;
   activeSource: string;
   facebookMessengerLastSyncedAt?: string | null;
@@ -224,6 +227,7 @@ function FanDetailWorkspace({
   fanAnalysisReportError,
   fanAnalysisGenerationEnabled,
   fanAnalysisGenerationError,
+  deletionPlan,
   activeChannel,
   activeSource,
   facebookMessengerLastSyncedAt,
@@ -320,6 +324,7 @@ function FanDetailWorkspace({
             fanAnalysisReportError={fanAnalysisReportError}
             fanAnalysisGenerationEnabled={fanAnalysisGenerationEnabled}
             fanAnalysisGenerationError={fanAnalysisGenerationError}
+            deletionPlan={deletionPlan}
             activeChannel={activeChannel}
             activeSource={activeSource}
             facebookMessengerLastSyncedAt={facebookMessengerLastSyncedAt}
@@ -358,6 +363,7 @@ function FanDetailContent({
   fanAnalysisReportError,
   fanAnalysisGenerationEnabled,
   fanAnalysisGenerationError,
+  deletionPlan,
   activeChannel,
   activeSource,
   facebookMessengerLastSyncedAt,
@@ -389,6 +395,7 @@ function FanDetailContent({
   fanAnalysisReportError?: string;
   fanAnalysisGenerationEnabled: boolean;
   fanAnalysisGenerationError?: string;
+  deletionPlan: ContactDeletionPlan | null;
   activeChannel: ConversationChannelKey;
   activeSource: string;
   facebookMessengerLastSyncedAt?: string | null;
@@ -842,6 +849,7 @@ function FanDetailContent({
             readOnly={readOnly}
             analysisGenerationEnabled={fanAnalysisGenerationEnabled}
             analysisGenerationError={fanAnalysisGenerationError}
+            deletionPlan={deletionPlan}
           />
         </aside>
       </section>
@@ -2033,6 +2041,18 @@ function formatNotice(
     return locale === "en"
       ? "Nothing was changed: the contacts are being updated right now. Please repeat the merge."
       : "Nichts wurde geändert: Die Kontakte werden gerade bearbeitet. Bitte das Zusammenführen wiederholen.";
+  if (value === "contact_delete_partial_failed")
+    return locale === "en"
+      ? "Not everything was deleted: some entries of this fan still exist. Please run the deletion again."
+      : "Es wurde nicht alles gelöscht: Einige Einträge dieses Fans bestehen noch. Bitte das Löschen erneut ausführen.";
+  if (value === "contact_delete_partial_unverified_failed")
+    return locale === "en"
+      ? "Not everything was deleted, and we could not confirm that all learning data of the deleted entries was removed. Please run the deletion again and then contact support."
+      : "Es wurde nicht alles gelöscht, und wir konnten nicht bestätigen, dass alle Lerndaten der gelöschten Einträge entfernt wurden. Bitte das Löschen erneut ausführen und danach den Support kontaktieren.";
+  if (value === "contact_delete_changed_failed")
+    return locale === "en"
+      ? "Nothing was deleted: the entries of this fan have changed. Please check the number at the delete button and confirm again."
+      : "Es wurde nichts gelöscht: Die Einträge dieses Fans haben sich geändert. Bitte die Seite prüfen und das Löschen erneut bestätigen.";
   if (value === "contacts_merge_failed")
     return locale === "en"
       ? "Fans could not be merged. Please check the target fan and try again."
@@ -2113,6 +2133,11 @@ export default async function FanDetailPage({
           (contactId) => contactId !== contact.id,
         )
       : [];
+
+  // What the delete button names; the action checks it again.
+  const deletionPlan = workspaceOwner
+    ? await getContactDeletionPlan(workspace.id, contact.id)
+    : null;
 
   if (workspaceOwner && contact) {
     await Promise.all(
@@ -2371,6 +2396,7 @@ export default async function FanDetailPage({
           (fanAnalysisCapabilityResult?.enabled ?? false)
         }
         fanAnalysisGenerationError={fanAnalysisCapabilityResult?.error?.message}
+        deletionPlan={deletionPlan}
         activeChannel={activeChannel}
         activeSource={activeSource}
         facebookMessengerLastSyncedAt={

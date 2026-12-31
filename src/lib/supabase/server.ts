@@ -1,5 +1,12 @@
 import { createHash } from "node:crypto";
 import { transferWhatsAppPhoneOnMerge } from "@/lib/whatsappContactPhonePolicy.mjs";
+import {
+  loadWorkspaceContactLinks,
+  mergedChannelEntryNote,
+  planContactDeletion,
+  type ContactDeletionPlan,
+} from "@/lib/contactDeletionScope.mjs";
+import { getFanGroupKey } from "@/lib/fanIdentity";
 import { isWhatsAppEnabledForWorkspace } from "@/lib/whatsappCloudSendPolicy.mjs";
 import {
   getMessageKindFromAttachments,
@@ -594,6 +601,8 @@ type CreateContactInput = {
   status?: string | null;
   tags?: string[];
   summary?: string | null;
+  /** Server-written link of a further channel entry to its fan. */
+  internalNotes?: string | null;
 };
 
 type UpdateContactInput = CreateContactInput & {
@@ -3302,6 +3311,25 @@ export async function getWorkspaceContact(
   return { contact: contactResult.data, error: null };
 }
 
+/** Entries that "delete contact and data" removes; the caller has authorized the Workspace. */
+export async function getContactDeletionPlan(
+  workspaceId: string,
+  contactId: string,
+): Promise<ContactDeletionPlan | null> {
+  const accessToken = getContactServiceAccessToken();
+  if (!workspaceId || !accessToken) return null;
+
+  const contacts = await loadWorkspaceContactLinks({
+    fetchImpl: fetch,
+    tableUrl: getSupabaseRestUrl("contacts"),
+    headers: getSupabaseHeaders(accessToken),
+    workspaceId,
+  });
+  return contacts
+    ? planContactDeletion({ contacts, contactId, workspaceId, groupKey: getFanGroupKey })
+    : null;
+}
+
 export async function createWorkspaceContact(
   input: CreateContactInput,
 ): Promise<ContactCreateResult> {
@@ -3374,6 +3402,7 @@ export async function createWorkspaceContactServer(
       status: normalizeOptionalText(input.status) ?? "new",
       tags: input.tags ?? [],
       summary: normalizeOptionalText(input.summary),
+      ...(input.internalNotes ? { internal_notes: input.internalNotes } : {}),
     },
     accessToken,
     { select: CONTACT_COLUMNS, single: true },
@@ -3906,6 +3935,7 @@ export async function mergeWorkspaceContacts(input: {
       status: target.status ?? source.status ?? "new",
       tags: mergedTags,
       summary: normalizeOptionalText(mergedSummary),
+      internalNotes: mergedChannelEntryNote(input.targetContactId),
     });
     if (mergedChannel.error) return mergedChannel;
   }

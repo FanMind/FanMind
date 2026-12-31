@@ -1,5 +1,7 @@
 import { type ContactRow } from "@/lib/supabase/server";
 
+type ContactIdentity = Pick<ContactRow, "id" | "display_name" | "handle">;
+
 export function normalizeFanIdentity(value: string | null | undefined): string {
   return (value ?? "")
     .trim()
@@ -10,14 +12,14 @@ export function normalizeFanIdentity(value: string | null | undefined): string {
     .trim();
 }
 
-export function getContactGroupIdentity(contact: ContactRow): string | null {
-  const value = (contact as ContactRow & { group_identity?: string | null }).group_identity;
+export function getContactGroupIdentity(contact: ContactIdentity): string | null {
+  const value = (contact as ContactIdentity & { group_identity?: string | null }).group_identity;
   const normalized = normalizeFanIdentity(value);
 
   return normalized ? `group:${normalized}` : null;
 }
 
-export function getFanGroupKey(contact: ContactRow): string {
+export function getFanGroupKey(contact: ContactIdentity): string {
   const groupIdentity = getContactGroupIdentity(contact);
 
   if (groupIdentity) {

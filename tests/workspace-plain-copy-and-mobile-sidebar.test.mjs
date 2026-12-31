@@ -144,6 +144,10 @@ test("every notice of the contact list has its exact German and English wording"
     contact_archived: ["Kontakt wurde archiviert.", "Contact was archived."],
     contacts_merged: ["Fans wurden zusammengeführt.", "Fans were merged."],
     contact_deleted: ["Kontakt wurde gelöscht.", "Contact was deleted."],
+    contact_deleted_others_remain: [
+      "Kontakt wurde gelöscht. Weitere Einträge mit gleichem Namen oder Handle bestehen noch. Sie sind nicht sicher damit verknüpft und wurden nicht gelöscht. Bitte einzeln prüfen.",
+      "Contact was deleted. Other entries with the same name or handle still exist. They are not reliably linked to it and were not deleted. Please check them one by one.",
+    ],
     contact_delete_invalid: [
       "Kontakt wurde nicht erkannt.",
       "Contact could not be identified.",
