@@ -723,3 +723,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: the Production Meta remote guard test uses the bash shipped with Git on Windows; three test files normalize CRLF to LF while reading. Assertions and patterns are unchanged.
 - Boundary: no source, workflow, SQL, deployment or target change.
 - Recovery: revert the merge commit.
+
+## FM-CR-META-REPLY-20261231 — Click-only Facebook and Instagram replies, post text for comments
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner approval of 2026-12-31 to build both, needed for Meta App Review.
+- Risk: R4 source (message sending, controlled SQL, privacy text); nothing applied or enabled.
+- Scope: the owner can answer Facebook and Instagram direct messages from the contact page by clicking send, within 24 hours; comments are not answered. Post texts of commented Facebook posts are read on demand. Send log `meta_reply_send_requests` as controlled SQL `20261231130000` with rollback; account deletion verifies it. Two passages of the privacy page changed. Connect permissions unchanged.
+- Boundary: off unless `FANMIND_META_REPLY_ENABLED=true`; without the table nothing is sent. No SQL applied, no deployment, no Meta request. Privacy wording needs legal review; every apply and activation needs its own authorization.
+- Recovery: set the switch to false or revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
