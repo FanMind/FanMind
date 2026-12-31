@@ -65,7 +65,7 @@ async function channels(props = {}, { active = null, locale = "de" } = {}) {
     "./SocialProviderConnection": { SocialProviderConnection: () => null },
   });
   const markup = renderToStaticMarkup(
-    React.createElement(ChannelsGrid, { facebookLiveSetupStatus: {}, facebookConnection: null, instagramConnection: null, locale, ...props }),
+    React.createElement(ChannelsGrid, { facebookLiveSetupStatus: {}, metaChannelsEnabled: { facebook: true, instagram: true }, facebookConnection: null, instagramConnection: null, locale, ...props }),
   );
   return Object.fromEntries(
     markup.split("<article").slice(1).map((card) => [card.match(/<h3>([^<]*)/u)[1], card.slice(0, card.indexOf("</article>"))]),
