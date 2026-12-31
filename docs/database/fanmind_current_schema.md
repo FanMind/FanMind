@@ -1218,3 +1218,7 @@ requires its exact Owner/User binding, enforces adult public persona age and use
 RLS plus composite Workspace/Character foreign keys. It does not alter
 `creators.workspace_id UNIQUE` and grants no Platform-Admin or service-role
 capability to the user. Normal deploys must not apply it.
+
+## Contact merge function (controlled SQL, 31 December 2026, not applied)
+
+`supabase/controlled/20261231160000_merge_workspace_contacts.sql` adds `public.merge_workspace_contacts(workspace, target, sources[], block_creator, require_whatsapp)`: security invoker, fixed `search_path`, `EXECUTE` for `service_role` only. One transaction moves the history, merges tags, summary and notes and archives the sources; every statement is bound to the given Workspace. Archived targets are refused and a repeated request writes nothing. It adds no trigger and no definer function. It never waits for a row held by another transaction and then raises `contact_merge_busy` without changing anything. A row written with the old contact id after the commit stays on the archived contact until the merge is repeated, which works only while that merge is the current reason for the archive. Text is compared line by line, so repeated or opposite merges do not grow it. An existing AI profile, analysis report or reply target of the target is kept, the source row stays on the archived contact. Without the function the app keeps the previous step-by-step merge.
