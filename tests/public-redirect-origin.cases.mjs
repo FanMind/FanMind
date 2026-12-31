@@ -5,11 +5,11 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { NextResponse } from "next/server.js";
+import { NextRequest, NextResponse } from "next/server.js";
 import ts from "typescript";
 
 import * as selection from "../src/lib/facebookPageSelectionPolicy.mjs";
-import { readBoundedFormDataRequest } from "../src/lib/httpMutationPolicy.mjs";
+import { readBoundedFormDataRequest, readBoundedJsonRequest } from "../src/lib/httpMutationPolicy.mjs";
 
 const internal = "https://localhost:3001";
 const publicOrigin = "https://staging.fanmind.ch";
@@ -204,12 +204,60 @@ test("Admin referer paths never start with two slashes", () => {
     "/\t/attacker.example/x",
     "/.//attacker.example/x",
     "/a/..//attacker.example/x",
+    "//",
+    "///",
+    "//[",
+    "//a b",
+    "//:80",
+    "//%",
+    "/\\",
+    `blob:${publicOrigin}//attacker.example/x`,
+    `blob:${publicOrigin}/admin/billing`,
   ]) {
     assert.equal(refererPath(referer), null, referer);
   }
   for (const referer of [`${publicOrigin}/admin/billing?tab=customers#top`, "/admin/billing?tab=customers#top"]) {
     assert.equal(refererPath(referer), "/admin/billing?tab=customers#top", referer);
   }
+});
+
+test("Admin CRM access never redirects to a host taken from the referer", async () => {
+  const route = load("src/app/api/admin/billing/users/[userId]/crm-access/route.ts", {
+    "next/server": { NextResponse },
+    "@/lib/adminRedirects": adminRedirects,
+    "@/lib/admin": { requirePlatformAdmin: async () => ({ id: "admin" }) },
+    "@/lib/adminBilling": { setAdminRegisteredUserCrmAccess: async () => ({ ok: true, status: 200 }) },
+    "@/lib/httpMutationPolicy.mjs": {
+      isTrustedFanMindMutationRequest: () => true,
+      readBoundedFormDataRequest,
+      readBoundedJsonRequest,
+    },
+  });
+  const location = async (referer) => {
+    const incoming = new NextRequest(`${internal}/api/admin/billing/users/u/crm-access`, {
+      method: "POST",
+      headers: { accept: "text/html", referer, "content-type": "application/x-www-form-urlencoded" },
+      body: "mode=permanent",
+    });
+    const response = await route.POST(incoming, { params: Promise.resolve({ userId: "u" }) });
+    assert.equal(response.status, 303, referer);
+    return response.headers.get("location");
+  };
+  const fallback = `${publicOrigin}/admin/billing?tab=customers&crm_access=updated`;
+  for (const referer of [
+    `blob:${publicOrigin}//attacker.example/x`,
+    `${publicOrigin}//attacker.example/x`,
+    "//",
+    "///",
+    "//[",
+    "/\\",
+  ]) {
+    assert.equal(await location(referer), fallback, referer);
+  }
+  assert.equal(
+    await location(`${publicOrigin}/admin/billing/users/u`),
+    `${publicOrigin}/admin/billing/users/u?crm_access=updated`,
+  );
 });
 
 test("Admin daily test plan redirects use the public origin", async () => {

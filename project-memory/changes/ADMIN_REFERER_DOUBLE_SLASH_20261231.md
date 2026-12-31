@@ -4,6 +4,6 @@
 - Status: IMPLEMENTED (not deployed)
 - Source: owner-directed follow-up.
 - Risk: R2, redirect safety on platform-admin routes.
-- Change: `getSafeAdminRefererPath` returns null when the parsed path starts with `//` (also via backslash or dot segments), so the caller uses its fixed fallback.
+- Change: `getSafeAdminRefererPath` accepts only http(s) or relative referers and returns null unless the parsed path starts with exactly one `/`; unparsable values return null, so the caller uses its fixed fallback.
 - Evidence: `tests/public-redirect-origin.cases.mjs`.
 - Recovery: revert the commit.
