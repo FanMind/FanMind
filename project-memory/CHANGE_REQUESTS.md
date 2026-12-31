@@ -7,6 +7,11 @@
 - Recovery: revert the bounded source change. Issue #1219 live acceptance remains separate/open.
 - Follow-up requested: private Character media inventory with image analysis/search and grounded existing-vs-custom availability. Separate controlled storage/provider scope; only configured/approved prices and delivery windows may support custom-order promises. No media uploaded/analyzed or storage/provider activated by this PR.
 
+## FM-CR-BACKUP-CONTRACT-WORKSPACE-20261231 — Backup contract for the pending production SQL
+- Date: 2026-12-31. Status: IN_REVIEW. Risk R4.
+- Scope: the backup/restore authorization contract accepts the exact WhatsApp, account-deletion and account-workspace function sets (complete or absent only); read-only precheck, postcheck and rollback for 20261228220000.
+- Boundary: repository only; no Staging or Production query, apply or deployment.
+
 ## FM-CR-034 — Harden the merged ChatAdmin fan postflight
 - Date: 2026-09-27
 - Status: IN_PROGRESS

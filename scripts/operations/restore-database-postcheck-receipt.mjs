@@ -17,7 +17,12 @@ const UUID_V4 =
 const COMMIT = /^[0-9a-f]{40}$/u;
 const SHA256 = /^[0-9a-f]{64}$/u;
 const ACCEPTED_CORE_TABLE_APP_GRANT_TUPLE_COUNTS = new Set([116, 120]);
-const RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS = new Set([12, 13, 29]);
+// Base 12, 13, 29; WhatsApp adds 0, 4 or 5; account deletion and account
+// workspace provisioning add 0 or 1 each.
+const RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS = new Set([
+  12, 13, 14, 15, 16, 17, 18, 19, 20, 29, 30, 31, 33, 34, 35, 36,
+]);
+const HARDENED_RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS = new Set([29, 30, 31, 33, 34, 35, 36]);
 const REQUIRED_TABLES = [
   "contacts",
   "followups",
@@ -180,7 +185,9 @@ function parseRunnerReceipt(bytes) {
       receipt.databaseRestrictedSecurityDefinerFunctionCount,
     ) ||
     (receipt.databaseCoreTableAppGrantTupleCount === 116 &&
-      receipt.databaseRestrictedSecurityDefinerFunctionCount !== 29)
+      !HARDENED_RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS.has(
+        receipt.databaseRestrictedSecurityDefinerFunctionCount,
+      ))
   ) {
     fail("runner_receipt_authorization_counts_invalid");
   }
