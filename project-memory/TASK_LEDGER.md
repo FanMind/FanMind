@@ -1291,3 +1291,10 @@ Fresh exact-head CI and a separate exact-head merge/Staging decision required.
 - Risk: R3 source preparation. Status: SOURCE_PREPARED_NOT_EXECUTED; not merged.
 - Scope: complete the module list of the Production Meta controller, test the import chain of partial runtime archives, add `subscribe-whatsapp-webhook` for Production app 2214477125984114.
 - Open: CI, independent review, merge, separately approved runs, WABA `subscribed_apps` and a genuine inbound message.
+
+## FM-STAGING-WORKSPACE-SEPARATION-20261231
+
+- Risk: R3 test source only. Status: SOURCE_PREPARED_NOT_EXECUTED; PR 1673, not merged.
+- Scope: Staging acceptance test `e2e-staging-write/workspace-separation.spec.ts` for the separation of workspaces A and B in both directions (REST and UI) with synthetic rows; no AI calls. The existing Staging write run picks up the file.
+- Not run against Staging. The second test (own rows with a foreign `contact_id`) is expected to stay red until the contact migration `20261230140000_contact_reference_workspace_binding.sql` is applied on Staging; until then the whole run is red. The check is not to be weakened.
+- Open: merge, the separately approved contact migration on Staging, then the Staging run.
