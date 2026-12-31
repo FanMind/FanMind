@@ -18,6 +18,8 @@ begin
 end
 $rollback$;
 
+-- Trigger of an earlier draft; the function cannot be dropped while it exists.
+drop trigger if exists workspaces_remove_analysis_disabled_notices on public.workspaces;
 drop function if exists public.remove_analysis_disabled_notices();
 
 drop function if exists public.record_analysis_disabled_notice();

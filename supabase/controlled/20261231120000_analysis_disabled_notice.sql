@@ -129,6 +129,10 @@ $function$;
 
 revoke all on function public.remove_analysis_disabled_notices()
   from public, anon, authenticated, service_role;
+-- An earlier draft of this script removed the notices by a trigger on
+-- workspaces. It would call the function above with the wrong row.
+drop trigger if exists workspaces_remove_analysis_disabled_notices on public.workspaces;
+
 revoke all on function public.record_analysis_disabled_notice()
   from public, anon, authenticated, service_role;
 revoke all on function public.clear_analysis_disabled_notice()

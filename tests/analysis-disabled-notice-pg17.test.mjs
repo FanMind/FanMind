@@ -166,6 +166,40 @@ test("native PG17 analysis-disabled notice: cascade, owner-only rights, re-enabl
   }
 });
 
+// An earlier draft removed the notices by a definer trigger on workspaces.
+const EARLIER_DRAFT = `create or replace function public.remove_analysis_disabled_notices()
+returns trigger language plpgsql security definer set search_path = '' as $f$
+begin
+  delete from public.workspace_analysis_disabled_notices where workspace_id = old.id;
+  return null;
+end $f$;
+create trigger workspaces_remove_analysis_disabled_notices after delete on public.workspaces
+  for each row execute function public.remove_analysis_disabled_notices();`;
+
+test("native PG17 analysis-disabled notice: the trigger of an earlier draft is replaced and rolled back", { skip: !enabled }, () => {
+  run(`drop database if exists ${database} with (force);`, "postgres");
+  run(`create database ${database};`, "postgres");
+  const earlierTriggers = () => run("select count(*) from pg_trigger where tgname='workspaces_remove_analysis_disabled_notices';");
+  try {
+    run(BASE);
+    run(file("20261230120000_account_deletion_restrict_release"));
+    run(file("20261231120000_analysis_disabled_notice"));
+    run(EARLIER_DRAFT);
+    run(file("20261231120000_analysis_disabled_notice"));
+    assert.equal(earlierTriggers(), "0");
+    assert.equal(run("select count(*) from pg_proc where pronamespace='public'::regnamespace and prosecdef;"), "0");
+    run(`delete from public.workspaces where id='${AFFECTED}';`);
+
+    run(EARLIER_DRAFT);
+    run(file("20261231120000_analysis_disabled_notice_rollback"));
+    assert.equal(earlierTriggers(), "0");
+    assert.equal(run("select to_regprocedure('public.remove_analysis_disabled_notices()') is null;"), "t");
+    run(`delete from public.workspaces where id='${UNTOUCHED}';`);
+  } finally {
+    run(`drop database if exists ${database} with (force);`, "postgres");
+  }
+});
+
 // The notice must never make an account deletion fail or wait.
 test("native PG17 analysis-disabled notice: account deletion neither waits nor deadlocks", { skip: !enabled, timeout: 300_000 }, async () => {
   run(`drop database if exists ${database} with (force);`, "postgres");

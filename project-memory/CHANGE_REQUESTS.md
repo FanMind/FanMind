@@ -742,6 +742,14 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: no source, workflow, SQL, deployment or target change.
 - Recovery: revert the merge commit.
 
+## FM-CR-CONTACT-MERGE-ATOMIC-20261231 — Contact merge as one database transaction
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 source (customer data); nothing applied.
+- Scope: controlled SQL `20261231160000_merge_workspace_contacts.sql` with rollback adds `merge_workspace_contacts()` (service-role only, invoker). The app calls it and keeps the previous step-by-step merge only while the function does not exist. Archived targets are refused, a repeat writes nothing, existing AI profile, report and reply target of the target are kept and the source rows stay on the archived contact. No trigger or definer function. Busy rows end the merge with `contact_merge_busy`; late rows stay on the archived contact until a repeat. Known limits: see the pull request. Monthly read-only evidence adapters and PostgreSQL 17 proof included.
+- Boundary: no Staging or Production SQL, workflow run or deployment. Applying the SQL needs a separate approval.
+- Recovery: run the rollback SQL and revert the merge commit.
+
 ## FM-CR-META-REPLY-20261231 — Click-only Facebook and Instagram replies, post text for comments
 - Date: 2026-12-31
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
