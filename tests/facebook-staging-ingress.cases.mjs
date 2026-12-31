@@ -24,6 +24,7 @@ test('Strict-cookie bridge renders only the dedicated Staging Operator callback;
 test('actual callback performs no exchange on unauthenticated bridge or wrong-user retry; authenticated continuation rechecks workspace',async()=>{
  let user=null,exchanges=0,completed=0,workspace=OPERATOR_WORKSPACE;
  const api=load('src/app/api/integrations/facebook/callback/route.ts',{
+  '@/lib/channelAvailability.mjs':{isMetaChannelEnabled:()=>true},
   '@/lib/facebookStagingIngressPolicy.mjs':policy,
   'next/navigation':{redirect:()=>{throw Error('login');}},'next/cache':{revalidatePath(){}},
   '@/lib/demoMode':{areDemoConnectionsDisabled:()=>false},

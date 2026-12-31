@@ -2,6 +2,7 @@ import { instagramUnifiedEnabled, assertUnifiedOperator, stagingInstagramOAuthCo
 import { runMetaInitialImport } from "@/lib/metaInitialImport";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { isMetaChannelEnabled } from "@/lib/channelAvailability.mjs";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
 import {
   encryptToken,
@@ -38,6 +39,9 @@ export async function GET(request: Request) {
     const continuation = stagingInstagramOAuthContinuation(request,process.env,state);
     if (continuation) return continuation;
     redirect("/login");
+  }
+  if (!isMetaChannelEnabled(process.env, "instagram")) {
+    return redirectToChannels(appOrigin, "instagram_error=channel_unavailable");
   }
   if (!code || !state || state.userId !== data.user.id) {
     return redirectToChannels(appOrigin, "instagram_error=oauth");

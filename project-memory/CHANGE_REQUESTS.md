@@ -773,3 +773,11 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Not included: WhatsApp send-log retention sentence (only valid once the send log is applied to Production), terms sentence on the Facebook/Instagram send button, Facebook/Instagram send-log retention, Creator sales-strategy disclosure.
 - Boundary: source only; no legal advice, deployment, SQL or provider action. Not merged.
 - Recovery: revert the merge commit.
+
+## FM-CR-CHANNEL-RELEASE-20261231 — Only tested channels in Production, old landing images removed
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner rule that only channels with a passed test are switched on at launch; owner approval to remove three old landing images (backup taken before).
+- Risk: R3 source (channel access, message sending); nothing deployed or configured.
+- Scope: Facebook and Instagram take new or renewed connections and click replies only with `FANMIND_FACEBOOK_ENABLED=true` or `FANMIND_INSTAGRAM_ENABLED=true`. Unset means off, except in the staging, test and development runtimes. Server routes enforce it; receiving, syncing and disconnecting stay. WhatsApp keeps `FANMIND_WHATSAPP_ENABLED`; a stored number stays removable while it is off. Unused `Landingpage-dashboard.png`, `-Fans.png` and `-KI.png` deleted.
+- Recovery: set the switch or revert the merge commit.

@@ -39,6 +39,7 @@ import {
   isTokenEncryptionConfigured,
 } from "@/lib/facebookIntegration";
 import { isWhatsAppEnabledForWorkspace } from "@/lib/whatsappCloudSendPolicy.mjs";
+import { isMetaChannelEnabled } from "@/lib/channelAvailability.mjs";
 import type { WhatsAppConnection } from "./WhatsAppConnectionBox";
 
 export { generateAccountMetadata as generateMetadata } from "../settings/accountMetadata";
@@ -87,6 +88,7 @@ type ChannelsWorkspaceProps = {
   instagramConnection: SafeInstagramConnection | null;
   instagramError?: string | null;
   instagramOAuthConfigured: boolean;
+  metaChannelsEnabled: { facebook: boolean; instagram: boolean };
   metaWebhookEvents: MetaWebhookEventRow[];
   metaWebhookError?: string | null;
   metaWebhookStorageHealth: {
@@ -106,6 +108,7 @@ type ChannelsWorkspaceProps = {
   whatsappEnabled: boolean;
   whatsappConnection: WhatsAppConnection | null;
   whatsappError: string | null;
+  whatsappDisconnected: boolean;
 };
 
 async function logout() {
@@ -126,6 +129,7 @@ function ChannelsWorkspace({
   instagramConnection,
   instagramError,
   instagramOAuthConfigured,
+  metaChannelsEnabled,
   metaWebhookEvents,
   metaWebhookError,
   metaWebhookStorageHealth,
@@ -141,6 +145,7 @@ function ChannelsWorkspace({
   whatsappEnabled,
   whatsappConnection,
   whatsappError,
+  whatsappDisconnected,
 }: ChannelsWorkspaceProps) {
   const { mainNavigation, settingsNavigation, savedViews } =
     getWorkspaceNavigationForUser(
@@ -187,6 +192,7 @@ function ChannelsWorkspace({
         instagramConnection={instagramConnection}
         instagramError={instagramError}
         instagramOAuthConfigured={instagramOAuthConfigured}
+        metaChannelsEnabled={metaChannelsEnabled}
         metaWebhookEvents={metaWebhookEvents}
         metaWebhookError={metaWebhookError}
         metaWebhookStorageHealth={metaWebhookStorageHealth}
@@ -201,6 +207,7 @@ function ChannelsWorkspace({
         whatsappEnabled={whatsappEnabled}
         whatsappConnection={whatsappConnection}
         whatsappError={whatsappError}
+        whatsappDisconnected={whatsappDisconnected}
       />
     </WorkspaceShell>
   );
@@ -343,6 +350,10 @@ export default async function ChannelsPage({
           } : null}
           instagramError={knownChannelError("instagram", singleSearchParam(params.instagram_error))}
           instagramOAuthConfigured={isInstagramOAuthConfigured() && isTokenEncryptionConfigured()}
+          metaChannelsEnabled={{
+            facebook: isMetaChannelEnabled(process.env, "facebook"),
+            instagram: isMetaChannelEnabled(process.env, "instagram"),
+          }}
           metaWebhookEvents={metaWebhookEventsResult?.events ?? []}
           metaWebhookError={metaWebhookEventsResult?.error?.message ?? null}
           metaWebhookStorageHealth={{
@@ -366,6 +377,7 @@ export default async function ChannelsPage({
             has_access_token: Boolean(whatsappConnection.token_last_four),
           } : null}
           whatsappError={singleSearchParam(params.whatsapp_error)}
+          whatsappDisconnected={singleSearchParam(params.disconnected) === "whatsapp"}
         />
       ) : (
         <section

@@ -99,17 +99,16 @@ export const CHANNEL_SOURCE_CONFIGS: Record<
     platformKey: "facebook",
     interactionType: "message",
     actionLabel: "Chat öffnen",
-    status: "live",
+    status: "prepared",
     inboundSupported: true,
     outboundSupported: true,
     mediaSupported: true,
     historySyncSupported: true,
     liveWebhookSupported: true,
     defaultSyncLimit: 150,
-    statusText:
-      "Live verbunden, wenn Page/OAuth eingerichtet ist · kein automatisches Senden",
+    statusText: "Vorbereitet · Test mit neuer echter Nachricht offen",
     statusHint:
-      "Messenger-DMs sind verbunden, wenn die Facebook-Page eingerichtet ist. Der Erstabgleich übernimmt bis zu 150 aktuelle Nachrichten je Conversation; danach werden nur neue Ereignisse ergänzt. Antworten bleiben manuell; kein automatisches Senden.",
+      "Noch nicht freigegeben. Nach der Freigabe und Einrichtung der Facebook-Page gilt: Der Erstabgleich übernimmt bis zu 150 aktuelle Nachrichten je Conversation; danach werden nur neue Ereignisse ergänzt. Antworten bleiben manuell; kein automatisches Senden.",
   },
   facebook_comments: {
     ...base,
@@ -189,7 +188,7 @@ export const CHANNEL_SOURCE_CONFIGS: Record<
     liveWebhookSupported: false,
     statusText: "Vorbereitet · Inbound-Text standardmäßig aus",
     statusHint:
-      "Offizieller Cloud-API-Inbound-Textpfad vorbereitet, aber standardmäßig deaktiviert und nicht live. Keine Medien, kein Outbound und keine automatische Sendefunktion in FanMind.",
+      "Offizieller Cloud-API-Textpfad, standardmäßig deaktiviert und erst mit dem Server-Schalter nutzbar. Antworten nur mit eigenem Klick. Keine Medien, keine automatische Sendefunktion in FanMind.",
   },
 
   telegram_messages: {

@@ -74,7 +74,7 @@ import { WhatsAppReplyBox } from "./WhatsAppReplyBox";
 import { MetaReplyBox } from "./MetaReplyBox";
 import {
   evaluateMetaReplyWindow,
-  isMetaReplyEnabledForWorkspace,
+  selectMetaReplyBoxes,
 } from "@/lib/metaReplyPolicy.mjs";
 import { commentPostIds, loadFacebookPostTexts } from "@/lib/facebookPostTextPolicy.mjs";
 import { decryptToken } from "@/lib/facebookIntegration";
@@ -2230,23 +2230,8 @@ export default async function FanDetailPage({
 
   // Server-side only for display; the send route checks everything again.
   const metaReplies =
-    workspaceOwner &&
-    !areDemoConnectionsDisabled(user, workspace) &&
-    isMetaReplyEnabledForWorkspace(process.env, workspace.id)
-      ? (["facebook", "instagram"] as const).flatMap((platform) => {
-          const lastInbound = [...(messagesResult?.messages ?? [])]
-            .reverse()
-            .find(
-              (message) =>
-                message.direction === "inbound" &&
-                message.source_platform === platform &&
-                message.message_type === "dm" &&
-                message.source_type === `${platform}_messages` &&
-                message.external_message_id &&
-                message.conversation_id,
-            );
-          return lastInbound ? [{ platform, lastInbound }] : [];
-        })
+    workspaceOwner && !areDemoConnectionsDisabled(user, workspace)
+      ? selectMetaReplyBoxes(process.env, workspace.id, messagesResult?.messages ?? [])
       : [];
 
   // Post texts for comments (pages_read_engagement): read now, never stored.

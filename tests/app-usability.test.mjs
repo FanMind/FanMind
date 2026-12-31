@@ -65,22 +65,22 @@ async function channels(props = {}, { active = null, locale = "de" } = {}) {
     "./SocialProviderConnection": { SocialProviderConnection: () => null },
   });
   const markup = renderToStaticMarkup(
-    React.createElement(ChannelsGrid, { facebookLiveSetupStatus: {}, facebookConnection: null, instagramConnection: null, locale, ...props }),
+    React.createElement(ChannelsGrid, { facebookLiveSetupStatus: {}, metaChannelsEnabled: { facebook: true, instagram: true }, facebookConnection: null, instagramConnection: null, locale, ...props }),
   );
   return Object.fromEntries(
     markup.split("<article").slice(1).map((card) => [card.match(/<h3>([^<]*)/u)[1], card.slice(0, card.indexOf("</article>"))]),
   );
 }
-const statusWords = /Verbunden|Nicht verbunden|In Vorbereitung|Erneut verbinden nötig|vorbereitet|Beta|Roadmap|Live/gu;
+const statusWords = /Verbunden|Nicht verbunden|Nicht verfügbar(?=\|)|In Vorbereitung|Erneut verbinden nötig|vorbereitet|Beta|Roadmap|Live/gu;
 
 test("every channel card has exactly one status and it fits the connection", async () => {
   const cases = [
-    [{}, {}, { Facebook: "In Vorbereitung", Instagram: "In Vorbereitung", WhatsApp: "In Vorbereitung", TikTok: "In Vorbereitung" }],
-    [{ instagramOAuthConfigured: true }, {}, { Instagram: "Nicht verbunden", WhatsApp: "In Vorbereitung" }],
+    [{}, {}, { Facebook: "In Vorbereitung", Instagram: "In Vorbereitung", WhatsApp: "Nicht verfügbar", TikTok: "In Vorbereitung" }],
+    [{ instagramOAuthConfigured: true }, {}, { Instagram: "Nicht verbunden", WhatsApp: "Nicht verfügbar" }],
     [
       { facebookConnection: { has_page_access_token: true }, instagramConnection: { has_access_token: false }, connectedSocialChannels: ["tiktok"] },
       {},
-      { Facebook: "Verbunden", Instagram: "Erneut verbinden nötig", WhatsApp: "In Vorbereitung", TikTok: "Verbunden", "X / Twitter": "In Vorbereitung" },
+      { Facebook: "Verbunden", Instagram: "Erneut verbinden nötig", WhatsApp: "Nicht verfügbar", TikTok: "Verbunden", "X / Twitter": "In Vorbereitung" },
     ],
   ];
   for (const [props, options, expected] of cases) {
