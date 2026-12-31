@@ -797,3 +797,13 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Risk: R3 source (channel access, message sending); nothing deployed or configured.
 - Scope: Facebook and Instagram take new or renewed connections and click replies only with `FANMIND_FACEBOOK_ENABLED=true` or `FANMIND_INSTAGRAM_ENABLED=true`. Unset means off, except in the staging, test and development runtimes. Server routes enforce it; receiving, syncing and disconnecting stay. WhatsApp keeps `FANMIND_WHATSAPP_ENABLED`; a stored number stays removable while it is off. Unused `Landingpage-dashboard.png`, `-Fans.png` and `-KI.png` deleted.
 - Recovery: set the switch or revert the merge commit.
+
+## FM-CR-LEGAL-GO-LIVE-20270101 — Meta recipient paragraph and "Stand" date for go-live
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 (public privacy and terms wording); no code path, data or permission change.
+- Source: Owner approved the content on 31.12.; basis is the legal pre-review of PR #1687 (recipient paragraph and "before Production" list).
+- Scope: the Meta channel recipient item in `datenschutz` now also names replies to Facebook and Instagram direct messages where enabled; "Stand" of privacy policy and terms set to 1 January 2027. Supersedes the 2026-12-31 date of `FM-CR-APPROVED-LEGAL-TEXTS-20261231`. The previous fanmind.ch wording (commit bb799466) is retained as text outside the repository.
+- Not included: any other sentence. The terms still mention the send button for WhatsApp only.
+- Boundary: source only; no legal advice, deployment, SQL or provider action. Not merged.
+- Recovery: revert the merge commit.
