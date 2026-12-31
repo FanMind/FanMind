@@ -115,6 +115,7 @@ test("withdrawal reports a completely failing storage and still blocks AI", asyn
   storage.fail.remove = true;
   storage.fail.set = true;
   await assert.rejects(store.revoke(USER));
+  storage.fail.set = false;
   assert.equal(await store.has(USER, LOGIN_1), false);
   assert.equal(await createAiConsentStore(storage).has(USER, LOGIN_2), false);
 });
