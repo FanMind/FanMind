@@ -66,7 +66,7 @@ jobs:
         run: |
           set -euo pipefail
           node --input-type=module - /var/www/fanmind/.env.production <<'NODE'
-          import { readFileSync, statSync } from 'node:fs';
+          import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from 'node:fs';
 
           const RUNTIME = 'FANMIND_RUNTIME_ENVIRONMENT';
           // A run fails when one of these is effectively true.
@@ -79,11 +79,19 @@ jobs:
             'FANMIND_PRODUCTION_CAPACITY_CHECKOUT_READY',
             'FANMIND_ENABLE_REFERRAL_BILLING',
             'FANMIND_ENABLE_GROWTH_AGENCY_BILLING',
+            'FANMIND_BILLING_OPEN',
+            'FANMIND_ENABLE_TELEGRAM_SEND',
           ];
-          const FREEZE = 'FANMIND_STRIPE_BILLING_WRITE_FREEZE';
+          // Shown only, never red.
+          const INFORMATION = [
+            'FANMIND_STRIPE_BILLING_WRITE_FREEZE',
+            'FANMIND_META_CATCHUP_QUEUE_ENABLED',
+            'FANMIND_AI_TIER_STRIPE_PERSISTENCE_ENABLED',
+            'FANMIND_STRIPE_BILLING_EVENT_LEDGER_ENABLED',
+          ];
           const EMAILS = 'FANMIND_DAILY_TEST_EMAILS';
           const ISOLATED = 'FANMIND_ENABLE_ISOLATED_RELEASE_DEPLOY';
-          const NAMES = [RUNTIME, ...MUST_BE_OFF, FREEZE, EMAILS, ISOLATED];
+          const NAMES = [RUNTIME, ...MUST_BE_OFF, ...INFORMATION, EMAILS, ISOLATED];
 
           // Same line rules as scripts/operations/process-account-deletion.mjs.
           function processorAssignments(source) {
@@ -110,23 +118,35 @@ jobs:
           function appAssignments(source) {
             const pattern = /(?:^|^)\s*(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:\s+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?\s*(?:#.*)?(?:$|$)/mg;
             const found = new Map();
-            for (const match of source.replace(/\r\n?/g, '\n').matchAll(pattern)) {
+            // Runs of blank lines are reduced to one first: the pattern is quadratic on long runs of them.
+            const text = source.replace(/\r\n?/g, '\n').replace(/\n\s*\n/g, '\n\n');
+            for (const match of text.matchAll(pattern)) {
               let value = (match[2] || '').trim();
               const quote = value[0];
               value = value.replace(/^(['"`])([\s\S]*)\1$/mg, '$2');
               if (quote === '"') value = value.replace(/\\n/g, '\n').replace(/\\r/g, '\r');
               if (!found.has(match[1])) found.set(match[1], []);
-              // Next.js also expands $NAME references. Those are not evaluated here.
-              found.get(match[1]).push({ value, expands: quote !== "'" && value.includes('$') });
+              // Next.js expands $NAME references, also inside single quotes. Not evaluated here.
+              found.get(match[1]).push({ value, expands: value.includes('$') });
             }
             return found;
           }
 
+          // Only a regular file itself, never a symbolic link or a device.
+          function readSettings(file) {
+            if (lstatSync(file).isSymbolicLink()) throw new Error();
+            const descriptor = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+            try {
+              const stat = fstatSync(descriptor);
+              if (!stat.isFile() || stat.size > 1024 * 1024) throw new Error();
+              return readFileSync(descriptor, 'utf8');
+            } finally {
+              closeSync(descriptor);
+            }
+          }
+
           function main() {
-            const file = process.argv[2];
-            const stat = statSync(file);
-            if (!stat.isFile() || stat.size > 1024 * 1024) throw new Error();
-            const source = readFileSync(file, 'utf8');
+            const source = readSettings(process.argv[2]);
             const processor = processorAssignments(source);
             const app = appAssignments(source);
             const states = [];

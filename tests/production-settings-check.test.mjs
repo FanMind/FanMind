@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,6 +15,11 @@ const script = workflow
   .match(/<<'NODE'\n([\s\S]*?)\n {10}NODE\n/u)[1]
   .replace(/^ {10}/gmu, "");
 
+// The confirmation and release step, exactly as the workflow runs it.
+const guard = workflow
+  .match(/- name: Verify confirmation[\s\S]*?run: \|\n([\s\S]*?)\n {6}- name: Report/u)[1]
+  .replace(/^ {10}/gmu, "");
+
 const SECRET = "invented-secret-9f3a1c77e0";
 
 async function run(content) {
@@ -21,9 +27,17 @@ async function run(content) {
   try {
     const file = join(directory, "invented-settings.txt");
     if (content !== null) await writeFile(file, content);
+    return report(file);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+function report(file) {
     const result = spawnSync(process.execPath, ["--input-type=module", "-", file], {
       input: script,
       encoding: "utf8",
+      timeout: 60_000,
     });
     const output = result.stdout + result.stderr;
     const states = Object.fromEntries(
@@ -31,9 +45,6 @@ async function run(content) {
         .map((match) => [match[1], match[2]]),
     );
     return { status: result.status, output, states };
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
 }
 
 const SAFE = [
@@ -52,12 +63,20 @@ const BLOCKING_SWITCHES = [
   "FANMIND_PRODUCTION_CAPACITY_CHECKOUT_READY",
   "FANMIND_ENABLE_REFERRAL_BILLING",
   "FANMIND_ENABLE_GROWTH_AGENCY_BILLING",
+  "FANMIND_BILLING_OPEN",
+  "FANMIND_ENABLE_TELEGRAM_SEND",
+];
+const INFORMATION_SWITCHES = [
+  "FANMIND_STRIPE_BILLING_WRITE_FREEZE",
+  "FANMIND_META_CATCHUP_QUEUE_ENABLED",
+  "FANMIND_AI_TIER_STRIPE_PERSISTENCE_ENABLED",
+  "FANMIND_STRIPE_BILLING_EVENT_LEDGER_ENABLED",
 ];
 
 test("a safe file passes and reports every listed name once", async () => {
   const result = await run(SAFE);
   assert.equal(result.status, 0, result.output);
-  assert.equal(Object.keys(result.states).length, 12);
+  assert.equal(Object.keys(result.states).length, 17);
   assert.equal(result.states.FANMIND_RUNTIME_ENVIRONMENT, "production");
   assert.equal(result.states.FANMIND_ENABLE_ISOLATED_RELEASE_DEPLOY, "true");
   assert.equal(result.states.FANMIND_DAILY_TEST_EMAILS, "set");
@@ -76,6 +95,14 @@ test("every channel, reply, creator and payment switch turns the run red when tr
     const off = await run(`${SAFE}\n${name}=false # true\n`);
     assert.equal(off.status, 0, off.output);
     assert.equal(off.states[name], "not_true");
+  }
+});
+
+test("information switches are shown but never turn the run red", async () => {
+  for (const name of INFORMATION_SWITCHES) {
+    const result = await run(`${SAFE}\n${name}=true\n`);
+    assert.equal(result.states[name], "true", name);
+    assert.equal(result.status, 0, result.output);
   }
 });
 
@@ -129,15 +156,100 @@ test("test list and isolated deploy states follow the app and the deploy workflo
   }
 });
 
-test("a variable reference cannot be evaluated and is red", async () => {
-  const result = await run(`${SAFE}\nA=true\nFANMIND_FACEBOOK_ENABLED=$A\n`);
-  assert.equal(result.status, 1);
-  assert.ok(result.output.includes("PRODUCTION_SETTINGS_BLOCKING=FANMIND_FACEBOOK_ENABLED|unevaluable_reference"));
+test("a variable reference cannot be evaluated and is red, whatever the quoting", async () => {
+  for (const value of ["$A", '"$A"', "'$A'", "`$A`", "'${UNSETQA:-true}'", "'$UNSET'"]) {
+    const result = await run(`${SAFE}\nA=true\nFANMIND_FACEBOOK_ENABLED=${value}\n`);
+    assert.equal(result.status, 1, value);
+    assert.ok(result.output.includes(
+      "PRODUCTION_SETTINGS_BLOCKING=FANMIND_FACEBOOK_ENABLED|unevaluable_reference"), value);
+  }
 });
+
+test("only a regular file of at most 1 MiB is read", async () => {
+  const padded = (size) => `${SAFE}\n#${"x".repeat(size - SAFE.length - 2)}`;
+  assert.equal((await run(padded(1024 * 1024))).status, 0);
+  const large = await run(padded(1024 * 1024 + 1));
+  assert.equal(large.status, 1);
+  assert.equal(large.output.trim(), "PRODUCTION_SETTINGS_ERROR=file_unreadable");
+});
+
+test("a device is not read", { skip: !existsSync("/dev/null") }, () => {
+  const result = report("/dev/null");
+  assert.equal(result.status, 1);
+  assert.equal(result.output.trim(), "PRODUCTION_SETTINGS_ERROR=file_unreadable");
+});
+
+test("a symbolic link is refused, also to a safe file", async (context) => {
+  const directory = await mkdtemp(join(tmpdir(), "fanmind-settings-check-"));
+  try {
+    const target = join(directory, "invented-settings.txt");
+    const link = join(directory, "invented-link.txt");
+    await writeFile(target, SAFE);
+    try {
+      await symlink(target, link, "file");
+    } catch (error) {
+      // Windows without the symbolic link privilege. Linux CI runs this case.
+      if (process.platform === "win32" && error.code === "EPERM") return context.skip("no symlink privilege");
+      throw error;
+    }
+    assert.equal(report(target).status, 0);
+    const result = report(link);
+    assert.equal(result.status, 1);
+    assert.equal(result.output.trim(), "PRODUCTION_SETTINGS_ERROR=file_unreadable");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+// Quadratic when no earlier match and no following name can take the run.
+test("many blank lines are evaluated quickly and do not hide an assignment", async () => {
+  for (const blank of ["\n", "   \n", "\r\n"]) {
+    const started = Date.now();
+    const result = await run(`${SAFE}\n# start\n${blank.repeat(200_000)}# end\nFANMIND_FACEBOOK_ENABLED\n\n\n=true\n`);
+    assert.equal(result.states.FANMIND_FACEBOOK_ENABLED, "true", result.output);
+    assert.ok(Date.now() - started < 30_000);
+  }
+});
+
+// Git Bash on Windows; plain "bash" there may be the WSL launcher.
+const bash = process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" : "bash";
+
+test("only the confirmation word and the current Production release pass the first step",
+  { skip: process.platform === "win32" && !existsSync(bash) }, () => {
+    const release = "a".repeat(40);
+    const start = ({ confirmation = "run-production-settings-check", expected = release,
+      live = release, runtime = "production" } = {}) => spawnSync(bash, ["-s"], {
+      // curl is replaced, so no request leaves the test.
+      input: `curl() { printf '%s' "$INVENTED_VERSION"; }\n${guard}`,
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        CONFIRMATION: confirmation,
+        EXPECTED_CURRENT_RELEASE: expected,
+        INVENTED_VERSION: JSON.stringify(
+          { application: "fanmind", runtimeEnvironment: runtime, releaseCommit: live }),
+      },
+    });
+    const accepted = start();
+    assert.equal(accepted.status, 0, accepted.stderr);
+    for (const [input, code] of [
+      [{ confirmation: "" }, "confirmation_invalid"],
+      [{ confirmation: "run-production-settings-check " }, "confirmation_invalid"],
+      [{ confirmation: "deploy-reviewed-fanmind" }, "confirmation_invalid"],
+      [{ expected: "" }, "expected_release_invalid"],
+      [{ live: "b".repeat(40) }, "live_release_mismatch"],
+      [{ runtime: "staging" }, "live_release_mismatch"],
+    ]) {
+      const result = start(input);
+      assert.equal(result.status, 1, code);
+      assert.equal(result.stderr.trim(), `PRODUCTION_SETTINGS_ERROR=${code}`);
+    }
+  });
+
 
 test("no value from the file ever reaches the output", async () => {
   const names = [...BLOCKING_SWITCHES, "FANMIND_RUNTIME_ENVIRONMENT", "FANMIND_DAILY_TEST_EMAILS",
-    "FANMIND_STRIPE_BILLING_WRITE_FREEZE", "FANMIND_ENABLE_ISOLATED_RELEASE_DEPLOY"];
+    ...INFORMATION_SWITCHES, "FANMIND_ENABLE_ISOLATED_RELEASE_DEPLOY"];
   for (const content of [
     `${SAFE}\n${names.map((name) => `${name}=${SECRET}`).join("\n")}\n`,
     `${names.map((name) => `export ${name}="${SECRET}$x"`).join("\n")}\n`,
@@ -162,8 +274,12 @@ test("both readings match the deletion processor and the Next.js loader", async 
   for (const line of [
     `${name}=true`, `${name}="true"`, `${name}='true'`, `export ${name}=true`, `${name}: true`,
     `${name}=true # comment`, `${name}=false\n${name}=true`, `#${name}=true`, `${name}="true" # c`,
-    `OTHER="\n${name}=true\n"`,
+    `OTHER="\n${name}=true\n"`, `A=true\n${name}='$A'`, `${name}='${"$"}{UNSETQA:-true}'`,
+    `${name}=\n\n\ntrue`, `${name}\n\n\n=true`, `\n\n  \n${name}="\n\ntrue"`,
   ]) {
+    // The loader writes into process.env; a leftover would fill an empty value.
+    delete process.env[name];
+    delete process.env.A;
     const [, parsed] = processEnv(
       [{ path: "invented", contents: line, env: {} }], process.cwd(), console, true,
     );
@@ -184,4 +300,7 @@ test("the workflow is manual, main only, serialized with deployment and read-onl
   assert.match(workflow, /run-production-settings-check/u);
   assert.match(workflow, /value\?\.releaseCommit === process\.env\.EXPECTED_CURRENT_RELEASE/u);
   assert.doesNotMatch(workflow, /uses:|secrets\.|sudo|pm2|upload-artifact|writeFile|appendFile/u);
+  assert.equal(workflow.match(/^ *permissions:/gmu).length, 1);
+  assert.match(workflow, /^permissions:\n {2}contents: read\n\n/mu);
+  assert.doesNotMatch(workflow, /: *write\b|write-all|continue-on-error|always\(\)/u);
 });

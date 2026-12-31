@@ -24,7 +24,7 @@ group and cancels the older one.
 | Name | States |
 | --- | --- |
 | `FANMIND_RUNTIME_ENVIRONMENT` | `production`, `other`, `missing`, `duplicate` |
-| Channel, reply, Creator and payment switches, write freeze | `true`, `not_true`, `missing`, `duplicate` |
+| All switches | `true`, `not_true`, `missing`, `duplicate` |
 | `FANMIND_DAILY_TEST_EMAILS` | `set`, `empty`, `missing`, `duplicate` |
 | `FANMIND_ENABLE_ISOLATED_RELEASE_DEPLOY` | `true`, `not_true`, `missing`, `duplicate` |
 
@@ -35,12 +35,23 @@ The run is red (`PRODUCTION_SETTINGS_BLOCKING=<name>|<reason>`) when:
   `FANMIND_WHATSAPP_ENABLED`, `FANMIND_META_REPLY_ENABLED`,
   `FANMIND_CREATOR_INTELLIGENCE_ENABLED`,
   `FANMIND_PRODUCTION_CAPACITY_CHECKOUT_READY`,
-  `FANMIND_ENABLE_REFERRAL_BILLING` or `FANMIND_ENABLE_GROWTH_AGENCY_BILLING`
-  is effectively `true` (also for a `duplicate`);
-- a listed name uses a `$` reference, which the check does not evaluate.
+  `FANMIND_ENABLE_REFERRAL_BILLING`, `FANMIND_ENABLE_GROWTH_AGENCY_BILLING`,
+  `FANMIND_BILLING_OPEN` or `FANMIND_ENABLE_TELEGRAM_SEND`
+  is effectively `true` (also for a `duplicate`; `missing` is fine);
+- a listed name uses a `$` reference, in any quoting, which the check does not
+  evaluate.
 
-`FANMIND_STRIPE_BILLING_WRITE_FREEZE` is information only. The Starter checkout
-has no on-switch of its own; only this freeze (`true`) closes it by setting.
+Information only, never red: `FANMIND_STRIPE_BILLING_WRITE_FREEZE`,
+`FANMIND_META_CATCHUP_QUEUE_ENABLED`,
+`FANMIND_AI_TIER_STRIPE_PERSISTENCE_ENABLED` and
+`FANMIND_STRIPE_BILLING_EVENT_LEDGER_ENABLED`.
+
+A `pass` alone does not prove that payment is closed: it depends on the released
+code reading `FANMIND_BILLING_OPEN`. Without that code, only the write freeze
+(`true`) closes the Starter checkout by setting.
+
+Only a regular file of at most 1 MiB is read. A symbolic link, device or larger
+file ends with `PRODUCTION_SETTINGS_ERROR=file_unreadable`.
 
 Lines are read like the account deletion processor and like Next.js (quotes,
 `export`, last assignment). The processor does not understand `export`, so an
