@@ -104,6 +104,7 @@ test("Mobile review contracts the exact residual set after supported remediation
   );
   // Expo SDK 58.1.5 layout: Metro 0.88.2 is hoisted for @expo/metro, while
   // React Native's tooling keeps its own 0.87.4 copies.
+  assert.equal(lock.packages["node_modules/@expo/metro"].version, "58.1.1");
   for (const packageName of [
     "metro",
     "metro-babel-transformer",
@@ -120,6 +121,10 @@ test("Mobile review contracts the exact residual set after supported remediation
     "ob1",
   ]) {
     assert.equal(lock.packages[`node_modules/${packageName}`].version, "0.88.2");
+    assert.equal(
+      lock.packages[`node_modules/@expo/metro/node_modules/${packageName}`],
+      undefined,
+    );
   }
   for (const packageName of ["metro-config", "metro-runtime"]) {
     assert.equal(lock.packages[`node_modules/${packageName}`].version, "0.87.4");
