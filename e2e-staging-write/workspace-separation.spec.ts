@@ -286,6 +286,10 @@ async function rest(
   table: Table,
   query: Record<string, string>,
   data?: Row,
+  // "minimal" für untergeschobenes Anlegen: Mit return=representation prüft
+  // Postgres beim INSERT zusätzlich die Lese-Regel. Die würde eine offene
+  // Einfüge-Regel verdecken, der Test wäre dann zu Unrecht grün.
+  returning: "representation" | "minimal" = "representation",
 ): Promise<{ status: number; rows: Row[] }> {
   const url = new URL(`/rest/v1/${table}`, SUPABASE_ORIGIN);
   for (const [name, value] of Object.entries(query)) {
@@ -300,7 +304,7 @@ async function rest(
         Authorization: `Bearer ${side.accessToken}`,
         Accept: "application/json",
         "Content-Type": "application/json",
-        Prefer: "return=representation",
+        Prefer: `return=${returning}`,
       },
       data,
       timeout: 30_000,
@@ -511,8 +515,9 @@ async function attackByRest(attacker: Side, victim: Side) {
       attacker,
       "POST",
       table,
-      { select: "id" },
+      {},
       forged,
+      "minimal",
     );
     expect([401, 403], `${step} Anlegen im fremden Bereich`).toContain(
       inserted.status,
@@ -1215,17 +1220,19 @@ test("eigene Einträge mit fremder contact_id werden abgewiesen", async ({
           attacker,
           "POST",
           table,
-          { select: "id" },
+          {},
           childRow(attacker, table, {
             id: forgedId,
             workspaceId: attacker.fixture.workspaceId,
             contactId: victim.ids.contacts,
             conversationId: victim.ids.conversations,
           }),
+          "minimal",
         );
         // soft: alle Tabellen melden, nicht nur die erste.
-        expect.soft(inserted.status, `BEFUND Anlegen, ${step}`)
-          .toBeGreaterThanOrEqual(400);
+        // Nur eine Ablehnung zählt: Rechte (401/403) oder Fremdschlüssel (409).
+        expect.soft([401, 403, 409], `BEFUND Anlegen, ${step}`)
+          .toContain(inserted.status);
         expect(
           idsOf(await readRows(victim, table, "id", forgedId)),
           `${step} darf beim Opfer nicht erscheinen`,
@@ -1238,8 +1245,8 @@ test("eigene Einträge mit fremder contact_id werden abgewiesen", async ({
           { id: `eq.${attacker.ids[table]}`, select: "id" },
           { contact_id: victim.ids.contacts },
         );
-        expect.soft(moved.status, `BEFUND Umhängen, ${step}`)
-          .toBeGreaterThanOrEqual(400);
+        expect.soft([401, 403, 409], `BEFUND Umhängen, ${step}`)
+          .toContain(moved.status);
         if (moved.rows.length > 0) {
           await rest(
             attacker,
