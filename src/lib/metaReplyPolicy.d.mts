@@ -85,3 +85,17 @@ export function sendMetaReply(
     }) => Promise<boolean>;
   },
 ): Promise<{ status: MetaSendStatus; errorCode: string | null }>;
+export function selectMetaReplyBoxes<
+  Message extends {
+    direction?: string | null;
+    source_platform?: string | null;
+    message_type?: string | null;
+    source_type?: string | null;
+    external_message_id?: string | null;
+    conversation_id?: string | null;
+  },
+>(
+  environment: Record<string, string | undefined>,
+  workspaceId: string,
+  messages: readonly Message[],
+): Array<{ platform: "facebook" | "instagram"; lastInbound: Message & { conversation_id: string } }>;

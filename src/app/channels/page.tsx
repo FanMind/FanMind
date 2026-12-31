@@ -108,6 +108,7 @@ type ChannelsWorkspaceProps = {
   whatsappEnabled: boolean;
   whatsappConnection: WhatsAppConnection | null;
   whatsappError: string | null;
+  whatsappDisconnected: boolean;
 };
 
 async function logout() {
@@ -144,6 +145,7 @@ function ChannelsWorkspace({
   whatsappEnabled,
   whatsappConnection,
   whatsappError,
+  whatsappDisconnected,
 }: ChannelsWorkspaceProps) {
   const { mainNavigation, settingsNavigation, savedViews } =
     getWorkspaceNavigationForUser(
@@ -205,6 +207,7 @@ function ChannelsWorkspace({
         whatsappEnabled={whatsappEnabled}
         whatsappConnection={whatsappConnection}
         whatsappError={whatsappError}
+        whatsappDisconnected={whatsappDisconnected}
       />
     </WorkspaceShell>
   );
@@ -374,6 +377,7 @@ export default async function ChannelsPage({
             has_access_token: Boolean(whatsappConnection.token_last_four),
           } : null}
           whatsappError={singleSearchParam(params.whatsapp_error)}
+          whatsappDisconnected={singleSearchParam(params.disconnected) === "whatsapp"}
         />
       ) : (
         <section

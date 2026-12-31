@@ -691,10 +691,13 @@ export function ChannelsGrid({
   whatsappEnabled = false,
   whatsappConnection = null,
   whatsappError = null,
+  whatsappDisconnected = false,
 }: {
   whatsappEnabled?: boolean;
   whatsappConnection?: WhatsAppConnection | null;
   whatsappError?: string | null;
+  /** The browser just came back from disconnecting the number. */
+  whatsappDisconnected?: boolean;
   facebookConnection: FacebookConnection | null;
   facebookError?: string | null;
   instagramConnection: InstagramConnection | null;
@@ -745,11 +748,18 @@ export function ChannelsGrid({
   /** A channel that is switched off takes no new or renewed connection. */
   const isUnavailable = (key: string) =>
     (key === "facebook" && !metaChannelsEnabled.facebook) ||
-    (key === "instagram" && !metaChannelsEnabled.instagram);
-  const channelDescription = (channel: Channel) =>
-    wt(locale, isUnavailable(channel.key)
-      ? "Derzeit nicht verfügbar. Eine neue Verbindung ist noch nicht möglich."
-      : channel.description);
+    (key === "instagram" && !metaChannelsEnabled.instagram) ||
+    (key === "whatsapp" && !whatsappEnabled);
+  const channelDescription = (channel: Channel) => {
+    if (!isUnavailable(channel.key)) return wt(locale, channel.description);
+    // A working Facebook or Instagram connection stays usable, so the sentence must not deny it.
+    const stillConnected =
+      (channel.key === "facebook" && facebookConnection && facebookConnection.has_page_access_token !== false) ||
+      (channel.key === "instagram" && instagramConnection && instagramConnection.has_access_token !== false);
+    return wt(locale, stillConnected
+      ? "Deine Verbindung besteht weiter. Neue Verbindungen sind derzeit nicht möglich."
+      : "Derzeit nicht verfügbar. Eine neue Verbindung ist noch nicht möglich.");
+  };
 
   /** The only status of a channel. Card and dialog both show it, so they always agree. */
   const channelStatus = (channel: Channel): { label: string; connected: boolean } => {
@@ -763,11 +773,8 @@ export function ChannelsGrid({
       if (connection) return status("Erneut verbinden nötig");
       return status(configured ? "Nicht verbunden" : "In Vorbereitung");
     }
-    // A number stored before the switch went off stays visible, so it can be removed.
-    if (channel.key === "whatsapp" && !whatsappEnabled && whatsappConnection) {
-      return status("Nicht verfügbar");
-    }
-    if (whatsappEnabled && channel.key === "whatsapp") {
+    if (channel.key === "whatsapp") {
+      if (!whatsappEnabled) return status("Nicht verfügbar");
       if (!whatsappConnection) return status("Nicht verbunden");
       return whatsappConnection.has_access_token ? status("Verbunden", true) : status("Erneut verbinden nötig");
     }
@@ -783,11 +790,12 @@ export function ChannelsGrid({
       const connected = query.get("connected");
       const instagramReturn = ["instagram_messages", "instagram_comments", "instagram_insights"].includes(connected ?? "") || (query.has("instagram_error") && Boolean(instagramError));
       const facebookReturn = ["facebook_messages", "facebook_comments", "facebook_insights"].includes(connected ?? "") || (query.has("facebook_error") && Boolean(facebookError));
-      const whatsappReturn = (whatsappEnabled || query.get("disconnected") === "whatsapp" || query.has("whatsapp_error")) && (connected === "whatsapp" || query.has("whatsapp_error") || query.get("disconnected") === "whatsapp");
+      const whatsappReturn = connected === "whatsapp" || query.has("whatsapp_error") || query.get("disconnected") === "whatsapp";
       const key = provider === "x" ? "twitter" : provider === "tiktok" ? "tiktok" : instagramReturn ? "instagram" : facebookReturn ? "facebook" : whatsappReturn ? "whatsapp" : null;
       if (!key) return;
       const group = channelGroups.find(group => group.channels.some(channel => channel.key === key));
-      const groups = whatsappReturn ? whatsappChannelGroups : channelGroups;
+      // The beta texts of the WhatsApp dialog only apply while the switch is on.
+      const groups = whatsappReturn && whatsappEnabled ? whatsappChannelGroups : channelGroups;
       const channel = groups.flatMap(entry => entry.channels).find(channel => channel.key === key);
       if (group && channel) { setActiveGroupId(group.id); setActiveChannel(channel); }
     };
@@ -1225,11 +1233,12 @@ export function ChannelsGrid({
                     </div>
                   ) : null}
 
-                  {activeChannel.key === "whatsapp" && (whatsappEnabled || whatsappConnection) ? (
+                  {activeChannel.key === "whatsapp" && (whatsappEnabled || whatsappConnection || whatsappError || whatsappDisconnected) ? (
                     <WhatsAppConnectionBox
                       available={whatsappEnabled}
                       connection={whatsappConnection}
                       error={whatsappError}
+                      disconnected={whatsappDisconnected}
                       disabled={demoConnectionsDisabled}
                       locale={locale}
                     />

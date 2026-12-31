@@ -25,6 +25,7 @@ export function WhatsAppConnectionBox({
   available = true,
   connection,
   error,
+  disconnected = false,
   disabled,
   locale,
 }: {
@@ -32,6 +33,7 @@ export function WhatsAppConnectionBox({
   available?: boolean;
   connection: WhatsAppConnection | null;
   error: string | null;
+  disconnected?: boolean;
   disabled: boolean;
   locale: FanMindLanguage;
 }) {
@@ -43,6 +45,9 @@ export function WhatsAppConnectionBox({
       <strong>{t("WhatsApp Business Nummer (Cloud API)", "WhatsApp Business number (Cloud API)")}</strong>
       {message ? (
         <p className={styles.modalNotice} role="alert">{t(message[0], message[1])}</p>
+      ) : null}
+      {disconnected && !connection ? (
+        <p className={styles.modalNotice} role="status">{t("Verbindung getrennt.", "Connection disconnected.")}</p>
       ) : null}
       {connection ? (
         <>
@@ -59,7 +64,7 @@ export function WhatsAppConnectionBox({
             </form>
           </div>
         </>
-      ) : (
+      ) : !available ? null : (
         <form className={styles.whatsappForm} action="/api/integrations/whatsapp/connect" method="post" autoComplete="off">
           <p>{t("Trage die Angaben aus deinem Meta-Konto ein. Der Token wird nur auf dem Server verschlüsselt gespeichert und nie wieder angezeigt.", "Enter the details from your Meta account. The token is stored encrypted on the server only and is never shown again.")}</p>
           <p><label>{t("Telefonnummer-ID", "Phone number ID")}<br /><input name="phoneNumberId" inputMode="numeric" pattern="[0-9]{6,32}" required /></label></p>

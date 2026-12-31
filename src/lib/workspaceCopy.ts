@@ -750,6 +750,7 @@ const workspaceTranslations: Record<string, string> = {
   "In Vorbereitung": "In preparation",
   "Verbunden": "Connected",
   "Nicht verbunden": "Not connected",
+  "Deine Verbindung besteht weiter. Neue Verbindungen sind derzeit nicht möglich.": "Your connection remains. New connections are currently not possible.",
   "Derzeit nicht verfügbar. Eine neue Verbindung ist noch nicht möglich.": "Currently unavailable. A new connection is not possible yet.",
   "Facebook ist derzeit nicht verfügbar": "Facebook is currently unavailable",
   "Instagram ist derzeit nicht verfügbar": "Instagram is currently unavailable",

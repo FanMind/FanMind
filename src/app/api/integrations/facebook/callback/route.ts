@@ -37,7 +37,19 @@ export async function GET(request: Request) {
     redirect("/login");
   }
   if (!isMetaChannelEnabled(process.env, "facebook")) {
-    return redirectToChannels(appOrigin, "facebook_error=channel_unavailable");
+    // Nothing can be picked any more, so the pending Page selection goes too.
+    const response = NextResponse.redirect(
+      new URL("/channels?facebook_error=channel_unavailable", appOrigin),
+      302,
+    );
+    response.cookies.set(FACEBOOK_PAGE_SELECTION_COOKIE, "", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: appOrigin.startsWith("https://"),
+      path: "/",
+      maxAge: 0,
+    });
+    return response;
   }
   if (!code || !state || state.userId !== data.user.id) {
     return redirectToChannels(appOrigin, "facebook_error=oauth");
