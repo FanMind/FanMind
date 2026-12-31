@@ -480,3 +480,18 @@ Source-only extension. No SQL apply, workflow run or Root-bundle installation.
 A recovery script is never applied for a release. Its adapter does not claim an
 apply: it proves that the forward state is still installed. Before the forward
 apply, or after a rollback, both adapters of a pair block.
+
+## Account deletion serialization evidence adapters — 31 December 2026
+
+Source-only extension. No SQL apply, workflow run or Root-bundle installation.
+
+| SQL | Adapter | Required installed state | Receipt `state` / plan `decision` |
+| --- | --- | --- | --- |
+| `20261231140000_account_deletion_serialize.sql` | `account_deletion_serialize` | Exact invoker function owned by `postgres` without any other grant, and the enabled statement-level `BEFORE DELETE` trigger on `auth.users` | `EXACT` / `verified_applied` |
+| `..._serialize_rollback.sql` | `account_deletion_serialize_rollback` | Same as the forward script | `NOT_IN_EFFECT` / `verified_recovery_not_applied` |
+
+Apply at a quiet time with no account deletion running. The trigger sits on
+`auth.users` and is not part of dumps of the `public` schema: after such a
+restore, apply the script again. The rollback file needs ownership of
+`auth.users`; its header contains the emergency path. After the emergency path
+both adapters block.

@@ -7,12 +7,12 @@ const base='a'.repeat(40),candidate='b'.repeat(40),tree='c'.repeat(40);
 const adapters=Object.entries(SQL_PROOFS).filter(([,a])=>a.evidenceVersion===2 && a.state === undefined);
 const recoveryAdapters=Object.entries(SQL_PROOFS).filter(([,a])=>a.state === 'NOT_IN_EFFECT');
 function env(id){return {GITHUB_REPOSITORY:'FanMind/FanMind',GITHUB_REF:'refs/heads/main',GITHUB_SHA:candidate,GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR_ID:'270165082',MONTHLY_SQL_ADAPTER:id,MONTHLY_SQL_ACTION:'verify',MONTHLY_SQL_CONFIRMATION:'verify-monthly-sql-only',MONTHLY_SQL_CANDIDATE:candidate,MONTHLY_SQL_BASE:base,MONTHLY_SQL_LIVE:base,MONTHLY_SQL_TREE:tree,MONTHLY_SQL_SHA256:sqlAdapter(id).sqlSha256,FANMIND_RUNTIME_ENVIRONMENT:'production',NEXT_PUBLIC_APP_URL:'https://fanmind.ch',NEXT_PUBLIC_SUPABASE_URL:'https://drqkpdvtbbrrdwmtrodz.supabase.co',FANMIND_BACKUP_DB_HOST:'db.drqkpdvtbbrrdwmtrodz.supabase.co',FANMIND_BACKUP_DB_USER:'postgres',FANMIND_BACKUP_DB_PORT:'5432',FANMIND_BACKUP_DB_NAME:'postgres',FANMIND_BACKUP_PGPASSFILE:'/etc/fanmind-backup/pgpass',FANMIND_ADMIN_EMAILS:'owner@example.test'};}
-function exact(id){if(id==='workspace_fields'||id==='checkout_contract'||id==='contact_reference_binding'||id==='website_chat_handoff_merge')return ['t'];if(id==='workspace_provisioning')return ['{"owner_unique":true,"membership_unique":true,"rpc_exact":true}','t'];if(id==='capacity_writer')return [JSON.stringify(JSON.parse(readFileSync('docs/operations/ai-capacity-installed-reference.json')).catalogue)];if(id==='support_consent')return [JSON.stringify(JSON.parse(readFileSync('docs/operations/support-ai-consent-reference.json')).catalogue),JSON.stringify(JSON.parse(readFileSync('docs/operations/support-centre-reference.json')).catalogue),'t'];return id==='media_storage'?['ready']:['extended'];}
+function exact(id){if(id==='workspace_fields'||id==='checkout_contract'||id==='contact_reference_binding'||id==='website_chat_handoff_merge'||id==='account_deletion_serialize')return ['t'];if(id==='workspace_provisioning')return ['{"owner_unique":true,"membership_unique":true,"rpc_exact":true}','t'];if(id==='capacity_writer')return [JSON.stringify(JSON.parse(readFileSync('docs/operations/ai-capacity-installed-reference.json')).catalogue)];if(id==='support_consent')return [JSON.stringify(JSON.parse(readFileSync('docs/operations/support-ai-consent-reference.json')).catalogue),JSON.stringify(JSON.parse(readFileSync('docs/operations/support-centre-reference.json')).catalogue),'t'];return id==='media_storage'?['ready']:['extended'];}
 function proof(path,adapter){const verifiedAt=new Date(Date.now()-1000).toISOString();return {version:2,target:'production',project:'drqkpdvtbbrrdwmtrodz',candidate,base,live:base,sourceTree:tree,path,sqlSha256:adapter.sqlSha256,action:'verify',state:'EXACT',result:'PASS',runId:1,jobId:2,runAttempt:1,verifiedAt};}
 function provenance(path,adapter,r){const item={path,sha256:adapter.sqlSha256,controller:adapter.workflow};const a={source:{base,candidate,tree},sql:[item]};const run={repository:{full_name:'FanMind/FanMind'},head_sha:candidate,path:adapter.workflow,event:'workflow_dispatch',head_branch:'main',actor:{id:270165082},status:'completed',conclusion:'success',run_attempt:1};const job={id:2,name:'Verify one installed SQL state (read only)',conclusion:'success',started_at:new Date(Date.parse(r.verifiedAt)-1000).toISOString(),completed_at:r.verifiedAt,steps:[{name:'Collect exact Production SQL state without writes',conclusion:'success'}]};const values={ADAPTER:adapter.id,PATH:path,SHA256:adapter.sqlSha256,TARGET:'production',PROJECT:r.project,BASE:base,LIVE:r.live,CANDIDATE:candidate,TREE:tree,ACTION:'verify',STATE:r.state,RESULT:'verified'};return {item,a,run,job,log:Object.entries(values).map(([k,v])=>`${r.verifiedAt} MONTHLY_SQL_${k}=${v}`).join('\n')};}
 
-test('nine SQL adapters bind exact source bytes and only strict installed target states',async()=>{
- assert.equal(adapters.length,9);
+test('ten SQL adapters bind exact source bytes and only strict installed target states',async()=>{
+ assert.equal(adapters.length,10);
  for(const [path,adapter]of adapters){
   assert.equal(sha256(readFileSync(path)),adapter.sqlSha256);
   assertMonthlySqlRequest(env(adapter.id));const checks=monthlySqlQueries(adapter.id),values=exact(adapter.id);
@@ -138,7 +138,7 @@ test('inspected release resume consumes renewed candidate-live SQL evidence with
 // SQL paths of this repository that differ from the live release base
 // bb799466 need an admissible proof, otherwise the next release blocks.
 test('every controlled SQL changed since live base bb799466 is admissible with its adapter',()=>{
- const paths=['ai_capacity_checkout_contracts','ai_capacity_entitlement_writer','ai_capacity_sandbox_customer_chain','chat_admin_media_catalogue','chat_admin_media_storage_finalization','support_ai_consent','workspace_provisioning_existing_recovery','workspace_server_owned_columns_mvp','20261230140000_contact_reference_workspace_binding','20261230140000_contact_reference_workspace_binding_rollback','20261230160000_website_chat_handoff_after_merge','20261230160000_website_chat_handoff_after_merge_rollback'].map(name=>`supabase/controlled/${name}.sql`);
+ const paths=['ai_capacity_checkout_contracts','ai_capacity_entitlement_writer','ai_capacity_sandbox_customer_chain','chat_admin_media_catalogue','chat_admin_media_storage_finalization','support_ai_consent','workspace_provisioning_existing_recovery','workspace_server_owned_columns_mvp','20261230140000_contact_reference_workspace_binding','20261230140000_contact_reference_workspace_binding_rollback','20261230160000_website_chat_handoff_after_merge','20261230160000_website_chat_handoff_after_merge_rollback','20261231140000_account_deletion_serialize','20261231140000_account_deletion_serialize_rollback'].map(name=>`supabase/controlled/${name}.sql`);
  const live='bb799466'.padEnd(40,'0'),now=Date.now();
  const sql=paths.map(path=>({path,sha256:sha256(readFileSync(path,'utf8').replace(/\r\n/gu,'\n'))}));
  const source={base:live,candidate,tree,changes:[],sql,evidence:{acceptances:[]}};
@@ -155,7 +155,7 @@ test('every controlled SQL changed since live base bb799466 is admissible with i
 });
 
 test('a recovery script is admissible only with proof that its forward state is still installed',async()=>{
- assert.equal(recoveryAdapters.length,2);
+ assert.equal(recoveryAdapters.length,3);
  for(const [path,adapter]of recoveryAdapters){
   const forwardPath=path.replace(/_rollback\.sql$/u,'.sql'),forward=SQL_PROOFS[forwardPath];
   assert.ok(forward&&forward.state===undefined&&adapter.id===`${forward.id}_rollback`);
