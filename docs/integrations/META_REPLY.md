@@ -14,13 +14,19 @@ Stand 31.12.2026. Implementiert, nicht eingeschaltet, nicht gegen Meta getestet.
 - Metas Echo der eigenen Nachricht wird über die Nachrichten-ID erkannt.
 - Importierte Facebook-Unterhaltungen (`t_...`): Der Empfänger wird vor dem Senden
   über `GET /{conversation-id}?fields=participants` bestimmt.
+- Vor jedem Senden: `GET /{message-id}?fields=from` zur neuesten von Meta
+  empfangenen Nachricht der Unterhaltung. Nur wenn ihr Verfasser der Empfänger ist,
+  wird gesendet, sonst `recipient_unknown` (z. B. nach dem Zusammenführen zweier
+  Kontakte). Meta liefert Details nur zu den 20 neuesten Nachrichten einer
+  Unterhaltung; ist die eingehende älter, wird nicht gesendet.
 - Verbinden und angeforderte Berechtigungen sind unverändert.
 
 ## Beitragstext
 
 Bei Kommentaren liest die Kontaktseite den Text der höchstens fünf neuesten
-eigenen Beiträge (`GET /{post-id}?fields=message`), nur mit
-`pages_read_engagement`. Nichts wird gespeichert oder protokolliert.
+Beiträge (`GET /{post-id}?fields=message,from`), nur mit
+`pages_read_engagement` und nicht bei pausierter Verarbeitung. Angezeigt wird nur,
+was die eigene Seite verfasst hat. Nichts wird gespeichert oder protokolliert.
 
 ## Einschalten (gesonderte Freigabe)
 
@@ -35,5 +41,7 @@ Ohne Tabelle wird nichts gesendet (`storage_unavailable`).
 - https://developers.facebook.com/docs/messenger-platform/send-messages/
 - https://developers.facebook.com/docs/messenger-platform/reference/send-api/
 - https://developers.facebook.com/docs/messenger-platform/error-codes
+- https://developers.facebook.com/docs/messenger-platform/conversations/
+- https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/conversations-api
 - https://developers.facebook.com/docs/instagram-platform/instagram-api-with-instagram-login/messaging-api
 - https://developers.facebook.com/docs/graph-api/reference/page-post/

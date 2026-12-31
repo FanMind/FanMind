@@ -11,6 +11,7 @@ export function commentPostIds(
 ): string[];
 
 export function loadFacebookPostTexts(input: {
+  pageId: string | null | undefined;
   postIds: string[];
   token: string | null;
   fetch: typeof fetch;

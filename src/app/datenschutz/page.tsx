@@ -400,10 +400,11 @@ const sections: PrivacySection[] = [
           selbst im Kanal. Direktnachrichten ebenso, außer das Senden aus FanMind ist für dein
           Konto freigeschaltet: Dann wird eine Antwort nur gesendet, wenn du den Sendeknopf
           drückst, und nur innerhalb von 24 Stunden nach der letzten Nachricht der Person; dabei
-          gehen die Empfängerkennung und der Text an Meta. Damit nichts doppelt gesendet wird,
-          speichert FanMind technische Kennungen und Prüfwerte ohne Nachrichtentext. Den Text
-          deiner Beiträge mit Kommentaren ruft FanMind zur Anzeige bei Meta ab und speichert ihn
-          nicht.
+          gehen die Empfängerkennung und der Text an Meta. Vor dem Senden fragt FanMind bei Meta ab,
+          wer die letzte eingehende Nachricht geschrieben hat, und sendet nur an diese Person. Damit nichts doppelt gesendet wird,
+          speichert FanMind technische Kennungen und Prüfwerte ohne Nachrichtentext. Text und
+          Verfasser von Beiträgen mit Kommentaren ruft FanMind bei Meta ab; angezeigt wird der Text
+          nur bei eigenen Beiträgen deiner Seite, gespeichert wird er nicht.
         </p>
         <p>
           <strong>WhatsApp.</strong> Nutzer mit freigeschaltetem Konto können eine eigene

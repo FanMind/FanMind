@@ -33,14 +33,22 @@ function fakeFetch(...answers) {
   return { fetch, calls };
 }
 
+const wrote = (id = PERSON) => ({ body: { from: { id } } });
 const accepted = { body: { recipient_id: PERSON, message_id: "m_synthetic" } };
 const refused = (code, subcode, status = 400) => ({
   status,
   body: { error: { message: "secret provider text", code, error_subcode: subcode } },
 });
 
-function setup(answers, { platform = "facebook", thread = `${PAGE}:${PERSON}`, lastInboundAt = "2026-12-31T11:00:00.000Z", ...overrides } = {}) {
-  const { fetch, calls } = fakeFetch(...answers);
+function setup(answers, { platform = "facebook", thread = `${PAGE}:${PERSON}`, lastInboundAt = "2026-12-31T11:00:00.000Z", author = PERSON, ...overrides } = {}) {
+  // The author lookup is answered first unless a test scripts it itself.
+  const { fetch: scripted, calls } = fakeFetch(...answers);
+  const lookups = [];
+  const fetch = async (url, init) => {
+    if (author === null || !url.endsWith("?fields=from")) return scripted(url, init);
+    lookups.push(url);
+    return new Response(JSON.stringify(wrote(author).body), { status: 200 });
+  };
   const log = { claims: [], finished: [], saved: [] };
   const deps = {
     fetch,
@@ -51,6 +59,7 @@ function setup(answers, { platform = "facebook", thread = `${PAGE}:${PERSON}`, l
       connection: { id: CONNECTION, page_id: PAGE, page_name: "Testseite", page_access_token_encrypted: "v1:x" },
       conversation: { id: CONVERSATION, contact_id: "c", external_thread_id: thread },
       lastInboundAt,
+      lastInboundMessageId: "m_in-1",
     }),
     claimSend: async (input) => {
       log.claims.push(input);
@@ -63,7 +72,7 @@ function setup(answers, { platform = "facebook", thread = `${PAGE}:${PERSON}`, l
     },
     ...overrides,
   };
-  return { deps, calls, log };
+  return { deps, calls, log, lookups };
 }
 
 const input = (extra = {}) => ({
@@ -193,6 +202,7 @@ test("imported Facebook threads ask Meta for the one other participant", async (
   const participants = (...ids) => ({ body: { participants: { data: ids.map((id) => ({ id })) } } });
   const ok = setup([participants(PAGE, PERSON), accepted], { thread: "t_10157" });
   assert.equal((await sendMetaReply(input(), ok.deps)).status, "accepted");
+  assert.deepEqual(ok.lookups, ["https://graph.facebook.com/v25.0/m_in-1?fields=from"]);
   assert.equal(ok.calls[0].url, "https://graph.facebook.com/v25.0/t_10157?fields=participants");
   assert.equal(JSON.parse(ok.calls[1].init.body).recipient.id, PERSON);
 
@@ -207,6 +217,39 @@ test("imported Facebook threads ask Meta for the one other participant", async (
     assert.equal(calls.length, 1);
     assert.equal(log.claims.length, 0);
   }
+});
+
+test("after a contact merge the reply never goes to another person", async () => {
+  const OTHER = "54680135790246";
+  const participants = { body: { participants: { data: [{ id: PAGE }, { id: PERSON }] } } };
+  // Person C's message sits in person D's thread, stored or imported (t_).
+  for (const [options, answers] of [
+    [{ author: OTHER }, []],
+    [{ author: OTHER, platform: "instagram" }, []],
+    [{ author: OTHER, thread: "t_10157" }, [participants]],
+    [{ author: PAGE }, []],
+  ]) {
+    const { deps, calls, log } = setup(answers, options);
+    assert.deepEqual(await sendMetaReply(input(), deps), { status: "failed", errorCode: "recipient_unknown" });
+    assert.equal(calls.filter((call) => call.init.method === "POST").length, 0);
+    assert.equal(log.claims.length, 0);
+  }
+  for (const [answer, errorCode] of [
+    [refused(100), "recipient_unknown"],
+    [refused(190), "token_invalid"],
+    [new Error("timeout"), "recipient_unknown"],
+    [{ body: {} }, "recipient_unknown"],
+  ]) {
+    const { deps, calls } = setup([answer], { author: null });
+    assert.deepEqual(await sendMetaReply(input(), deps), { status: "failed", errorCode });
+    assert.equal(calls.length, 1);
+  }
+  const ig = setup([wrote(), accepted], { author: null, platform: "instagram" });
+  assert.equal((await sendMetaReply(input(), ig.deps)).status, "accepted");
+  assert.equal(ig.calls[0].url, "https://graph.instagram.com/v25.0/m_in-1?fields=from");
+  // The newest incoming message counts, whatever thread ID it was stored with.
+  const loader = (await readFile("src/lib/supabase/server.ts", "utf8")).split("export async function loadMetaReplyContext")[1].split("export async function claimMetaReplySend")[0];
+  assert.doesNotMatch(loader, /\["external_thread_id"/u);
 });
 
 test("thread targets and text limits", () => {
@@ -231,12 +274,22 @@ test("post texts: only own posts, newest first, at most five, errors ignored", a
   );
   assert.deepEqual(ids, [6, 5, 4, 3, 2].map((index) => `${PAGE}_${index}`));
 
-  const { fetch, calls } = fakeFetch({ body: { message: " Neuer Beitrag " } }, refused(200), new Error("timeout"));
-  const texts = await loadFacebookPostTexts({ postIds: ids.slice(0, 3), token: TOKEN, fetch });
+  const own = { id: PAGE };
+  const { fetch, calls } = fakeFetch({ body: { message: " Neuer Beitrag ", from: own } }, refused(200), new Error("timeout"));
+  const texts = await loadFacebookPostTexts({ pageId: PAGE, postIds: ids.slice(0, 3), token: TOKEN, fetch });
   assert.deepEqual(texts, { [ids[0]]: "Neuer Beitrag" });
-  assert.equal(calls[0].url, `https://graph.facebook.com/v25.0/${ids[0]}?fields=message`);
+  assert.equal(calls[0].url, `https://graph.facebook.com/v25.0/${ids[0]}?fields=message,from`);
   assert.equal(calls[0].init.headers.Authorization, `Bearer ${TOKEN}`);
-  assert.deepEqual(await loadFacebookPostTexts({ postIds: ids, token: null, fetch }), {});
+  assert.deepEqual(await loadFacebookPostTexts({ pageId: PAGE, postIds: ids, token: null, fetch }), {});
+
+  // A visitor's post on the Page, or an unknown author, is never shown.
+  const visitor = fakeFetch(
+    { body: { message: "Fremder Beitrag", from: { id: PERSON } } },
+    { body: { message: "Ohne Verfasser" } },
+  );
+  assert.deepEqual(await loadFacebookPostTexts({ pageId: PAGE, postIds: ids.slice(0, 2), token: TOKEN, fetch: visitor.fetch }), {});
+  const page = await readFile("src/app/fans/[id]/page.tsx", "utf8");
+  assert.match(page, /workspaceProcessingAllowed &&\s+facebookConnection\?\.scopes/u);
 });
 
 test("only the click route sends", async () => {

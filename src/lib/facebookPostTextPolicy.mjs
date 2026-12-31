@@ -6,7 +6,7 @@ export const FACEBOOK_POST_TEXT_MAX_POSTS = 5;
 export const FACEBOOK_POST_TEXT_MAX_LENGTH = 1000;
 const REQUEST_TIMEOUT_MILLISECONDS = 4_000;
 
-/** Newest posts first; only posts of the connected Page. */
+/** Newest posts first; only post IDs under the connected Page. */
 export function commentPostIds(messages, pageId) {
   if (!/^\d+$/u.test(pageId ?? "")) return [];
   const own = new RegExp(`^${pageId}_\\d+$`, "u");
@@ -26,15 +26,16 @@ export function commentPostIds(messages, pageId) {
   return [...ids];
 }
 
-export async function loadFacebookPostTexts({ postIds, token, fetch: fetchImpl }) {
+/** Visitor posts share the Page's ID prefix, so the author is checked too. */
+export async function loadFacebookPostTexts({ pageId, postIds, token, fetch: fetchImpl }) {
   const texts = {};
-  if (!token) return texts;
+  if (!token || !/^\d+$/u.test(pageId ?? "")) return texts;
   await Promise.all(
     postIds.slice(0, FACEBOOK_POST_TEXT_MAX_POSTS).map(async (postId) => {
       if (!/^\d+_\d+$/u.test(postId)) return;
       try {
         const response = await fetchImpl(
-          `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${postId}?fields=message`,
+          `https://graph.facebook.com/${META_GRAPH_API_VERSION}/${postId}?fields=message,from`,
           {
             headers: { Authorization: `Bearer ${token}` },
             cache: "no-store",
@@ -43,7 +44,9 @@ export async function loadFacebookPostTexts({ postIds, token, fetch: fetchImpl }
           },
         );
         if (!response.ok) return;
-        const message = (await response.json())?.message;
+        const post = await response.json();
+        if (String(post?.from?.id ?? "") !== pageId) return;
+        const message = post.message;
         if (typeof message !== "string" || !message.trim()) return;
         const characters = [...message.trim()];
         texts[postId] =

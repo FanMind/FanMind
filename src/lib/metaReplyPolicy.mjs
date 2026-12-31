@@ -141,6 +141,24 @@ async function participantOf(fetchImpl, conversationId, pageId, token) {
 }
 
 /**
+ * A thread can hold messages of another person, for example after two contacts
+ * were merged. So Meta is asked who wrote the newest incoming message; only if
+ * that is the recipient, the reply goes out.
+ */
+async function writtenBy(fetchImpl, platform, messageId, recipientId, token) {
+  if (typeof messageId !== "string" || messageId.length < 3) return "recipient_unknown";
+  const result = await callGraph(
+    fetchImpl,
+    `${GRAPH_ORIGINS[platform]}/${META_GRAPH_API_VERSION}/${encodeURIComponent(messageId)}?fields=from`,
+    token,
+  );
+  if (result.code === 190) return "token_invalid";
+  return result.ok && String(result.payload?.from?.id ?? "") === recipientId
+    ? null
+    : "recipient_unknown";
+}
+
+/**
  * Sends exactly one text after an explicit click. There is no retry anywhere:
  * the request key is stored before Meta is called and can be used only once.
  */
@@ -178,6 +196,14 @@ export async function sendMetaReply(input, deps) {
     if (!found.recipientId) return { status: "failed", errorCode: found.errorCode };
     recipientId = found.recipientId;
   }
+  const authorError = await writtenBy(
+    deps.fetch,
+    platform,
+    context.lastInboundMessageId,
+    recipientId,
+    token,
+  );
+  if (authorError) return { status: "failed", errorCode: authorError };
 
   const claim = await deps.claimSend({
     workspaceId: input.workspaceId,

@@ -8608,6 +8608,7 @@ export async function loadMetaReplyContext(input: {
   connection: { id: string; page_id: string; page_name: string | null; page_access_token_encrypted: string };
   conversation: { id: string; contact_id: string; external_thread_id: string };
   lastInboundAt: string | null;
+  lastInboundMessageId: string | null;
 } | null> {
   const service = getServiceAccessToken();
   if (!service) return null;
@@ -8664,7 +8665,6 @@ export async function loadMetaReplyContext(input: {
       ["conversation_id", input.conversationId],
       ["source_platform", platform],
       ["source_type", `${platform}_messages`],
-      ["external_thread_id", threadId],
       ["direction", "inbound"],
     ],
     20,
@@ -8672,6 +8672,8 @@ export async function loadMetaReplyContext(input: {
     "created_at.desc",
   );
   if (inbound.error) return null;
+  // Only a message that came from Meta opens the window, not a manual entry.
+  const newest = (inbound.data ?? []).find((row) => row.external_message_id);
   return {
     platform,
     connection,
@@ -8680,8 +8682,8 @@ export async function loadMetaReplyContext(input: {
       contact_id: conversation.data.contact_id,
       external_thread_id: threadId,
     },
-    // Only a message that came from Meta opens the window, not a manual entry.
-    lastInboundAt: (inbound.data ?? []).find((row) => row.external_message_id)?.created_at ?? null,
+    lastInboundAt: newest?.created_at ?? null,
+    lastInboundMessageId: newest?.external_message_id ?? null,
   };
 }
 

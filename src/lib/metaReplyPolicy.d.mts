@@ -27,6 +27,7 @@ export type MetaReplyContext = {
   connection: { id: string; page_id: string; page_name: string | null; page_access_token_encrypted: string };
   conversation: { id: string; contact_id: string; external_thread_id: string };
   lastInboundAt: string | null;
+  lastInboundMessageId: string | null;
 };
 
 export type MetaSendClaim =

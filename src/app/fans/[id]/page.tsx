@@ -2245,6 +2245,7 @@ export default async function FanDetailPage({
   const facebookPostIds =
     workspaceOwner &&
     !areDemoConnectionsDisabled(user, workspace) &&
+    workspaceProcessingAllowed &&
     facebookConnection?.scopes?.includes("pages_read_engagement")
       ? commentPostIds(messagesResult?.messages ?? [], facebookConnection.page_id)
       : [];
@@ -2256,6 +2257,7 @@ export default async function FanDetailPage({
         connectionId: facebookConnection.id,
       });
       facebookPostTexts = await loadFacebookPostTexts({
+        pageId: facebookConnection.page_id,
         postIds: facebookPostIds,
         token: encrypted ? decryptToken(encrypted) : null,
         fetch,
