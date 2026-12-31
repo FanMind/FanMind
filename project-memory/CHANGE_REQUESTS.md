@@ -692,6 +692,14 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: the SQL is not applied. Apply together with `20261230120000` and before the first account deletion; earlier switch-offs are not recorded. No Staging or Production SQL, deployment, data change or message; every apply needs its own exact authorization.
 - Recovery: revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
 
+## FM-CR-PUBLIC-PAGES-PHONE-20261231 — Public pages on phones
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R2
+- Scope: landing, login, register and forgot-password presentation: larger DE/EN click area with a focus outline, swipeable roadmap with a visible next card on small screens, two feature cards per row on phones, and the forgot-password button text kept together.
+- Boundary: presentation only; no auth logic, SQL, provider, billing or Production action.
+- Recovery: revert the merge commit.
+
 ## FM-CR-FORM-REDIRECT-ORIGIN-20261231 — Redirects must not expose the internal proxy origin
 - Date: 2026-12-31
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
