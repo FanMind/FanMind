@@ -740,3 +740,13 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: the owner can answer Facebook and Instagram direct messages from the contact page by clicking send, within 24 hours; comments are not answered. Post texts of commented Facebook posts are read on demand. Send log `meta_reply_send_requests` as controlled SQL `20261231130000` with rollback; account deletion verifies it. Two passages of the privacy page changed. Connect permissions unchanged.
 - Boundary: off unless `FANMIND_META_REPLY_ENABLED=true`; without the table nothing is sent. No SQL applied, no deployment, no Meta request. Privacy wording needs legal review; every apply and activation needs its own authorization.
 - Recovery: set the switch to false or revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.
+
+## FM-CR-APPROVED-LEGAL-TEXTS-20261231 — Carry the Owner-approved legal wording onto current main
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 (public privacy, terms and imprint wording); no code path, data or permission change.
+- Source: Owner approved the channel privacy additions (30.12. proposal A-G as pre-reviewed) and, on 31.12., removing "Coming Soon" from imprint and terms and marking WhatsApp as not generally available.
+- Scope: `datenschutz`, `account-deletion`, `agb`, `impressum` pages; "Stand" dates of privacy policy and terms set to 2026-12-31 (recheck against the actual release day).
+- Not included: WhatsApp send-log retention sentence (only valid once the send log is applied to Production), terms sentence on the Facebook/Instagram send button, Facebook/Instagram send-log retention, Creator sales-strategy disclosure.
+- Boundary: source only; no legal advice, deployment, SQL or provider action. Not merged.
+- Recovery: revert the merge commit.
