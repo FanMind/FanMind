@@ -152,6 +152,21 @@ Every run needs its own Owner approval.
 3. `rollback` with `backup_run` set to that value restores the backup. It stops
    without changes when the site file was edited after that `apply`.
 
+**Do not cancel a running `apply` or `rollback`.** A cancelled job is killed
+after a few seconds. The step restores on an interrupt, but nothing can restore
+after a hard kill.
+
+`rollback` also runs while `fanmind.ch` is down or `nginx -t` already fails. It
+then only reports this and keeps the restored file. It does not start a stopped
+nginx.
+
+Not covered: a separate HTTPS server that only redirects `www.fanmind.ch` keeps
+logging query strings. The Meta callback address uses `fanmind.ch`.
+
+With `OLD_VERIFY_TOKEN_LOG_LINES_PRESENT=yes` the verify token is already in old
+logs and must be replaced after `apply`. Replacing it changes Production
+credentials and needs the Owner's approval.
+
 A file of another shape stops the run with `NGINX_BOUNDARY_REASON` and stays
 unchanged. The Staging site file is never written; the reload applies to the
 whole nginx service. After `apply`, run `inspect` again and expect

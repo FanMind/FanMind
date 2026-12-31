@@ -123,6 +123,7 @@ test("workflow is manual, main-, commit-, Owner- and production-bound", async ()
     "options: [inspect, apply, rollback]",
     "github.ref == 'refs/heads/main'",
     "github.actor_id == '270165082'",
+    "github.triggering_actor == github.actor",
     "inputs.confirmation == format('{0}-fanmind-production-webhook-log-boundary', inputs.action)",
     "inputs.reviewed_commit == github.sha",
     "environment: production",
@@ -137,10 +138,12 @@ test("workflow is manual, main-, commit-, Owner- and production-bound", async ()
   assert.doesNotMatch(workflow, /certbot|systemctl (?:restart|stop|start)\b|pm2|secrets\.|permissions:\s*write|--show-error/u);
   const writes = workflow.split("\n").map((line) => line.trim())
     .filter((line) => /sudo (?:install|cp|mv|tee|rm|ln|sed|truncate)\b/u.test(line));
+  // Besides the backup, the site file only changes by an atomic rename.
   assert.deepEqual(writes, [
+    'sudo cp -p "$1" "$incoming" || return 1',
+    'sudo install -o root -g root -m 0644 "$1" "$incoming" || return 1',
+    'sudo mv -T "$incoming" "$CONFIG"',
     'sudo cp -p "$CONFIG" "$previous"',
-    'sudo install -o root -g root -m 0644 "$next" "$CONFIG"',
-    'if sudo cp -p "$PREVIOUS" "$CONFIG" && nginx_test && sudo systemctl reload nginx; then',
   ]);
 });
 
@@ -171,7 +174,13 @@ sudo() { "$@"; }
 sleep() { :; }
 readlink() { echo "${config}"; }
 changed() { grep -q 'fanmind-webhook-log-boundary' "${config}"; }
+cp() {
+  if [ "\${RACE:-}" = 1 ] && [[ "\${@: -1}" == *.before-webhook-blocks.* ]]; then echo '# concurrent edit' >> "${config}"; fi
+  command cp "$@"
+}
 nginx() {
+  if [ "\${BROKEN_ELSEWHERE:-}" = 1 ]; then return 1; fi
+  if [ "\${BROKEN:-}" = 1 ] && changed; then return 1; fi
   if [ "\$1" = -T ]; then
     printf '# configuration file /etc/nginx/sites-enabled/fanmind:\\n'
     cat "${config}"
@@ -187,6 +196,10 @@ systemctl() {
 install() { cp "\${@: -2:1}" "\${@: -1}"; }
 curl() {
   local url="\${@: -1}"
+  if [ -n "\${HANG:-}" ] && changed; then
+    bash -c 'kill -"$1" "$2"; sleep 8; : > "$3"' hang "$HANG" $$ "${root}/hang.done" >/dev/null 2>&1
+  fi
+  if [ "\${SITE_DOWN:-}" = 1 ]; then return 7; fi
   case "$url" in
     https://fanmind.ch/api/version) if [ "\${FAIL_PRODUCTION_AFTER:-}" = 1 ] && changed; then return 22; fi ;;
     https://staging.fanmind.ch/*) if [ "\${FAIL_STAGING_AFTER:-}" = 1 ] && changed; then return 22; fi ;;
@@ -199,7 +212,8 @@ curl() {
 `;
   // A file, because the whole script exceeds the Windows argument limit of bash.
   await writeFile(`${root}/step.sh`, `${stubs}\n${script}`);
-  const result = spawnSync("bash", [`${root}/step.sh`], {
+  // Output goes to a file, so that an orphaned command cannot keep a pipe open.
+  const result = spawnSync("bash", ["-c", 'exec bash "$1" > "$2" 2>&1', "step", `${root}/step.sh`, `${root}/step.out`], {
     env: {
       ...process.env, ACTION: action, BACKUP_RUN: "", RUNNER_TEMP: root,
       GITHUB_RUN_ID: "7", GITHUB_RUN_ATTEMPT: "1", ...env,
@@ -209,10 +223,11 @@ curl() {
   });
   const files = await readdir(`${root}/sites-available`);
   const trace = (await readdir(root)).includes("systemctl.trace") ? await read(`${root}/systemctl.trace`) : "";
-  const output = `${result.stdout}${result.stderr}`;
+  const output = await read(`${root}/step.out`);
   assert.doesNotMatch(output, /synthetic-never-printed|fmprobe|proxy_pass/u);
   return {
     root,
+    hangPending: !(await readdir(root)).includes("hang.done"),
     status: result.status,
     output,
     files: files.sort(),
@@ -294,4 +309,68 @@ test("every failure after the install restores the backup and ends red", async (
     assert.equal(run.reloads, reloads, failure);
     assert.doesNotMatch(run.output, /NGINX_CHANGED=yes/u, failure);
   }
+});
+
+test("rollback works while nginx or fanmind.ch is already broken", async () => {
+  for (const [label, env] of [["invalid configuration", { BROKEN: "1" }], ["site down", { SITE_DOWN: "1" }]]) {
+    const applied = await runStep({});
+    const extra = { BACKUP_RUN: "7-1", GITHUB_RUN_ID: "8", ...env };
+    const back = await runStep({ action: "rollback", root: applied.root, env: extra });
+    assert.equal(back.status, 0, `${label}: ${back.output}`);
+    assert.equal(back.configuration, site, label);
+    assert.equal(back.reloads, 2, label);
+    assert.match(back.output, /ROLLBACK_COMPLETE=yes/u, label);
+    assert.doesNotMatch(back.output, /Restoring the previous/u, label);
+  }
+});
+
+test("rollback without a readable configuration needs exactly one backup of that run", async () => {
+  const applied = await runStep({});
+  await writeFile(`${applied.root}/sites-available/other.before-webhook-blocks.run-7-1`, site);
+  const back = await runStep({
+    action: "rollback", root: applied.root,
+    env: { BACKUP_RUN: "7-1", GITHUB_RUN_ID: "8", BROKEN: "1" },
+  });
+  assert.notEqual(back.status, 0, back.output);
+  assert.match(back.output, /No single backup of that run exists/u);
+  assert.equal(back.configuration, applied.configuration);
+});
+
+test("apply and inspect still stop when something is already broken", async () => {
+  for (const env of [{ FAIL_NGINX_BEFORE: "1" }, { SITE_DOWN: "1" }]) {
+    const run = await runStep({ env });
+    assert.notEqual(run.status, 0, run.output);
+    assert.equal(run.configuration, site);
+    assert.equal(run.reloads, 0);
+  }
+});
+
+test("a signal during a hanging request restores before the request ends", async () => {
+  for (const signal of ["INT", "TERM"]) {
+    const run = await runStep({ env: { HANG: signal } });
+    assert.notEqual(run.status, 0, run.output);
+    assert.match(run.output, /NGINX_RESTORED=yes/u, signal);
+    assert.ok(run.hangPending, signal);
+    assert.equal(run.configuration, site, signal);
+  }
+});
+
+test("an edit between candidate and backup stops apply without overwriting it", async () => {
+  const run = await runStep({ env: { RACE: "1" } });
+  assert.notEqual(run.status, 0, run.output);
+  assert.match(run.output, /changed during the run/u);
+  assert.equal(run.configuration, `${site}# concurrent edit\n`);
+  assert.equal(run.reloads, 0);
+});
+
+test("rollback keeps the restored file when the configuration stays invalid elsewhere", async () => {
+  const applied = await runStep({});
+  const back = await runStep({
+    action: "rollback", root: applied.root,
+    env: { BACKUP_RUN: "7-1", GITHUB_RUN_ID: "8", BROKEN_ELSEWHERE: "1" },
+  });
+  assert.notEqual(back.status, 0, back.output);
+  assert.match(back.output, /NGINX_CONFIG_VALID_AFTER=no/u);
+  assert.equal(back.configuration, site);
+  assert.equal(back.reloads, 1);
 });

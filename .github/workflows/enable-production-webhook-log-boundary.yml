@@ -40,6 +40,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       github.actor_id == '270165082' &&
+      github.triggering_actor == github.actor &&
       inputs.confirmation == format('{0}-fanmind-production-webhook-log-boundary', inputs.action) &&
       inputs.reviewed_commit == github.sha
     environment: production
@@ -144,10 +145,28 @@ jobs:
             sudo nginx -t >/dev/null 2>&1
           }
 
-          # Preflight: the site file is taken from the configuration nginx reports.
-          nginx_test || abort "nginx configuration is already invalid. Nothing was changed."
-          DECLARED="$(sudo nginx -T 2>/dev/null | "$NODE" "$TOOL" locate)" ||
-            abort "The fanmind.ch site file was not identified. Nothing was changed."
+          RUN="run-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          if [ "$ACTION" = "rollback" ]; then
+            [[ "$BACKUP_RUN" =~ ^[0-9]+-[0-9]+$ ]] || abort "backup_run is missing or malformed."
+          fi
+
+          # Preflight. rollback is needed exactly when something is broken: it only reports.
+          NGINX_WAS_VALID=yes
+          if ! nginx_test; then
+            [ "$ACTION" = rollback ] || abort "nginx configuration is already invalid. Nothing was changed."
+            NGINX_WAS_VALID=no
+          fi
+          # The site file is taken from the configuration nginx reports.
+          if ! DECLARED="$(sudo nginx -T 2>/dev/null | "$NODE" "$TOOL" locate)"; then
+            [ "$ACTION" = rollback ] || abort "The fanmind.ch site file was not identified. Nothing was changed."
+            # Without a readable configuration, the one backup of that run names the file.
+            FOUND="$(sudo find "$NGINX_DIR/sites-available" -maxdepth 1 -type f -name "*.before-webhook-blocks.run-$BACKUP_RUN")"
+            if [ -z "$FOUND" ] || [ "$(printf '%s\n' "$FOUND" | wc -l)" -ne 1 ]; then
+              abort "No single backup of that run exists. Nothing was changed."
+            fi
+            FOUND="${FOUND%.before-webhook-blocks.run-*}"
+            DECLARED="$NGINX_DIR/sites-enabled/${FOUND##*/}"
+          fi
           CONFIG="$(sudo readlink -f "$DECLARED")"
           NAME="${CONFIG##*/}"
           if [ "$CONFIG" != "$NGINX_DIR/sites-available/$NAME" ] || [[ "$NAME" == *staging* ]]; then
@@ -159,7 +178,11 @@ jobs:
           sudo test -f "$CONFIG" || abort "The fanmind.ch site file is missing. Nothing was changed."
 
           WORK="$(mktemp -d "$RUNNER_TEMP/fanmind-production-nginx.XXXXXX")"
-          check_site https://fanmind.ch || abort "fanmind.ch is not healthy. Nothing was changed."
+          PRODUCTION_WAS_UP=yes
+          if ! check_site https://fanmind.ch; then
+            [ "$ACTION" = rollback ] || abort "fanmind.ch is not healthy. Nothing was changed."
+            PRODUCTION_WAS_UP=no
+          fi
           STAGING_WAS_UP=no
           if check_site https://staging.fanmind.ch; then STAGING_WAS_UP=yes; fi
 
@@ -178,8 +201,25 @@ jobs:
             exit 0
           fi
 
-          normal_request_logged || abort "The nginx log for fanmind.ch requests was not found. Nothing was changed."
+          if [ "$ACTION" = "apply" ]; then
+            normal_request_logged || abort "The nginx log for fanmind.ch requests was not found. Nothing was changed."
+          fi
 
+          # A foreground command delays signal traps until it ends; wait does not.
+          interruptible() {
+            "$@" &
+            wait "$!"
+          }
+          # Writes $1 next to the site file and renames it over it in one step.
+          put_site_file() {
+            local incoming="$CONFIG.incoming-webhook.$RUN"
+            if [ "$2" = keep ]; then
+              sudo cp -p "$1" "$incoming" || return 1
+            else
+              sudo install -o root -g root -m 0644 "$1" "$incoming" || return 1
+            fi
+            sudo mv -T "$incoming" "$CONFIG"
+          }
           # Replaces the site file by $1. $2 keeps the current file for the way back.
           replace_site_file() {
             local next="$1" previous="$2"
@@ -188,18 +228,45 @@ jobs:
             fi
             sudo cp -p "$CONFIG" "$previous"
             sudo cmp -s "$CONFIG" "$previous" || abort "Backup differs from the live file. Nothing was changed."
+            # The new file must belong to exactly this backup, or an edit would be lost.
+            sudo cat "$previous" > "$WORK/previous.conf"
+            if [ "$ACTION" = apply ]; then
+              "$NODE" "$TOOL" matches "$WORK/previous.conf" < "$next" ||
+                abort "The site file changed during the run. Nothing was changed."
+            else
+              "$NODE" "$TOOL" matches "$next" < "$WORK/previous.conf" ||
+                abort "The site file changed during the run. Nothing was changed."
+            fi
             echo "BACKUP_CREATED=yes"
             PREVIOUS="$previous"
             trap restore EXIT
             trap 'exit 130' INT
             trap 'exit 143' TERM HUP
-            sudo install -o root -g root -m 0644 "$next" "$CONFIG"
-            nginx_test || abort "nginx rejects the new file."
-            sudo systemctl reload nginx
-            sleep 5
-            sudo systemctl is-active --quiet nginx
-            check_site https://fanmind.ch
-            if [ "$STAGING_WAS_UP" = yes ]; then check_site https://staging.fanmind.ch; fi
+            put_site_file "$next" new
+            if ! interruptible nginx_test; then
+              [ "$NGINX_WAS_VALID" = no ] || abort "nginx rejects the new file."
+              # The configuration was invalid before: the cause lies elsewhere.
+              trap - EXIT INT TERM HUP
+              echo "NGINX_CONFIG_VALID_AFTER=no"
+              abort "The file was restored, but nginx still rejects the configuration and was not reloaded."
+            fi
+            # Something was already broken: the restored file stays, whatever follows.
+            if [ "$NGINX_WAS_VALID" = no ] || [ "$PRODUCTION_WAS_UP" = no ]; then
+              trap - EXIT INT TERM HUP
+              if sudo systemctl reload nginx; then echo "NGINX_RELOADED=yes"; else echo "NGINX_RELOADED=no"; fi
+              sleep 5
+              if check_site https://fanmind.ch; then
+                echo "PRODUCTION_AFTER_OK=yes"
+              else
+                echo "PRODUCTION_AFTER_OK=no"
+              fi
+              return 0
+            fi
+            interruptible sudo systemctl reload nginx
+            interruptible sleep 5
+            interruptible sudo systemctl is-active --quiet nginx
+            interruptible check_site https://fanmind.ch
+            if [ "$STAGING_WAS_UP" = yes ]; then interruptible check_site https://staging.fanmind.ch; fi
           }
           restore() {
             status=$?
@@ -207,7 +274,9 @@ jobs:
             trap '' INT TERM HUP
             set +e
             echo "Restoring the previous fanmind.ch nginx file." >&2
-            if sudo cp -p "$PREVIOUS" "$CONFIG" && nginx_test && sudo systemctl reload nginx; then
+            if ! put_site_file "$PREVIOUS" keep; then
+              echo "SITE_FILE_RESTORED=no. Restore by hand from the backup next to the site file." >&2
+            elif nginx_test && sudo systemctl reload nginx; then
               echo "NGINX_RESTORED=yes" >&2
               sleep 5
               if check_site https://fanmind.ch; then
@@ -216,15 +285,14 @@ jobs:
                 echo "PRODUCTION_AFTER_RESTORE_OK=no" >&2
               fi
             else
-              echo "NGINX_RESTORED=no. Restore by hand from the backup next to the site file." >&2
+              echo "SITE_FILE_RESTORED=yes" >&2
+              echo "NGINX_RESTORED=no" >&2
             fi
             [ "$status" -ne 0 ] || status=1
             exit "$status"
           }
-          RUN="run-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
 
           if [ "$ACTION" = "rollback" ]; then
-            [[ "$BACKUP_RUN" =~ ^[0-9]+-[0-9]+$ ]] || abort "backup_run is missing or malformed."
             BACKUP="$CONFIG.before-webhook-blocks.run-$BACKUP_RUN"
             sudo test -f "$BACKUP" || abort "That backup does not exist. Nothing was changed."
             if sudo test -L "$BACKUP"; then abort "The backup must not be a symlink."; fi
@@ -235,7 +303,7 @@ jobs:
             replace_site_file "$WORK/restore.conf" "$CONFIG.before-webhook-rollback.$RUN"
             trap - EXIT INT TERM HUP
             echo "ROLLBACK_COMPLETE=yes"
-            report_probe NOW
+            ( report_probe NOW ) || echo "WEBHOOK_PROBE_POSSIBLE=no"
             exit 0
           fi
 
@@ -254,8 +322,8 @@ jobs:
             abort "No candidate could be built. Nothing was changed."
           report_probe BEFORE
           replace_site_file "$WORK/candidate.conf" "$CONFIG.before-webhook-blocks.$RUN"
-          probe_boundary || abort "The running nginx still logs webhook queries."
-          normal_request_logged || abort "Normal requests are no longer logged."
+          interruptible probe_boundary || abort "The running nginx still logs webhook queries."
+          interruptible normal_request_logged || abort "Normal requests are no longer logged."
           trap - EXIT INT TERM HUP
           echo "RUNNING_NGINX_USES_BOUNDARY=yes"
           echo "NGINX_CHANGED=yes"
