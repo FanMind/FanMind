@@ -196,7 +196,8 @@ test("no channel dialog claims stored insights while the switch is off", async (
     for (const locale of ["de", "en"]) {
       for (const dialog of dialogs(hidden, locale)) assert.doesNotMatch(dialog, /insight|auswert|statisti|analytic/iu);
     }
-    assert.match(dialogs(hidden, "de")[2], />Autorisierte Chats werden inkrementell gespeichert\.</u);
+    // "inkrementell" is a word for developers; the sentence now says where the chats are stored.
+    assert.match(dialogs(hidden, "de")[2], />Freigegebene Chats werden in FanMind gespeichert\.</u);
     // The switch brings the old sentences back: new and connected accounts, except connected Facebook.
     const [facebookNew, , instagramNew, instagramConnected] = dialogs({ ...hidden, insightsPermissions: true }, "de");
     assert.match(facebookNew, />Eigene Posts und Insights werden als Workspace-Cache gespeichert\.</u);

@@ -193,7 +193,7 @@ test("regular Gerhard journey stays workspace-scoped and human controlled", asyn
   await expect(page.getByText(/konnten nicht geladen/u)).toHaveCount(0);
 
   await page.goto("/inbox");
-  await expect(page.getByRole("heading", { name: "Inbox" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Posteingang" })).toBeVisible();
   await expect(page.getByText("Sandra Synthetic").first()).toBeVisible();
   await expect(page.getByText(INBOUND_MESSAGE).first()).toBeVisible();
   await expect(

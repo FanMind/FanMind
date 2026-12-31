@@ -390,7 +390,7 @@ test("Fans list renders a dedicated error after contact deletion succeeds but le
   assert.match(source, /contact_delete_verification_failed:/u);
   assert.match(
     source,
-    /Der Kontakt wurde gelöscht, aber die vollständige Löschung der bestätigten Chat-Lerndaten konnte danach nicht verifiziert werden\./u,
+    /Kontakt gelöscht\. Ob alle Lerndaten entfernt wurden, konnten wir nicht bestätigen\./u,
   );
   assert.match(source, /function isErrorNotice[\s\S]*notice\.endsWith\("_failed"\)/u);
 });

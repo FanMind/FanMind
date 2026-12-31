@@ -157,3 +157,83 @@ test("the contact head keeps every detail", () => {
   }
   assert.match(head, /<TopFanToggleForm/u);
 });
+
+test("the last contact is the newest message of the history, not the last change of the contact", () => {
+  const start = page.indexOf("function getLastContactAt(");
+  assert.notEqual(start, -1);
+  const { getLastContactAt } = run(`${page.slice(start, page.indexOf("\n}\n", start) + 3)}\nexport { getLastContactAt };`);
+  assert.equal(getLastContactAt([
+    { created_at: "2026-11-10T09:00:00Z" },
+    { created_at: "2026-11-13T00:40:00+00:00" },
+    { created_at: null },
+    { created_at: "2026-11-13T00:19:00Z" },
+  ]), "2026-11-13T00:40:00+00:00");
+  assert.equal(getLastContactAt([]), null);
+
+  const head = page.slice(page.indexOf("className={styles.contactHeader}"), page.indexOf("className={styles.workbenchGrid}"));
+  assert.doesNotMatch(head, /contact\.updated_at/u);
+  assert.match(head, /formatDate\(lastContact\.at, locale\)/u);
+  assert.match(head, /lastContact\.failed\s*\? "—"/u);
+  assert.match(head, /wt\(locale, "Noch keine Nachricht"\)/u);
+  // Not taken from the history, which the database interface cuts off.
+  assert.doesNotMatch(page, /getLastContactAt\(messages\)/u);
+  assert.equal(copy.wt("en", "Noch keine Nachricht"), "No message yet");
+});
+
+/** The real queries against an interface that answers with at most `maxRows` rows. */
+async function lastContactWithRowLimit(rowsByContact, related, { maxRows = 1000, failFor } = {}) {
+  const server = await read("src/lib/supabase/server.ts");
+  const cut = (source, head) => {
+    const start = source.indexOf(head);
+    assert.notEqual(start, -1, head);
+    return source.slice(start, source.indexOf("\n}\n", start) + 3).replace(/^export /u, "");
+  };
+  const { loadLastContact } = run(
+    `const getAccessToken = async () => "user-token", conversationMessagesError = (message) => ({ messages: [], error: new Error(message) }),
+      CONVERSATION_MESSAGE_COLUMNS = "*", getSupabaseRestUrl = (table) => "http://fixture.invalid/" + table, getSupabaseHeaders = () => ({}),
+      withOptionalSchemaHint = (message) => message, parseSupabaseServerError = async () => new Error("failed"), wt = (locale, text) => text;\n`
+    + cut(server, "async function postgrestSelect<T>(")
+    + cut(server, "export async function getRecentContactConversationMessages(")
+    + cut(page, "function getLastContactAt(")
+    + cut(page, "async function loadLastContact(")
+    + "export { loadLastContact };",
+  );
+  const before = globalThis.fetch;
+  const asked = [];
+  globalThis.fetch = async (input) => {
+    const url = new URL(input);
+    const contactId = url.searchParams.get("contact_id").replace("eq.", "");
+    asked.push([url.searchParams.get("workspace_id"), contactId]);
+    if (contactId === failFor) return new Response("{}", { status: 500 });
+    const rows = [...(rowsByContact[contactId] ?? [])].sort();
+    if (url.searchParams.get("order") === "created_at.desc") rows.reverse();
+    const limit = Math.min(maxRows, Number(url.searchParams.get("limit") ?? Infinity));
+    return new Response(JSON.stringify(rows.slice(0, limit).map((created_at) => ({ created_at }))));
+  };
+  try {
+    return { ...(await loadLastContact("w1", "c1", related)), asked };
+  } finally {
+    globalThis.fetch = before;
+  }
+}
+const times = (count, from = 0) =>
+  Array.from({ length: count }, (_, index) => new Date(Date.UTC(2026, 0, 1) + (from + index) * 3_600_000).toISOString());
+
+test("the last contact stays right when the history is longer than the row limit", async () => {
+  const rows = times(1200);
+  const result = await lastContactWithRowLimit({ c1: rows }, []);
+  assert.equal(result.at, rows.at(-1));
+  assert.equal(result.failed, false);
+  assert.deepEqual(result.asked, [["eq.w1", "c1"]]);
+});
+
+test("the last contact follows the history to related contacts, and tells nothing from a failure", async () => {
+  const related = times(3, 100);
+  assert.equal((await lastContactWithRowLimit({ c2: related }, ["c2"])).at, related.at(-1));
+  // With own messages the history shows only those.
+  const own = times(2);
+  assert.equal((await lastContactWithRowLimit({ c1: own, c2: related }, ["c2"])).at, own.at(-1));
+  assert.deepEqual(await lastContactWithRowLimit({}, []).then(({ at, failed }) => [at, failed]), [null, false]);
+  assert.deepEqual(await lastContactWithRowLimit({}, [], { failFor: "c1" }).then(({ at, failed }) => [at, failed]), [null, true]);
+  assert.deepEqual(await lastContactWithRowLimit({ c2: related }, ["c2", "c3"], { failFor: "c3" }).then(({ at, failed }) => [at, failed]), [null, true]);
+});
