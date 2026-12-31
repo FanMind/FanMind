@@ -736,6 +736,15 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Date: 2026-12-31
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
 - Risk: R4 source (customer data); nothing applied.
-- Scope: controlled SQL `20261231160000_merge_workspace_contacts.sql` with rollback adds `merge_workspace_contacts()` (service-role only, invoker). The app calls it and keeps the previous step-by-step merge only while the function does not exist. Archived targets are refused, a repeat writes nothing, existing AI profile, report and reply target of the target are kept and the source rows stay on the archived contact. Monthly read-only evidence adapters and PostgreSQL 17 proof included.
+- Scope: controlled SQL `20261231160000_merge_workspace_contacts.sql` with rollback adds `merge_workspace_contacts()` (service-role only, invoker). The app calls it and keeps the previous step-by-step merge only while the function does not exist. Archived targets are refused, a repeat writes nothing, existing AI profile, report and reply target of the target are kept and the source rows stay on the archived contact. Insert triggers send late rows of a merged contact to the target; a repeat moves rows still left at the source. Known limits: see the pull request. Monthly read-only evidence adapters and PostgreSQL 17 proof included.
 - Boundary: no Staging or Production SQL, workflow run or deployment. Applying the SQL needs a separate approval.
 - Recovery: run the rollback SQL and revert the merge commit.
+
+## FM-CR-META-REPLY-20261231 — Click-only Facebook and Instagram replies, post text for comments
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner approval of 2026-12-31 to build both, needed for Meta App Review.
+- Risk: R4 source (message sending, controlled SQL, privacy text); nothing applied or enabled.
+- Scope: the owner can answer Facebook and Instagram direct messages from the contact page by clicking send, within 24 hours; comments are not answered. Post texts of commented Facebook posts are read on demand. Send log `meta_reply_send_requests` as controlled SQL `20261231130000` with rollback; account deletion verifies it. Two passages of the privacy page changed. Connect permissions unchanged.
+- Boundary: off unless `FANMIND_META_REPLY_ENABLED=true`; without the table nothing is sent. No SQL applied, no deployment, no Meta request. Privacy wording needs legal review; every apply and activation needs its own authorization.
+- Recovery: set the switch to false or revert the merge commit; after an apply, run the `_rollback.sql` file only with its own approval.

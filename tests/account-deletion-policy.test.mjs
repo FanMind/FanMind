@@ -1143,6 +1143,26 @@ test("remaining WhatsApp rows, unexpected denials and a surviving Workspace fail
   }
 });
 
+test("the Meta send log is covered by the post-delete verification", async () => {
+  const table = "meta_reply_send_requests";
+  const missing = await runDeletionWithReads(
+    onTable(table, { status: 404, body: { code: "PGRST205", message: "Could not find the table in the schema cache" } }),
+  );
+  assert.equal((await missing.run()).finalStatus, "completed");
+  for (const failure of [
+    onTable(table, { status: 200, body: [{ workspace_id: WORKSPACE_ID }] }),
+    onTable(table, denied(table)),
+    (url) =>
+      url.pathname === `/rest/v1/${table}` && url.searchParams.get("created_by") === `eq.${USER_ID}`
+        ? { status: 200, body: [{ id: WORKSPACE_ID }] }
+        : null,
+  ]) {
+    const { run, getRequest } = await runDeletionWithReads(failure);
+    await assert.rejects(run, /deletion_verification_failed/u);
+    assert.notEqual(getRequest().status, "completed");
+  }
+});
+
 test("a send log row that still names the deleted account fails the proof", async () => {
   // The Workspace changed owner, so only the author filter can find the row.
   const byAuthor = (reply) => (url) =>

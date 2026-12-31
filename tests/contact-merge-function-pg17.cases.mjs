@@ -257,6 +257,101 @@ test("native PG17 atomic contact merge", {skip: !enabled}, async (t) => {
         assert.equal(field(db, l, "whatsapp_phone"), "+41000000003");
         assert.match(field(db, l, "internal_notes"), /Weitere WhatsApp-Nummer aus der Quelle: \+41000000002/u);
 
+        // Merging back and forth, each time after the source was taken out of
+        // the archive: texts stop growing and hold every line once.
+        const [p, q] = [seed(db, 20, {rich: false}), seed(db, 21, {rich: false})];
+        run(db, `update public.contacts set summary=E'Summe 20.\r\n\r\nZweite Zeile 20.' where id='${p}';`);
+        const texts = () => run(db, `select string_agg(coalesce(summary,'')||'|'||coalesce(internal_notes,''),'#' order by id) from public.contacts where id in('${p}','${q}');`);
+        const turn = (into, from) => {
+          run(db, `update public.contacts set status='new' where id in('${from}','${into}');`);
+          assert.equal(merge(db, into, [from]), "merged");
+        };
+        turn(q, p); turn(p, q); turn(q, p); turn(p, q);
+        // Archive markers of the source are the only lines that are added again.
+        const grown = () => texts().replace(/\n*\[Archiviert\][^\n#|]*/gu, "");
+        const settled = grown();
+        turn(q, p); turn(p, q); turn(q, p); turn(p, q);
+        assert.equal(grown(), settled);
+        for (const contact of [p, q]) {
+          for (const [column, text] of [["summary", "Summe 20."], ["summary", "Zweite Zeile 20."], ["summary", "Summe 21."], ["internal_notes", "Notiz 20."], ["internal_notes", "Notiz 21."]]) {
+            assert.equal(occurrences(field(db, contact, column), text), 1, `${contact} ${text}`);
+          }
+        }
+
+        // Writers that are busy while the merge starts are waited for.
+        run(db, `insert into public.workspace_members(workspace_id,user_id,role) values('${WS_A}','${USER_A}','owner') on conflict do nothing;`);
+        const [r, s] = [seed(db, 22, {rich: false}), seed(db, 23, {rich: false})];
+        const before = parallel(db, `begin; insert into public.followups(workspace_id,contact_id,reason,status) values('${WS_A}','${r}','frueh','open');
+          insert into public.conversations(workspace_id,contact_id,status) values('${WS_A}','${r}','open');
+          insert into public.contact_ai_profiles(workspace_id,contact_id,tone) values('${WS_A}','${r}','frueh');
+          insert into public.contact_ai_profiles(workspace_id,contact_id,tone) values('${WS_A}','${s}','Ziel'); select pg_sleep(2); commit;`);
+        await sleeping(db);
+        assert.equal(await mergeWaiting(db, s, [r]), "merged");
+        assert.equal((await before).code, 0);
+        assert.equal(rows(db, r), "conversations=0 conversation_messages=0 memories=0 followups=0 contact_reply_targets=0 conversation_summaries=0 contact_ai_profiles=1 fan_analysis_reports=0");
+
+        // Writers that start while the merge runs, with the old contact id:
+        // the server and a signed-in member both land on the target.
+        const [u, v] = [seed(db, 24, {rich: false}), seed(db, 25, {rich: false})];
+        const running = parallel(db, `begin; set local role service_role; ${call(v, [u])} select pg_sleep(2); commit;`);
+        await sleeping(db);
+        const straggler = await parallel(db, `begin; insert into public.conversation_messages(workspace_id,conversation_id,contact_id,direction,content) values('${WS_A}','${id(2401)}','${u}','inbound','spaet');
+          insert into public.conversations(workspace_id,contact_id,status) values('${WS_A}','${u}','open');
+          set local role authenticated; set local request.jwt.claim.sub='${USER_A}';
+          insert into public.followups(workspace_id,contact_id,reason,status) values('${WS_A}','${u}','spaet','open');
+          insert into public.memories(workspace_id,contact_id,content) values('${WS_A}','${u}','spaet'); commit;`);
+        assert.equal(straggler.code, 0, straggler.err);
+        assert.equal((await running).code, 0);
+        assert.equal(rows(db, u), "conversations=0 conversation_messages=0 memories=0 followups=0 contact_reply_targets=0 conversation_summaries=0 contact_ai_profiles=0 fan_analysis_reports=0");
+        assert.equal(rows(db, v).startsWith("conversations=3 conversation_messages=3 memories=3 followups=3"), true, rows(db, v));
+        // A marker never leads into another Workspace.
+        run(db, `update public.contacts set status='archived', internal_notes='[Archiviert] Zusammengeführt in Kontakt ${foreign}.' where id='${u}';
+          insert into public.memories(workspace_id,contact_id,content) values('${WS_A}','${u}','bleibt');`);
+        assert.equal(run(db, `select count(*) from public.memories where contact_id='${u}';`), "1");
+
+        // Rows left at an archived source follow on a repeat; then nothing more.
+        run(db, `alter table public.followups disable trigger redirect_merged_contact_reference;
+          insert into public.followups(workspace_id,contact_id,reason,status) values('${WS_A}','${r}','liegen','open');
+          alter table public.followups enable trigger redirect_merged_contact_reference;`);
+        const textsOfTarget = field(db, s, "coalesce(summary,'')||internal_notes");
+        assert.equal(merge(db, s, [r]), "merged");
+        assert.equal(run(db, `select count(*) from public.followups where contact_id='${r}';`), "0");
+        assert.equal(field(db, s, "coalesce(summary,'')||internal_notes"), textsOfTarget);
+        const repeated = footprint(db);
+        assert.equal(merge(db, s, [r]), "already_merged");
+        assert.equal(footprint(db), repeated);
+        // Merged again somewhere else: the older merge is no longer repeatable.
+        const w = seed(db, 26, {rich: false});
+        run(db, `update public.contacts set status='new' where id='${r}';`);
+        assert.equal(merge(db, w, [r]), "merged");
+        refused(db, s, [r], "contact_merge_source_merged_elsewhere");
+
+        // Website-chat receipts move with the history, with and without binding.
+        const [installation, visitor] = [id(700), id(702)];
+        const origin = "https://shop.example";
+        run(db, `insert into public.website_chat_installations(id,workspace_id,public_installation_id,label,consent_version,enabled) values('${installation}','${WS_A}','${installation}','w','v1',true);
+          insert into public.website_chat_allowed_origins(installation_id,workspace_id,origin,verified_at) values('${installation}','${WS_A}','${origin}',now());
+          insert into public.website_chat_visitor_sessions(id,installation_id,workspace_id,origin,visitor_subject_hash,consent_version,consent_granted_at,expires_at) values('${visitor}','${installation}','${WS_A}','${origin}','${"a".repeat(64)}','v1',now(),now()+interval '1 hour');`);
+        const chat = (n) => run(db, asService(`select accepted from public.ingest_website_chat_message('${installation}','${origin}','${"a".repeat(64)}','${id(n)}','Text ${n}');`));
+        chat(711);
+        const webContact = run(db, "select contact_id from public.website_chat_message_receipts limit 1;");
+        const x = seed(db, 27, {rich: false});
+        assert.equal(merge(db, x, [webContact]), "merged");
+        assert.equal(run(db, `select count(*) from public.website_chat_message_receipts where contact_id='${x}';`), "1");
+        chat(712);
+        assert.equal(run(db, `select count(*) from public.website_chat_message_receipts where contact_id='${x}';`), "2");
+        assert.equal(run(db, `select count(*) from public.conversation_messages where content like 'Text 7%' and contact_id='${x}';`), "2");
+
+        // The Top-Fan mark of the source is taken over and noted, never removed.
+        const [y, z] = [seed(db, 28, {rich: false}), seed(db, 29, {rich: false})];
+        run(db, `update public.contacts set is_top_fan=true where id='${y}';`);
+        assert.equal(merge(db, z, [y]), "merged");
+        assert.equal(field(db, z, "is_top_fan"), "t");
+        assert.equal(occurrences(field(db, z, "internal_notes"), "Top-Fan-Markierung aus zusammengeführtem Kontakt übernommen."), 1);
+        const plain = seed(db, 30, {rich: false});
+        assert.equal(merge(db, z, [plain]), "merged");
+        assert.equal(field(db, z, "is_top_fan"), "t");
+
         // Drift blocks the monthly evidence.
         const signature = "public.merge_workspace_contacts(uuid,uuid,uuid[],boolean,boolean)";
         const [check] = monthlySqlQueries("contact_merge_function");
@@ -268,6 +363,10 @@ test("native PG17 atomic contact merge", {skip: !enabled}, async (t) => {
           `alter function ${signature} stable;`,
           `alter function ${signature} strict;`,
           `grant execute on function ${signature} to service_role with grant option;`,
+          "drop trigger redirect_merged_contact_reference on public.followups;",
+          "alter table public.memories disable trigger redirect_merged_contact_reference;",
+          "grant execute on function public.redirect_merged_contact_reference() to anon;",
+          "alter function public.redirect_merged_contact_reference() security invoker;",
         ]) assert.equal(check.accept(run(db, `begin; ${drift} set local search_path=pg_catalog,public; ${check.query} rollback;`)), false, drift);
 
         // Rollback twice: function gone, rows stay. It can be applied again.
@@ -275,6 +374,7 @@ test("native PG17 atomic contact merge", {skip: !enabled}, async (t) => {
         run(db, controlled(`${FIX}_rollback`));
         run(db, controlled(`${FIX}_rollback`));
         assert.equal(monthlyProof(db), false);
+        assert.equal(run(db, "select count(*) from pg_trigger where tgname='redirect_merged_contact_reference';"), "0");
         fails(db, asService(call(k, [j])), /42883/u);
         assert.equal(footprint(db), kept);
         run(db, controlled(FIX));

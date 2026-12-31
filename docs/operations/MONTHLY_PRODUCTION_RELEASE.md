@@ -502,7 +502,7 @@ Source-only extension. No SQL apply, workflow run or Root-bundle installation.
 
 | SQL | Adapter | Required installed state | Receipt `state` / plan `decision` |
 | --- | --- | --- | --- |
-| `20261231160000_merge_workspace_contacts.sql` | `contact_merge_function` | Exact function body, invoker, fixed search path, service-role only | `EXACT` / `verified_applied` |
+| `20261231160000_merge_workspace_contacts.sql` | `contact_merge_function` | Exact merge function (invoker, service-role only), redirect function and its six enabled insert triggers | `EXACT` / `verified_applied` |
 | `..._merge_workspace_contacts_rollback.sql` | `contact_merge_function_rollback` | Same as the forward script | `NOT_IN_EFFECT` / `verified_recovery_not_applied` |
 
 The SQL may be applied before or after the app release. Without the function the

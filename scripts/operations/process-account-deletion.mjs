@@ -639,6 +639,7 @@ const WORKSPACE_DELETION_TABLES = [
   "chat_character_messages",
   "whatsapp_cloud_send_requests",
   "whatsapp_cloud_webhook_receipts",
+  "meta_reply_send_requests",
 ];
 
 const OPTIONAL_WORKSPACE_DELETION_TABLES = new Set([
@@ -659,6 +660,7 @@ const OPTIONAL_WORKSPACE_DELETION_TABLES = new Set([
   "chat_character_messages",
   "whatsapp_cloud_send_requests",
   "whatsapp_cloud_webhook_receipts",
+  "meta_reply_send_requests",
 ]);
 
 // Closed to service_role by its migration, which also rejects a column grant,
@@ -725,21 +727,23 @@ async function verifyWorkspaceDataDeleted(fetchImpl, config, workspaceIds) {
 
 // A send log row outlives its author when the Workspace changed owner.
 async function verifyAuthorReferencesCleared(fetchImpl, config, userId) {
-  const { response, payload } = await requestJson(
-    fetchImpl,
-    `${config.supabaseUrl}/rest/v1/whatsapp_cloud_send_requests?${new URLSearchParams({
-      select: "id",
-      created_by: `eq.${userId}`,
-      limit: "1",
-    })}`,
-    { headers: serviceHeaders(config.serviceKey) },
-    "deletion_verification_failed",
-  );
-  const tableMissing =
-    response.status === 404 && ["PGRST205", "42P01"].includes(payload?.code);
-  if (tableMissing) return;
-  if (!response.ok || !Array.isArray(payload) || payload.length > 0) {
-    throw new AccountDeletionProcessorError("deletion_verification_failed");
+  for (const table of ["whatsapp_cloud_send_requests", "meta_reply_send_requests"]) {
+    const { response, payload } = await requestJson(
+      fetchImpl,
+      `${config.supabaseUrl}/rest/v1/${table}?${new URLSearchParams({
+        select: "id",
+        created_by: `eq.${userId}`,
+        limit: "1",
+      })}`,
+      { headers: serviceHeaders(config.serviceKey) },
+      "deletion_verification_failed",
+    );
+    const tableMissing =
+      response.status === 404 && ["PGRST205", "42P01"].includes(payload?.code);
+    if (tableMissing) continue;
+    if (!response.ok || !Array.isArray(payload) || payload.length > 0) {
+      throw new AccountDeletionProcessorError("deletion_verification_failed");
+    }
   }
 }
 

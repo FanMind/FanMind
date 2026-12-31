@@ -234,7 +234,9 @@ function accountDeletionSerializeStateSql() {
  );`;
 }
 
-// Exact function: one overload, owner, attributes, body and the complete ACL.
+// Exact merge function (one overload, owner, attributes, body, complete ACL)
+// and the exact redirect function with its six enabled insert triggers.
+// tgtype 7 is BEFORE INSERT on row level.
 function contactMergeFunctionStateSql() {
  return `SELECT (
   (SELECT count(*)=1 FROM pg_proc WHERE pronamespace=to_regnamespace('public') AND proname='merge_workspace_contacts')
@@ -246,12 +248,23 @@ function contactMergeFunctionStateSql() {
    AND p.prolang=(SELECT oid FROM pg_language WHERE lanname='plpgsql')
    AND p.proconfig=ARRAY['search_path=public, pg_temp']
    AND p.proargnames=ARRAY['p_workspace_id','p_target_contact_id','p_source_contact_ids','p_block_creator','p_require_whatsapp']
-   AND md5(replace(p.prosrc,chr(13),''))='8ca4ae32add80669e36fd24ca374a0bf'
+   AND md5(replace(p.prosrc,chr(13),''))='79473568abf4bc6d8729c5e43d3a0175'
    AND has_function_privilege('service_role',p.oid,'EXECUTE')
    AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
    AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')
    AND NOT EXISTS(SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl
     WHERE acl.grantee<>p.proowner AND (acl.grantee<>to_regrole('service_role') OR acl.is_grantable)))
+  AND EXISTS(SELECT FROM pg_proc p
+   WHERE p.oid=to_regprocedure('public.redirect_merged_contact_reference()')
+   AND p.proowner=to_regrole('postgres') AND p.prosecdef AND p.prorettype='pg_catalog.trigger'::regtype
+   AND p.proconfig=ARRAY['search_path=public, pg_temp']
+   AND md5(replace(p.prosrc,chr(13),''))='50a45405c04fbe03fbd16af2792ac928'
+   AND NOT EXISTS(SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl
+    WHERE acl.grantee<>p.proowner))
+  AND (SELECT array_agg(c.relname::text ORDER BY c.relname::text COLLATE "C") FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
+   WHERE t.tgfoid=to_regprocedure('public.redirect_merged_contact_reference()') AND NOT t.tgisinternal
+   AND c.relnamespace=to_regnamespace('public') AND t.tgenabled IN('O','A') AND t.tgqual IS NULL AND t.tgtype=7)
+   =ARRAY['conversation_messages','conversation_summaries','conversations','followups','memories','website_chat_message_receipts']
  );`;
 }
 

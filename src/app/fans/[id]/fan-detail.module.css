@@ -1585,3 +1585,15 @@
 .whatsappCard form + p {
   margin-top: 8px;
 }
+
+.postText {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 6px 8px;
+  border-left: 2px solid rgba(148, 163, 184, 0.4);
+  color: #a8b6c9;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}

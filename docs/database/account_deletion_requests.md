@@ -146,5 +146,6 @@ ist, blockiert sie die Löschung nicht.
 Zusätzlich sucht die Nachprüfung in `whatsapp_cloud_send_requests` nach
 `created_by` mit der ID des gelöschten Kontos, auch in fremden Workspaces (nach
 einem Eigentümerwechsel). Die Spalte wird durch
-`ON DELETE SET NULL` geleert. Ein Treffer oder ein anderer Fehler als „Tabelle
+`ON DELETE SET NULL` geleert. Dasselbe gilt für `meta_reply_send_requests`
+(Sendeprotokoll der Facebook- und Instagram-Antworten). Ein Treffer oder ein anderer Fehler als „Tabelle
 fehlt“ lässt die Löschung mit `deletion_verification_failed` enden.
