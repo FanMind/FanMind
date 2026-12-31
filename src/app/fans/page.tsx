@@ -661,6 +661,12 @@ function readableHandles(handles: string[]): string[] {
   return handles.filter((handle) => !/^(?:[0-9a-f-]{36}:\d+|\d{14,})$/iu.test(handle));
 }
 
+/** Two fans of the same name stay apart: a long sender id is shown by its last digits. */
+function mergeTargetHandles(handles: string[]): string {
+  const readable = readableHandles(handles);
+  return (readable.length ? readable : handles.map((handle) => `…${handle.slice(-6)}`)).join(", ");
+}
+
 const maxVisiblePlatformBadges = 5;
 
 function renderPlatformBadges(platforms: PlatformValue[], locale: FanMindLanguage) {
@@ -877,7 +883,7 @@ function EditFanModal({
               {mergeTargets.map((target) => (
                 <option key={target.key} value={target.primaryContact.id}>
                   {target.displayName} · Handles:{" "}
-                  {readableHandles(target.handles).join(", ") || wt(locale, "kein Handle")} ·{" "}
+                  {mergeTargetHandles(target.handles) || wt(locale, "kein Handle")} ·{" "}
                   {wt(locale, "Kanäle")}:{" "}
                   {target.platforms
                     .map((platform) => wt(locale, formatPlatformLabel(platform)))

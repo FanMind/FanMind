@@ -15,7 +15,7 @@ import { FacebookCommentSyncForm } from "./FacebookCommentSyncForm";
 import styles from "./channels.module.css";
 import { type TelegramWebhookStatus } from "@/lib/telegramStatus";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
-import { wt, wtError } from "@/lib/workspaceCopy";
+import { wt } from "@/lib/workspaceCopy";
 import {
   syncFacebookMessengerHistoryFromChannelPage,
   syncInstagramMessengerHistoryFromChannelPage,
@@ -1121,7 +1121,7 @@ export function ChannelsGrid({
                               <li>{wt(locale, "Eigene Posts und Insights werden als Workspace-Cache gespeichert.")}</li>
                             ) : null}
                             <li>{wt(locale, "Nach dem Verbinden werden bis zu 150 aktuelle Nachrichten je Chat geladen.")}</li>
-                            <li>{wt(locale, "Persönliche fremde Profile und Posts werden nicht gespiegelt oder gescrapt.")}</li>
+                            <li>{wt(locale, "Persönliche fremde Posts und Profile werden nicht kopiert oder automatisch ausgelesen.")}</li>
                           </ul>
                           <div className={styles.connectionCardActions}>
                             <button
@@ -1201,8 +1201,8 @@ export function ChannelsGrid({
                             <li>{showUnfinished.insightsPermissions
                               ? wt(locale, "Eigene Posts/Insights werden gecacht; autorisierte Chats werden inkrementell gespeichert.")
                               : wt(locale, "Freigegebene Chats werden in FanMind gespeichert.")}</li>
-                            <li>{wt(locale, "Persönliche fremde Posts oder Profile werden nicht gespiegelt oder gescrapt.")}</li>
-                            <li>{wt(locale, "Vollständige Followerlisten und Consumer-Konten werden nicht unterstützt.")}</li>
+                            <li>{wt(locale, "Persönliche fremde Posts und Profile werden nicht kopiert oder automatisch ausgelesen.")}</li>
+                            <li>{wt(locale, "Vollständige Followerlisten und rein private Konten werden nicht unterstützt.")}</li>
                           </ul>
                           <div className={styles.connectionCardActions}>
                             <button
@@ -1378,7 +1378,7 @@ function MetaConnectionSummary({ locale, accountLabel, account, lastFetchAt, new
     <ul className={styles.compactStatusList}>
       <li>{wt(locale, accountLabel)} {account ?? wt(locale, "Name nicht verfügbar")}</li>
       <li>{wt(locale, "Letzter Abruf:")} {formatSyncTimestamp(locale, lastFetchAt)}</li>
-      {lastFetchAt ? <li>{wt(locale, "Neue Nachrichten:")} {newMessages}</li> : null}
+      {lastFetchAt ? <li>{wt(locale, "Zuletzt geladen:")} {newMessages}</li> : null}
       <li>{wt(locale, "Kommentare:")} {wt(locale, commentsApproved ? "freigegeben" : "nicht freigegeben")}</li>
       {children}
     </ul>

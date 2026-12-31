@@ -400,8 +400,8 @@ const commentScopes = {
 for (const channel of ["facebook", "instagram"]) {
   test(`${channel}: a customer reads connected, last fetch with new messages and the comment approval`, async () => {
     for (const [locale, fetched, count, comments] of [
-      ["de", /Letzter Abruf: 10\.08\.2026/u, /Neue Nachrichten: 5</u, /Kommentare: nicht freigegeben</u],
-      ["en", /Last fetch: Aug 10, 2026/u, /New messages: 5</u, /Comments: not approved</u],
+      ["de", /Letzter Abruf: 10\.08\.2026/u, /Zuletzt geladen: 5</u, /Kommentare: nicht freigegeben</u],
+      ["en", /Last fetch: Aug 10, 2026/u, /Last loaded: 5</u, /Comments: not approved</u],
     ]) {
       const dialog = await productionDialog(channel, customer, locale);
       assert.match(dialog, fetched);
@@ -412,6 +412,7 @@ for (const channel of ["facebook", "instagram"]) {
       // Not connected yet.
       const empty = await productionDialog(channel, {}, locale);
       assert.equal(empty.match(developerWords)?.[0], undefined, `${locale} not connected`);
+      assert.doesNotMatch(dialog + empty, /gescrapt|gespiegelt|Consumer|scraped|mirrored|consumer/u);
       // The buttons the operator uses on the test page do not exist here.
       assert.doesNotMatch(dialog + empty, /Staging|Instagram-Empfang|Instagram reception|Instagram-Abonnement|Instagram subscription/u);
     }
@@ -472,6 +473,18 @@ test("the staging buttons for the operator exist on the staging system only", as
   // With the flags on, the buttons are still in the dialogs.
   assert.match(await productionDialog("facebook", { ...customer, facebookLiveSetupStatus: ready }, "de"), /Staging-Seitenabonnement prüfen.*Staging-Empfang aktivieren/u);
   assert.match(await productionDialog("instagram", { instagramConnection: { ...customer.instagramConnection, unified: true } }, "de"), /Instagram-Empfang aktivieren/u);
+});
+
+test("merging: fans of the same name stay apart when there is only a long sender id", async () => {
+  const list = await read("src/app/fans/page.tsx");
+  const start = list.indexOf("/** Without long sender ids");
+  const { mergeTargetHandles } = run(`${list.slice(start, list.indexOf("const maxVisiblePlatformBadges", start))}\nexport { mergeTargetHandles };`);
+  assert.equal(mergeTargetHandles(["178414000000000001"]), "…000001");
+  assert.notEqual(mergeTargetHandles(["178414000000000001"]), mergeTargetHandles(["178414000000000002"]));
+  assert.equal(mergeTargetHandles(["10000000-0000-4000-8000-000000000001:41000000123"]), "…000123");
+  assert.equal(mergeTargetHandles(["@sandra", "178414000000000001"]), "@sandra");
+  assert.equal(mergeTargetHandles([]), "");
+  assert.match(list, /mergeTargetHandles\(target\.handles\)/u);
 });
 
 test("the login page names the own click in FanMind in both languages", async () => {

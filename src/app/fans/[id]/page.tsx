@@ -7,6 +7,7 @@ import {
   getContactFollowups,
   getContactMemories,
   getContactReplyTarget,
+  getRecentContactConversationMessages,
   getContactWhatsAppPhone,
   getFacebookPageTokenEncrypted,
   getFanAnalysisReport,
@@ -125,6 +126,7 @@ type FanDetailWorkspaceProps = {
   followups: FollowupRow[];
   messages: ConversationMessageRow[];
   messagesError?: string;
+  lastContact: { at: string | null; failed: boolean };
   conversation: ConversationRow | null;
   conversationsError?: string;
   openFollowupCount: number;
@@ -211,6 +213,7 @@ function FanDetailWorkspace({
   followups,
   messages,
   messagesError,
+  lastContact,
   conversation,
   conversationsError,
   openFollowupCount,
@@ -310,6 +313,7 @@ function FanDetailWorkspace({
             memoriesError={memoriesError}
             messages={messages}
             messagesError={messagesError}
+            lastContact={lastContact}
             conversation={conversation}
             conversationsError={conversationsError}
             fanAnalysisReport={fanAnalysisReport}
@@ -347,6 +351,7 @@ function FanDetailContent({
   followups,
   messages,
   messagesError,
+  lastContact,
   conversation,
   conversationsError,
   fanAnalysisReport,
@@ -377,6 +382,7 @@ function FanDetailContent({
   followups: FollowupRow[];
   messages: ConversationMessageRow[];
   messagesError?: string;
+  lastContact: { at: string | null; failed: boolean };
   conversation: ConversationRow | null;
   conversationsError?: string;
   fanAnalysisReport: FanAnalysisReportRow | null;
@@ -397,7 +403,6 @@ function FanDetailContent({
   readOnly: boolean;
 }) {
   const primaryChannel = formatSource(contact.source_platform, locale);
-  const lastContactAt = getLastContactAt(messages);
   const activeFanContacts = getActiveRelatedFanContacts(contact, allContacts);
   const availableChannels = getAvailableConversationChannels(
     messages,
@@ -524,9 +529,9 @@ function FanDetailContent({
             <dt>{wt(locale, "Letzter Kontakt")}</dt>
             <dd>
               <strong>
-                {lastContactAt
-                  ? formatDate(lastContactAt, locale)
-                  : messagesError
+                {lastContact.at
+                  ? formatDate(lastContact.at, locale)
+                  : lastContact.failed
                     ? "—"
                     : wt(locale, "Noch keine Nachricht")}
               </strong>
@@ -1850,6 +1855,22 @@ function formatSource(value: string | null, locale: FanMindLanguage): string {
   return wt(locale, getChannelSourceLabel(value, formatPlatformLabel(value)));
 }
 
+/**
+ * Time of the newest message, asked for on its own: a long history is cut off by
+ * the row limit of the database interface. Related contacts count only while the
+ * history shows them, that is while the contact itself has no message.
+ */
+async function loadLastContact(workspaceId: string, contactId: string, relatedContactIds: string[]) {
+  const newestOf = (ids: string[]) =>
+    Promise.all(ids.map((id) => getRecentContactConversationMessages(workspaceId, id, 1)));
+  let results = await newestOf([contactId]);
+  if (!results[0].error && !results[0].messages.length && relatedContactIds.length) {
+    results = await newestOf(relatedContactIds);
+  }
+  const failed = results.some((result) => result.error);
+  return { at: failed ? null : getLastContactAt(results.flatMap((result) => result.messages)), failed };
+}
+
 /** Time of the newest message, of all channels. */
 function getLastContactAt(messages: Array<{ created_at: string | null }>): string | null {
   let newest: string | null = null;
@@ -2192,6 +2213,11 @@ export default async function FanDetailPage({
     if (firstError) additionalMessagesError = firstError.message;
   }
 
+  const lastContact =
+    workspace && contact
+      ? await loadLastContact(workspace.id, contact.id, relatedContactIds)
+      : { at: null, failed: false };
+
   const conversation =
     conversationsResult?.conversations.find((item) => item.contact_id === id) ??
     (relatedContactIds.length
@@ -2321,6 +2347,7 @@ export default async function FanDetailPage({
         contactError={contactResult?.error?.message}
         followups={followupsResult?.followups ?? []}
         messages={messagesResult?.messages ?? []}
+        lastContact={lastContact}
         messagesError={
           messagesResult?.error?.message ?? additionalMessagesError
         }
