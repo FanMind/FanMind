@@ -210,6 +210,30 @@ function websiteChatHandoffMergeStateSql() {
  );`;
 }
 
+// Exact function and statement trigger. A replaced (emergency) body, a disabled
+// or row-level trigger or any extra grant blocks. tgtype 10 is BEFORE DELETE
+// on statement level.
+function accountDeletionSerializeStateSql() {
+ return `SELECT (
+  (SELECT count(*)=1 FROM pg_proc WHERE pronamespace=to_regnamespace('public') AND proname='serialize_account_deletion')
+  AND EXISTS(SELECT FROM pg_proc p
+   WHERE p.oid=to_regprocedure('public.serialize_account_deletion()')
+   AND p.proowner=to_regrole('postgres') AND p.prokind='f' AND NOT p.prosecdef AND NOT p.proleakproof
+   AND NOT p.proisstrict AND NOT p.proretset AND p.provolatile='v' AND p.proparallel='u'
+   AND p.prolang=(SELECT oid FROM pg_language WHERE lanname='plpgsql')
+   AND p.prorettype='pg_catalog.trigger'::regtype
+   AND p.proconfig=ARRAY['search_path=""','lock_timeout=8s']
+   AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='7ec5f6bbd64791dd8bc36407741f351496dfbaed521883301f4c3abbe8332c01'
+   AND NOT EXISTS(SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl
+    WHERE acl.grantee<>p.proowner))
+  AND EXISTS(SELECT FROM pg_trigger t
+   WHERE t.tgrelid=to_regclass('auth.users') AND t.tgname='fanmind_serialize_account_deletion'
+   AND t.tgfoid=to_regprocedure('public.serialize_account_deletion()')
+   AND NOT t.tgisinternal AND t.tgenabled IN('O','A') AND t.tgqual IS NULL
+   AND t.tgtype=10)
+ );`;
+}
+
 export function monthlySqlQueries(id){
  const adapter=sqlAdapter(id);
  const source=readFileSync(adapter.path,'utf8');
@@ -227,6 +251,7 @@ export function monthlySqlQueries(id){
  // A recovery adapter proves the very same installed state as its forward one.
  if(id==='contact_reference_binding'||id==='contact_reference_binding_rollback')return [{query:contactReferenceBindingStateSql(),accept:raw=>raw==='t'}];
  if(id==='website_chat_handoff_merge'||id==='website_chat_handoff_merge_rollback')return [{query:websiteChatHandoffMergeStateSql(),accept:raw=>raw==='t'}];
+ if(id==='account_deletion_serialize'||id==='account_deletion_serialize_rollback')return [{query:accountDeletionSerializeStateSql(),accept:raw=>raw==='t'}];
  if(id==='capacity_writer'){
   sourcePackage();const ref=JSON.parse(readFileSync(REFERENCE,'utf8'));
   if(sha256(JSON.stringify(ref.catalogue))!==ref.catalogue_sha256)fail();
