@@ -699,3 +699,11 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: Facebook Page selection and signed-out data export send a relative Location; the two admin settings routes use getSafeAdminRedirectUrl. Cause: request.url behind the proxy is the internal address, which CSP form-action blocked after the Page selection POST. Regression tests added.
 - Boundary: source only; no deployment, Staging run, SQL or provider action. Staging acceptance of the Facebook connection is still open.
 - Recovery: revert the merge commit.
+
+## FM-CR-MONTHLY-SQL-PROOFS-20261231 — Monthly SQL evidence for contact binding and handoff merge
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 source (release gate); nothing applied.
+- Scope: read-only `SQL_PROOFS` adapters for the four controlled SQL files of PR 1668 and PR 1672, including a `NOT_IN_EFFECT` decision for the two rollback files; workflow allowlist, tests and PostgreSQL 17 proofs. The pinned checksums of `monthly-release-control.mjs` and `monthly-release-sql-verify.mjs` in `docs/operations/capacity-sandbox-schema-staging.json` are updated, so a later Staging capacity-schema run needs the new manifest SHA256.
+- Boundary: no Staging or Production SQL, workflow run or deployment. Other controlled SQL files without an adapter still block the monthly release.
+- Recovery: revert the merge commit.
