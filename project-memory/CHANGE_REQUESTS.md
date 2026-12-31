@@ -1,3 +1,15 @@
+## FM-CR-CONTACT-DELETE-ALL-ENTRIES-20261231 — "Delete contact and data" removes every linked entry of a fan
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: privacy finding of the acceptance on the Staging site: after deleting a merged fan the fan stayed listed and the data export still held the archived merge source.
+- Risk: R4 (deletion, personal data).
+- Scope: the action deletes all rows of the Workspace that stored links connect with the contact (archive line of a merge, channel-entry note), each with the unchanged RPC/legacy path and learning verification; the requested contact goes last; success only when all are gone; the confirmation names count and channels and the action refuses more than confirmed. New channel entries (create, edit, step-by-step merge) store the link in `internal_notes`. The Fans list opens the merge target instead of a channel entry.
+- Boundary: equal names or handles are never a link. No database change, no data cleanup, no permission change, no deployment.
+- Follow-up of the security review: a confirmed entry that is still stored but no longer linked stops the deletion; contacts are paged by id; success needs a second read; the confirmation lists the entries and marks other names; unconfirmed learning checks are repeated by the next attempt as long as the page address carries them; channel-entry lines are not sent to the AI provider; the contact page loads the list in parallel with a time limit.
+- Second review: look-alikes are counted by same name or same handle (FanMind placeholder names are ignored); a switched-off channel entry follows the rest of its fan into a later merge when no channel entry is active and all merged ones share one target.
+- Known gaps: entries created as further channel before this change (and by earlier step-by-step merges) carry no link; they are reported, not deleted. Links live in the editable note field; a durable column is only proposed. Archived rows whose merge target was deleted earlier stay until a separately approved cleanup.
+- Recovery: revert the merge commit; deleted rows cannot be restored from source.
+
 ## FM-CR-UI-ACCEPTANCE-FINDINGS-20261231 — Plain wording and last contact after the surface check
 - Date: 2026-12-31
 - Status: SOURCE_COMPLETE_PENDING_PR_CI

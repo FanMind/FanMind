@@ -54,8 +54,13 @@ const TEXT_LIMITS = Object.freeze({
 const MERGE_IDENTIFIER_NOTES =
   /(?:Alias aus zusammengeführtem Kontakt|Weitere WhatsApp-Nummer aus der Quelle):[^\r\n]*/gu;
 
+// Lines that only link a channel entry to its fan carry a contact id.
+const CHANNEL_ENTRY_NOTES = /^.*\[Kanaleintrag\].*$/gmu;
+
 function withoutMergeIdentifiers(value) {
-  return typeof value === "string" ? value.replace(MERGE_IDENTIFIER_NOTES, "") : value;
+  return typeof value === "string"
+    ? value.replace(MERGE_IDENTIFIER_NOTES, "").replace(CHANNEL_ENTRY_NOTES, "")
+    : value;
 }
 
 function normalizeText(value, maximum) {

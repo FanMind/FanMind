@@ -24,6 +24,8 @@ import {
   deleteContactAndCreatorData,
   updateManualMemory,
 } from "./contextActions";
+import { deletionConfirmation, type ContactDeletionPlan } from "@/lib/contactDeletionScope.mjs";
+import { formatPlatformLabel, normalizePlatform } from "@/lib/contactPlatform";
 import { FollowupStatusForm } from "@/app/followups/FollowupStatusForm";
 import { FanAnalysisReport } from "./FanAnalysisReport";
 import { FormTabActiveContext, ManualSaveForm } from "./ManualSaveForm";
@@ -45,6 +47,8 @@ type Props = {
   readOnly: boolean;
   analysisGenerationEnabled: boolean;
   analysisGenerationError?: string;
+  deletionPlan: ContactDeletionPlan | null;
+  unverifiedIds: string;
 };
 
 const tabs: Array<{ id: ContextTab; icon: FanMindFunctionIconKey; de: string; en: string }> = [
@@ -86,6 +90,8 @@ export function FanContextPanel({
   readOnly,
   analysisGenerationEnabled,
   analysisGenerationError,
+  deletionPlan,
+  unverifiedIds,
 }: Props) {
   // The server never sees the hash, so it is read once after hydration.
   const hydrated = useSyncExternalStore(
@@ -217,16 +223,30 @@ export function FanContextPanel({
           className={polishStyles.deleteContact}
           action={deleteContactAndCreatorData}
           onSubmit={(event) => {
+            // Without the list of entries nothing can be confirmed.
+            if (!deletionPlan) {
+              event.preventDefault();
+              window.alert(
+                locale === "en"
+                  ? "Nothing was deleted: the entries of this fan could not be loaded. Please reload the page and try again."
+                  : "Es wurde nichts gelöscht: Die Einträge dieses Fans konnten nicht geladen werden. Bitte die Seite neu laden und erneut versuchen.",
+              );
+              return;
+            }
             const confirmed = window.confirm(
-              locale === "en"
-                ? "Permanently delete this contact and all related conversations, messages, knowledge, follow-ups, analyses and confirmed commercial evidence?"
-                : "Diesen Kontakt und alle zugehörigen Conversations, Nachrichten, Wissenseinträge, Follow-ups, Analysen und bestätigten Commercial-Belege endgültig löschen?",
+              deletionConfirmation({
+                plan: deletionPlan,
+                locale,
+                channelLabel: (platform) => wt(locale, formatPlatformLabel(normalizePlatform(platform))),
+              }),
             );
             if (!confirmed) event.preventDefault();
           }}
         >
           <input name="contact_id" type="hidden" value={contact.id} />
           <input name="lang" type="hidden" value={locale} />
+          <input name="confirmed_ids" type="hidden" value={deletionPlan?.ids.join(",") ?? ""} />
+          <input name="unverified_ids" type="hidden" value={unverifiedIds} />
           <button className={polishStyles.deleteButton} type="submit">
             {locale === "en" ? "Delete contact and data" : "Kontakt und Daten löschen"}
           </button>
