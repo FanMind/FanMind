@@ -84,7 +84,14 @@ async function legacyDeleteContactIfNoMetaQueueDependency(
     if (!Array.isArray(rows) || rows.length > 0) return false;
   } else {
     const payload = await queueResponse.json().catch(() => null);
-    if (!isMissingPostgrestResource(queueResponse.status, payload)) return false;
+    // PostgREST 12 passes on the database's undefined_table answer instead of
+    // PGRST205. Only this exact queue table counts as absent.
+    const undefinedQueueTable =
+      queueResponse.status === 404 &&
+      payload?.code === "42P01" &&
+      (payload.message === 'relation "public.meta_conversation_catchup_jobs" does not exist' ||
+        payload.message === 'relation "meta_conversation_catchup_jobs" does not exist');
+    if (!undefinedQueueTable && !isMissingPostgrestResource(queueResponse.status, payload)) return false;
   }
 
   const contactUrl = new URL(getSupabaseRestUrl("contacts"));

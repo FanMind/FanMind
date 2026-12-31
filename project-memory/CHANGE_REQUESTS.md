@@ -12,6 +12,14 @@
 - Scope: the backup/restore authorization contract accepts the exact WhatsApp, account-deletion and account-workspace function sets (complete or absent only); read-only precheck, postcheck and rollback for 20261228220000.
 - Boundary: repository only; no Staging or Production query, apply or deployment.
 
+## FM-CR-MISSING-QUEUE-POSTGREST12-20261231 — Contact deletion and export with PostgREST 12
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R3 (contact deletion and data export); no data, schema or permission change.
+- Scope: PostgREST 12 answers a missing table with `42P01`, PostgREST 13 with `PGRST205`. Contact deletion (absent Meta catch-up queue) and the optional datasets of the data export accept `42P01` only with HTTP 404 and only when the message names exactly the requested table. Other errors still abort. Regression tests added.
+- Boundary: source only; no SQL, backup contract change, deployment or database query. The Production PostgREST version is not known.
+- Recovery: revert the merge commit.
+
 ## FM-CR-034 — Harden the merged ChatAdmin fan postflight
 - Date: 2026-09-27
 - Status: IN_PROGRESS
