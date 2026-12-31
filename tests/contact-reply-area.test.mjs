@@ -157,3 +157,24 @@ test("the contact head keeps every detail", () => {
   }
   assert.match(head, /<TopFanToggleForm/u);
 });
+
+test("the last contact is the newest message of the history, not the last change of the contact", () => {
+  const start = page.indexOf("function getLastContactAt(");
+  assert.notEqual(start, -1);
+  const { getLastContactAt } = run(`${page.slice(start, page.indexOf("\n}\n", start) + 3)}\nexport { getLastContactAt };`);
+  assert.equal(getLastContactAt([
+    { created_at: "2026-11-10T09:00:00Z" },
+    { created_at: "2026-11-13T00:40:00+00:00" },
+    { created_at: null },
+    { created_at: "2026-11-13T00:19:00Z" },
+  ]), "2026-11-13T00:40:00+00:00");
+  assert.equal(getLastContactAt([]), null);
+
+  const head = page.slice(page.indexOf("className={styles.contactHeader}"), page.indexOf("className={styles.workbenchGrid}"));
+  assert.doesNotMatch(head, /contact\.updated_at/u);
+  assert.match(head, /formatDate\(lastContactAt, locale\)/u);
+  assert.match(head, /wt\(locale, "Noch keine Nachricht"\)/u);
+  // All messages of the contact, whatever channel or source is selected.
+  assert.match(page, /const lastContactAt = getLastContactAt\(messages\);/u);
+  assert.equal(copy.wt("en", "Noch keine Nachricht"), "No message yet");
+});

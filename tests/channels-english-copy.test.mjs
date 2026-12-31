@@ -33,7 +33,7 @@ const channel = (file) => read(`src/app/channels/${file}.tsx`);
 let realWhatsAppBox = null;
 
 /** Renders the real channel components with the given states and server data. */
-async function setUp(hooks = {}) {
+async function setUp(hooks = {}, imports = {}) {
   let states = [];
   const react = {
     ...React,
@@ -63,6 +63,7 @@ async function setUp(hooks = {}) {
     "./stagingFacebookIngressActions": {},
     "./stagingInstagramIngressActions": {},
     "./WhatsAppConnectionBox": realWhatsAppBox ?? { WhatsAppConnectionBox: () => null },
+    ...imports,
   };
   for (const file of ["ChannelConnectionSteps", "FacebookCommentSyncForm", "SocialProviderConnection", "StagingFacebookIngressControls", "StagingInstagramIngressControls"]) {
     shared[`./${file}`] = run(await channel(file), shared);
@@ -136,14 +137,14 @@ test("every card and dialog of the channels page is English in the English view"
           .replace(/<\/?\w+|>/gu, " | ");
       const english = text("en");
       assert.equal(english.match(german)?.[0], undefined, `${active.key}: ${english.match(new RegExp(`.{60}(?:${german.source}).{60}`, "u"))?.[0]}`);
-      assert.match(text("de"), /Kein Scraping, kein automatisches Senden, kein Payment\./u);
+      assert.match(text("de"), /Keine automatische Sendefunktion\. Antworten werden vorbereitet und manuell geprüft\./u);
     }
   } finally {
     globalThis.document = previous;
   }
 });
 
-test("stored names stay, a stored German sync error becomes a general English text", async () => {
+test("stored names stay, a stored sync error becomes a general sentence", async () => {
   const { grid, render } = await setUp();
   const { ChannelsGrid, channelGroups } = grid;
   const facebook = channelGroups[0].channels.find(({ key }) => key === "facebook");
@@ -151,9 +152,10 @@ test("stored names stay, a stored German sync error becomes a general English te
   try {
     const page = (locale) => render(ChannelsGrid, { facebookLiveSetupStatus: ready, metaChannelsEnabled: bothOn, ...connected, locale }, "global", facebook, "");
     assert.match(page("en"), /Connected page: Bäckerei Übermut/u);
-    assert.match(page("en"), /Last sync error: The last sync failed\./u);
+    assert.match(page("en"), /The last message fetch failed\./u);
     assert.match(page("de"), /Verbundene Seite: Bäckerei Übermut/u);
-    assert.match(page("de"), /Letzter Sync-Fehler: Interner Übertragungsfehler/u);
+    assert.match(page("de"), /Der letzte Nachrichtenabruf ist fehlgeschlagen\./u);
+    assert.doesNotMatch(page("de") + page("en"), /Interner Übertragungsfehler/u);
     // Connected Facebook and Instagram dialogs keep the other permissions, but offer no insights permission.
     const instagram = channelGroups[0].channels.find(({ key }) => key === "instagram");
     for (const channel of [facebook, instagram]) {
@@ -359,3 +361,122 @@ for (const [locale, unavailable, disconnected, failed] of [
     }
   });
 }
+
+/** Words that only a developer or the operator understands. */
+const developerWords = /Webhook|serverseitig|server-side|on the server|Token|Berechtigungen: \d|Permissions: \d|inbound|outbound|Erstabgleich|je Thread|per thread|KI-Kontext|AI context|OAuth|Payment|payment|Serverkonfiguration|Server configuration|App-ID|App ID|Callback|inkrementell|incremental|Scraping/u;
+
+/** The dialog of one channel as production shows it: no planned channels, no staging ingress. */
+async function productionDialog(key, props, locale, imports = {}) {
+  const { grid, render } = await setUp({}, { "@/lib/unfinishedFeatures": { showUnfinished: {} }, ...imports });
+  const channel = grid.channelGroups[0].channels.find((entry) => entry.key === key);
+  globalThis.document = { body: {} };
+  try {
+    return render(grid.ChannelsGrid, {
+      facebookLiveSetupStatus: { ...ready, stagingIngressEnabled: false }, facebookConnection: null, instagramConnection: null,
+      instagramOAuthConfigured: true, metaChannelsEnabled: bothOn, locale, ...props,
+    }, "global", channel, "").split('role="dialog"')[1];
+  } finally {
+    delete globalThis.document;
+  }
+}
+const customer = {
+  facebookConnection: {
+    page_id: "1208778912321696", page_name: "Testseite", webhook_subscribed: true, has_page_access_token: true,
+    scopes: ["pages_messaging"], last_messenger_sync_at: "2026-08-10T08:00:00Z",
+    last_messenger_sync_imported_inbound_count: 3, last_messenger_sync_imported_outbound_count: 2,
+    last_messenger_sync_skipped_count: 7, last_comment_fetch_at: "2026-08-10T08:00:00Z", last_comment_fetch_count: 4,
+  },
+  instagramConnection: {
+    unified: false, account_name: "testkonto", has_access_token: true, webhook_subscribed: true,
+    scopes: ["instagram_business_basic"], last_messenger_sync_at: "2026-08-10T08:00:00Z",
+    last_messenger_sync_imported_inbound_count: 5, last_messenger_sync_imported_outbound_count: 0,
+  },
+};
+const commentScopes = {
+  facebook: [["pages_read_engagement", "pages_read_user_content"]],
+  instagram: [["instagram_business_manage_comments"], ["instagram_manage_comments"]],
+};
+
+for (const channel of ["facebook", "instagram"]) {
+  test(`${channel}: a customer reads connected, last fetch with new messages and the comment approval`, async () => {
+    for (const [locale, fetched, count, comments] of [
+      ["de", /Letzter Abruf: 10\.08\.2026/u, /Neue Nachrichten: 5</u, /Kommentare: nicht freigegeben</u],
+      ["en", /Last fetch: Aug 10, 2026/u, /New messages: 5</u, /Comments: not approved</u],
+    ]) {
+      const dialog = await productionDialog(channel, customer, locale);
+      assert.match(dialog, fetched);
+      assert.match(dialog, count);
+      assert.match(dialog, comments);
+      assert.match(dialog, locale === "de" ? /Status: Verbunden</u : /Status: Connected</u);
+      assert.equal(dialog.match(developerWords)?.[0], undefined, locale);
+      // Not connected yet.
+      const empty = await productionDialog(channel, {}, locale);
+      assert.equal(empty.match(developerWords)?.[0], undefined, `${locale} not connected`);
+      // The buttons the operator uses on the test page do not exist here.
+      assert.doesNotMatch(dialog + empty, /Staging|Instagram-Empfang|Instagram reception|Instagram-Abonnement|Instagram subscription/u);
+    }
+  });
+
+  test(`${channel}: comments are offered for approval only while the approval is missing`, async () => {
+    const approve = />Kommentare freigeben</u;
+    assert.match(await productionDialog(channel, customer, "de"), approve);
+    for (const scopes of commentScopes[channel]) {
+      const key = `${channel}Connection`;
+      const dialog = await productionDialog(channel, { [key]: { ...customer[key], scopes } }, "de");
+      assert.doesNotMatch(dialog, approve, String(scopes));
+      assert.match(dialog, /Kommentare: freigegeben</u, String(scopes));
+    }
+  });
+
+  test(`${channel}: the instruction names the own click in FanMind and the close button is at the top`, async () => {
+    for (const [locale, sentence, close] of [
+      ["de", "Du sendest jede Antwort selbst, im Originalkanal oder, wo freigeschaltet, mit deinem Klick in FanMind.", "Schließen"],
+      ["en", "You send every reply yourself, in the original channel or, where enabled, with your own click in FanMind.", "Close"],
+    ]) {
+      const dialog = await productionDialog(channel, {}, locale);
+      assert.ok(dialog.includes(sentence), sentence);
+      assert.doesNotMatch(dialog, /sende sie selbst im Originalkanal|send it yourself in the original channel/u);
+      assert.ok(dialog.indexOf(`aria-label="${close}"`) < dialog.indexOf("modalBody"), "close button before the body");
+    }
+  });
+}
+
+test("WhatsApp: a connected number shows no token wording", async () => {
+  const { shared } = await setUp();
+  const box = run(await channel("WhatsAppConnectionBox"), shared);
+  for (const locale of ["de", "en"]) {
+    const dialog = await productionDialog("whatsapp", { whatsappEnabled: true, whatsappConnection: { display_name: "Test", has_access_token: true } }, locale, { "./WhatsAppConnectionBox": box });
+    assert.match(dialog, /api\/integrations\/whatsapp\/disconnect/u);
+    assert.equal(dialog.match(developerWords)?.[0], undefined, locale);
+  }
+});
+
+test("the staging buttons for the operator exist on the staging system only", async () => {
+  const { stagingFacebookIngressEnabled } = await import("../src/lib/facebookStagingIngressPolicy.mjs");
+  const { stagingInstagramIngressEnabled, UNIFIED_APP } = await import("../src/lib/instagramUnifiedPolicy.mjs");
+  const identity = await import("../src/lib/stagingOperatorIdentity.mjs");
+  const staging = {
+    FANMIND_STAGING_OPERATOR_SESSION_ENABLED: "true", FANMIND_RUNTIME_ENVIRONMENT: "staging",
+    NEXT_PUBLIC_APP_URL: identity.STAGING_ORIGIN, NEXT_PUBLIC_SUPABASE_URL: identity.STAGING_AUTH_ORIGIN,
+    FACEBOOK_APP_ID: UNIFIED_APP, INSTAGRAM_APP_ID: UNIFIED_APP, INSTAGRAM_LOGIN_MODE: "unified",
+    FACEBOOK_APP_SECRET: "a".repeat(32), INSTAGRAM_APP_SECRET: "a".repeat(32), INSTAGRAM_UNIFIED_CONFIG_ID: "12345",
+    FACEBOOK_REDIRECT_URI: `${identity.STAGING_ORIGIN}/api/integrations/facebook/callback`,
+    INSTAGRAM_REDIRECT_URI: `${identity.STAGING_ORIGIN}/api/integrations/instagram/callback`,
+  };
+  const instagram = (env) => stagingInstagramIngressEnabled(env, identity.OPERATOR_USER, identity.OPERATOR_WORKSPACE, "fanmind.crm");
+  assert.equal(stagingFacebookIngressEnabled(staging), true);
+  assert.equal(instagram(staging), true);
+  const production = { ...staging, FANMIND_RUNTIME_ENVIRONMENT: "production" };
+  assert.equal(stagingFacebookIngressEnabled(production), false);
+  assert.equal(instagram(production), false);
+  // With the flags on, the buttons are still in the dialogs.
+  assert.match(await productionDialog("facebook", { ...customer, facebookLiveSetupStatus: ready }, "de"), /Staging-Seitenabonnement prüfen.*Staging-Empfang aktivieren/u);
+  assert.match(await productionDialog("instagram", { instagramConnection: { ...customer.instagramConnection, unified: true } }, "de"), /Instagram-Empfang aktivieren/u);
+});
+
+test("the login page names the own click in FanMind in both languages", async () => {
+  const login = await read("src/app/login/page.tsx");
+  assert.match(login, /Du sendest jede Antwort selbst, im Originalkanal oder, wo freigeschaltet, mit deinem Klick in FanMind\./u);
+  assert.match(login, /You send every reply yourself, in the original channel or, where enabled, with your own click in FanMind\./u);
+  assert.doesNotMatch(login, /sendet der Nutzer selbst im Originalkanal|sent by the user in the original channel/u);
+});

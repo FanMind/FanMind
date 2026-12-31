@@ -34,7 +34,7 @@ type ChannelPurpose =
   | "Kommentare"
   | "Reviews"
   | "Community"
-  | "Inbox";
+  | "Posteingang";
 type ChannelCategory =
   | "Globale Hauptkanäle"
   | "Creator & Community"
@@ -259,7 +259,7 @@ const channelGroups: ChannelGroup[] = [
         "Globale Hauptkanäle",
         "instagram",
         "Instagram",
-        "Inbox",
+        "Posteingang",
         "Direktnachrichten und Kommentare deines Professional-Kontos, je mit eigener Berechtigung.",
         "2 vorbereitete Eingänge",
         [
@@ -281,7 +281,7 @@ const channelGroups: ChannelGroup[] = [
         "Globale Hauptkanäle",
         "tiktok",
         "TikTok",
-        "Inbox",
+        "Posteingang",
         "Offizielle Profilanmeldung. Nachrichten und Kommentare benötigen eine gesonderte Freigabe.",
         "Profilanbindung in Arbeit",
         [
@@ -325,7 +325,7 @@ const channelGroups: ChannelGroup[] = [
         "Globale Hauptkanäle",
         "facebook",
         "Facebook",
-        "Inbox",
+        "Posteingang",
         "Messenger-Nachrichten und Seiten-Kommentare, je mit eigener Meta-Berechtigung.",
         "2 Meta-Beta-Eingänge",
         [
@@ -365,14 +365,14 @@ const channelGroups: ChannelGroup[] = [
         "Globale Hauptkanäle",
         "telegram",
         "Telegram",
-        "Inbox",
+        "Posteingang",
         "Telegram bleibt Coming Soon, solange kein produktiver Kanal aktiv ist.",
         "Bot-/Account-Struktur vorbereitet",
         [
           makeInput(
             "telegram-inbox",
             "Telegram",
-            "Inbox",
+            "Posteingang",
             "Bot- oder Account-Struktur ist vorbereitet, aber nicht produktiv verbunden.",
             "Bot-/Account-Struktur vorbereitet",
           ),
@@ -389,7 +389,7 @@ const channelGroups: ChannelGroup[] = [
         "Globale Hauptkanäle",
         "linkedin",
         "LinkedIn",
-        "Inbox",
+        "Posteingang",
         "LinkedIn-Nachrichten und Kommentare werden getrennt geplant.",
         "2 vorbereitete Eingänge",
         [
@@ -418,7 +418,7 @@ const channelGroups: ChannelGroup[] = [
         "Globale Hauptkanäle",
         "twitter",
         "X / Twitter",
-        "Inbox",
+        "Posteingang",
         "Offizielle Kontoanmeldung mit Lesevorschau für Direktnachrichten. Erwähnungen und Antworten sind nicht enthalten.",
       ),
       makeChannel(
@@ -439,14 +439,14 @@ const channelGroups: ChannelGroup[] = [
         "Globale Hauptkanäle",
         "email",
         "E-Mail",
-        "Inbox",
+        "Posteingang",
         "E-Mail-Postfach als geplanter Eingang.",
         "Roadmap-Eingang vorbereitet",
         [
           makeInput(
             "email-inbox",
             "E-Mail-Inbox",
-            "Inbox",
+            "Posteingang",
             "E-Mail-Postfach als geplanter Eingang.",
           ),
         ],
@@ -462,21 +462,21 @@ const channelGroups: ChannelGroup[] = [
         "Globale Hauptkanäle",
         "webform",
         "Webformular",
-        "Inbox",
+        "Posteingang",
         "Formular-Eingang für Leads und Support-Anfragen.",
       ),
       makeChannel(
         "Globale Hauptkanäle",
         "manual",
         "Manuell",
-        "Inbox",
+        "Posteingang",
         "Manuelle Erfassung ist live nutzbar.",
         "Manuelle Kontakte · Notizen",
         [
           makeInput(
             "manual",
             "Manuell",
-            "Inbox",
+            "Posteingang",
             "Manuelle Erfassung ist live nutzbar.",
             "Manuelle Kontakte · Notizen",
             true,
@@ -536,7 +536,7 @@ const channelGroups: ChannelGroup[] = [
         "Creator & Community",
         "substack",
         "Newsletter / Substack",
-        "Inbox",
+        "Posteingang",
         "Newsletter-Antworten und Community-Kontext.",
       ),
       makeChannel(
@@ -735,6 +735,10 @@ export function ChannelsGrid({
   const facebookCommentsAuthorized = Boolean(
     facebookConnection?.scopes?.includes("pages_read_engagement") &&
       facebookConnection?.scopes?.includes("pages_read_user_content"),
+  );
+  // The scope of the Instagram login and the one of the shared Meta login.
+  const instagramCommentsAuthorized = Boolean(
+    instagramConnection?.scopes?.some((scope) => scope === "instagram_business_manage_comments" || scope === "instagram_manage_comments"),
   );
 
   const [socialConnected, setSocialConnected] = useState<Record<string, boolean>>(() =>
@@ -1001,6 +1005,14 @@ export function ChannelsGrid({
                     </span>
                   </div>
                 </div>
+                <button
+                  type="button"
+                  className={styles.modalClose}
+                  aria-label={wt(locale, "Schließen")}
+                  onClick={() => setActiveChannel(null)}
+                >
+                  <span aria-hidden="true">×</span>
+                </button>
               </div>
 
               <div ref={modalBodyRef} className={styles.modalBody}>
@@ -1009,7 +1021,7 @@ export function ChannelsGrid({
                   {["facebook", "instagram", "onlyfans", "website-chat"].includes(activeChannel.key) ? (
                     <div className={`${styles.releaseBox} ${styles.fullWidthBlock}`}>
                       <strong>{wt(locale, "KI-Antworten mit menschlicher Übergabe")}</strong>
-                      <p>{wt(locale, "Jeder Creator verwendet seinen eigenen FanMind-Account. Öffne den passenden Fan, prüfe den KI-Entwurf, kopiere die Antwort und sende sie selbst im Originalkanal. Speichere anschließend nur den tatsächlich gesendeten Text als bestätigten Ausgang.")}</p>
+                      <p>{wt(locale, "Jeder Creator verwendet seinen eigenen FanMind-Account. Öffne den passenden Fan und prüfe den KI-Entwurf. Du sendest jede Antwort selbst, im Originalkanal oder, wo freigeschaltet, mit deinem Klick in FanMind. Sendest du im Originalkanal, speichere anschließend nur den tatsächlich gesendeten Text als bestätigten Ausgang.")}</p>
                       <p>{wt(locale, "Das Öffnen oder Kopieren einer Antwort ist weder ein Versand- noch ein Kaufnachweis.")}</p>
                       {activeChannel.key === "onlyfans" ? <p>{wt(locale, "OnlyFans kann als manuelle Quelle verwendet werden. Eine direkte API-Anbindung, automatischer Abruf oder automatisches Senden ist damit nicht freigegeben. Die technische und rechtliche Prüfung bleibt offen.")}</p> : null}
                       <Link href="/fans">{wt(locale, "Fans und Antwortentwürfe öffnen")}</Link>{" · "}<Link href="/settings/ai-usage">{wt(locale, "Creator-Stimme vorbereiten")}</Link>
@@ -1054,45 +1066,25 @@ export function ChannelsGrid({
                       ) : null}
                       {facebookConnection ? (
                         <>
-                          <ul className={styles.compactStatusList}>
-                            <li>
-                              {wt(locale, "Verbundene Seite:")} {facebookConnection.page_name ?? wt(locale, "Name nicht verfügbar")}
-                            </li>
-                            <li>
-                              {wt(locale, "Token serverseitig vorhanden:")} {facebookConnection.has_page_access_token ? wt(locale, "ja") : wt(locale, "nein")}
-                            </li>
-                            <li>
-                              {wt(locale, "Automatische Webhook-Synchronisierung:")} {facebookConnection.webhook_subscribed ? wt(locale, "separat aktiviert") : wt(locale, "aus")}
-                            </li>
-                            <li>
-                              {wt(locale, "Berechtigungen:")} {facebookConnection.scopes?.length ?? 0}
-                            </li>
-                            <li>
-                              {wt(locale, "Messenger-Abgleich:")} {formatSyncTimestamp(locale, facebookConnection.last_messenger_sync_at)}
-                            </li>
-                            <li>
-                              {wt(locale, "Letzter Lauf:")} {facebookConnection.last_messenger_sync_imported_inbound_count ?? 0} inbound · {facebookConnection.last_messenger_sync_imported_outbound_count ?? 0} outbound · {facebookConnection.last_messenger_sync_skipped_count ?? 0} {wt(locale, "bereits vorhanden")}
-                            </li>
+                          <MetaConnectionSummary
+                            locale={locale}
+                            accountLabel="Verbundene Seite:"
+                            account={facebookConnection.page_name}
+                            lastFetchAt={facebookConnection.last_messenger_sync_at}
+                            newMessages={(facebookConnection.last_messenger_sync_imported_inbound_count ?? 0) + (facebookConnection.last_messenger_sync_imported_outbound_count ?? 0)}
+                            commentsApproved={facebookCommentsAuthorized}
+                          >
                             {facebookConnection.last_messenger_sync_error ? (
-                              <li>{wt(locale, "Letzter Sync-Fehler:")} {wtError(locale, facebookConnection.last_messenger_sync_error, "Der letzte Abgleich ist fehlgeschlagen.")}</li>
+                              <li>{wt(locale, "Der letzte Nachrichtenabruf ist fehlgeschlagen.")}</li>
                             ) : null}
-                            <li>
-                              {wt(locale, "Kommentar-Berechtigung:")} {facebookCommentsAuthorized ? wt(locale, "bereit") : wt(locale, "noch nicht freigegeben")}
-                            </li>
-                            <li>
-                              {wt(locale, "Kommentare verarbeitet bis:")} {formatSyncTimestamp(locale, facebookConnection.last_comment_fetch_at)}
-                            </li>
-                            <li>
-                              {wt(locale, "Letzter Kommentar-Lauf:")} {facebookConnection.last_comment_fetch_count ?? 0} {wt(locale, "importiert")}
-                            </li>
                             {facebookConnection.last_comment_fetch_error ? (
                               <li>
                                 {facebookConnection.last_comment_fetch_error.startsWith("__fanmind_comment_cursor_v1__:")
-                                  ? wt(locale, "Kommentar-Sync: weitere Kommentare warten auf Fortsetzung.")
-                                  : `${wt(locale, "Letzter Kommentar-Fehler:")} ${wtError(locale, facebookConnection.last_comment_fetch_error, "Der letzte Abgleich ist fehlgeschlagen.")}`}
+                                  ? wt(locale, "Noch nicht alles abgerufen: weitere Kommentare warten auf Fortsetzung.")
+                                  : wt(locale, "Der letzte Kommentarabruf ist fehlgeschlagen.")}
                               </li>
                             ) : null}
-                          </ul>
+                          </MetaConnectionSummary>
                           {facebookLiveSetupStatus.stagingIngressEnabled && facebookConnection.page_id === "1208778912321696" ? <StagingFacebookIngressControls locale={locale} /> : null}
                           <div className={styles.connectionCardActions}>
                             <form action={syncFacebookMessengerHistoryFromChannelPage}>
@@ -1101,7 +1093,9 @@ export function ChannelsGrid({
                             {metaChannelsEnabled.facebook ? (
                               <>
                                 <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("facebook", "messages")}>{wt(locale, "Messenger-Berechtigung prüfen")}</button>
-                                <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("facebook", "comments")}>{wt(locale, "Kommentare freigeben")}</button>
+                                {facebookCommentsAuthorized ? null : (
+                                  <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("facebook", "comments")}>{wt(locale, "Kommentare freigeben")}</button>
+                                )}
                               </>
                             ) : null}
                             <FacebookCommentSyncForm
@@ -1126,20 +1120,8 @@ export function ChannelsGrid({
                             {showUnfinished.insightsPermissions ? (
                               <li>{wt(locale, "Eigene Posts und Insights werden als Workspace-Cache gespeichert.")}</li>
                             ) : null}
-                            <li>{wt(locale, "Beim Erstabgleich werden bis zu 150 aktuelle Nachrichten je Thread geladen; danach ergänzt der Webhook nur neue Ereignisse.")}</li>
+                            <li>{wt(locale, "Nach dem Verbinden werden bis zu 150 aktuelle Nachrichten je Chat geladen.")}</li>
                             <li>{wt(locale, "Persönliche fremde Profile und Posts werden nicht gespiegelt oder gescrapt.")}</li>
-                            <li>
-                              {wt(locale, "Serverkonfiguration:")} {facebookOAuthConfigured ? wt(locale, "bereit") : wt(locale, "noch unvollständig")}
-                            </li>
-                            <li>
-                              {wt(locale, "Facebook App-ID:")} {facebookLiveSetupStatus.facebookAppIdConfigured ? wt(locale, "bereit") : wt(locale, "fehlt/ungültig")}
-                            </li>
-                            <li>
-                              {wt(locale, "OAuth-Callback:")} {facebookLiveSetupStatus.redirectUriConfigured ? wt(locale, "bereit") : wt(locale, "fehlt/ungültig")}
-                            </li>
-                            <li>
-                              {wt(locale, "Token-Verschlüsselung:")} {facebookLiveSetupStatus.tokenEncryptionConfigured ? wt(locale, "bereit") : wt(locale, "fehlt/ungültig")}
-                            </li>
                           </ul>
                           <div className={styles.connectionCardActions}>
                             <button
@@ -1175,22 +1157,21 @@ export function ChannelsGrid({
                       ) : null}
                       {instagramConnection ? (
                         <>
-                          <ul className={styles.compactStatusList}>
-                            <li>{wt(locale, "Verbundener Account:")} @{instagramConnection.account_name ?? wt(locale, "Name nicht verfügbar")}</li>
-                            <li>{wt(locale, "Verschlüsselter Zugriff serverseitig:")} {instagramConnection.has_access_token ? wt(locale, "ja") : wt(locale, "nein")}</li>
-                            <li>{wt(locale, "Berechtigungen:")} {instagramConnection.scopes?.length ?? 0}</li>
-                            <li>{wt(locale, "Inkrementeller Webhook:")} {instagramConnection.webhook_subscribed ? wt(locale, "aktiv") : wt(locale, "noch nicht aktiv")}</li>
+                          <MetaConnectionSummary
+                            locale={locale}
+                            accountLabel="Verbundener Account:"
+                            account={instagramConnection.account_name ? `@${instagramConnection.account_name}` : null}
+                            lastFetchAt={instagramConnection.last_messenger_sync_at}
+                            newMessages={(instagramConnection.last_messenger_sync_imported_inbound_count ?? 0) + (instagramConnection.last_messenger_sync_imported_outbound_count ?? 0)}
+                            commentsApproved={instagramCommentsAuthorized}
+                          >
                             {showUnfinished.insightsPermissions ? (
                               <li>{wt(locale, "Eigene Posts/Insights: als Workspace-Cache vorgesehen")}</li>
                             ) : null}
-                            <li>{wt(locale, "Chats: Erstabgleich bis 150 je Thread, danach inkrementell; KI-Kontext je Stufe 50/100/150")}</li>
-                            <li>{wt(locale, "DM-Abgleich:")} {formatSyncTimestamp(locale, instagramConnection.last_messenger_sync_at)}</li>
-                            <li>{wt(locale, "Letzter Lauf:")} {instagramConnection.last_messenger_sync_imported_inbound_count ?? 0} inbound · {instagramConnection.last_messenger_sync_imported_outbound_count ?? 0} outbound · {instagramConnection.last_messenger_sync_skipped_count ?? 0} {wt(locale, "bereits vorhanden")}</li>
                             {instagramConnection.last_messenger_sync_error ? (
-                              <li>{wt(locale, "Letzter Sync-Fehler:")} {wtError(locale, instagramConnection.last_messenger_sync_error, "Der letzte Abgleich ist fehlgeschlagen.")}</li>
+                              <li>{wt(locale, "Der letzte Nachrichtenabruf ist fehlgeschlagen.")}</li>
                             ) : null}
-                            <li>{wt(locale, "Persönliche fremde Posts: keine dauerhafte Kopie")}</li>
-                          </ul>
+                          </MetaConnectionSummary>
                           {instagramConnection.unified ? <StagingInstagramIngressControls locale={locale} /> : null}
                           <div className={styles.connectionCardActions}>
                             <form action={syncInstagramMessengerHistoryFromChannelPage}>
@@ -1199,7 +1180,9 @@ export function ChannelsGrid({
                             {metaChannelsEnabled.instagram ? (
                               <>
                                 <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("instagram", "messages")}>{wt(locale, "DM-Zugriff prüfen")}</button>
-                                <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("instagram", "comments")}>{wt(locale, "Kommentare freigeben")}</button>
+                                {instagramCommentsAuthorized ? null : (
+                                  <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("instagram", "comments")}>{wt(locale, "Kommentare freigeben")}</button>
+                                )}
                               </>
                             ) : null}
                             {showUnfinished.insightsPermissions && metaChannelsEnabled.instagram ? (
@@ -1217,10 +1200,9 @@ export function ChannelsGrid({
                             <li>{wt(locale, "Unterstützt werden nur Professional-Konten.")}</li>
                             <li>{showUnfinished.insightsPermissions
                               ? wt(locale, "Eigene Posts/Insights werden gecacht; autorisierte Chats werden inkrementell gespeichert.")
-                              : wt(locale, "Autorisierte Chats werden inkrementell gespeichert.")}</li>
+                              : wt(locale, "Freigegebene Chats werden in FanMind gespeichert.")}</li>
                             <li>{wt(locale, "Persönliche fremde Posts oder Profile werden nicht gespiegelt oder gescrapt.")}</li>
                             <li>{wt(locale, "Vollständige Followerlisten und Consumer-Konten werden nicht unterstützt.")}</li>
-                            <li>{wt(locale, "Serverkonfiguration:")} {instagramOAuthConfigured ? wt(locale, "bereit") : wt(locale, "noch unvollständig")}</li>
                           </ul>
                           <div className={styles.connectionCardActions}>
                             <button
@@ -1264,7 +1246,6 @@ export function ChannelsGrid({
                         <li>{wt(locale, "Neue Verbindungen sind derzeit nicht möglich.")}</li>
                       ) : activeChannel.key === "facebook" || activeChannel.key === "instagram" ? (
                         <>
-                          <li>{wt(locale, "Workspace-gebundener Meta-OAuth-Beta-Pfad vorhanden")}</li>
                           <li>{wt(locale, "Nachrichten werden erst nach erfolgreicher Kontoautorisierung importiert; Kommentare benötigen eine separate Berechtigung.")}</li>
                           <li>{wt(locale, "Automatisches Senden bleibt deaktiviert.")}</li>
                         </>
@@ -1341,7 +1322,6 @@ export function ChannelsGrid({
                     <ul>
                       <li>{wt(locale, safetyNotice)}</li>
                       {demoConnectionsDisabled ? <li>{wt(locale, demoNotice)}</li> : null}
-                      <li>{wt(locale, "Kein Scraping, kein automatisches Senden, kein Payment.")}</li>
                     </ul>
                   </div>
                 </div>
@@ -1381,6 +1361,27 @@ export function ChannelsGrid({
         </BodyPortal>
       ) : null}
     </section>
+  );
+}
+
+/** Connected Facebook and Instagram accounts: the same lines, in everyday words. */
+function MetaConnectionSummary({ locale, accountLabel, account, lastFetchAt, newMessages, commentsApproved, children }: {
+  locale: FanMindLanguage;
+  accountLabel: string;
+  account: string | null;
+  lastFetchAt: string | null;
+  newMessages: number;
+  commentsApproved: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <ul className={styles.compactStatusList}>
+      <li>{wt(locale, accountLabel)} {account ?? wt(locale, "Name nicht verfügbar")}</li>
+      <li>{wt(locale, "Letzter Abruf:")} {formatSyncTimestamp(locale, lastFetchAt)}</li>
+      {lastFetchAt ? <li>{wt(locale, "Neue Nachrichten:")} {newMessages}</li> : null}
+      <li>{wt(locale, "Kommentare:")} {wt(locale, commentsApproved ? "freigegeben" : "nicht freigegeben")}</li>
+      {children}
+    </ul>
   );
 }
 

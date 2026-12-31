@@ -578,11 +578,11 @@ function FansTable({
                   >
                     {group.displayName}
                   </Link>
-                  {group.handles.length ? (
-                    <span>{formatLimitedList(group.handles, 2, locale)}</span>
-                  ) : (
+                  {!group.handles.length ? (
                     <span>{wt(locale, "Kein Handle hinterlegt")}</span>
-                  )}
+                  ) : readableHandles(group.handles).length ? (
+                    <span>{formatLimitedList(readableHandles(group.handles), 2, locale)}</span>
+                  ) : null}
                 </span>
               </td>
               <td role="cell" data-label={wt(locale, "Status")}>
@@ -654,6 +654,11 @@ function FansTable({
       </table>
     </div>
   );
+}
+
+/** Without long sender ids, with or without the leading connection id. */
+function readableHandles(handles: string[]): string[] {
+  return handles.filter((handle) => !/^(?:[0-9a-f-]{36}:\d+|\d{14,})$/iu.test(handle));
 }
 
 const maxVisiblePlatformBadges = 5;
@@ -872,7 +877,7 @@ function EditFanModal({
               {mergeTargets.map((target) => (
                 <option key={target.key} value={target.primaryContact.id}>
                   {target.displayName} · Handles:{" "}
-                  {target.handles.join(", ") || wt(locale, "kein Handle")} ·{" "}
+                  {readableHandles(target.handles).join(", ") || wt(locale, "kein Handle")} ·{" "}
                   {wt(locale, "Kanäle")}:{" "}
                   {target.platforms
                     .map((platform) => wt(locale, formatPlatformLabel(platform)))
@@ -1099,8 +1104,8 @@ function formatNotice(
         : "Kontakt wurde nicht erkannt.",
     contact_delete_verification_failed:
       locale === "en"
-        ? "The contact was deleted, but the complete deletion of the confirmed chat learning data could not be verified afterwards. Please do not delete it again; admin reconciliation is required."
-        : "Der Kontakt wurde gelöscht, aber die vollständige Löschung der bestätigten Chat-Lerndaten konnte danach nicht verifiziert werden. Bitte nicht erneut löschen; Admin-Reconciliation ist erforderlich.",
+        ? "Contact was deleted, but we could not confirm that all learning data was removed. Please do not delete it again; contact support instead."
+        : "Kontakt gelöscht. Ob alle Lerndaten entfernt wurden, konnten wir nicht bestätigen. Bitte nicht erneut löschen, sondern den Support kontaktieren.",
     fan_update_failed:
       locale === "en"
         ? "Channels could not be updated. Please try again or ask an admin to check."

@@ -964,6 +964,17 @@
   z-index: 20;
 }
 
+/* The circle stays small, the tap area is 24 by 24 px. */
+.kpiInfo::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+}
+
 .kpiInfo:hover,
 .kpiInfo:focus-visible {
   z-index: 80;

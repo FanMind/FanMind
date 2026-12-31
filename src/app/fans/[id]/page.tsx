@@ -397,6 +397,7 @@ function FanDetailContent({
   readOnly: boolean;
 }) {
   const primaryChannel = formatSource(contact.source_platform, locale);
+  const lastContactAt = getLastContactAt(messages);
   const activeFanContacts = getActiveRelatedFanContacts(contact, allContacts);
   const availableChannels = getAvailableConversationChannels(
     messages,
@@ -523,7 +524,11 @@ function FanDetailContent({
             <dt>{wt(locale, "Letzter Kontakt")}</dt>
             <dd>
               <strong>
-                {formatDate(contact.updated_at || contact.created_at, locale)}
+                {lastContactAt
+                  ? formatDate(lastContactAt, locale)
+                  : messagesError
+                    ? "—"
+                    : wt(locale, "Noch keine Nachricht")}
               </strong>
             </dd>
           </div>
@@ -1843,6 +1848,15 @@ function formatMessageType(
 
 function formatSource(value: string | null, locale: FanMindLanguage): string {
   return wt(locale, getChannelSourceLabel(value, formatPlatformLabel(value)));
+}
+
+/** Time of the newest message, of all channels. */
+function getLastContactAt(messages: Array<{ created_at: string | null }>): string | null {
+  let newest: string | null = null;
+  for (const { created_at: at } of messages) {
+    if (at && (!newest || Date.parse(at) > Date.parse(newest))) newest = at;
+  }
+  return newest;
 }
 
 function formatDate(value: string | null, locale: FanMindLanguage): string {

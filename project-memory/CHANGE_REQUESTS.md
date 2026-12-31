@@ -1,3 +1,13 @@
+## FM-CR-UI-ACCEPTANCE-FINDINGS-20261231 — Plain wording and last contact after the surface check
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: findings of the surface acceptance on the Staging site.
+- Risk: R2 (user interface and wording); no database, permission, send check, channel switch, legal or consent text change.
+- Scope: connected Facebook and Instagram dialogs show account, last fetch with new messages and comment approval; developer wording removed; the instruction and the login note name the own click where it is enabled; "Letzter Kontakt" on the fan page is the newest stored message instead of the last change of the contact row; plain wording for the unconfirmed learning deletion; small usability items.
+- Open: one assertion in `tests/confirmed-chat-learning-deletion-verification.test.mjs` still expects the old German notice. That file belongs to #1693 and is updated after it.
+- Boundary: source only; no deployment or provider action.
+- Recovery: revert the merge commit.
+
 ## FM-CR-CHATADMIN-USABILITY-20261105 — Fan scrolling, contextual curiosity and editable replies
 - Source: Bernd confirmed natural interested follow-ups, requested editing one of three suggestions before use, and removal of the permanently reserved bottom status area.
 - Scope/status: R2 repository-only implementation in PR #1424; exact final CI/browser acceptance pending. No runtime acceptance claimed.
