@@ -28,8 +28,17 @@ function parallel(db, query) {
   child.stdout.on("data", (chunk) => (out += chunk));
   child.stderr.on("data", (chunk) => (err += chunk));
   const done = new Promise((resolve) => child.once("close", (code) => resolve({code, out: out.trim(), err})));
-  child.stdin.end(query);
+  // psql runs a last line without newline only at end of input, and the end is
+  // delivered by the event loop.
+  child.stdin.end(`${query}\n`);
   return done;
+}
+// A merge that has to wait for another transaction must not block the event
+// loop, so it is started like that transaction.
+async function mergeWaiting(db, target, sources) {
+  const result = await parallel(db, asService(call(target, sources)));
+  assert.equal(result.code, 0, result.err);
+  return JSON.parse(result.out.split("\n").at(-1)).result;
 }
 async function sleeping(db) {
   for (let attempt = 0; attempt < 100; attempt += 1) {
@@ -202,7 +211,7 @@ test("native PG17 atomic contact merge", {skip: !enabled}, async (t) => {
         const [f, g] = [seed(db, 10, {rich: false}), seed(db, 11, {rich: false})];
         const editor = parallel(db, `begin; update public.contacts set internal_notes='Gerade gespeichert.' where id='${g}'; select pg_sleep(2); commit;`);
         await sleeping(db);
-        assert.equal(merge(db, g, [f]), "merged");
+        assert.equal(await mergeWaiting(db, g, [f]), "merged");
         assert.equal((await editor).code, 0);
         assert.match(field(db, g, "internal_notes"), /^Gerade gespeichert\.\n\nKontakt /u);
 
@@ -224,7 +233,7 @@ test("native PG17 atomic contact merge", {skip: !enabled}, async (t) => {
           insert into public.conversation_messages(workspace_id,conversation_id,contact_id,direction,content) values('${WS_A}','${id(1201)}','${h}','note','x');
           update public.contacts set tags=tags||'website-chat'::text where id='${h}'; commit;`);
         await sleeping(db);
-        assert.equal(merge(db, i, [h]), "merged");
+        assert.equal(await mergeWaiting(db, i, [h]), "merged");
         const handoffResult = await handoff;
         assert.equal(handoffResult.code, 0, handoffResult.err);
         assert.match(field(db, i, "array_to_string(tags,',')"), /website-chat/u);
