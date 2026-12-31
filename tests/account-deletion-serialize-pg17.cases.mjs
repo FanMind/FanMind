@@ -3,11 +3,11 @@
 // Disposable database only.
 import assert from "node:assert/strict";
 import {execFile, execFileSync, spawn} from "node:child_process";
-import {createHash} from "node:crypto";
 import {readFileSync} from "node:fs";
 import test from "node:test";
 import {promisify} from "node:util";
 
+import {sha256} from "../scripts/operations/monthly-release-control.mjs";
 import {monthlySqlQueries} from "../scripts/operations/monthly-release-sql-verify.mjs";
 
 const container = process.env.FANMIND_CREATOR_PG17_CONTAINER_ID ?? "";
@@ -109,7 +109,7 @@ test("native PG17 serialization of concurrent Auth user deletions", {skip: !enab
 
   await t.test("monthly evidence accepts only the exact installed state", () => {
     const body = controlled(FIX).match(/as \$function\$([^]*?)\$function\$;/u)[1].replaceAll("\r\n", "\n");
-    assert.ok(proofSql()[1].includes(createHash("md5").update(body).digest("hex")));
+    assert.ok(proofSql()[1].includes(sha256(body)));
     assert.equal(monthlyProof(), true);
     const fn = "public.serialize_account_deletion()";
     const trigger = "fanmind_serialize_account_deletion";

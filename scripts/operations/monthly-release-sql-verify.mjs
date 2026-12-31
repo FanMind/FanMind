@@ -223,7 +223,7 @@ function accountDeletionSerializeStateSql() {
    AND p.prolang=(SELECT oid FROM pg_language WHERE lanname='plpgsql')
    AND p.prorettype='pg_catalog.trigger'::regtype
    AND p.proconfig=ARRAY['search_path=""','lock_timeout=8s']
-   AND md5(p.prosrc)='987a2010292fa84dadade51f63d28a8d'
+   AND encode(sha256(convert_to(p.prosrc,'UTF8')),'hex')='7ec5f6bbd64791dd8bc36407741f351496dfbaed521883301f4c3abbe8332c01'
    AND NOT EXISTS(SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) acl
     WHERE acl.grantee<>p.proowner))
   AND EXISTS(SELECT FROM pg_trigger t
