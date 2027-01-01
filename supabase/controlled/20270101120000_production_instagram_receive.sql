@@ -21,7 +21,8 @@
 -- The setting is the operator's statement of the target; the database cannot
 -- know its own project. Any failed check aborts without a change. Safe to run
 -- again. Rollback: 20270101120000_production_instagram_receive_rollback.sql
-begin;
+-- Read committed, so that the count sees every row written before the lock.
+begin isolation level read committed;
 set local lock_timeout = '5s';
 set local statement_timeout = '60s';
 set local search_path = pg_catalog, pg_temp;
@@ -32,6 +33,9 @@ do $lock$
 declare
   required text;
 begin
+  if current_setting('fanmind.target_project_ref', true) is distinct from 'drqkpdvtbbrrdwmtrodz' then
+    raise exception 'instagram_receive_target_not_confirmed';
+  end if;
   foreach required in array array['social_connections', 'conversations', 'conversation_messages'] loop
     if to_regclass('public.' || required) is null then
       raise exception 'instagram_receive_table_missing: %', required;
@@ -48,9 +52,6 @@ declare
   client text;
   duplicates bigint;
 begin
-  if current_setting('fanmind.target_project_ref', true) is distinct from 'drqkpdvtbbrrdwmtrodz' then
-    raise exception 'instagram_receive_target_not_confirmed';
-  end if;
   foreach required in array array['social_connections', 'conversations', 'conversation_messages'] loop
     if not (select relrowsecurity from pg_class where oid = ('public.' || required)::regclass) then
       raise exception 'instagram_receive_rls_disabled: %', required;

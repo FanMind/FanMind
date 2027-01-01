@@ -52,8 +52,9 @@ Das ersetzt die Zählung unmittelbar vor dem Lauf nicht.
 4. **Einspielen**, in einer anderen, neuen Sitzung als `postgres`:
    `set fanmind.target_project_ref = 'drqkpdvtbbrrdwmtrodz';`, dann die Datei.
    Jede fehlgeschlagene Prüfung bricht ohne Änderung ab. Während des Laufs sind
-   die drei Tabellen für Schreiben gesperrt; kommt er in 5 Sekunden nicht an die
-   Sperre, bricht er ab und kann wiederholt werden.
+   die drei Tabellen für Schreiben gesperrt; bekommt er eine
+   Sperre nicht in 5 Sekunden, bricht er ab und kann wiederholt werden. Für die
+   neuen Spalten kann auch Lesen auf `social_connections` kurz warten.
 5. **Nachher zählen:** dieselbe Abfrage, wieder in eigener Sitzung.
 6. **Weicht ein Nachher-Wert von der Tabelle ab: stoppen, Instagram aus lassen.**
    Den Rückweg nur mit Zustimmung des Eigentümers ausführen.
@@ -83,7 +84,7 @@ union all select 'cursor_check', count(*)::text from pg_constraint
   where conname = 'social_connections_messenger_sync_continuation_check'
 union all select 'queue_table', coalesce(to_regclass('public.meta_conversation_catchup_jobs')::text, 'absent')
 union all select 'delete_function', coalesce(to_regprocedure('public.delete_contact_with_meta_catchup(uuid,uuid)')::text, 'absent')
-union all select 'client_policies', coalesce(string_agg(polname || ':' || polcmd::text, ',' order by polname), 'none')
+union all select 'client_policies', coalesce(string_agg(polname || ':' || polcmd::text || ':' || case when polpermissive then 'permissive' else 'restrictive' end, ',' order by polname), 'none')
   from pg_policy where polrelid = 'public.social_connections'::regclass
 union all select 'client_rights ' || role, format('token_select=%s insert=%s update=%s delete=%s',
   has_column_privilege(role, 'public.social_connections', 'page_access_token_encrypted', 'SELECT'),
@@ -106,7 +107,7 @@ union all select 'rls', string_agg(relname || '=' || relrowsecurity::text, ' ' o
 | `new_indexes` | 0, sonst stoppen | 5 |
 | `cursor_check` | 0, sonst stoppen | 1 |
 | `queue_table`, `delete_function` | `absent` | `absent` |
-| `client_policies` | `admin_crm_entitlement_boundary:*,social_connections_select_workspace_member:r` | wie vorher |
+| `client_policies` | `admin_crm_entitlement_boundary:*:restrictive,social_connections_select_workspace_member:r:permissive` | wie vorher |
 | `client_rights anon`, `client_rights authenticated` | `token_select=f insert=f update=f`, `delete` notieren | wie vorher |
 | `rls` | alle drei `true` | wie vorher |
 
