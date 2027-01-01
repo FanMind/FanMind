@@ -165,6 +165,7 @@ test("actual loader uses the user's JWT and Workspace filter, and disabled rollo
     "@/lib/replyQualityPolicy.mjs": replyQualityPolicy,
     "server-only": {}, "next/headers": { cookies: async () => { throw new Error("bearer must not read cookies"); } },
     "@/lib/creatorIntelligencePolicy.mjs": creatorPolicy,
+    "@/lib/creatorPurchaseSummary.mjs": await import("../src/lib/creatorPurchaseSummary.mjs"),
     "@/lib/supabase/config": { SUPABASE_ACCESS_TOKEN_COOKIE: "synthetic", getSupabaseRestUrl: (table) => `https://supabase.invalid/rest/v1/${table}`, getSupabaseHeaders: (token) => ({ Authorization: `Bearer ${token}` }) },
   };
   const env = { FANMIND_CREATOR_INTELLIGENCE_ENABLED: "false" };

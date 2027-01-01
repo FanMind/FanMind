@@ -1049,3 +1049,11 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: `/fans` offers five lists with counts (waiting for a reply, follow-up due, new, not heard from, top fans), combinable with channel, tag and search. "Not heard from" leaves out fans marked "Nicht drängen" or "Pausiert" and is not offered when the loaded messages do not reach back 30 days. The owner can put the selected fans on an own list or take them off; an own list is a tag. Only the tags are written, with the session of the user; archived or foreign entries are never written and an incomplete save is reported.
 - Boundary: `showUnfinished.fanLists` is false: nothing is shown and the action refuses to write. Freely saved filter combinations need a table and are not part of this change.
 - Recovery: keep the switch off or revert the commit; added tags can be taken off in the same form.
+
+## FM-CR-CREATOR-PURCHASE-SUMMARY-20270101 — Purchases of a fan at a glance
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: preparing roadmap point 7 (creator profiles) without costs, new access or a database change.
+- Risk: R1; read only, hidden as long as FANMIND_CREATOR_INTELLIGENCE_ENABLED is not "true".
+- Scope: the creator area of a fan shows number, sum and average of the confirmed purchases per currency, the last purchase, the last offer and declined offers. Currencies are never mixed and nothing is estimated. At most the 500 latest events are read.
+- Recovery: revert the commit.

@@ -211,7 +211,7 @@ Zugriffe benötigen ihre tatsächliche freigegebene Quellen-/Providergrundlage.
 | Gewünschte Information | Quelle / Behandlung |
 |---|---|
 | fan_stage, bevorzugte Inhalte/Stil, VIP | Manuell geprüfte Profileingabe mit Quelle; unbekannt bleibt unbekannt. Ein Label allein beweist keinen Kauf. |
-| lifetime_spend, recent_spend, average_purchase, last_purchase_at | Spätere Aggregation bestätigter Kaufereignisse je Creator/Fan/Währung; nur vollständige Importzeiträume dürfen als Lifetime bezeichnet werden. Keine Vermischung von EUR/CHF/USD/GBP. |
+| lifetime_spend, recent_spend, average_purchase, last_purchase_at | Summe, Durchschnitt und letzter Kauf je Währung aus bestätigten Ereignissen stehen im Fan-Detail (ausgeschaltet wie der übrige Creator-Bereich); recent_spend und Lifetime folgen; nur vollständige Importzeiträume dürfen als Lifetime bezeichnet werden. Keine Vermischung von EUR/CHF/USD/GBP. |
 | Content-Kategorien, PPV-Käufe, Customs | Belegtes Ereignis mit Kategorie; PPV-/Custom-Typen und Plattformreferenzen folgen im Importvertrag. |
 | PPV-Unlock-Rate | Bestätigte Unlocks / tatsächlich zugestellte PPV-Angebote im benannten Zeitraum; fehlender Nenner ist NULL. |
 | Engagement, Purchase Intent, Offer Fatigue | In diesem Paket explizit überprüfte nullable Einschätzungen mit Quelle und 24-h-Gültigkeit; keine modell-erfundenen Kaufzahlen. |
