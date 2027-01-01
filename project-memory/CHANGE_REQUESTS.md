@@ -882,3 +882,13 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: manual, main-only, owner-only workflow `production-account-deletion-settings.yml` (check, enable, disable). Creates a missing secret on the host and never replaces one; switches only the gate otherwise; atomic replacement with unchanged owner, mode and other lines; one root-only backup before the first change; no value in output or arguments; no restart. Tests with invented files; runbook in `docs/mobile/ACCOUNT_DELETION.md`.
 - Boundary: source only; no workflow dispatch, SSH, deployment or setting change. Starting enable or disable needs the Owner's approval.
 - Recovery: `disable`; revert the merge commit. The backup is only for a manual restore before the first deletion.
+
+## FM-CR-MOBILE-DEVICE-TEST-FINDINGS-20270101 — Understandable AI access message and reminder status after the first device test
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner device test of Android 1.0.1; PR #1703.
+- Risk: R2 (wording, mobile user interface); authorization checks unchanged.
+- Scope: `/api/ai/reply-suggestions` names a paused or archived Workspace as "not enabled" (403) instead of the generic contact error (404); `/api/ai/fan-analysis` uses matching plain wording; English copy added. Mobile: opaque tab bar; the reminder card no longer shows "Unbekannt", and `pushReminderStore.mjs` keeps late status replies and a previous account from overwriting the current state.
+- Boundary: no access granted, no database, billing, consent or legal text change, no new app version, no build, no deployment. The mobile part reaches devices only with the next app version.
+- Evidence: tests run the real routes and the store; independent review passed. Not checked on a device yet.
+- Recovery: revert the merge commit.
