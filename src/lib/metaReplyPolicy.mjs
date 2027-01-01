@@ -5,7 +5,7 @@
 // POST /{ig-id}/messages (graph.instagram.com, Instagram Login).
 import { createHash } from "node:crypto";
 
-import { isMetaChannelEnabled } from "./channelAvailability.mjs";
+import { isMetaChannelEnabledForWorkspace } from "./channelAvailability.mjs";
 import { META_GRAPH_API_VERSION } from "./metaIntegrationPolicy.mjs";
 import {
   evaluateWhatsAppReplyWindow,
@@ -48,7 +48,7 @@ export function isMetaReplyEnabledForWorkspace(environment = {}, workspaceId) {
 export function selectMetaReplyBoxes(environment, workspaceId, messages) {
   if (!isMetaReplyEnabledForWorkspace(environment, workspaceId)) return [];
   return ["facebook", "instagram"].flatMap((platform) => {
-    if (!isMetaChannelEnabled(environment, platform)) return [];
+    if (!isMetaChannelEnabledForWorkspace(environment, platform, workspaceId)) return [];
     const lastInbound = [...messages].reverse().find(
       (message) =>
         message.direction === "inbound" &&
