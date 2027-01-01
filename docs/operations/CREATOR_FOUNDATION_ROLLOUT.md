@@ -156,7 +156,10 @@ six explicitly selected fields, with an owner check before and after the scoped
 read. The PDF adds the status `connected` for each stored row. Unexpected secret
 columns are discarded, responses are stream-bounded to 32 KB and only a
 recognized missing optional table lets the export continue, with an explicit
-notice in the PDF. Every other failure blocks the export. Creator datasets
+notice in the PDF. Every other failure blocks the export. A second reader in
+`socialSignInAttemptDisclosure.ts` follows the same rules for the owner's own
+`social_provider_oauth_attempts` and discloses only provider, creation, expiry
+and consumption time, never the state hash or verifier. Creator datasets
 continue to use the owner's JWT and RLS; a failed authorized read blocks export instead of silently omitting data.
 
 The protected `accept` action installs only the pinned dependencies without

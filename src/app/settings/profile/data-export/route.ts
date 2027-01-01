@@ -268,8 +268,9 @@ const SECTION_LABELS: Record<
   contact_profiles: { de: "Abgeleitete Fanprofile", en: "Derived fan profiles" },
   voice_profiles: { de: "Nutzer-/Creator-Schreibstilprofile", en: "User/Creator writing style profiles" },
   ai_usage: { de: "KI-Nutzungs- und Kostenereignisse", en: "AI usage and cost events" },
-  connections: { de: "Social-Verbindungen ohne Tokens", en: "Social connections without tokens" },
-  social_provider_connections: { de: "Weitere Social-Konto-Verbindungen ohne Tokens", en: "Further social account connections without tokens" },
+  connections: { de: "Social-Verbindungen (ohne Zugangsschlüssel)", en: "Social connections (access keys not included)" },
+  social_provider_connections: { de: "Social-Konto-Verbindungen zu X, TikTok und Threads (ohne Zugangsschlüssel)", en: "X, TikTok and Threads social account connections (access keys not included)" },
+  social_provider_oauth_attempts: { de: "Begonnene Anmeldungen bei X, TikTok und Threads", en: "Started sign-ins with X, TikTok and Threads" },
   meta_webhook_events: { de: "Gespeicherte Meta-Webhook-Ereignisse", en: "Stored Meta webhook events" },
   content_sources: { de: "Eigene Social-Inhalte und Metadaten", en: "Own social content and metadata" },
   content_metrics: { de: "Gespeicherte Beitragszahlen", en: "Saved post figures" },
@@ -304,9 +305,15 @@ const UNAVAILABLE_NOTICES = {
     en: "Consent records cannot be stored in this environment.",
   },
   social: {
-    de: "In dieser Umgebung ist der Speicher für diese Kontoverbindungen nicht eingerichtet.",
-    en: "Storage for these account connections is not set up in this environment.",
+    de: "Verbindungen zu X, TikTok und Threads sind hier noch nicht eingerichtet. Deshalb gibt es dazu keine Einträge.",
+    en: "Connections to X, TikTok and Threads are not set up here yet. There are therefore no entries for them.",
   },
+};
+
+// For a stored connection, expires_at is the expiry of the access key only.
+const CONNECTION_EXPIRY_LABEL = {
+  de: "Zugangsschlüssel gültig bis (nicht das Ende der Verbindung)",
+  en: "Access key valid until (not the end of the connection)",
 };
 
 function buildStoredDataSections(
@@ -317,14 +324,19 @@ function buildStoredDataSections(
     title: SECTION_LABELS[dataset.key][locale],
     countLabel: locale === "en" ? "Stored records" : "Gespeicherte Datensätze",
     emptyMessage: dataset.recordingUnavailable
-      ? UNAVAILABLE_NOTICES[dataset.key === "social_provider_connections" ? "social" : "consent"][locale]
+      ? UNAVAILABLE_NOTICES[dataset.key === "support_ai_consent" ? "consent" : "social"][locale]
       : locale === "en"
         ? "No records are stored in this category."
         : "In diesem Bereich sind keine Datensätze gespeichert.",
     entries: dataset.rows.map((row, index) => ({
       title: disclosureRowTitle(row, index, locale),
       fields: Object.entries(row).map(
-        ([key, value]) => `${key}: ${formatDisclosureValue(value, locale)}`,
+        ([key, value]) => {
+          const label = dataset.key === "social_provider_connections" && key === "expires_at"
+            ? CONNECTION_EXPIRY_LABEL[locale]
+            : key;
+          return `${label}: ${formatDisclosureValue(value, locale)}`;
+        },
       ),
     })),
   }));
