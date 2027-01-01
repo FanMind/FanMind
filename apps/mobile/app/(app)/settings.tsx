@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { Linking, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 
+import { FollowupReminderCard } from "@/components/FollowupReminderCard";
 import {
   BrandMark,
   Card,
@@ -18,6 +19,7 @@ import {
   enableMobilePushRegistration,
   getMobilePushRegistrationStatus,
 } from "@/lib/mobilePushRegistration";
+import { LOCAL_FOLLOWUP_REMINDERS_ENABLED } from "@/lib/followupReminderPolicy.mjs";
 import {
   createPushReminderStore,
   EMPTY_PUSH_REMINDER_STATE,
@@ -162,6 +164,10 @@ export default function SettingsScreen() {
           </SecondaryButton>
         ) : null}
       </Card>
+
+      {LOCAL_FOLLOWUP_REMINDERS_ENABLED && userId && workspace ? (
+        <FollowupReminderCard key={userId} userId={userId} workspaceId={workspace.id} />
+      ) : null}
 
       <Card>
         <View style={mobileStyles.rowBetween}>

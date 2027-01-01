@@ -27,6 +27,7 @@ import {
   disableOfflineReadCacheWrites,
   resumeOfflineReadCacheOwner,
 } from "@/lib/offlineReadCache";
+import { localFollowupReminders } from "@/lib/localFollowupReminder";
 import { bestEffortDisableMobilePushRegistration } from "@/lib/mobilePushRegistration";
 import { clearSecureLocalStorage } from "@/lib/secureStorage";
 import { supabase } from "@/lib/supabase";
@@ -268,6 +269,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     if (activeAccessToken) {
       await bestEffortDisableMobilePushRegistration(activeAccessToken);
     }
+    await localFollowupReminders.stop();
 
     try {
       await disableOfflineReadCacheWrites();
