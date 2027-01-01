@@ -685,6 +685,9 @@ test("public Web resource links directly into the authenticated deletion flow", 
   assert.match(publicPage, /30 Tagen/u);
   assert.match(protectedPage, /getSupabaseServerUser/u);
   assert.match(protectedPage, /AccountDeletionClient/u);
+  // The Threads hint follows the real connection and can never block the deletion.
+  assert.match(protectedPage, /getConnectedSocialChannels\([^;]+\.catch\(\(\) => \[\]\)/u);
+  assert.match(protectedPage, /threadsConnected=\{connectedChannels\.includes\("threads"\)\}/u);
   assert.match(profileSettings, /href="\/settings\/account-deletion"/u);
 });
 
