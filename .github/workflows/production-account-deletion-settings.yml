@@ -36,6 +36,46 @@ jobs:
     timeout-minutes: 5
 
     steps:
+      # First step, and without inputs in "env": the runner prints the env block
+      # of a step, so a value is masked before any step carries it.
+      - name: Mask unexpected input values in all later log lines
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module - <<'MASK'
+          import { readFileSync } from 'node:fs';
+
+          // Only these exact forms stay readable.
+          const READABLE = new Map([
+            ['action', /^(?:check|enable|disable)$/u],
+            ['confirmation', /^production-account-deletion-settings-(?:check|enable|disable)$/u],
+            ['expected_current_release', /^[0-9a-f]{40}$/u],
+          ]);
+          const PERSONAL = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[^\s@]+@[^\s@]+/giu;
+
+          try {
+            const { inputs } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+            if (!inputs || typeof inputs !== 'object') throw new Error();
+            const values = new Set();
+            for (const [name, input] of Object.entries(inputs)) {
+              const text = String(input ?? '');
+              if (READABLE.get(name)?.test(text)) continue;
+              for (const line of text.split(/[\r\n]+/u)) {
+                values.add(line);
+                values.add(line.trim());
+              }
+              for (const [found] of text.matchAll(PERSONAL)) values.add(found);
+            }
+            // Shorter than four characters is neither an id nor an address.
+            for (const value of values) {
+              if (value.trim().length >= 4) console.log(`::add-mask::${value.replaceAll('%', '%25')}`);
+            }
+          } catch {
+            console.log('PRODUCTION_DELETION_SETTINGS_ERROR=mask_failed');
+            process.exitCode = 1;
+          }
+          MASK
+
       - name: Verify confirmation and current Production release
         shell: bash
         env:
@@ -78,9 +118,9 @@ jobs:
           sudo -n /usr/bin/node --input-type=module - \
             /var/www/fanmind/.env.production "$ACTION" "$FILE_OWNER" <<'NODE'
           import { randomBytes } from 'node:crypto';
-          import { closeSync, constants, fchmodSync, fchownSync, fstatSync, fsyncSync, lstatSync,
-            openSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
-          import { dirname } from 'node:path';
+          import { closeSync, constants, fchmodSync, fchownSync, fstatSync, fsyncSync, linkSync, lstatSync,
+            openSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+          import { basename, dirname, join } from 'node:path';
 
           const GATE = 'FANMIND_ACCOUNT_DELETION_EXECUTION_ENABLED';
           const SECRET = 'FANMIND_ACCOUNT_DELETION_HASH_SECRET';
@@ -89,6 +129,12 @@ jobs:
           const [file, action, fileOwner] = process.argv.slice(2);
           // One copy from before the first change, never a second one.
           const backupPath = `${file}.account-deletion-before`;
+          // Unfinished writes carry this name plus a random suffix.
+          const temporaryPrefix = `${file}.account-deletion-new-`;
+          const temporaryPath = () => `${temporaryPrefix}${randomBytes(12).toString('hex')}`;
+          const leftovers = () => readdirSync(dirname(file))
+            .filter(name => name.startsWith(basename(temporaryPrefix)))
+            .map(name => join(dirname(file), name));
 
           class Stop extends Error {}
           const stop = code => { throw new Stop(code); };
@@ -138,27 +184,47 @@ jobs:
           }
 
           // Only for the account that runs this (root), readable by nobody else.
+          function isPrivate(stat) {
+            return stat.isFile() && stat.uid === process.getuid() && (stat.mode & 0o7777) === 0o600 && stat.size > 0;
+          }
+
+          // The copy gets its final name only when it is complete and on disk, and
+          // never over an existing file. So an existing copy is a whole one.
           function backupOnce(current) {
             let found;
             try { found = lstatSync(backupPath); } catch (error) {
               if (error.code !== 'ENOENT') stop('backup_invalid');
             }
             if (found) {
-              if (!found.isFile() || found.uid !== process.getuid() || (found.mode & 0o7777) !== 0o600) {
-                stop('backup_invalid');
-              }
+              // A second hard link is accepted only as the temporary name of a run
+              // that ended between linking and removing it.
+              const ownRest = found.nlink === 2 && leftovers().some(path => lstatSync(path).ino === found.ino);
+              if (!isPrivate(found) || (found.nlink !== 1 && !ownRest)) stop('backup_invalid');
               return 'kept';
             }
-            try { create(backupPath, current.bytes); } catch { stop('backup_not_created'); }
+            const temporary = temporaryPath();
+            try {
+              create(temporary, current.bytes);
+              if (!readFileSync(temporary).equals(current.bytes) || !isPrivate(lstatSync(temporary))) {
+                stop('backup_not_verified');
+              }
+              linkSync(temporary, backupPath);
+            } catch (error) {
+              stop(error instanceof Stop ? error.message : 'backup_not_created');
+            } finally {
+              try { unlinkSync(temporary); } catch {}
+            }
             syncDirectory();
-            if (!readFileSync(backupPath).equals(current.bytes) ||
-              (lstatSync(backupPath).mode & 0o7777) !== 0o600) stop('backup_not_verified');
+            const made = lstatSync(backupPath);
+            if (!isPrivate(made) || made.nlink !== 1 || !readFileSync(backupPath).equals(current.bytes)) {
+              stop('backup_not_verified');
+            }
             return 'created';
           }
 
           // Atomic replacement, only while the file is still the one that was read.
           function replace(current, bytes) {
-            const temporary = `${file}.account-deletion-new-${randomBytes(12).toString('hex')}`;
+            const temporary = temporaryPath();
             try {
               create(temporary, bytes, current);
               const now = read(file);
@@ -198,14 +264,17 @@ jobs:
           function find(bytes, name) {
             const word = new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`, 'u');
             const plain = new RegExp(`^[ \\t]*${name}[ \\t]*=[^\\r]*\\r?$`, 'u');
-            const lines = [];
+            const lines = []; // indexes of the plain lines
             const values = [];
             let conflict = false;
             for (const [index, line] of bytes.toString('utf8').split('\n').entries()) {
               if (line.trim().startsWith('#') || !word.test(line)) continue;
+              if (!plain.test(line)) {
+                conflict = true;
+                continue;
+              }
               lines.push(index);
-              if (plain.test(line)) values.push(readings(line).host[0][1]);
-              else conflict = true;
+              values.push(readings(line).host[0][1]);
             }
             return { lines, values, conflict };
           }
@@ -228,7 +297,7 @@ jobs:
 
           // Sets the switch and, if asked, appends a new secret. Every other line
           // keeps its bytes, and both readers see no other difference.
-          function changed(bytes, gate, addSecret) {
+          function changed(bytes, gate, addSecret, unusual = false) {
             // latin1 maps every byte to one character and back.
             const lines = bytes.toString('latin1').split('\n');
             const found = find(bytes, GATE).lines;
@@ -254,7 +323,7 @@ jobs:
             const only = (entries, name) => entries.filter(([key]) => key === name).map(([, value]) => value);
             for (const reader of ['app', 'host']) {
               if (others(before[reader]) !== others(after[reader]) ||
-                only(after[reader], GATE).some(value => value !== gate) ||
+                (!unusual && only(after[reader], GATE).some(value => value !== gate)) ||
                 (!addSecret && JSON.stringify(only(before[reader], SECRET)) !==
                   JSON.stringify(only(after[reader], SECRET)))) stop('change_would_affect_other_settings');
             }
@@ -274,9 +343,19 @@ jobs:
             say('SETTING', `${GATE}|${gate}`);
             say('SETTING', `${SECRET}|${secret}`);
             const unchanged = () => say('CHANGE', 'unchanged');
-            if (action === 'check') return unchanged();
+            if (action === 'check') {
+              // Only counted: removing a file needs the Owner's approval.
+              say('LEFTOVER_FILES', leftovers().length);
+              return unchanged();
+            }
 
-            if (gate === 'conflict') stop('switch_in_unexpected_form');
+            const switchLines = find(current.bytes, GATE);
+            // Unusual forms are never rewritten. disable still switches the plain
+            // lines off and then ends red; everything else stops here.
+            const unusual = switchLines.conflict;
+            if (unusual && (action === 'enable' || switchLines.lines.length === 0)) {
+              stop('switch_in_unexpected_form');
+            }
             let result;
             if (action === 'enable') {
               if (gate === 'duplicate') stop('switch_duplicate');
@@ -287,15 +366,19 @@ jobs:
               result = changed(current.bytes, 'true', secret === 'missing');
             } else {
               // Off is the safe direction: every switch line, whatever the secret.
-              const { values } = find(current.bytes, GATE);
-              if (values.every(value => value === 'false')) return unchanged();
-              result = changed(current.bytes, 'false', false);
+              if (switchLines.values.every(value => value === 'false')) {
+                unchanged();
+                if (unusual) stop('switch_in_unexpected_form');
+                return;
+              }
+              result = changed(current.bytes, 'false', false, unusual);
             }
             say('BACKUP', backupOnce(current));
             replace(current, result);
             say('CHANGE', action === 'enable' ? 'enabled' : 'disabled');
             say('PROOF', 'owner_group_mode_and_other_lines_unchanged');
             if (action === 'enable') say('NEXT', 'disable_after_the_deletion');
+            if (unusual) stop('switch_in_unexpected_form');
           }
 
           try {

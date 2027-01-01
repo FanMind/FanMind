@@ -219,7 +219,6 @@ test("a completion report does not make a failed program green", async () => {
     const result = await scenario("execute", DRY, execute);
     assert.equal(result.status, 1, result.output);
     assert.match(result.output, /^PRODUCTION_ACCOUNT_DELETION_ERROR=execution_failed$/mu);
-    assert.doesNotMatch(result.output, /disable_execution_switch/u);
   }
 });
 
@@ -231,6 +230,30 @@ test("a completed deletion, also with a pending mail, is green and asks to switc
     assert.match(result.output, /^PRODUCTION_ACCOUNT_DELETION_NEXT=disable_execution_switch$/mu);
     assert.match(result.output, /^::warning::Run "FanMind Production Account Deletion Settings" with action disable now\./mu);
   }
+});
+
+test("every execute or resume run asks to switch off, also a failed one; others never", async () => {
+  const reminder = /^::warning::Run "FanMind Production Account Deletion Settings" with action disable now\./mu;
+  for (const [action, dry, execute, status] of [
+    ["execute", DRY, { lines: [], status: 1 }, 1],
+    ["execute", replace(DRY, "ELIGIBLE", "false"), undefined, 1],
+    ["resume", RESUME, { lines: ["ACCOUNT_DELETION_FATAL=auth_user_delete_failed"], status: 1 }, 1],
+    ["resume", DRY, undefined, 1],
+    ["resume", RESUME, undefined, 0],
+    ["dry-run", DRY, undefined, 0],
+    ["dry-run", [...DRY, "ACCOUNT_DELETION_FATAL=request_lookup_failed"], undefined, 1],
+  ]) {
+    const result = await scenario(action, dry, execute);
+    assert.equal(result.status, status, result.output);
+    const expected = action !== "dry-run";
+    assert.equal(reminder.test(result.output), expected, result.output);
+    assert.equal(result.output.includes("PRODUCTION_ACCOUNT_DELETION_NEXT=disable_execution_switch"), expected);
+  }
+  await sandbox(async (box) => {
+    await writeFile(join(box.installed, installedPath(PROGRAM)), "// other version\n");
+    assert.match(box.run("execute").output, reminder);
+    assert.doesNotMatch(box.run("check").output, reminder);
+  }, { fake: true });
 });
 
 const linux = { skip: process.platform !== "linux" };

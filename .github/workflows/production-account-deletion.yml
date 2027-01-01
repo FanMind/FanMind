@@ -363,8 +363,6 @@ jobs:
             if (result === 'completed_notification_pending') {
               console.log('::warning::Account deleted, completion mail still pending.');
             }
-            say('NEXT', 'disable_execution_switch');
-            console.log('::warning::Run "FanMind Production Account Deletion Settings" with action disable now.');
           }
 
           try {
@@ -373,5 +371,10 @@ jobs:
             // Fixed codes only: any other error text could carry personal data.
             say('ERROR', error instanceof Stop ? error.message : 'operation_failed');
             process.exitCode = 1;
+          }
+          // After every execute or resume run, also a failed one: the switch may be on.
+          if (action === 'execute' || action === 'resume') {
+            say('NEXT', 'disable_execution_switch');
+            console.log('::warning::Run "FanMind Production Account Deletion Settings" with action disable now.');
           }
           NODE

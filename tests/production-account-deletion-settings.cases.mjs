@@ -10,9 +10,13 @@ import { parseEnvText } from "../scripts/operations/process-account-deletion.mjs
 
 const workflow = (await readFile(".github/workflows/production-account-deletion-settings.yml", "utf8"))
   .replace(/\r\n/gu, "\n");
-const script = workflow
-  .match(/<<'NODE'\n([\s\S]*?)\n {10}NODE\n/u)[1]
+const heredoc = (source, name) => source
+  .match(new RegExp(`<<'${name}'\\n([\\s\\S]*?)\\n {10}${name}\\n`, "u"))[1]
   .replace(/^ {10}/gmu, "");
+const script = heredoc(workflow, "NODE");
+const mask = heredoc(workflow, "MASK");
+const deletionMask = heredoc((await readFile(".github/workflows/production-account-deletion.yml", "utf8"))
+  .replace(/\r\n/gu, "\n"), "MASK");
 const guard = workflow
   .match(/- name: Verify confirmation[\s\S]*?run: \|\n([\s\S]*?)\n {6}# Root/u)[1]
   .replace(/^ {10}/gmu, "");
@@ -36,16 +40,16 @@ async function withFile(content, body, mode = 0o640) {
     await body({
       directory,
       file,
-      run(action, owner = String(process.getuid())) {
+      run(action, owner = String(process.getuid()), source = script) {
         const result = spawnSync(process.execPath, ["--input-type=module", "-", file, action, owner],
-          { input: script, encoding: "utf8", timeout: 60_000 });
+          { input: source, encoding: "utf8", timeout: 60_000 });
         const output = result.stdout + result.stderr;
         assert.equal(output.includes("invented"), false, output);
         assert.doesNotMatch(output, /[0-9a-f]{32}/u);
         for (const line of output.trim().split("\n")) {
           assert.match(line, /^PRODUCTION_DELETION_SETTINGS_[A-Z_]+=[A-Za-z0-9_|]*$/u);
         }
-        return { status: result.status, output };
+        return { status: result.status, signal: result.signal, output };
       },
       read: () => readFile(file),
       text: () => readFile(file, "utf8"),
@@ -198,12 +202,154 @@ test("owner and group of another account are kept, the copy stays private", {
   });
 });
 
+// The script with one statement extended by a hard stop of its own process.
+const killedAt = (statement, replacement) => {
+  assert.equal(script.split(statement).length, 2, statement);
+  return script.replace(statement, replacement);
+};
+const KILL = 'process.kill(process.pid, "SIGKILL");';
+const temporaries = (names) => names.filter((name) => name.startsWith(`${FILE}.account-deletion-new-`));
+
+test("a run killed while writing the copy leaves no copy that counts", posix, async () => {
+  await withFile(BASE, async (box) => {
+    const halfWritten = killedAt("writeFileSync(descriptor, bytes);",
+      `if (!like) { writeFileSync(descriptor, bytes.subarray(0, 10)); ${KILL} }\n writeFileSync(descriptor, bytes);`);
+    const killed = box.run("enable", undefined, halfWritten);
+    assert.equal(killed.signal, "SIGKILL", killed.output);
+    assert.equal(await box.text(), BASE);
+    assert.equal((await box.names()).includes(BACKUP), false);
+    assert.equal(temporaries(await box.names()).length, 1);
+    assert.match(box.run("check").output, /LEFTOVER_FILES=1\n/u);
+
+    const result = box.run("enable");
+    assert.equal(result.status, 0, result.output);
+    assert.match(result.output, /BACKUP=created\n/u);
+    assert.equal(await readFile(join(box.directory, BACKUP), "utf8"), BASE);
+    // The rest of the killed run is neither used nor removed.
+    assert.equal(temporaries(await box.names()).length, 1);
+  });
+});
+
+test("a run killed between naming the copy and removing its temporary name stays usable", posix, async () => {
+  await withFile(BASE, async (box) => {
+    const linked = killedAt("linkSync(temporary, backupPath);", `linkSync(temporary, backupPath); ${KILL}`);
+    assert.equal(box.run("enable", undefined, linked).signal, "SIGKILL");
+    assert.equal(await box.text(), BASE);
+    assert.equal(await readFile(join(box.directory, BACKUP), "utf8"), BASE);
+    assert.equal((await stat(join(box.directory, BACKUP))).nlink, 2);
+    const result = box.run("enable");
+    assert.equal(result.status, 0, result.output);
+    assert.match(result.output, /BACKUP=kept\n/u);
+    assert.equal(box.run("disable").status, 0);
+  });
+});
+
+test("a copy that appears meanwhile is never overwritten", posix, async () => {
+  await withFile(BASE, async (box) => {
+    const raced = killedAt("linkSync(temporary, backupPath);",
+      'writeFileSync(backupPath, "earlier", { mode: 0o600 }); linkSync(temporary, backupPath);');
+    const result = box.run("enable", undefined, raced);
+    assert.match(result.output, /ERROR=backup_not_created\n/u);
+    assert.equal(await box.text(), BASE);
+    assert.equal(await readFile(join(box.directory, BACKUP), "utf8"), "earlier");
+    assert.deepEqual(await box.names(), [FILE, BACKUP]);
+  });
+});
+
+test("check counts unfinished files and removes none", posix, async () => {
+  await withFile(BASE, async (box) => {
+    assert.match(box.run("check").output, /LEFTOVER_FILES=0\n/u);
+    const names = [`${FILE}.account-deletion-new-aa`, `${FILE}.account-deletion-new-bb`];
+    for (const name of [...names, `${FILE}.runtime-new-cc`]) await writeFile(join(box.directory, name), OTHER);
+    const result = box.run("check");
+    assert.equal(result.status, 0, result.output);
+    assert.match(result.output, /LEFTOVER_FILES=2\n/u);
+    assert.equal((await box.names()).length, 4);
+    for (const action of ["enable", "disable"]) assert.doesNotMatch(box.run(action).output, /LEFTOVER/u);
+    assert.deepEqual(temporaries(await box.names()), names);
+  });
+});
+
+test("disable switches plain lines off beside unusual forms and then ends red", posix, async () => {
+  for (const unusual of [`export ${GATE}=true`, `${GATE}: true`, `export ${GATE}="true"`,
+    `\u00a0${GATE}=true`]) {
+    const content = `${GATE}=true\n${BASE}${unusual}\n`;
+    await withFile(content, async (box) => {
+      const result = box.run("disable");
+      assert.equal(result.status, 1, result.output);
+      assert.match(result.output, /CHANGE=disabled\n/u);
+      assert.match(result.output, /ERROR=switch_in_unexpected_form\n$/u);
+      assert.equal(await box.text(), `${GATE}=false\n${BASE}${unusual}\n`);
+      const again = box.run("disable");
+      assert.equal(again.status, 1);
+      assert.match(again.output, /CHANGE=unchanged\n/u);
+      assert.equal(box.run("enable").status, 1);
+      assert.equal(await box.text(), `${GATE}=false\n${BASE}${unusual}\n`);
+    });
+  }
+  const only = `${BASE}export ${GATE}=true\n`;
+  await withFile(only, async (box) => {
+    const result = box.run("disable");
+    assert.equal(result.status, 1);
+    assert.match(result.output, /ERROR=switch_in_unexpected_form\n/u);
+    assert.equal(await box.text(), only);
+    assert.deepEqual(await box.names(), [FILE]);
+  });
+});
+
+async function runMask(content) {
+  const directory = await mkdtemp(join(tmpdir(), "fanmind-deletion-settings-mask-"));
+  try {
+    const event = join(directory, "event.json");
+    if (content !== null) await writeFile(event, content);
+    return spawnSync(process.execPath, ["--input-type=module", "-"],
+      { input: mask, encoding: "utf8", env: { ...process.env, GITHUB_EVENT_PATH: event } });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+test("the first step masks every unexpected input, without env, and fails closed", async () => {
+  const release = "a".repeat(40);
+  for (const action of ["check", "enable", "disable"]) {
+    const result = await runMask(JSON.stringify({ inputs: {
+      action, confirmation: `production-account-deletion-settings-${action}`, expected_current_release: release,
+    } }));
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, "");
+  }
+  for (const name of ["action", "confirmation", "expected_current_release", "another_field"]) {
+    for (const value of ["person@example.invalid", "11111111-2222-4333-8444-555555555555",
+      "production-account-deletion-execute"]) {
+      const result = await runMask(JSON.stringify({ inputs: { [name]: value } }));
+      assert.ok(result.stdout.split(/\r?\n/u).includes(`::add-mask::${value}`), `${name} ${value}`);
+    }
+  }
+  for (const content of [null, "{", "{}"]) {
+    const result = await runMask(content);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout.trim(), "PRODUCTION_DELETION_SETTINGS_ERROR=mask_failed");
+  }
+  // The same step as in the deletion workflow, apart from forms and error code.
+  const shared = (source) => source.replace(/\/\/ Only these[\s\S]*?\]\);\n/u, "")
+    .replace(/PRODUCTION_[A-Z_]+_ERROR/u, "ERROR");
+  assert.equal(shared(mask), shared(deletionMask));
+  const first = workflow.split("    steps:\n")[1].split("\n      - name: ")[1];
+  assert.match(first, /^Mask unexpected input values[\s\S]*set -euo pipefail\n {10}node --input-type=module - <<'MASK'/u);
+  assert.doesNotMatch(first, /env:\n|\$\{\{/u);
+});
+
 test("unexpected files and backups are refused without a change", posix, async () => {
   for (const [prepare, code] of [
     [(box) => chmod(box.file, 0o644), "file_owner_or_mode_unexpected"],
     [(box) => link(box.file, `${box.file}.second`), "file_invalid"],
     [(box) => writeFile(join(box.directory, BACKUP), "x", { mode: 0o644 }), "backup_invalid"],
     [(box) => symlink(box.file, join(box.directory, BACKUP)), "backup_invalid"],
+    [(box) => writeFile(join(box.directory, BACKUP), "", { mode: 0o600 }), "backup_invalid"],
+    [async (box) => {
+      await writeFile(join(box.directory, BACKUP), "x", { mode: 0o600 });
+      await link(join(box.directory, BACKUP), join(box.directory, "foreign-name"));
+    }, "backup_invalid"],
   ]) {
     await withFile(BASE, async (box) => {
       await prepare(box);

@@ -147,7 +147,7 @@ Der Freigabeschalter ist nur für die einzelne Löschung an.
 3. `execute`. **Den Lauf nie abbrechen.**
 4. Einstellungs-Workflow mit `disable`, auch wenn `execute` gescheitert ist und nicht sofort fortgesetzt wird.
 
-`execute` und `resume` wiederholen den Probelauf unmittelbar davor und brechen ohne `ELIGIBLE=true`, `DATABASE_DEPENDENCIES=clear` und eine reine Zahl fremder Workspaces ab (`unknown` stoppt). Ausnahme bei `resume`: Ist der Login bereits gelöscht, meldet der Processor `auth_user_already_absent` und `dry_run_resume_ready` ohne diese Angaben. Nach einem Abschluss erinnert der Lauf mit `PRODUCTION_ACCOUNT_DELETION_NEXT=disable_execution_switch`.
+`execute` und `resume` wiederholen den Probelauf unmittelbar davor und brechen ohne `ELIGIBLE=true`, `DATABASE_DEPENDENCIES=clear` und eine reine Zahl fremder Workspaces ab (`unknown` stoppt). Ausnahme bei `resume`: Ist der Login bereits gelöscht, meldet der Processor `auth_user_already_absent` und `dry_run_resume_ready` ohne diese Angaben. Jeder `execute`- und `resume`-Lauf, auch ein gescheiterter, erinnert am Ende mit `PRODUCTION_ACCOUNT_DELETION_NEXT=disable_execution_switch`. Bricht der Lauf schon in der Eingabeprüfung oder durch Abbruch ab, fehlt die Erinnerung.
 
 Nach einem Abbruch oder Fehler zuerst `dry-run`: Bei `ACCOUNT_DELETION_REQUEST_STATUS=processing` mit `resume` fortsetzen, bei `pending` oder `blocked` erneut `execute`. `another_run_active` bedeutet, dass ein Programm eines früheren Laufs noch arbeitet: warten, dann wieder mit `dry-run` beginnen. Die Sperre ist `/run/fanmind-account-deletion.lock`; Läufe von Hand auf dem Server werden nur mit `flock -n /run/fanmind-account-deletion.lock` davor erfasst.
 
@@ -163,7 +163,11 @@ Das Repository und seine Protokolle sind öffentlich. Die Antrags-ID und jede Ei
 
 - `check`: nur lesend; Schalter `true`, `not_true`, `missing`, `duplicate` oder `conflict`, Secret `present`, `missing`, `too_short`, `duplicate` oder `conflict`;
 - `enable`: erzeugt ein fehlendes Hash-Secret auf dem Server (48 Byte Zufall) und setzt den Schalter auf `true`; ein vorhandenes Secret wird nie ersetzt, ein zu kurzes oder doppeltes führt zum Abbruch;
-- `disable`: setzt nur den Schalter auf `false`.
+- `disable`: setzt nur den Schalter auf `false`. Steht daneben eine ungewöhnliche Form (zum Beispiel `export ...`), werden die einfachen Zeilen trotzdem ausgeschaltet und der Lauf endet rot; die Form muss dann von Hand geklärt werden.
+
+**Nicht gleichzeitig** mit `operations-monitor-production-control.yml` oder `server-error-production-control.yml` starten: Beide ersetzen dieselbe `.env.production` und haben eine eigene Concurrency-Gruppe.
+
+`check` meldet mit `LEFTOVER_FILES` die Anzahl liegengebliebener Dateien `.env.production.account-deletion-new-*` eines abgebrochenen Laufs. Sie können Geheimnisse enthalten; der Workflow löscht sie nicht.
 
 Vor der ersten Änderung entsteht genau eine Kopie `.env.production.account-deletion-before` (`root`, `0600`); sie wird nie überschrieben. Die Kopie enthält Geheimnisse, ihr Löschen braucht eine eigene Freigabe. Sie ist veraltet, sobald die Datei anders geändert wurde, und wird nach der ersten Löschung nicht mehr zurückgespielt: Die Abschlussreferenzen hängen am Hash-Secret. Kein Dienst-Neustart, der Processor liest die Datei bei jedem Lauf.
 
