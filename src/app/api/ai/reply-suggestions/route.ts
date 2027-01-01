@@ -271,9 +271,19 @@ export async function POST(request: NextRequest) {
           403,
         );
       }
+
+      if (error.code === "workspace_inactive") {
+        return jsonError(
+          "KI-Antworten sind für deinen Zugang gerade nicht freigeschaltet.",
+          403,
+        );
+      }
     }
 
-    return jsonError("Kontakt konnte nicht autorisiert geladen werden.", 404);
+    return jsonError(
+      "Der Kontakt konnte gerade nicht geladen werden. Bitte versuche es noch einmal.",
+      404,
+    );
   }
 
   const { contact, workspace, user } = authorizationContext;
