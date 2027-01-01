@@ -17,8 +17,11 @@ import {
   disableMobilePushRegistration,
   enableMobilePushRegistration,
   getMobilePushRegistrationStatus,
-  type MobilePushRegistrationStatus,
 } from "@/lib/mobilePushRegistration";
+import {
+  createPushReminderStore,
+  EMPTY_PUSH_REMINDER_STATE,
+} from "@/lib/pushReminderStore.mjs";
 import { useAuth } from "@/providers/AuthProvider";
 import { useWorkspace } from "@/providers/WorkspaceProvider";
 import { colors, spacing, typography } from "@/theme/tokens";
@@ -34,11 +37,15 @@ export default function SettingsScreen() {
   const { workspace } = useWorkspace();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pushBusy, setPushBusy] = useState(false);
-  const [pushError, setPushError] = useState<string | null>(null);
-  const [pushStatus, setPushStatus] =
-    useState<MobilePushRegistrationStatus | null>(null);
-  const [pushUnavailable, setPushUnavailable] = useState(false);
+  const [push, setPush] = useState(EMPTY_PUSH_REMINDER_STATE);
+  const [pushReminders] = useState(() =>
+    createPushReminderStore({
+      load: getMobilePushRegistrationStatus,
+      enable: enableMobilePushRegistration,
+      disable: disableMobilePushRegistration,
+      onChange: setPush,
+    }),
+  );
 
   const userId = session?.user.id;
   const accessToken = session?.access_token;
@@ -68,49 +75,11 @@ export default function SettingsScreen() {
     setAiConsent(false);
   }
 
-  const loadPushStatus = useCallback(async () => {
-    const accessToken = session?.access_token;
-    if (!accessToken) return;
-    setPushError(null);
-    const result = await getMobilePushRegistrationStatus(accessToken);
-    // Opening the tab is not a push request, so a failed check stays quiet.
-    if (result.status) setPushStatus(result.status);
-    setPushUnavailable(!result.status);
-  }, [session?.access_token]);
-
   useFocusEffect(
     useCallback(() => {
-      void loadPushStatus();
-    }, [loadPushStatus]),
+      void pushReminders.refresh(userId, accessToken);
+    }, [accessToken, pushReminders, userId]),
   );
-
-  async function enablePush() {
-    const accessToken = session?.access_token;
-    if (!accessToken) {
-      setPushError("Bitte melde dich erneut an.");
-      return;
-    }
-    setPushBusy(true);
-    setPushError(null);
-    const result = await enableMobilePushRegistration(accessToken);
-    if (result.status) setPushStatus(result.status);
-    else setPushError(result.error);
-    setPushBusy(false);
-  }
-
-  async function disablePush() {
-    const accessToken = session?.access_token;
-    if (!accessToken) {
-      setPushError("Bitte melde dich erneut an.");
-      return;
-    }
-    setPushBusy(true);
-    setPushError(null);
-    const result = await disableMobilePushRegistration(accessToken);
-    if (result.status) setPushStatus(result.status);
-    else setPushError(result.error);
-    setPushBusy(false);
-  }
 
   async function logout() {
     setBusy(true);
@@ -146,45 +115,51 @@ export default function SettingsScreen() {
       <Card>
         <View style={mobileStyles.rowBetween}>
           <SectionTitle eyebrow="Kommt später">Erinnerungen</SectionTitle>
-          {pushStatus ? (
-            <StatusPill tone={pushStatus.enabled ? "good" : "neutral"}>
-              {pushStatus.enabled ? "Vorgemerkt" : "Aus"}
+          {push.status ? (
+            <StatusPill tone={push.status.enabled ? "good" : "neutral"}>
+              {push.status.enabled ? "Vorgemerkt" : "Aus"}
             </StatusPill>
           ) : null}
         </View>
         <Text style={mobileStyles.body}>
           FanMind kann dich später auf diesem Handy an fällige Follow-ups erinnern.
         </Text>
-        {pushStatus ? (
+        {push.status ? (
           <Text style={mobileStyles.body}>
             Du kannst es schon jetzt dafür vormerken. FanMind speichert dann eine
             verschlüsselte Kennung deines Handys zu deinem Konto.
           </Text>
         ) : null}
-        {!pushStatus && pushUnavailable ? (
+        {!push.status && push.unavailable ? (
           <Text style={mobileStyles.body}>
-            Das Vormerken ist gerade nicht verfügbar.
+            Ob dieses Handy vorgemerkt ist, lässt sich gerade nicht prüfen.
           </Text>
         ) : null}
         <Text style={mobileStyles.muted}>
           Im Moment werden noch keine Erinnerungen verschickt. Deine Kontakte
           bekommen davon nie eine Nachricht.
         </Text>
-        {pushError ? <Text style={mobileStyles.error}>{pushError}</Text> : null}
-        {pushStatus?.enabled ? (
+        {push.error ? <Text style={mobileStyles.error}>{push.error}</Text> : null}
+        {push.status?.enabled ? (
           <SecondaryButton
-            disabled={pushBusy}
-            onPress={() => void disablePush()}
+            disabled={push.busy}
+            onPress={() => void pushReminders.disable(userId, accessToken)}
           >
             Erinnerungen ausschalten
           </SecondaryButton>
-        ) : pushStatus ? (
+        ) : push.status ? (
           <PrimaryButton
-            busy={pushBusy}
-            onPress={() => void enablePush()}
+            busy={push.busy}
+            onPress={() => void pushReminders.enable(userId, accessToken)}
           >
             Handy für Erinnerungen vormerken
           </PrimaryButton>
+        ) : push.unavailable ? (
+          <SecondaryButton
+            onPress={() => void pushReminders.refresh(userId, accessToken)}
+          >
+            Erneut prüfen
+          </SecondaryButton>
         ) : null}
       </Card>
 
