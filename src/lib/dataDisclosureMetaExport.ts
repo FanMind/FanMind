@@ -73,6 +73,8 @@ export type DisclosureMetaDataset = {
     | "voice_profiles"
     | "ai_usage"
     | "connections"
+    | "social_provider_connections"
+    | "social_provider_oauth_attempts"
     | "meta_webhook_events"
     | "content_sources"
     | "content_metrics"

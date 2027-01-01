@@ -1,3 +1,13 @@
+## FM-CR-DATA-EXPORT-SOCIAL-CONNECTIONS-20270101 — Own X, TikTok and Threads connections in the data export
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: the PDF data export omitted `social_provider_connections`; the existing metadata reader was never called.
+- Risk: R3 (personal data export, service-role read).
+- Scope: the private disclosure collector calls the existing reader for the authorized Workspace only; provider, account id, display name, status `connected`, connection and expiry time. No token or encrypted column is selected. A missing table is stated in the PDF; any other failure blocks the export.
+- Follow-up after the permission and privacy review: plain-language section titles and missing-table notice; the connection expiry is labelled as access key expiry; the owner's own started sign-ins (`social_provider_oauth_attempts`: provider, creation, expiry, consumption) are disclosed by a separate reader with the same failure behaviour, never state hash or verifier.
+- Boundary: no database, permission, grant, flag or `package.json` change; `socialConnectionDisclosure.ts` unchanged here (Threads support comes from PR 1708, merged first); no deployment.
+- Recovery: revert the merge commit.
+
 ## FM-CR-CONTACT-DELETE-ALL-ENTRIES-20261231 — "Delete contact and data" removes every linked entry of a fan
 - Date: 2026-12-31
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
