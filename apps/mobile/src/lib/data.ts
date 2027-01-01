@@ -3,6 +3,7 @@ import {
   CANONICAL_COMPLETED_FOLLOWUP_STATUS,
   OPEN_FOLLOWUP_FILTER,
 } from "@/lib/followupStatus";
+import { notifyFollowupsChanged } from "@/lib/followupChangeSignal.mjs";
 import {
   normalizeContactDraft,
   type ContactDraft,
@@ -752,7 +753,9 @@ export async function createFollowup(input: {
     priority: normalized.value.priority,
     status: "open",
   });
-  return result.error ? "Follow-up konnte nicht gespeichert werden." : null;
+  if (result.error) return "Follow-up konnte nicht gespeichert werden.";
+  notifyFollowupsChanged();
+  return null;
 }
 
 export async function completeFollowup(
@@ -766,7 +769,9 @@ export async function completeFollowup(
     .update({ status: CANONICAL_COMPLETED_FOLLOWUP_STATUS })
     .eq("workspace_id", workspaceId)
     .eq("id", followupId);
-  return result.error ? "Follow-up konnte nicht abgeschlossen werden." : null;
+  if (result.error) return "Follow-up konnte nicht abgeschlossen werden.";
+  notifyFollowupsChanged();
+  return null;
 }
 
 /** With more contacts than this the workspace is in use and needs no introduction. */
