@@ -1611,3 +1611,47 @@
   flex: none;
   accent-color: #06b6d4;
 }
+
+.fanLists {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.listForm {
+  margin: 8px 0;
+}
+
+.listForm summary {
+  min-height: 44px;
+  color: #a5f3fc;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 44px;
+  cursor: pointer;
+}
+
+.listForm form {
+  margin-top: 8px;
+}
+
+.listForm input[name="tag"] {
+  min-height: 40px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 6px;
+  padding: 8px 10px;
+  color: #f8fafc;
+  background: rgba(2, 6, 23, 0.78);
+}
+
+.fanSelect {
+  width: 22px;
+  height: 22px;
+  accent-color: #06b6d4;
+}
+
+/* The boxes belong to the form above the table and show only while it is open. */
+.fansListCard:not(:has(details[data-fan-list-form][open])) .fanSelect {
+  display: none;
+}
