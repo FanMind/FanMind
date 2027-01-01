@@ -388,8 +388,8 @@ export default function ContactsScreen() {
         <View style={styles.offlineBanner}>
           <StatusPill tone="warning">Teamzugang · nur lesen</StatusPill>
           <Text style={mobileStyles.muted}>
-            Kontakte und Kontaktwissen bleiben sichtbar. Anlegen und Bearbeiten
-            sind bis zu einem atomaren Datenbankvertrag deaktiviert.
+            Du siehst Kontakte und Kontaktwissen. Anlegen und bearbeiten
+            kann im Moment nur der Inhaber des Workspace.
           </Text>
         </View>
       ) : null}
@@ -434,13 +434,15 @@ export default function ContactsScreen() {
           }
           ListEmptyComponent={
             <EmptyState
-              title="Keine Kontakte gefunden"
+              title={search ? "Keine Kontakte gefunden" : "Noch keine Kontakte"}
               description={
                 search
                   ? "Passe deine Suche an."
                   : offlineReadOnly
                     ? "Im letzten gespeicherten Stand sind keine Kontakte enthalten."
-                    : "Lege den ersten Kontakt direkt in der App an."
+                    : memberReadOnly
+                      ? "Sobald der Inhaber Kontakte anlegt, siehst du sie hier."
+                      : "Tippe oben auf „Neu“ und lege deinen ersten Kontakt an."
               }
             />
           }

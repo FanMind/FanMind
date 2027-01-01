@@ -1,7 +1,8 @@
 import { Redirect, Tabs } from "expo-router";
 import { Text } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { LoadingState, Screen } from "@/components/ui";
+import { LoadingState, Screen, TAB_BAR_HEIGHT } from "@/components/ui";
 import { useAuth } from "@/providers/AuthProvider";
 import { colors, typography } from "@/theme/tokens";
 
@@ -21,6 +22,7 @@ function TabGlyph({ label, focused }: { label: string; focused: boolean }) {
 
 export default function AppLayout() {
   const { session, loading } = useAuth();
+  const { bottom } = useSafeAreaInsets();
   if (loading) {
     return (
       <Screen scroll={false}>
@@ -38,9 +40,10 @@ export default function AppLayout() {
         tabBarInactiveTintColor: colors.textMuted,
         tabBarStyle: {
           position: "absolute",
-          height: 74,
+          // Android draws the app behind its own navigation buttons.
+          height: TAB_BAR_HEIGHT + bottom,
           paddingTop: 8,
-          paddingBottom: 10,
+          paddingBottom: 10 + bottom,
           backgroundColor: "rgba(5, 20, 43, 0.98)",
           borderTopColor: colors.border,
         },

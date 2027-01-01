@@ -297,3 +297,22 @@ test("Web and Mobile have separate compiler and CI boundaries", () => {
   assert.match(mobileReadme, /keine umverpackte Website/i);
   assert.match(mobileReadme, /eigene Releases/i);
 });
+
+test("the tab bar and every screen leave room for the Android navigation buttons", async () => {
+  const layout = await readFile(new URL("../apps/mobile/app/(app)/_layout.tsx", import.meta.url), "utf8");
+  const ui = await readFile(new URL("../apps/mobile/src/components/ui.tsx", import.meta.url), "utf8");
+  assert.match(layout, /height: TAB_BAR_HEIGHT \+ bottom/u);
+  assert.match(layout, /paddingBottom: 10 \+ bottom/u);
+  assert.match(ui, /paddingBottom: TAB_BAR_HEIGHT \+ 36 \+ bottom/u);
+});
+
+test("customer screens do not show developer wording", async () => {
+  for (const path of ["(app)/index.tsx", "(app)/settings.tsx", "(app)/contacts/index.tsx", "(auth)/login.tsx"]) {
+    const source = await readFile(new URL(`../apps/mobile/app/${path}`, import.meta.url), "utf8");
+    assert.doesNotMatch(
+      source,
+      /Service-Role|OpenAI-Key|RLS-|SecureStore|Supabase-Sitzung|EAS-Projekt|signierter|Datenbankvertrag|Harte Grenzen/u,
+      path,
+    );
+  }
+});

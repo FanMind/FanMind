@@ -23,6 +23,11 @@ import { useAuth } from "@/providers/AuthProvider";
 import { useWorkspace } from "@/providers/WorkspaceProvider";
 import { colors, spacing, typography } from "@/theme/tokens";
 
+function roleLabel(role: string | undefined): string {
+  if (!role) return "offen";
+  return role === "owner" ? "Inhaber" : "Teammitglied";
+}
+
 export default function SettingsScreen() {
   const router = useRouter();
   const { session, signOut } = useAuth();
@@ -67,8 +72,8 @@ export default function SettingsScreen() {
     if (!accessToken) return;
     setPushError(null);
     const result = await getMobilePushRegistrationStatus(accessToken);
+    // Opening the tab is not a push request, so a failed check stays quiet.
     if (result.status) setPushStatus(result.status);
-    else setPushError(result.error);
   }, [session?.access_token]);
 
   useEffect(() => {
@@ -116,10 +121,10 @@ export default function SettingsScreen() {
   }
 
   return (
-    <Screen title="Konto" subtitle="Sitzung, Workspace und App-Grenzen">
+    <Screen title="Konto" subtitle="Anmeldung, Datenschutz und Einstellungen">
       <BrandMark />
       <Card>
-        <SectionTitle eyebrow="Angemeldet">Deine App-Sitzung</SectionTitle>
+        <SectionTitle eyebrow="Angemeldet">Dein Konto</SectionTitle>
         <View style={styles.detailRow}>
           <Text style={styles.label}>E-Mail</Text>
           <Text style={styles.value}>{session?.user.email || "nicht verfügbar"}</Text>
@@ -130,48 +135,25 @@ export default function SettingsScreen() {
         </View>
         <View style={styles.detailRow}>
           <Text style={styles.label}>Rolle</Text>
-          <StatusPill tone="accent">{workspace?.role || "offen"}</StatusPill>
+          <StatusPill tone="accent">{roleLabel(workspace?.role)}</StatusPill>
         </View>
-      </Card>
-
-      <Card>
-        <SectionTitle eyebrow="Unabhängigkeit">App und Website sind getrennt</SectionTitle>
-        <Text style={mobileStyles.body}>
-          Änderungen an Landingpage, Website-Navigation oder Web-CSS verändern diese App nicht.
-          Die App hat eigene Releases, eigene Navigation und eigene mobile Komponenten.
-        </Text>
-        <Text style={mobileStyles.muted}>
-          Gemeinsam verwendet werden ausschließlich die freigegebene FanMind-Produktlogik, das
-          RLS-geschützte Supabase-Datenmodell und serverseitige KI-Endpunkte.
-        </Text>
-      </Card>
-
-      <Card>
-        <SectionTitle eyebrow="Sicherheit">Harte Grenzen</SectionTitle>
-        <Text style={mobileStyles.muted}>• Kein Service-Role-Key in der App</Text>
-        <Text style={mobileStyles.muted}>• Kein OpenAI-Key in der App</Text>
-        <Text style={mobileStyles.muted}>• Keine automatische Sendefunktion</Text>
-        <Text style={mobileStyles.muted}>• Keine eingebettete Website als Haupt-App</Text>
       </Card>
 
       <Card>
         <View style={mobileStyles.rowBetween}>
-          <SectionTitle eyebrow="Beta-Vorbereitung">
-            Follow-up-Push
-          </SectionTitle>
+          <SectionTitle eyebrow="Kommt später">Erinnerungen</SectionTitle>
           <StatusPill tone={pushStatus?.enabled ? "good" : "neutral"}>
-            {pushStatus?.enabled ? "Gerät registriert" : "Nicht aktiv"}
+            {pushStatus ? (pushStatus.enabled ? "Vorgemerkt" : "Aus") : "Unbekannt"}
           </StatusPill>
         </View>
         <Text style={mobileStyles.body}>
-          Push wird nur nach deiner ausdrücklichen Freigabe vorbereitet. FanMind
-          speichert das Geräte-Token ausschließlich verschlüsselt und bindet es an
-          dein angemeldetes Konto.
+          FanMind kann dich später auf diesem Handy an fällige Follow-ups erinnern.
+          Du kannst es schon jetzt dafür vormerken. FanMind speichert dann eine
+          verschlüsselte Kennung deines Handys zu deinem Konto.
         </Text>
         <Text style={mobileStyles.muted}>
-          Die serverseitige Zustellung ist noch deaktiviert, bis ein signierter
-          Build, Staging und echte Android-/iOS-Gerätetests abgenommen sind. Es
-          werden keine Nachrichten an Kontakte gesendet.
+          Im Moment werden noch keine Erinnerungen verschickt. Deine Kontakte
+          bekommen davon nie eine Nachricht.
         </Text>
         {pushError ? <Text style={mobileStyles.error}>{pushError}</Text> : null}
         {pushStatus?.enabled ? (
@@ -179,14 +161,14 @@ export default function SettingsScreen() {
             disabled={pushBusy}
             onPress={() => void disablePush()}
           >
-            Push-Registrierung entfernen
+            Erinnerungen ausschalten
           </SecondaryButton>
         ) : (
           <PrimaryButton
             busy={pushBusy}
             onPress={() => void enablePush()}
           >
-            Push auf diesem Gerät vorbereiten
+            Handy für Erinnerungen vormerken
           </PrimaryButton>
         )}
       </Card>
@@ -215,12 +197,11 @@ export default function SettingsScreen() {
       </Card>
 
       <Card>
-        <SectionTitle eyebrow="Lokale Daten">Sicheres Abmelden</SectionTitle>
+        <SectionTitle eyebrow="Daten auf diesem Handy">Abmelden</SectionTitle>
         <Text style={mobileStyles.muted}>
-          Beim Abmelden beendet FanMind die lokale Supabase-Sitzung, entfernt alle registrierten
-          FanMind-Schlüssel aus SecureStore und leert den geladenen Workspace-Zustand. Dazu gehört
-          auch die verschlüsselte, höchstens 24 Stunden alte Offline-Kontaktübersicht. Kontaktwissen,
-          Nachrichten, KI-Inhalte und interne Notizen werden nicht offline gespeichert.
+          Beim Abmelden löscht FanMind deine Anmeldung und die gespeicherte Kontaktübersicht von
+          diesem Handy. Die Übersicht ist verschlüsselt und höchstens 24 Stunden alt. Nachrichten,
+          Kontaktwissen, KI-Inhalte und Notizen werden nicht auf dem Handy gespeichert.
         </Text>
       </Card>
 
@@ -244,7 +225,7 @@ export default function SettingsScreen() {
 
       {error ? <Text style={mobileStyles.error}>{error}</Text> : null}
       <PrimaryButton busy={busy} onPress={() => void logout()}>
-        Sicher abmelden und lokale Daten entfernen
+        Abmelden
       </PrimaryButton>
     </Screen>
   );

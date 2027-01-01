@@ -539,7 +539,7 @@ test("Mobile routes expose reset, create and edit flows with no automatic sendin
   assert.match(detail, /contacts\/\$\{contact\.id\}\/edit/u);
   assert.match(create, /createContact/u);
   assert.match(edit, /updateContact/u);
-  assert.match(settings, /entfernt alle registrierten[\s\S]*FanMind-Schlüssel aus SecureStore/u);
+  assert.match(settings, /Beim Abmelden löscht FanMind deine Anmeldung und die gespeicherte Kontaktübersicht/u);
   assert.match(detail, /Keine automatische Sendefunktion/u);
   assert.doesNotMatch(ui, /brandIcon|brandNode|brandLine/u);
 });

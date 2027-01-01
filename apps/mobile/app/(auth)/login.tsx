@@ -67,8 +67,8 @@ export default function LoginScreen() {
           ) : null}
           <Text style={styles.title}>Deine Kontakte. Dein Kontext. Deine Antwort.</Text>
           <Text style={styles.subtitle}>
-            Die FanMind-App ist dein mobiler Arbeitsbereich. Sie ist keine umverpackte Website
-            und sendet niemals automatisch.
+            FanMind hilft dir, deinen Fans zu antworten. Die App verschickt nie von selbst
+            eine Nachricht.
           </Text>
         </View>
 
@@ -132,8 +132,7 @@ export default function LoginScreen() {
             Passwort vergessen?
           </SecondaryButton>
           <Text style={styles.securityText}>
-            Die Sitzung wird verschlüsselt im sicheren Gerätespeicher gehalten. Service-Role-
-            und KI-Schlüssel befinden sich nicht in der App.
+            Deine Anmeldung wird verschlüsselt auf diesem Handy gespeichert.
           </Text>
         </Card>
       </KeyboardAvoidingView>
