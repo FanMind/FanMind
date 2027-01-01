@@ -8,6 +8,10 @@ import {
   type ContactDraft,
   type NormalizedContactDraft,
 } from "@/lib/contactDraftPolicy.mjs";
+import {
+  isWorkspaceActivatedForFirstSteps,
+  type FirstStepsWorkspaceAccess,
+} from "@/lib/firstStepsAccessPolicy.mjs";
 import { isOfflineEligibleStatus } from "@/lib/offlineReadCachePolicy.mjs";
 import { normalizeManualFollowupDraft } from "@/lib/manualFollowupPolicy.mjs";
 import type {
@@ -114,7 +118,7 @@ export async function loadWorkspace(userId: string): Promise<{
   if (!membershipResult.data?.length) {
     return {
       workspace: null,
-      error: "Kein FanMind-Workspace gefunden. Bitte schließe zuerst das Onboarding im Web ab.",
+      error: "Melde dich einmal auf fanmind.ch an und lege dort deinen Workspace an. Danach geht es hier weiter.",
       offlineEligible: false,
     };
   }
@@ -763,6 +767,51 @@ export async function completeFollowup(
     .eq("workspace_id", workspaceId)
     .eq("id", followupId);
   return result.error ? "Follow-up konnte nicht abgeschlossen werden." : null;
+}
+
+/** With more contacts than this the workspace is in use and needs no introduction. */
+const FIRST_STEPS_MAX_CONTACTS = 5;
+
+/** Null without activation, once a reply was prepared, with many contacts, or when that is unknown. */
+export async function loadFirstSteps(
+  workspaceId: string,
+): Promise<{ contactId: string | null } | null> {
+  const [workspaceResult, contactsResult, repliesResult] = await Promise.all([
+    supabase
+      .from("workspaces")
+      .select(
+        "workspace_access_mode,billing_status,billing_suspended_at,billing_manual_override,subscription_effective_end_at,test_access_flags",
+      )
+      .eq("id", workspaceId)
+      .maybeSingle(),
+    supabase
+      .from("contacts")
+      .select("id,status")
+      .eq("workspace_id", workspaceId)
+      .order("created_at", { ascending: false })
+      .limit(FIRST_STEPS_MAX_CONTACTS + 1),
+    supabase
+      .from("ai_usage_events")
+      .select("id")
+      .eq("workspace_id", workspaceId)
+      .eq("feature", "reply_suggestions")
+      .eq("status", "ok")
+      .limit(1),
+  ]);
+  if (workspaceResult.error || contactsResult.error || repliesResult.error) return null;
+  if (
+    !isWorkspaceActivatedForFirstSteps(
+      workspaceResult.data as FirstStepsWorkspaceAccess | null,
+    )
+  ) {
+    return null;
+  }
+  const contacts = contactsResult.data ?? [];
+  if (repliesResult.data?.length || contacts.length > FIRST_STEPS_MAX_CONTACTS) return null;
+  const active = contacts.find(
+    (contact) => String(contact.status ?? "").toLowerCase() !== "archived",
+  );
+  return { contactId: active?.id ?? null };
 }
 
 export async function loadDashboardCounts(workspaceId: string): Promise<{

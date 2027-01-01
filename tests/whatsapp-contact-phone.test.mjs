@@ -6,7 +6,6 @@ import {
   normalizeInternationalPhone,
   phoneFromWhatsAppContact,
   saveContactPhone,
-  transferWhatsAppPhoneOnMerge,
 } from "../src/lib/whatsappContactPhonePolicy.mjs";
 
 // Invented numbers only.
@@ -67,57 +66,6 @@ test("the phone box never sends and explains the template rule", async () => {
   assert.match(box, /template approved by Meta/u);
 });
 
-// Small stand-in for the contacts table, with the unique rule of the SQL draft.
-function contactTable(rows) {
-  return {
-    rows,
-    read: async (_workspace, id) => ({ phone: rows[id].phone ?? null, error: false }),
-    update: async ({ contactId, phone }) => {
-      if (phone && Object.entries(rows).some(([id, row]) => id !== contactId && row.phone === phone && !row.archived)) {
-        return "taken";
-      }
-      rows[contactId].phone = phone;
-      return "saved";
-    },
-  };
-}
-const merge = (table, required = true) =>
-  transferWhatsAppPhoneOnMerge(
-    { workspaceId: "w", source: { id: "s", ...table.rows.s }, target: { id: "t", ...table.rows.t }, required },
-    table,
-  );
-
-test("merging carries the number to the contact that stays", async () => {
-  const table = contactTable({ s: { phone: PHONE }, t: {} });
-  assert.deepEqual(await merge(table), { ok: true, note: null });
-  assert.equal(table.rows.t.phone, PHONE);
-  assert.equal(table.rows.s.phone, null);
-});
-
-test("merging a webhook contact stores its number on the target", async () => {
-  const handle = "11111111-1111-4111-8111-111111111111:41000000001";
-  const table = contactTable({ s: { source_platform: "whatsapp", handle }, t: {} });
-  assert.equal((await merge(table)).ok, true);
-  assert.equal(table.rows.t.phone, PHONE);
-});
-
-test("merging keeps a second number as a note and fails closed", async () => {
-  const two = contactTable({ s: { phone: PHONE }, t: { phone: "+41000000002" } });
-  assert.match((await merge(two)).note, /\+41000000001/u);
-  assert.equal(two.rows.t.phone, "+41000000002");
-
-  const broken = contactTable({ s: { phone: PHONE }, t: {} });
-  const update = broken.update;
-  broken.update = async (input) => (input.contactId === "t" ? "unavailable" : update(input));
-  assert.equal((await merge(broken)).ok, false);
-  assert.equal(broken.rows.s.phone, PHONE);
-
-  const missing = contactTable({ s: {}, t: {} });
-  missing.read = async () => ({ phone: null, error: true });
-  assert.equal((await merge(missing, true)).ok, false);
-  assert.equal((await merge(missing, false)).ok, true);
-});
-
 test("saving a number moves the chat of an archived contact", async () => {
   const threads = [{ socialConnectionId: "c", phoneNumberId: "p" }];
   const input = { workspaceId: "w", contactId: "a", value: PHONE };
@@ -134,11 +82,4 @@ test("saving a number moves the chat of an archived contact", async () => {
     assert.equal(result, expected);
     assert.deepEqual(calls, [{ workspaceId: "w", phone: PHONE, threads }]);
   }
-});
-
-test("merge takes over the number before any history is moved", async () => {
-  const source = await readFile("src/lib/supabase/server.ts", "utf8");
-  const start = source.indexOf("export async function mergeWorkspaceContacts");
-  const transfer = source.indexOf("await transferWhatsAppPhoneOnMerge(", start);
-  assert.ok(transfer > start && transfer < source.indexOf("for (const table of [", start));
 });

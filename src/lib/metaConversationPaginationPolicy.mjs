@@ -2,13 +2,35 @@ const MAX_META_PAGING_CURSOR_LENGTH = 2_048;
 const META_PAGING_CURSOR_PATTERN = /^[A-Za-z0-9._~+/=-]+$/u;
 export const META_CONVERSATION_SYNC_EXECUTION_BUDGET_MS = 45_000;
 
+/**
+ * Server log entry of one conversation fetch. Counters, flags and the channel
+ * only: never names, ids, message texts or tokens.
+ * @param {"facebook" | "instagram"} channel
+ */
+export function createMetaConversationSyncCounts(channel) {
+  return {
+    channel,
+    conversationsReturned: 0,
+    conversationsSkippedByTime: 0,
+    conversationsChecked: 0,
+    conversationsImported: 0,
+    messagesImported: 0,
+    messagesWithoutSenderId: 0,
+    nextPagePending: false,
+    completed: false,
+  };
+}
+
 export function assertMetaConversationSyncBudget(deadlineMs, nowMs = Date.now()) {
   if (
     !Number.isFinite(deadlineMs) ||
     !Number.isFinite(nowMs) ||
     nowMs >= deadlineMs
   ) {
-    throw new Error("Zeitbudget des Meta-Nachrichten-Syncs ist ausgeschöpft.");
+    throw Object.assign(
+      new Error("Zeitbudget des Meta-Nachrichten-Syncs ist ausgeschöpft."),
+      { metaSyncBudgetExhausted: true },
+    );
   }
 }
 

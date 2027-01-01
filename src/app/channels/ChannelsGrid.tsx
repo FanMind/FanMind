@@ -17,6 +17,11 @@ import { type TelegramWebhookStatus } from "@/lib/telegramStatus";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
 import { wt } from "@/lib/workspaceCopy";
 import {
+  formatMetaThrottleNotice,
+  readMetaSyncFailureDetail,
+  readMetaThrottleUntil,
+} from "@/lib/metaProviderErrorPolicy.mjs";
+import {
   syncFacebookMessengerHistoryFromChannelPage,
   syncInstagramMessengerHistoryFromChannelPage,
 } from "./metaSyncActions";
@@ -636,6 +641,18 @@ const plainChannelTexts = new Map([
   ["Kanal-Roadmap", "Kanal"],
 ]);
 
+/** Step and error numbers of the last fetch; the stored text itself is not shown. */
+function MetaSyncFailureDetail({ locale, stored }: { locale: FanMindLanguage; stored: string }) {
+  const detail = readMetaSyncFailureDetail(stored, locale);
+  const pausedUntil = readMetaThrottleUntil(stored);
+  return (
+    <>
+      {pausedUntil ? <small> {formatMetaThrottleNotice(pausedUntil, locale)}</small> : null}
+      {detail ? <small> ({detail})</small> : null}
+    </>
+  );
+}
+
 function channelText(locale: FanMindLanguage, text: string): string {
   return wt(locale, showUnfinished.plannedChannels ? text : plainChannelTexts.get(text) ?? text);
 }
@@ -1181,7 +1198,10 @@ export function ChannelsGrid({
                               <li>{wt(locale, "Eigene Posts/Insights: als Workspace-Cache vorgesehen")}</li>
                             ) : null}
                             {instagramConnection.last_messenger_sync_error ? (
-                              <li>{wt(locale, "Der letzte Nachrichtenabruf ist fehlgeschlagen.")}</li>
+                              <li>
+                                {wt(locale, "Der letzte Nachrichtenabruf ist fehlgeschlagen.")}
+                                <MetaSyncFailureDetail locale={locale} stored={instagramConnection.last_messenger_sync_error} />
+                              </li>
                             ) : null}
                           </MetaConnectionSummary>
                           {instagramConnection.unified ? <StagingInstagramIngressControls locale={locale} /> : null}

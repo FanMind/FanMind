@@ -132,7 +132,8 @@
   backdrop-filter: blur(10px);
 }
 
-.modalOverlay:target {
+.modalOverlay:target,
+.modalOverlayOpen {
   display: grid;
 }
 
@@ -1505,4 +1506,71 @@
   .crmTable .unseenCell:empty {
     display: none;
   }
+}
+
+.editFanLink {
+  width: fit-content;
+  color: #93c5fd;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 4px 0;
+  text-underline-offset: 3px;
+}
+
+.crmTable .nameCell a.editFanLink {
+  font-size: 12px;
+}
+
+.archiveLinkRow {
+  margin: 12px 0 0;
+}
+
+.duplicateHint {
+  margin: 0 0 12px;
+  border: 1px solid rgba(251, 191, 36, 0.3);
+  border-radius: 12px;
+  padding: 10px 12px;
+  color: #e2e8f0;
+  font-size: 13px;
+}
+
+.duplicateHint summary {
+  cursor: pointer;
+  font-weight: 800;
+}
+
+.duplicateHint p {
+  margin-top: 8px;
+}
+
+.duplicateHint ul,
+.archivedFans ul {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.duplicateHint li,
+.archivedFans li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  overflow-wrap: anywhere;
+}
+
+.archivedFans {
+  display: grid;
+  gap: 8px;
+  color: #e2e8f0;
+  font-size: 13px;
+}
+
+.archivedFans h2 {
+  margin: 0;
+  color: #ffffff;
+  font-size: 18px;
 }

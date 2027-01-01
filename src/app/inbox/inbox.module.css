@@ -108,6 +108,7 @@
   border-radius: 24px;
   padding: 16px;
   overflow-x: auto;
+  container-type: inline-size;
 }
 
 .queueHeader {
@@ -142,6 +143,10 @@
   padding-bottom: 2px;
 }
 
+.viewTabs {
+  flex-wrap: wrap;
+}
+
 .filterChip,
 .filterChipActive {
   flex: 0 0 auto;
@@ -161,6 +166,11 @@
   background: rgba(14, 165, 233, 0.18);
 }
 
+.filterCount {
+  margin-left: 4px;
+  opacity: 0.75;
+}
+
 .queueTable {
   min-width: 1260px;
 }
@@ -173,6 +183,12 @@
     84px 88px 96px 86px 104px 112px 132px 126px;
   gap: 10px;
   align-items: center;
+}
+
+.queueRow > span,
+.queueRowLink > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .queueHead {
@@ -306,6 +322,14 @@
   line-height: 1.35;
 }
 
+.messageCell small {
+  display: block;
+}
+
+.channelBadge {
+  white-space: normal !important;
+}
+
 .channelBadge,
 .priorityBadge,
 .aiBadge {
@@ -431,40 +455,6 @@
   .sideRail {
     grid-template-columns: 1fr;
   }
-
-  .queueTable {
-    min-width: 0;
-  }
-
-  .queueHead {
-    display: none;
-  }
-
-  .queueRowWrap {
-    grid-template-columns: 44px minmax(0, 1fr);
-  }
-
-  .queueRowLink {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-
-  .queueRowLink > span {
-    display: flex;
-    justify-content: space-between;
-    gap: 12px;
-  }
-
-  .originalCell {
-    grid-column: 2;
-    padding: 0 10px 10px 0;
-  }
-
-  .fanCell {
-    display: grid !important;
-    justify-content: start !important;
-  }
 }
 
 .rowActions {
@@ -507,4 +497,61 @@
   font-weight: 950;
   cursor: pointer;
   background: linear-gradient(135deg, #67e8f9, #a7f3d0);
+}
+
+/* The table columns need about 1430px. Narrower cards show each entry as a wrapping block. */
+@container (max-width: 1439px) {
+  .queueTable {
+    min-width: 0;
+  }
+
+  .queueHead {
+    display: none;
+  }
+
+  .queueRowWrap {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .queueRowLink {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    padding: 10px 10px 6px;
+  }
+
+  .queueRowLink > .fanCell {
+    flex: 1 1 200px;
+  }
+
+  .queueRowLink > .messageCell {
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .queueRowLink > span:not(.fanCell, .messageCell) {
+    order: 2;
+  }
+
+  .queueRowLink > span:nth-child(2) {
+    order: 0;
+  }
+
+  .queueRowLink > span[data-label]::before {
+    content: attr(data-label) ": ";
+    color: #a8b6c9;
+  }
+
+  .originalCell {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    padding: 0 10px 10px;
+  }
+
+  .originalCell .rowActions {
+    margin-top: 0;
+    gap: 6px 14px;
+  }
 }

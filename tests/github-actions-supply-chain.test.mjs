@@ -286,6 +286,7 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
     (workflow) => workflow.selfHosted,
   );
   const requiredSelfHostedWorkflows = [
+    "production-backup-recipient-compare.yml",
     "staging-meta-runtime.yml",
     CREATOR_TARGET_RECOVERY_WORKFLOW,
     STAGING_BILLING_CAPTURE_WORKFLOW,

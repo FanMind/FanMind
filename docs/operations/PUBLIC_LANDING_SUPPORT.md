@@ -23,6 +23,10 @@ operational identity fails closed before calling the provider.
 
 ## Conversation and presentation
 
+Before the first question the panel shows a few fixed answers (purpose, start,
+prices, channels, login). They are part of the page: no consent, no AI request,
+no amounts. Their wording must follow the public facts in publicSupportPolicy.
+
 The right-bottom panel supports minimizing/reopening without losing the visible
 conversation, expanded size, keyboard Escape with focus return, Enter to send and
 Shift+Enter for a newline. It fits small screens and uses its own scroll area.

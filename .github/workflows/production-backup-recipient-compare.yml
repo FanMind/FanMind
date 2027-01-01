@@ -1,0 +1,97 @@
+name: FanMind Production Backup Recipient Compare
+
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_commit:
+        description: Exact current main commit
+        type: string
+        required: true
+      confirmation:
+        description: compare-backup-recipient
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# Own group: this job never queues behind or in front of a deployment group.
+concurrency:
+  group: fanmind-production-backup-recipient-compare
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    name: Compare the installed public backup recipient without writes
+    if: >-
+      github.ref == 'refs/heads/main' && github.actor_id == '270165082' && github.run_attempt == 1 &&
+      inputs.reviewed_commit == github.sha && inputs.confirmation == 'compare-backup-recipient'
+    environment: production
+    runs-on: [self-hosted, fanmind-prod, exoscale, linux, x64]
+    timeout-minutes: 3
+    steps:
+      # No checkout. sudo only for the type and at most 4097 bytes of this one public
+      # file; node compares without sudo. The only output is one fixed RESULT line.
+      - name: Print match or mismatch only
+        shell: bash
+        run: |
+          set -uo pipefail
+          path=/etc/fanmind-backup/recipient.txt
+          low=(env)
+          if command -v nice >/dev/null 2>&1; then low+=(nice -n 19); fi
+          if command -v ionice >/dev/null 2>&1; then low+=(ionice -c 3); fi
+          read -r -d '' compare_js <<'NODE' || true
+          const fs = require('node:fs');
+          const { createHash } = require('node:crypto');
+          // SHA-256 of the first 10 and last 5 characters of the owner-confirmed recipient.
+          const expected = '4e4804751040f581e462f789d253090dc9cd73b9d60b274cfcfb974c1c1de329';
+          function compare() {
+            let text;
+            try {
+              const bytes = fs.readFileSync(0);
+              if (bytes.length > 4096) return 'invalid_format';
+              text = bytes.toString('utf8');
+            } catch {
+              return 'not_readable';
+            }
+            if (/AGE-SECRET-KEY/i.test(text)) return 'invalid_format';
+            const lines = text.split(/\r?\n/).filter(line => line !== '' && !line.startsWith('#'));
+            if (lines.length !== 1 || !/^age1[0-9a-z]{58}$/.test(lines[0])) return 'invalid_format';
+            const ends = lines[0].slice(0, 10) + lines[0].slice(-5);
+            return createHash('sha256').update(ends).digest('hex') === expected ? 'match' : 'different';
+          }
+          process.stdout.write('RESULT=' + compare());
+          NODE
+          # Messages of sudo and stat are only matched here and never printed.
+          if kind="$(LC_ALL=C "${low[@]}" timeout 5 /usr/bin/sudo -n /usr/bin/stat -c %F -- "$path" 2>&1)"; then
+            case "$kind" in
+              *'regular file'|*'regular empty file')
+                # nofollow and nonblock also refuse a link or pipe swapped in after stat.
+                read_args=(/usr/bin/dd "if=$path" iflag=nofollow,nonblock,fullblock bs=4097 count=1 status=none)
+                if ! result="$(
+                  "${low[@]}" timeout 10 /usr/bin/sudo -n "${read_args[@]}" 2>/dev/null |
+                    "${low[@]}" timeout 10 node -e "$compare_js" 2>/dev/null
+                  exit "${PIPESTATUS[0]}"
+                )"; then
+                  result=RESULT=not_readable
+                  /usr/bin/sudo -n -l "${read_args[@]}" >/dev/null 2>&1 || result=RESULT=sudo_denied
+                fi
+                ;;
+              *) result=RESULT=not_readable ;;
+            esac
+          else
+            case "$kind" in
+              *'a password is required'*|*'a terminal is required'*|*'not allowed to'*|*'not in the sudoers'*)
+                result=RESULT=sudo_denied ;;
+              *'No such file or directory'*) result=RESULT=missing ;;
+              *) result=RESULT=not_readable ;;
+            esac
+          fi
+          case "$result" in
+            RESULT=match|RESULT=different|RESULT=invalid_format|RESULT=not_readable) ;;
+            RESULT=missing|RESULT=sudo_denied) ;;
+            *) result=RESULT=not_readable ;;
+          esac
+          printf '%s\n' "$result"
+          # Green only for a confirmed match.
+          [[ "$result" == RESULT=match ]]

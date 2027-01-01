@@ -202,7 +202,10 @@ test("regular Gerhard journey stays workspace-scoped and human controlled", asyn
 
   await page.goto("/fans");
   await expect(page.getByRole("heading", { name: "Fans" })).toBeVisible();
-  const sandraLink = page.locator(`a[href="/fans/${CONTACT_ID}"]`).first();
+  const sandraLink = page
+    .locator(`a[href="/fans/${CONTACT_ID}"]`)
+    .filter({ hasText: "Sandra Synthetic" })
+    .first();
   await expect(sandraLink).toContainText("Sandra Synthetic");
   await sandraLink.click();
 

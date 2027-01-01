@@ -1,7 +1,7 @@
 // Which contact rows belong to one fan. Only links that FanMind has stored in
 // internal_notes count, never equal names or handles.
 
-// Written by both merge paths as the last archive line of the source.
+// Written by the merge as the last archive line of the source.
 const MERGED_INTO = /^\[Archiviert\] Zusammengeführt in Kontakt ([A-Za-z0-9-]+)\.$/u;
 // Written as the only note of a further channel entry. It counts as first line
 // only: copies that a merge puts into other notes are never the first line.
@@ -13,19 +13,36 @@ export function channelEntryNote(parentContactId) {
   return `[Kanaleintrag] Weiterer Kanal von Kontakt ${parentContactId}.`;
 }
 
-export function mergedChannelEntryNote(targetContactId) {
-  return `[Kanaleintrag] Aus dem Zusammenführen in Kontakt ${targetContactId}.`;
-}
-
 function noteLines(contact) {
   return String(contact?.internal_notes ?? "").split("\n").map((line) => line.trim());
 }
 
-function isArchived(contact) {
+const STATUS_BEFORE = / \(Status vorher: ([^()]+)\)$/u;
+
+/** The archive line; it keeps the status that bringing the fan back restores. */
+export function archiveNoteLine(reason, status) {
+  const before = String(status ?? "").replace(/[()\s]+/gu, " ").trim();
+  return `[Archiviert] ${reason || "Kontakt wurde manuell archiviert."}${before ? ` (Status vorher: ${before})` : ""}`;
+}
+
+/** Entries archived before the status was kept become "active". */
+export function statusBeforeArchive(contact) {
+  const last = noteLines(contact).filter((line) => line.startsWith("[Archiviert]")).at(-1);
+  const status = last?.match(STATUS_BEFORE)?.[1];
+  return status && status.toLowerCase() !== "archived" ? status : "active";
+}
+
+/** True for a fan that other contacts were merged into. */
+export function hasMergedContacts(contact) {
+  return noteLines(contact).some((line) => line.endsWith("wurde in diesen Kontakt zusammengeführt."));
+}
+
+export function isArchived(contact) {
   return String(contact?.status ?? "").trim().toLowerCase() === "archived";
 }
 
-function mergedIntoId(contact) {
+/** The contact that an archived entry was merged into, else null. */
+export function mergedIntoId(contact) {
   if (!isArchived(contact)) return null;
   const last = noteLines(contact).filter((line) => line.startsWith("[Archiviert]")).at(-1);
   return last?.match(MERGED_INTO)?.[1] ?? null;
@@ -39,9 +56,7 @@ function linkedContactId(contact) {
 /** The entry of a fan that holds the data: a merge target, else no channel entry. */
 export function pickPrimaryContact(contacts) {
   return (
-    contacts.find((contact) =>
-      noteLines(contact).some((line) => line.endsWith("wurde in diesen Kontakt zusammengeführt.")),
-    ) ??
+    contacts.find(hasMergedContacts) ??
     contacts.find((contact) => !CHANNEL_OF.test(noteLines(contact)[0])) ??
     contacts[0]
   );

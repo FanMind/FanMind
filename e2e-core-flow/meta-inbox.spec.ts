@@ -17,13 +17,14 @@ test("one fan's chats and post comments stay separate with exact manual reply ta
   await expect(queue.getByText("Hallo Gerhard, kannst du mir am Montag die neuen Termine schicken?", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Foreign workspace comment must stay hidden")).toHaveCount(0);
 
-  await page.getByRole("link", { name: "Chats · Direktnachrichten", exact: true }).click();
+  await page.getByRole("link", { name: "Direktnachrichten, 1 Eintrag", exact: true }).click();
   await expect(queue.getByText("Synthetic post comment 202", { exact: true })).toHaveCount(0);
   await expect(queue.getByText("Hallo Gerhard, kannst du mir am Montag die neuen Termine schicken?", { exact: true }).first()).toBeVisible();
-  await page.getByRole("link", { name: "Nachrichten · Kommentare", exact: true }).click();
+  await page.getByRole("link", { name: "Kommentare, 2 Einträge", exact: true }).click();
   await expect(queue.getByText("Hallo Gerhard, kannst du mir am Montag die neuen Termine schicken?", { exact: true })).toHaveCount(0);
   const replies = queue.getByRole("link", { name: "Antworten · Kommentar öffnen", exact: true });
   await expect(replies).toHaveCount(2);
+  await expect(queue.getByRole("link", { name: "KI-Antwort vorschlagen", exact: true })).toHaveCount(2);
   await expect(replies.nth(0)).toHaveAttribute("href", "https://www.facebook.com/101/posts/202?comment_id=303");
   await expect(replies.nth(1)).toHaveAttribute("href", "https://www.facebook.com/101/posts/203?comment_id=304");
   await expect(replies.nth(0)).toHaveAttribute("target", "_blank");

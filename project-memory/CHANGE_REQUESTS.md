@@ -933,3 +933,94 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Evidence: source tests with synthetic provider replies; no request to Meta was made.
 - Open: Meta app setup and the deauthorize/data-deletion endpoints it requires, a protected apply path for `social_provider_threads.sql` including the base verifier, a real test with the Owner's account, then durable import into fans and inbox.
 - Recovery: revert the merge commit.
+
+## FM-CR-INBOX-COMMENTS-EASY-20270101 — Fan comments are easy to find in the inbox
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner finds direct messages in the inbox but not the comments of his fans under posts.
+- Risk: R2 (user interface and wording); no database, permission, AI request, send or data change.
+- Scope: views are named All, Direct messages, Comments and show the number of entries under the active channel, filter and search; comments are listed newest first; a message is shown once when preview and excerpt are the same; rows wrap instead of overlapping where the table does not fit (desktop and phone); in the comment view the row action is "Suggest AI reply" and opens the same fan page as before.
+- Boundary: source only; no deployment. The AI request still needs the own click on the fan page.
+- Recovery: revert the merge commit.
+
+## FM-CR-FIRST-STEPS-20270101 — Simple start and plain help for new users
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner asks that new users, above all private testers, find their way without help, and that the help on the landing page and after login is reviewed separately.
+- Risk: R2 (user interface and wording, two additional read-only queries under the existing row security); no database, permission, send, channel or price change.
+- Scope: three first steps (add a fan, add a message, get a suggested reply) on the dashboard and fan list of Workspace owners with at most five contact entries, derived from saved data, gone when done or unknown; `/onboarding` shows the same steps; in-app help starts with short answers and moves connection diagnostics into one collapsed entry; the landing help shows fixed answers before the AI chat; the mobile start screen shows the same three steps and plain texts for accounts without a Workspace.
+- Boundary: source only; no deployment, no app build. The steps name no channel because channels are switched off in Production.
+- Recovery: revert the merge commit.
+
+## FM-CR-META-SYNC-COUNTS-20270101 — Counts-only server log entry per Meta message fetch
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: a message request accepted late on Instagram did not appear; the stored counter shows 0 whether Meta delivered nothing, FanMind skipped by time or a message had no sender id.
+- Risk: R2 (server diagnostics); no database, permission, import, send or interface change.
+- Scope: each Facebook and Instagram conversation fetch writes one server log entry `Meta conversation sync counts` with channel, conversations returned, skipped by the time limit, checked and imported, messages imported and without fan sender id, whether a further page waits and whether the run completed. No names, ids, texts or tokens.
+- Boundary: import behaviour unchanged. Late-accepted old conversations are still skipped: importing them needs a deletion block first, otherwise old conversations of deleted fans would return; separate item with a controlled database change. The channel view is unchanged, the server action returns no result to it. Source only; no deployment.
+- Recovery: revert the commit.
+
+## FM-CR-FAN-EDIT-MERGE-20270101 — Edit, merge, archive and bring back fans
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner asks to close the gaps in roadmap points 1 and 2 before the launch. The form to edit, merge and archive a fan existed but nothing led to it, and similar fans were not pointed out.
+- Risk: R2 (user interface, existing contact writes of the Workspace owner, one additional read and one status write under the existing Workspace scope); no migration, permission, send or channel change.
+- Scope: the fan list and the contact page link to the edit form; merging and archiving ask first; fans with the same name or readable handle are listed as possible duplicates and nothing is merged without the user; archived fans have their own view and can be brought back; archiving covers all channels of the fan. Editing now changes exactly the entries the list shows as one fan, keeps the sender ids that incoming messages are matched by and the note of each channel entry. The in-app help no longer swallows taps beside its button. A chat longer than the row cap of the server shows its newest messages instead of its oldest.
+- Review follow-up: merging runs only through the database function merge_workspace_contacts(); where it is missing the merge is not offered and the former step-by-step path is removed. New messages and comments of a merged sender go to the fan that stays, each sender in an own chat. An archived or merged contact is never archived again. Archiving keeps the previous status and bringing back restores it, conversations first. Editing keeps the exact source channel, and selecting a channel again brings its entry back.
+- Boundary: source only; no deployment. Follow-ups closed by archiving stay closed. Merging cannot be undone.
+- Recovery: revert the merge commit.
+
+## FM-CR-STAGING-META-SYNC-REPORT-20270101 — Read-only Staging report of Meta fetch errors
+- Date: 2027-01-01
+- Status: WITHDRAWN (2027-01-01): the Staging runner may not read the journal (run 53187362958, JOURNAL=blocked). Workflow, script, tests and list entry were removed again; replaced by FM-CR-META-SYNC-ERROR-CODE-20270101.
+- Source: the Instagram fetch on Staging reports an error; the Meta error code is only in the server journal.
+- Risk: R2 (server diagnostics); no database, permission, host change or application behaviour change.
+- Scope: manual workflow `staging-meta-sync-report.yml` (main, owner actor, first attempt, exact commit, confirmation, Staging environment, 1/3/24 hours). It prints time, the counts of `Meta conversation sync counts` and, for a fixed list of fetch error titles, numeric code and the type from a fixed list (otherwise `other` or `none`). Entries that are not exactly the logged shape are reported as unparsed. Everything else in the journal is discarded; at most 100 entries.
+- Boundary: source only; the workflow was not run. Errors thrown without a log entry (network, time budget, database) appear only through the counts.
+- Recovery: revert the commit.
+
+## FM-CR-META-SYNC-ERROR-CODE-20270101 — Short reason on a failed Instagram fetch
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: the Instagram fetch on Staging fails at Meta; only a general sentence was stored and shown, the reason stayed in the server journal.
+- Risk: R2 (stored status text and channel view); no database, permission or provider request change.
+- Scope: the stored Instagram sync error gets a suffix with the step (Gesprächsliste, Nachrichten or FanMind), HTTP status and only Meta's numeric code and error_subcode, or a fixed word for timeout and connection error. The channel view shows it in German and English next to the general sentence. No provider text, type, trace id, ids, URLs, names or tokens.
+- Boundary: Facebook fetch unchanged. Older stored errors have no suffix and show as before. Source only; no deployment.
+- Recovery: revert the commit.
+
+## FM-CR-BACKUP-RECIPIENT-COMPARE-20270101 — Read-only comparison of the Production backup recipient
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: the owner approved on 2027-01-01 to compare the installed public age recipient with the one he confirmed, read-only and without printing it.
+- Risk: R2 (backup configuration diagnostics); no database, permission, host change or application behaviour change.
+- Scope: manual workflow `production-backup-recipient-compare.yml` (main, owner actor, first attempt, exact commit, confirmation, Production environment, no checkout, no sudo). It reads `/etc/fanmind-backup/recipient.txt` only and prints one of `RESULT=match`, `RESULT=different`, `RESULT=invalid_format`, `RESULT=not_readable`. Green only for `match`.
+- Boundary: the repository holds only a digest of the beginning and end of the confirmed recipient, so `match` confirms those parts and the key format, not every character. `not_readable` also covers a failed or timed-out check. Source only; the workflow was not run.
+- Recovery: revert the commit.
+
+## FM-CR-BACKUP-RECIPIENT-COMPARE-READ-20270101 — Read the public recipient with sudo -n
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: the first run (53190136441) returned `RESULT=not_readable` because the runner user cannot read the file; the owner approved reading this one public key on the server.
+- Risk: R3 (privileged read on the Production host); no database, permission, host change or application behaviour change.
+- Scope: `sudo -n` only for the file type (`stat`) and at most 4097 bytes (`dd`, no link following) of `/etc/fanmind-backup/recipient.txt`, piped into node without sudo. Results add `RESULT=missing` and `RESULT=sudo_denied`; messages of sudo and stat are never printed.
+- Boundary: no sudoers change, nothing written by the workflow, no other file. Source only; the changed workflow was not run.
+- Recovery: revert the commit.
+
+## FM-CR-INSTAGRAM-SYNC-THROTTLE-20270101 — Fewer Instagram calls and a pause after throttling
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: on Staging the conversation list arrived, the message fetch ended once in a timeout and once in Meta error 4/1349210 (HTTP 403) although the app quota showed 0 %.
+- Risk: R2 (provider requests and stored status text); no database, permission or environment change.
+- Scope: Instagram only. One call per conversation for at most 20 messages, no paging (Meta gives details only for the newest 20). At least 600 ms between the calls of one account. On throttle codes 4, 17, 32, 613, 80002, 80006 or HTTP 429 the fetch stops without retry, keeps time and cursor and pauses the connection for 60 minutes (or a short Meta wait hint, at most 24 hours); channel view, fan view, single fan fetch and catch-up respect it. The pause end is stored as a fixed marker in the existing sync error and kept in the server process; `updated_at` is not used because every row change moves it. A refused single conversation no longer stops the others; time and cursor stay unchanged then.
+- Boundary: Facebook unchanged. A pause from a single fan or catch-up fetch lives only in the server process and ends with a restart. During a pause the internal catch-up route answers `retry` with the remaining seconds and the worker sets them plus 30 s (at most 86400) as the retry time, so a job uses one attempt per pause. The queue SQL is unchanged and still dead-letters at the fifth attempt: a pause met there, or a new throttle after every pause, ends the job. This needs the new worker file on the host; an older installed worker ignores the field. A pause end on another day names the date. Messages older than the newest 20 of a conversation are not imported. Source only; no deployment.
+- Recovery: revert the commit.
+
+## FM-CR-CONTACT-MERGE-WITHOUT-WEBSITE-CHAT-20270101 — Install the merge function without website chat
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: a read-only check of Production found no `website_chat_message_receipts` (migration `20260808234500` not applied), so the script would have stopped with `contact_merge_function_table_missing`.
+- Risk: R4 source (customer data); nothing applied.
+- Scope: `20261231160000_merge_workspace_contacts.sql` no longer requires the table and uses it only when it exists. Same file, because it was never applied to Production. Forward and rollback accept the previous body `6d19358332af793df41b4e9185f9ea72` and the new `9c328366288d93c4b9ab1b52d58cea79`; script checksums and the evidence adapter follow. PostgreSQL 17 proof covers with and without the table and the upgrade.
+- Boundary: no Staging or Production SQL, workflow run or deployment. Replacing the installed test version needs a separate approval.
+- Recovery: revert the commit; where the new body was installed, run the new rollback script first.

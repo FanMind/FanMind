@@ -1,9 +1,10 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile, stat, readdir, access } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, writeFile, stat, readdir, access, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { extractProductionBody } from '../scripts/operations/monthly-release-control.mjs';
 
@@ -785,4 +786,90 @@ test('heartbeat interval is decoupled from the job poll interval and configurabl
   else process.env.FANMIND_BACKUP_HEARTBEAT_MS = previousHeartbeat;
   if (previousPoll === undefined) delete process.env.FANMIND_BACKUP_POLL_MS;
   else process.env.FANMIND_BACKUP_POLL_MS = previousPoll;
+});
+
+const RECIPIENT_COMPARE_WORKFLOW = '.github/workflows/production-backup-recipient-compare.yml';
+const recipientCompareSource = async () => (await readFile(RECIPIENT_COMPARE_WORKFLOW, 'utf8')).replace(/\r\n/g, '\n');
+
+test('recipient compare workflow is manual, owner-bound, read-only and isolated from deployments', async () => {
+  const source = await recipientCompareSource();
+  for (const binding of [
+    "github.ref == 'refs/heads/main' && github.actor_id == '270165082' && github.run_attempt == 1",
+    "inputs.reviewed_commit == github.sha && inputs.confirmation == 'compare-backup-recipient'",
+    'permissions:\n  contents: read', 'environment: production', 'timeout-minutes: 3',
+    'runs-on: [self-hosted, fanmind-prod, exoscale, linux, x64]',
+    'group: fanmind-production-backup-recipient-compare', 'path=/etc/fanmind-backup/recipient.txt\n',
+  ]) assert.ok(source.includes(binding), binding);
+  // sudo is limited to type and bounded content of the one file; node never runs with it.
+  assert.deepEqual(source.match(/\/usr\/bin\/sudo -n (?:-l )?\S+/g), [
+    '/usr/bin/sudo -n /usr/bin/stat', '/usr/bin/sudo -n "${read_args[@]}"', '/usr/bin/sudo -n -l "${read_args[@]}"',
+  ]);
+  assert.ok(source.includes('read_args=(/usr/bin/dd "if=$path" iflag=nofollow,nonblock,fullblock bs=4097 count=1 status=none)'));
+  assert.doesNotMatch(source, /uses:|set -[a-z]*x|secrets\.|upload-artifact|workflow_run:|schedule:|push:|writeFile|appendFile|GITHUB_(?:OUTPUT|ENV|STEP_SUMMARY)/);
+});
+
+test('recipient compare prints exactly one fixed result and never the file content', async () => {
+  const source = await recipientCompareSource();
+  const script = source.split('        run: |\n')[1].replace(/^ {10}/gm, '');
+  const directory = await mkdtemp(join(fixtureRoot, 'recipient-compare-'));
+  // Synthetic recipient; the expected digest in the script is rebound to it.
+  const key = `age1${'q'.repeat(6)}${'p'.repeat(47)}${'z'.repeat(5)}`;
+  const digest = createHash('sha256').update(key.slice(0, 10) + key.slice(-5)).digest('hex');
+  const secret = `AGE-SECRET-KEY-1${'Q'.repeat(58)}`;
+  // Stand-in for sudo: refuses like sudo does, otherwise runs the command unprivileged.
+  const sudo = join(directory, 'sudo.sh');
+  await writeFile(sudo, [
+    'shift',
+    'if [[ "$1" == -l ]]; then [[ "$FAKE_SUDO" != deny_read ]]; exit; fi',
+    'if [[ "$FAKE_SUDO" == deny || ( "$FAKE_SUDO" == deny_read && "$1" == */dd ) ]]; then echo "sudo: a password is required" >&2; exit 1; fi',
+    'if [[ "$FAKE_SUDO" == fail_read && "$1" == */dd ]]; then echo "canary $FAKE_SUDO" >&2; exit 1; fi',
+    'if [[ "$FAKE_SUDO" == warn ]]; then echo "sudo: unable to resolve host canary" >&2; fi',
+    'exec "$@"', '',
+  ].join('\n'));
+  const portable = (path) => path.replace(/\\/g, '/');
+  const run = (path, mode = '') => spawnSync('bash', ['-c', script
+    .replace('path=/etc/fanmind-backup/recipient.txt', () => `path='${portable(path)}'`)
+    // The MSYS dd on Windows has no nofollow; Linux runs the unchanged flags.
+    .replace('iflag=nofollow,', process.platform === 'win32' ? 'iflag=' : 'iflag=nofollow,')
+    .replaceAll('/usr/bin/sudo -n', () => `bash '${portable(sudo)}' -n`)
+    .replace(/const expected = '[0-9a-f]{64}';/, () => `const expected = '${digest}';`)],
+  { encoding: 'utf8', env: { ...process.env, FAKE_SUDO: mode } });
+  const cases = [
+    ['match', `# backup\n\n${key}\n`],
+    ['match', `${key}\r\n`],
+    ['different', `age1${'r'.repeat(58)}\n`],
+    ['different', `${key.slice(0, -1)}y\n`],
+    ['invalid_format', ''],
+    ['invalid_format', `${key}\n${key}\n`],
+    ['invalid_format', `${key} \n`],
+    ['invalid_format', `${key.slice(0, -1)}\n`],
+    ['invalid_format', `# ${secret}\n${key}\n`],
+    ['invalid_format', `${secret}\n`],
+    ['invalid_format', `${key}\n#${'x'.repeat(5000)}\n`],
+  ];
+  const expectOnly = (outcome, result) => {
+    assert.equal(outcome.stdout, `RESULT=${result}\n`);
+    assert.equal(outcome.stderr, '');
+    assert.equal(outcome.status, result === 'match' ? 0 : 1);
+  };
+  for (const [index, [result, content]] of cases.entries()) {
+    const path = join(directory, `recipient-${index}.txt`);
+    await writeFile(path, content);
+    expectOnly(run(path), result);
+  }
+  await mkdir(join(directory, 'folder'));
+  expectOnly(run(join(directory, 'folder')), 'not_readable');
+  expectOnly(run(join(directory, 'missing.txt')), 'missing');
+  const valid = join(directory, 'recipient-0.txt');
+  expectOnly(run(valid, 'warn'), 'match');
+  expectOnly(run(valid, 'deny'), 'sudo_denied');
+  expectOnly(run(valid, 'deny_read'), 'sudo_denied');
+  expectOnly(run(valid, 'fail_read'), 'not_readable');
+  // Links and pipes need a POSIX host.
+  if (process.platform !== 'win32') {
+    await symlink(valid, join(directory, 'link'));
+    expectOnly(run(join(directory, 'link')), 'not_readable');
+    assert.equal(spawnSync('mkfifo', [join(directory, 'pipe')]).status, 0);
+    expectOnly(run(join(directory, 'pipe')), 'not_readable');
+  }
 });

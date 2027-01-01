@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import test from "node:test";
 import ts from "typescript";
+import * as metaProviderError from "../src/lib/metaProviderErrorPolicy.mjs";
 
 const require = createRequire(import.meta.url);
 const React = require("react");
@@ -50,6 +51,7 @@ async function setUp(hooks = {}, imports = {}) {
   const shared = {
     react,
     "@/lib/workspaceCopy": copy,
+    "@/lib/metaProviderErrorPolicy.mjs": metaProviderError,
     // The whole catalogue is rendered here, also the planned channels.
     "@/lib/unfinishedFeatures": { showUnfinished: { plannedChannels: true } },
     "react-dom": { createPortal: (children) => children },
@@ -163,6 +165,27 @@ test("stored names stay, a stored sync error becomes a general sentence", async 
       assert.match(dialog, /Kommentare freigeben/u, channel.key);
       assert.doesNotMatch(dialog, /Insights freigeben/u, channel.key);
     }
+  } finally {
+    delete globalThis.document;
+  }
+});
+
+test("a stored fetch error shows only its step and numbers, in both languages", async () => {
+  const { grid, render } = await setUp();
+  const { ChannelsGrid, channelGroups } = grid;
+  const instagram = channelGroups[0].channels.find(({ key }) => key === "instagram");
+  globalThis.document = { body: {} };
+  try {
+    const page = (locale, last_messenger_sync_error) =>
+      render(ChannelsGrid, {
+        facebookLiveSetupStatus: ready, metaChannelsEnabled: bothOn, ...connected, locale,
+        instagramConnection: { ...connected.instagramConnection, last_messenger_sync_error },
+      }, "global", instagram, "").replaceAll("<!-- -->", "");
+    const stored = "Interner Übertragungsfehler (Nachrichten, Meta-Fehler 200/2534048, HTTP 403)";
+    assert.match(page("de", stored), /fehlgeschlagen\.<small> \(Nachrichten, Meta-Fehler 200\/2534048, HTTP 403\)<\/small>/u);
+    assert.match(page("en", stored), /failed\.<small> \(Messages, Meta error 200\/2534048, HTTP 403\)<\/small>/u);
+    assert.doesNotMatch(page("de", stored) + page("en", stored), /Interner Übertragungsfehler/u);
+    assert.doesNotMatch(page("de", "Interner Übertragungsfehler (token EAAsecret)"), /<small>|EAAsecret/u);
   } finally {
     delete globalThis.document;
   }
@@ -478,7 +501,9 @@ test("the staging buttons for the operator exist on the staging system only", as
 test("merging: fans of the same name stay apart when there is only a long sender id", async () => {
   const list = await read("src/app/fans/page.tsx");
   const start = list.indexOf("/** Without long sender ids");
-  const { mergeTargetHandles } = run(`${list.slice(start, list.indexOf("const maxVisiblePlatformBadges", start))}\nexport { mergeTargetHandles };`);
+  const { mergeTargetHandles } = run(`${list.slice(start, list.indexOf("const maxVisiblePlatformBadges", start))}\nexport { mergeTargetHandles };`.replace(/^/u, 'import { isProviderHandle } from "./filtering.mjs";\n'), {
+    "./filtering.mjs": await import("../src/app/fans/filtering.mjs"),
+  });
   assert.equal(mergeTargetHandles(["178414000000000001"]), "…000001");
   assert.notEqual(mergeTargetHandles(["178414000000000001"]), mergeTargetHandles(["178414000000000002"]));
   assert.equal(mergeTargetHandles(["10000000-0000-4000-8000-000000000001:41000000123"]), "…000123");

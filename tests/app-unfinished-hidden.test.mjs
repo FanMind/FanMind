@@ -208,14 +208,10 @@ test("no channel dialog claims stored insights while the switch is off", async (
   }
 });
 
-test("the contact menu without a function is not rendered", async () => {
-  assert.equal(hidden.contactActionMenu, false);
-  assert.match(
-    await read("src/app/fans/[id]/page.tsx"),
-    /\{showUnfinished\.contactActionMenu \? \(\n\s*<FanActionMenu/u,
-  );
-  // As soon as the menu does more than show a message, it belongs back on the page.
-  assert.match(await read("src/app/fans/[id]/FanActionMenu.tsx"), /ist im Demo-Modus vorbereitet und sendet nichts automatisch/u);
+test("the contact page opens the edit form of the fan instead of a menu without a function", async () => {
+  const page = await read("src/app/fans/[id]/page.tsx");
+  assert.match(page, /isArchivedContact\(contact\) \? null : \(\n\s*<Link[\s\S]{0,160}`\/fans\?edit=\$\{contact\.id\}#fans-list`/u);
+  assert.doesNotMatch(page, /FanActionMenu/u);
 });
 
 test("the top fan star tells its state, name and action in both languages", async () => {
