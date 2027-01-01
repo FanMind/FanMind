@@ -333,6 +333,8 @@ const settingsTranslations: Record<string, string> = {
   "Vollständige Account-Löschung anfragen": "Request complete account deletion",
   "Zurück zum Profil": "Back to profile",
   "Sichere Grenzen": "Safe limits",
+  "FanMind auch bei Threads entfernen": "Remove FanMind in Threads too",
+  "FanMind kann die Freigabe bei Threads nicht selbst aufheben. Entferne FanMind deshalb zusätzlich bei Threads: Kontoeinstellungen, Website-Berechtigungen.": "FanMind cannot withdraw the permission in Threads itself. Please also remove FanMind in Threads: Account settings, Website permissions.",
   "Keine geheimen Zugangsdaten im Browser.": "No secret credentials in the browser.",
   "Keine Löschung fremder Workspace-Daten.": "No deletion of workspace data belonging to others.",
   "Keine automatische Abo-Manipulation als Nebenwirkung.": "No automatic subscription changes as a side effect.",
