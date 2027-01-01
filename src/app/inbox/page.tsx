@@ -34,7 +34,7 @@ import {
 import styles from "./inbox.module.css";
 import { InboxSearchForm } from "./InboxSearchForm";
 import { buildUnifiedInboxQueue } from "@/lib/inboxQueuePolicy.mjs";
-import { matchesInboxChannel, matchesInboxView, normalizeInboxChannel, normalizeInboxView } from "@/lib/inboxViewPolicy.mjs";
+import { getInboxMessageTexts, matchesInboxChannel, matchesInboxView, normalizeInboxChannel, normalizeInboxView, sortInboxItemsForView } from "@/lib/inboxViewPolicy.mjs";
 import { buildReplyTargetAction, getMessageSourceContext } from "@/lib/sourceContext";
 import { claimConversation, releaseConversation } from "./actions";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
@@ -86,9 +86,8 @@ type InboxWorkspaceProps = {
 type InboxFilter = "all" | "open" | "waiting" | "due" | "high" | "ai" | "done";
 
 const inboxTranslations: Record<string, string> = {
-  "Alle Eingänge": "All incoming items",
-  "Chats · Direktnachrichten": "Chats · Direct messages",
-  "Nachrichten · Kommentare": "Messages · Post comments",
+  Direktnachrichten: "Direct messages",
+  Kommentare: "Comments",
   "Eingangsart": "Incoming item type",
   "Alle Kanäle anzeigen": "Show all channels",
   "Antworten": "Reply",
@@ -140,6 +139,9 @@ const inboxTranslations: Record<string, string> = {
   Übernehmen: "Claim",
   Freigeben: "Release",
   "Antwort vorbereiten": "Prepare reply",
+  "KI-Antwort vorschlagen": "Suggest AI reply",
+  Eintrag: "entry",
+  "Einträge": "entries",
   "Follow-up planen": "Plan follow-up",
   "Keine passenden Nachrichten gefunden.": "No matching messages found.",
   "Keine Einträge für diesen Filter.": "No queue entries for this filter.",
@@ -226,6 +228,7 @@ type InboxQueueItem = {
   priority: "Hoch" | "Mittel" | "Warm" | "Normal" | "Niedrig";
   priorityScore: number;
   waitingMinutes: number;
+  lastMessageAt?: string;
   owner: string;
   aiStatus: "KI-ready" | "Teilweise" | "Nicht bereit";
   nextStep: string;
@@ -302,9 +305,11 @@ function InboxWorkspace({
       stableKey: item.key,
     }),
   );
-  const viewItems = queueItems.filter((item) =>
-    matchesInboxView(item, activeView) && matchesInboxChannel(item, activeChannel),
-  );
+  const getViewItems = (view: InboxWorkspaceProps["activeView"]) =>
+    queueItems.filter((item) =>
+      matchesInboxView(item, view) && matchesInboxChannel(item, activeChannel),
+    );
+  const viewItems = sortInboxItemsForView(getViewItems(activeView), activeView);
   const visibleItems = filterQueueItems(viewItems, activeFilter, searchQuery);
   const kpis = getInboxKpis(viewItems, locale);
   const fanListHref = localizedWorkspaceHref("/fans#fans-list", locale);
@@ -417,21 +422,25 @@ function InboxWorkspace({
               />
             ) : null}
 
-            <nav className={styles.filterBar} aria-label={inboxText(locale, "Eingangsart")}>
+            <nav className={`${styles.filterBar} ${styles.viewTabs}`} aria-label={inboxText(locale, "Eingangsart")}>
               {([
-                ["all", "Alle Eingänge"],
-                ["chats", "Chats · Direktnachrichten"],
-                ["comments", "Nachrichten · Kommentare"],
-              ] as const).map(([view, label]) => (
-                <Link
-                  key={view}
-                  className={view === activeView ? styles.filterChipActive : styles.filterChip}
-                  aria-current={view === activeView ? "page" : undefined}
-                  href={inboxHref(view, activeFilter)}
-                >
-                  {inboxText(locale, label)}
-                </Link>
-              ))}
+                ["all", "Alle"],
+                ["chats", "Direktnachrichten"],
+                ["comments", "Kommentare"],
+              ] as const).map(([view, label]) => {
+                const count = filterQueueItems(getViewItems(view), activeFilter, searchQuery).length;
+                return (
+                  <Link
+                    key={view}
+                    className={view === activeView ? styles.filterChipActive : styles.filterChip}
+                    aria-current={view === activeView ? "page" : undefined}
+                    aria-label={`${inboxText(locale, label)}, ${count} ${inboxText(locale, count === 1 ? "Eintrag" : "Einträge")}`}
+                    href={inboxHref(view, activeFilter)}
+                  >
+                    {inboxText(locale, label)} <span className={styles.filterCount}>{count}</span>
+                  </Link>
+                );
+              })}
             </nav>
             <p>{inboxText(locale, "Direktnachrichten und Kommentare unter Beiträgen bleiben getrennt. Antworten öffnet den Originalkanal; du sendest dort selbst.")}</p>
             <nav className={styles.filterBar} aria-label={inboxText(locale, "Filter für den Posteingang")}>
@@ -456,6 +465,7 @@ function InboxWorkspace({
                 userId={userId}
                 locale={locale}
                 readOnly={memberReadOnly}
+                activeView={activeView}
                 activeChannel={activeChannel}
               />
             ) : (
@@ -500,14 +510,20 @@ function QueueList({
   userId,
   locale,
   readOnly,
+  activeView,
   activeChannel,
 }: {
   items: InboxQueueItem[];
   userId: string;
   locale: FanMindLanguage;
   readOnly: boolean;
+  activeView: InboxWorkspaceProps["activeView"];
   activeChannel: InboxWorkspaceProps["activeChannel"];
 }) {
+  const waitingLabel = inboxText(locale, "Wartet seit");
+  const ownerLabel = inboxText(locale, "Zuständig");
+  const nextStepLabel = inboxText(locale, "Nächster Schritt");
+
   return (
     <div
       className={styles.queueTable}
@@ -521,10 +537,10 @@ function QueueList({
         <span>{inboxText(locale, "Typ")}</span>
         <span>Status</span>
         <span>{inboxText(locale, "Priorität")}</span>
-        <span>{inboxText(locale, "Wartet seit")}</span>
-        <span>{inboxText(locale, "Zuständig")}</span>
+        <span>{waitingLabel}</span>
+        <span>{ownerLabel}</span>
         <span>{inboxText(locale, "KI-Status")}</span>
-        <span>{inboxText(locale, "Nächster Schritt")}</span>
+        <span>{nextStepLabel}</span>
         <span>Original</span>
       </div>
       {items.map((item) => (
@@ -556,10 +572,9 @@ function QueueList({
               </b>
             </span>
             <span className={styles.messageCell}>
-              {item.messagePreview}
-              {item.originalPreview ? (
-                <small>{item.originalPreview}</small>
-              ) : null}
+              {getInboxMessageTexts(item.messagePreview, item.originalPreview).map((text, index) =>
+                index === 0 ? text : <small key={index}>{text}</small>,
+              )}
             </span>
             <span>{inboxText(locale, item.conversationType)}</span>
             <span>{inboxText(locale, item.status)}</span>
@@ -572,12 +587,12 @@ function QueueList({
                 {inboxText(locale, item.priority)}
               </b>
             </span>
-            <span>{formatInboxWaitingTime(item.waitingMinutes, locale)}</span>
-            <span>{item.owner}</span>
+            <span data-label={waitingLabel}>{formatInboxWaitingTime(item.waitingMinutes, locale)}</span>
+            <span data-label={ownerLabel}>{item.owner}</span>
             <span>
               <b className={styles.aiBadge}>{inboxText(locale, item.aiStatus)}</b>
             </span>
-            <span className={styles.nextStep}>{inboxText(locale, item.nextStep)}</span>
+            <span className={styles.nextStep} data-label={nextStepLabel}>{inboxText(locale, item.nextStep)}</span>
           </Link>
           <div className={styles.originalCell}>
             {item.replyTargetUrl ? (
@@ -641,7 +656,7 @@ function QueueList({
               {readOnly ? null : (
                 <>
                   <Link href={getFanQueueHref(item, locale, "reply")}>
-                    {inboxText(locale, "Antwort vorbereiten")}
+                    {inboxText(locale, activeView === "comments" ? "KI-Antwort vorschlagen" : "Antwort vorbereiten")}
                   </Link>
                   <Link href={getFanQueueHref(item, locale, "followup")}>
                     {inboxText(locale, "Follow-up planen")}
@@ -747,6 +762,11 @@ function buildConversationInboxQueue(
         priority,
         priorityScore: getPriorityScore(priority),
         waitingMinutes,
+        lastMessageAt:
+          conversation.last_inbound_at ??
+          conversation.updated_at ??
+          conversation.created_at ??
+          undefined,
         owner: conversation.assigned_owner || inboxText(locale, "Team-Posteingang"),
         aiStatus: formatAiStatus(conversation.ai_status),
         nextStep: conversation.next_step || "Antwort vorbereiten",
