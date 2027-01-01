@@ -452,6 +452,12 @@ function FanDetailContent({
     channelMessages,
     effectiveSource,
   );
+  const otherSourcesHint = buildOtherSourcesHint(
+    channelMessages,
+    effectiveSource,
+    sourceFilters,
+    locale,
+  );
   const originalChannelAction = getOriginalChannelAction(
     conversation,
     filteredMessages,
@@ -633,11 +639,22 @@ function FanDetailContent({
                   }
                   href={filter.href}
                   key={filter.key}
+                  aria-label={filter.accessibleLabel}
                 >
                   {filter.label}
+                  <span aria-hidden="true" className={styles.sourceCount}>
+                    {filter.count}
+                  </span>
                 </Link>
               ))}
             </nav>
+            {otherSourcesHint ? (
+              <p className={styles.sourceHint}>
+                {otherSourcesHint.before}
+                <Link href={otherSourcesHint.href}>{otherSourcesHint.label}</Link>
+                {otherSourcesHint.after}
+              </p>
+            ) : null}
             {conversationsError ? (
               <p className={dashboardStyles.error}>
                 <strong>{wt(locale, "Conversation-Daten konnten gerade nicht geladen werden.")}</strong>
@@ -1079,13 +1096,59 @@ function buildSourceFilters(
   };
 
   return [
-    ...contexts.map((context) => ({
-      key: context.contextKey,
-      label: wtSourceLabel(locale, context.contextLabel),
-      active: activeSource === context.contextKey,
-      href: paramsFor(context.contextKey),
-    })),
+    ...contexts.map((context) => {
+      const label = wtSourceLabel(locale, context.contextLabel);
+      const count = filterMessagesBySource(channelMessages, context.contextKey).length;
+      const unit = locale === "en"
+        ? count === 1 ? "message" : "messages"
+        : count === 1 ? "Nachricht" : "Nachrichten";
+      return {
+        key: context.contextKey,
+        label,
+        count,
+        accessibleLabel: `${label}, ${count} ${unit}`,
+        active: activeSource === context.contextKey,
+        href: paramsFor(context.contextKey),
+      };
+    }),
   ];
+}
+
+/** Names what the chosen filter leaves out, without mixing it into the view. */
+function buildOtherSourcesHint(
+  channelMessages: ConversationMessageRow[],
+  activeSource: string,
+  sourceFilters: { key: string; label: string; href: string }[],
+  locale: FanMindLanguage,
+) {
+  if (activeSource === "all") return null;
+  const others = channelMessages.filter(
+    (message) => getMessageSourceContext(message).contextKey !== activeSource,
+  );
+  if (!others.length) return null;
+  // The history is ordered by time, so the last one is the newest.
+  const newestKey = getMessageSourceContext(others[others.length - 1]).contextKey;
+  const target = sourceFilters.find((filter) => filter.key === newestKey);
+  if (!target) return null;
+
+  const count = others.length;
+  const severalSources = others.some(
+    (message) => getMessageSourceContext(message).contextKey !== newestKey,
+  );
+  if (locale === "en") {
+    return {
+      before: `${count} more ${count === 1 ? "message" : "messages"}${severalSources ? " in other filters, latest" : ""} under “`,
+      label: target.label,
+      href: target.href,
+      after: "”",
+    };
+  }
+  return {
+    before: `${count} weitere ${count === 1 ? "Nachricht" : "Nachrichten"}${severalSources ? " in anderen Filtern, zuletzt" : ""} unter „`,
+    label: target.label,
+    href: target.href,
+    after: "“",
+  };
 }
 
 function getActiveRelatedFanContacts(

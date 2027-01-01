@@ -22,6 +22,26 @@ type PromptProfileOption = {
 };
 
 type ReplySuggestion = { tone: string; label: string; text: string };
+
+// Labels the server sends in English; same words as in the app (apps/mobile/src/lib/replyLabels.mjs).
+const GERMAN_REPLY_LABELS = new Map([
+  ["recommended", "Empfohlen"],
+  ["softer", "Sanfter"],
+  ["stronger", "Direkter"],
+  ["friendly", "freundlich"],
+  ["warm", "herzlich"],
+  ["helpful", "hilfreich"],
+  ["professional", "professionell"],
+  ["casual", "locker"],
+  ["direct", "direkt"],
+  ["neutral", "neutral"],
+]);
+
+/** For display only: what is sent to or received from the API stays as it is. */
+function replyLabel(value: string | undefined, locale: FanMindLanguage): string {
+  const text = value?.trim() ?? "";
+  return locale === "en" ? text : GERMAN_REPLY_LABELS.get(text.toLowerCase()) ?? text;
+}
 type SuggestedMemory = {
   content: string;
   importance: "low" | "normal" | "high";
@@ -480,40 +500,45 @@ export function AiReplySuggestions({
       </aside> : null}
 
       <div className={styles.suggestionGrid} aria-live="polite">
-        {(suggestions?.reply_options ?? []).map((option, index) => (
-          <article
-            className={styles.suggestionCard}
-            key={`${option.tone}-${index}`}
-          >
-            <div className={styles.replyCardHeader}>
-              <div>
-                <strong>{option.label || `${wt(locale, "Vorschlag")} ${index + 1}`}</strong>
-                <p className={styles.muted}>
-                  {option.tone || wt(locale, activeMode?.label ?? "")}
-                </p>
+        {(suggestions?.reply_options ?? []).map((option, index) => {
+          const label = replyLabel(option.label, locale) || `${wt(locale, "Vorschlag")} ${index + 1}`;
+          const tone = replyLabel(option.tone, locale) || wt(locale, activeMode?.label ?? "");
+          return (
+            <article
+              className={styles.suggestionCard}
+              key={`${option.tone}-${index}`}
+            >
+              <div className={styles.replyCardHeader}>
+                <div>
+                  <strong>{label}</strong>
+                  {/* A badge that only repeats the headline is left out. */}
+                  {tone.toLowerCase() === label.toLowerCase() ? null : (
+                    <p className={styles.muted}>{tone}</p>
+                  )}
+                </div>
               </div>
-            </div>
-            <p>{option.text}</p>
-            {canSendTelegram ? (
-              <button
-                className={dashboardStyles.secondaryButton}
-                onClick={() => setTelegramDraft(option.text)}
-                type="button"
-              >{wt(locale, "Als Telegram-Entwurf übernehmen")}</button>
-            ) : null}
-            <div className={styles.replyCardActions}>
-              <button
-                className={dashboardStyles.secondaryButton}
-                onClick={() => void copySuggestion(option.text, index)}
-                type="button"
-              >
-                {copiedIndex === index
-                  ? wt(locale, "Kopiert")
-                  : wt(locale, "Antwort kopieren")}
-              </button>
-            </div>
-          </article>
-        ))}
+              <p>{option.text}</p>
+              {canSendTelegram ? (
+                <button
+                  className={dashboardStyles.secondaryButton}
+                  onClick={() => setTelegramDraft(option.text)}
+                  type="button"
+                >{wt(locale, "Als Telegram-Entwurf übernehmen")}</button>
+              ) : null}
+              <div className={styles.replyCardActions}>
+                <button
+                  className={dashboardStyles.secondaryButton}
+                  onClick={() => void copySuggestion(option.text, index)}
+                  type="button"
+                >
+                  {copiedIndex === index
+                    ? wt(locale, "Kopiert")
+                    : wt(locale, "Antwort kopieren")}
+                </button>
+              </div>
+            </article>
+          );
+        })}
       </div>
 
       {hasMemorySuggestion || hasFollowupSuggestion ? (
