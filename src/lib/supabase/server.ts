@@ -7,6 +7,7 @@ import {
   planContactDeletion,
   type ContactDeletionPlan,
 } from "@/lib/contactDeletionScope.mjs";
+import type { FirstStepSignals } from "@/lib/firstSteps";
 import { isWhatsAppEnabledForWorkspace } from "@/lib/whatsappCloudSendPolicy.mjs";
 import {
   getMessageKindFromAttachments,
@@ -4727,6 +4728,47 @@ export async function getWorkspaceConversationMessages(
   }
 
   return { messages: result.data ?? [], error: null };
+}
+
+/** Whether an incoming message and an AI reply exist. Null when that is unknown. */
+export async function getWorkspaceFirstStepSignals(
+  workspaceId: string,
+): Promise<FirstStepSignals | null> {
+  const accessToken = await getAccessToken();
+  if (!accessToken) return null;
+
+  const [messages, replies] = await Promise.all([
+    postgrestSelect<{ id: string; contact_id: string }[]>(
+      "conversation_messages",
+      accessToken,
+      "id,contact_id",
+      [
+        ["workspace_id", workspaceId],
+        ["direction", "inbound"],
+      ],
+      1,
+      false,
+      "created_at.desc",
+    ),
+    postgrestSelect<{ id: string }[]>(
+      "ai_usage_events",
+      accessToken,
+      "id",
+      [
+        ["workspace_id", workspaceId],
+        ["feature", "reply_suggestions"],
+        ["status", "ok"],
+      ],
+      1,
+    ),
+  ]);
+  if (messages.error || replies.error) return null;
+
+  return {
+    messageContactId: messages.data?.[0]?.contact_id ?? null,
+    hasMessage: Boolean(messages.data?.length),
+    hasReply: Boolean(replies.data?.length),
+  };
 }
 
 export async function getWorkspaceUnseenInboundMessages(

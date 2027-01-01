@@ -3,6 +3,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { AnalysisDisabledNotice } from "@/components/AnalysisDisabledNotice";
+import { FirstStepsCard } from "@/components/FirstSteps";
+import { mayShowFirstSteps, type FirstStepSignals } from "@/lib/firstSteps";
 import { getPreActivationRedirect } from "@/lib/preActivation";
 import { isPlatformAdminEmail } from "@/lib/admin";
 import {
@@ -10,6 +12,7 @@ import {
   getSupabaseServerUser,
   getWorkspaceAnalysisDisabledNotice,
   getWorkspaceContacts,
+  getWorkspaceFirstStepSignals,
   getWorkspaceOpenFollowups,
   getWorkspaceUnseenInboundMessages,
   signOutSupabaseServerSession,
@@ -55,6 +58,7 @@ type WorkspaceDetailsProps = {
   followupCompletionRate: FollowupCompletionRate | null;
   showAdminArea: boolean;
   showAnalysisDisabledNotice: boolean;
+  firstStepSignals: FirstStepSignals | null;
 };
 
 type WorkspaceDisplay = {
@@ -433,11 +437,14 @@ function WorkspaceDetails({
   locale,
   showAdminArea,
   showAnalysisDisabledNotice,
+  firstStepSignals,
 }: WorkspaceDetailsProps & { locale: FanMindLanguage }) {
   const display = getWorkspaceDisplay(workspace);
   const pageTitle = "Dashboard";
   const displayName = userDisplayName ?? workspace.name ?? wt(locale, "Nutzer");
-  const pageSubtitle = wt(locale, "Willkommen zurück 👋");
+  const pageSubtitle = contacts.length || contactsError
+    ? wt(locale, "Willkommen zurück 👋")
+    : wt(locale, "Willkommen bei FanMind 👋");
   const primaryActionLabel = wt(locale, "+ Neuer Fan");
   const planStatus = getWorkspacePlanStatus(workspace);
   const userLabel = displayName;
@@ -484,6 +491,9 @@ function WorkspaceDetails({
     >
       {showAnalysisDisabledNotice ? (
         <AnalysisDisabledNotice locale={locale} dismissAction={dismissAnalysisNotice} />
+      ) : null}
+      {firstStepSignals ? (
+        <FirstStepsCard contacts={contacts} locale={locale} signals={firstStepSignals} />
       ) : null}
       <section
         className={styles.crmGrid}
@@ -657,6 +667,13 @@ export default async function DashboardPage({
   const unseenMessagesResult = workspace
     ? await getWorkspaceUnseenInboundMessages(workspace.id)
     : null;
+  const firstStepSignals =
+    workspace &&
+    contactsResult &&
+    !contactsResult.error &&
+    mayShowFirstSteps(workspace.role, contactsResult.contacts.length)
+      ? await getWorkspaceFirstStepSignals(workspace.id)
+      : null;
 
   const showAnalysisDisabledNotice = workspace
     ? await getWorkspaceAnalysisDisabledNotice(data.user.id, workspace)
@@ -682,6 +699,7 @@ export default async function DashboardPage({
           locale={locale}
           showAdminArea={isPlatformAdminEmail(data.user.email)}
           showAnalysisDisabledNotice={showAnalysisDisabledNotice}
+          firstStepSignals={firstStepSignals}
         />
       ) : (
         <section className={styles.fallbackCard} aria-label="FanMind Workspace">

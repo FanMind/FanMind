@@ -338,7 +338,7 @@ export default function ContactsScreen() {
           description={
             error ??
             workspaceError ??
-            "Schließe zuerst das FanMind-Onboarding ab, damit Kontakte geladen werden können."
+            "Melde dich einmal auf fanmind.ch an und lege dort deinen Workspace an. Danach geht es hier weiter."
           }
         />
       </Screen>

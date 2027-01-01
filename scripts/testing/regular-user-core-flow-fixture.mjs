@@ -241,6 +241,7 @@ const TABLE_COLUMNS = Object.freeze({
     "created_at",
     "updated_at",
   ]),
+  ai_usage_events: new Set(["id", "workspace_id", "feature", "status", "created_at"]),
   workspace_ai_prompt_settings: new Set([
     "workspace_id",
     "company_prompt",
@@ -259,6 +260,7 @@ const TABLE_METHODS = Object.freeze({
   social_connections: new Set(["GET", "HEAD"]),
   fan_analysis_reports: new Set(["GET", "HEAD"]),
   contact_reply_targets: new Set(["GET", "HEAD"]),
+  ai_usage_events: new Set(["GET", "HEAD"]),
   workspace_ai_prompt_settings: new Set(["GET", "HEAD"]),
 });
 
@@ -399,6 +401,7 @@ function createSeedTables() {
     social_connections: [],
     fan_analysis_reports: [],
     contact_reply_targets: [],
+    ai_usage_events: [],
     workspace_ai_prompt_settings: [],
   };
 }

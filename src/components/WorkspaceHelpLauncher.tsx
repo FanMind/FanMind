@@ -24,7 +24,40 @@ const providerNames: Record<string, string> = {
   whatsapp: "WhatsApp",
 };
 
-export function WorkspaceHelpLauncher({ locale = "de" }: { locale?: FanMindLanguage }) {
+const guides = [
+  {
+    title: "Wie lege ich einen Fan an?",
+    text: "Öffne „Fans“ und tippe auf „+ Neuer Fan“. Ein Name reicht.",
+    href: "/fans",
+    link: "Zu den Fans",
+  },
+  {
+    title: "Wie bekomme ich einen Antwortvorschlag?",
+    text: "Öffne einen Fan mit einer Nachricht und tippe auf „KI-Vorschläge erzeugen“. Kopiere die Antwort, die dir gefällt, und verschicke sie selbst.",
+    href: "/fans",
+    link: "Zu den Fans",
+  },
+  {
+    title: "Wie trage ich eine Nachricht von Hand ein?",
+    text: "Öffne den Fan und tippe auf „Nachricht eintragen“. Zum Ausprobieren bitte nur erfundene Nachrichten.",
+    href: "/fans",
+    link: "Zu den Fans",
+  },
+  {
+    title: "Wo sehe ich, bei wem ich mich melden wollte?",
+    text: "Unter „Follow-ups“ stehen deine Erinnerungen. Eine neue trägst du beim Fan ein.",
+    href: "/followups",
+    link: "Zu den Follow-ups",
+  },
+];
+
+export function WorkspaceHelpLauncher({
+  locale = "de",
+  showFirstSteps = false,
+}: {
+  locale?: FanMindLanguage;
+  showFirstSteps?: boolean;
+}) {
   const t = (text: string) => wt(locale, text);
   const [open, setOpen] = useState(false);
   const launcher = useRef<HTMLButtonElement>(null);
@@ -213,7 +246,20 @@ export function WorkspaceHelpLauncher({ locale = "de" }: { locale?: FanMindLangu
             <button ref={closeButton} type="button" aria-label={t("Hilfe minimieren")} onClick={close}>×</button>
           </header>
           <SupportConversation locale={locale}>
-          {diagnosticState === "disabled" || diagnosticState === "unavailable" ? <p className="fm-help-muted" role="status">{diagnosticState === "disabled" ? t("Verbindungsprüfung nicht aktiviert.") : t("Verbindungsprüfung derzeit nicht verfügbar.")} {t("Details und Wiederholung unter „Kanäle und Verbindungsstatus“.")}</p> : null}
+          <div className="fm-help-guides">
+            <h3>{t("Kurz erklärt")}</h3>
+            {guides.map((guide) => (
+              <details key={guide.title}>
+                <summary>{t(guide.title)}</summary>
+                <p>{t(guide.text)}</p>
+                <a href={guide.href}>{t(guide.link)}</a>
+              </details>
+            ))}
+            {showFirstSteps ? <a href="/onboarding">{t("Alle ersten Schritte ansehen")}</a> : null}
+            <p className="fm-help-muted">
+              {t("Nichts dabei? Frag unten oder schreib uns an")} <a href="mailto:fanmind@fanmind.ch">fanmind@fanmind.ch</a>
+            </p>
+          </div>
           <details className="fm-help-diagnostics">
             <summary>{t("Kanäle und Verbindungsstatus")}</summary>
             <p>{t("Diese Prüfung liest nur den Verbindungsstatus. Sie ändert keine Einstellungen.")}</p>
@@ -345,10 +391,6 @@ export function WorkspaceHelpLauncher({ locale = "de" }: { locale?: FanMindLangu
               </div>
             </section>
           ) : null}
-          </details>
-          <details className="fm-help-diagnostics"><summary>{t("Sichere Fehlerbehebung")}</summary><p>
-            {t("Automatische Reparaturen sind auf bestätigte, sichere Aktionen begrenzt. OAuth, Berechtigungen und Zugangsdaten bleiben immer manuell.")}
-          </p>
           {selectedConnection?.status === "attention_required" && (
             <div>
               <button type="button" disabled={handoff !== "idle"} onClick={() => void escalate(selectedConnection.platform)}>

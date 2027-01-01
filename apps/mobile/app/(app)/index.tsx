@@ -6,18 +6,19 @@ import {
   Card,
   EmptyState,
   LoadingState,
-  PrimaryButton,
   Screen,
   SecondaryButton,
   SectionTitle,
   StatusPill,
   mobileStyles,
 } from "@/components/ui";
+import { FirstStepsCard } from "@/components/FirstStepsCard";
 import { messagePlatformLabel } from "@/lib/contactMessageChannelPolicy.mjs";
 import {
   listTodaysFollowups,
   listUnseenInboundFans,
   loadDashboardCounts,
+  loadFirstSteps,
 } from "@/lib/data";
 import { addLocalDaysDate } from "@/lib/localDate";
 import { useWorkspace } from "@/providers/WorkspaceProvider";
@@ -84,6 +85,7 @@ export default function DashboardScreen() {
   const [fans, setFans] = useState<DashboardUnreadFan[]>([]);
   const [openFollowups, setOpenFollowups] = useState(0);
   const [hasNoContacts, setHasNoContacts] = useState(false);
+  const [firstSteps, setFirstSteps] = useState<{ contactId: string | null } | null>(null);
   const [todayFollowups, setTodayFollowups] = useState<Followup[]>([]);
   const [todayFollowupCount, setTodayFollowupCount] = useState(0);
   const [todayFollowupsTruncated, setTodayFollowupsTruncated] = useState(false);
@@ -96,6 +98,7 @@ export default function DashboardScreen() {
       setFans([]);
       setOpenFollowups(0);
       setHasNoContacts(false);
+      setFirstSteps(null);
       setTodayFollowups([]);
       setTodayFollowupCount(0);
       setTodayFollowupsTruncated(false);
@@ -105,21 +108,23 @@ export default function DashboardScreen() {
     }
 
     setLoading(true);
-    const [fansResult, countsResult, todayResult] = await Promise.all([
+    const [fansResult, countsResult, todayResult, firstStepsResult] = await Promise.all([
       listUnseenInboundFans(workspace.id),
       loadDashboardCounts(workspace.id),
       listTodaysFollowups(workspace.id, addLocalDaysDate(0)),
+      workspace.role === "owner" ? loadFirstSteps(workspace.id) : null,
     ]);
     setFans(fansResult.fans);
     setOpenFollowups(countsResult.followups);
     setHasNoContacts(!countsResult.error && countsResult.contacts === 0);
+    setFirstSteps(firstStepsResult);
     setTodayFollowups(todayResult.followups);
     setTodayFollowupCount(todayResult.totalCount);
     setTodayFollowupsTruncated(todayResult.truncated);
     setTodayFollowupError(todayResult.error);
     setDashboardError(fansResult.error ?? countsResult.error);
     setLoading(false);
-  }, [workspace?.id]);
+  }, [workspace?.id, workspace?.role]);
 
   const refresh = useCallback(async () => {
     await refreshWorkspace();
@@ -145,7 +150,7 @@ export default function DashboardScreen() {
       <Screen title="FanMind App" subtitle="Willkommen bei FanMind">
         <EmptyState
           title="Noch kein Workspace"
-          description={error ?? "Schließe das FanMind-Onboarding zuerst im Web ab."}
+          description={error ?? "Melde dich einmal auf fanmind.ch an und lege dort deinen Workspace an. Danach geht es hier weiter."}
         />
       </Screen>
     );
@@ -161,6 +166,8 @@ export default function DashboardScreen() {
         </SecondaryButton>
       }
     >
+      {firstSteps ? <FirstStepsCard contactId={firstSteps.contactId} /> : null}
+
       <View style={styles.kpiGrid}>
         <Card style={styles.kpiCard}>
           <Text style={styles.kpiValue}>{loading ? "…" : fans.length}</Text>
@@ -193,15 +200,10 @@ export default function DashboardScreen() {
             title="Noch keine Kontakte"
             description={
               workspace.role === "owner"
-                ? "Hier erscheinen später neue Nachrichten deiner Fans. Facebook und Instagram verbindest du nicht in der App, sondern auf fanmind.ch unter „Kanäle“, sobald die Verbindung dort freigeschaltet ist. Kontakte kannst du schon jetzt von Hand anlegen."
+                ? "Hier erscheinen später neue Nachrichten deiner Fans. Facebook und Instagram verbindest du nicht in der App, sondern auf fanmind.ch unter „Kanäle“, sobald die Verbindung dort freigeschaltet ist."
                 : "Hier erscheinen neue Nachrichten, sobald der Inhaber des Workspace Kontakte angelegt oder einen Kanal verbunden hat."
             }
           />
-          {workspace.role === "owner" ? (
-            <PrimaryButton onPress={() => router.push("/(app)/contacts/new")}>
-              Ersten Kontakt anlegen
-            </PrimaryButton>
-          ) : null}
         </>
       ) : (
         <EmptyState
