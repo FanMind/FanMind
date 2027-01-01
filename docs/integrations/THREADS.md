@@ -91,6 +91,12 @@ Kontodaten und werden nicht gespeichert. Ein neues App-Secret macht alte Codes
 ungültig. Die Statusseite bittet darum, FanMind auch bei Threads zu entfernen.
 Das Serverprotokoll enthält je Anfrage nur `THREADS_REMOVAL action=… result=…`
 mit festen Werten, auch bei Fehlern (503), nie Kontonummer oder Anfrage.
+Aufrufe ohne gültige Signatur schreiben je Art höchstens eine Zeile pro Minute;
+`skipped=…` zählt die ausgelassenen. Sie erreichen die Datenbank nicht und können
+echte Anfragen von Meta nicht aussperren.
+
+Ist Threads verbunden, weist auch die Kontolöschung in FanMind darauf hin, FanMind
+bei Threads zu entfernen.
 
 Beide Adressen arbeiten auch bei ausgeschaltetem Pilot, brauchen aber das
 App-Secret und die geprüfte Testumgebung. Solange Schritt 3 fehlt, antworten sie

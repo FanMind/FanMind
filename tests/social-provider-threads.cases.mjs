@@ -177,7 +177,7 @@ async function logged(t, work) {
 }
 
 test("each deletion result is told apart: deleted, nothing stored, newer connection, failure", async (t) => {
-  for (const [result, german, english] of [["deleted", /wurden am \d{4}-\d{2}-\d{2} aus FanMind gelöscht/u, /were deleted/u], ["none", /keine Verbindung[\s\S]*nichts gelöscht/u, /Nothing was deleted/u]]) {
+  for (const [result, german, english] of [["deleted", /wurden am \d{2}\.\d{2}\.\d{4} aus FanMind gelöscht/u, /were deleted from FanMind on \d{4}-\d{2}-\d{2}/u], ["none", /Am \d{2}\.\d{2}\.\d{4} war in FanMind keine Verbindung[\s\S]*nichts gelöscht/u, /Nothing was deleted/u]]) {
     const { response, lines } = await logged(t, () => removal("data-deletion", signedRequest(genuine), { store: { removeAccount: async () => result } }));
     assert.deepEqual(lines, [`THREADS_REMOVAL action=data-deletion result=${result}`]);
     const receipt = await response.json();
@@ -207,8 +207,19 @@ test("a removal in Threads reports only a real deletion, and logs never hold req
     assert.equal(response.status, 200); assert.deepEqual(await response.json(), { removed });
     assert.deepEqual(lines, [`THREADS_REMOVAL action=deauthorize result=${result}`]);
   }
-  const forged = await logged(t, () => removal("deauthorize", signedRequest(genuine, "other-secret")));
-  assert.deepEqual(forged.lines, ["THREADS_REMOVAL action=deauthorize result=signature_invalid"]);
+  // Unsigned calls: one line per minute and kind, then a count. Later than any earlier test.
+  let now = Date.now() + 3600000; t.mock.method(Date, "now", () => now);
+  const lines = []; t.mock.method(console, "warn", (line) => lines.push(line)); t.mock.method(console, "info", (line) => lines.push(line));
+  const forged = () => removal("deauthorize", signedRequest(genuine, "other-secret"));
+  const unconfigured = () => removal("deauthorize", "", { env: { ...env, FANMIND_THREADS_CLIENT_SECRET: "" } });
+  // Start from an empty count whatever earlier tests left behind.
+  await forged(); await unconfigured(); now += 60000; lines.length = 0;
+  for (let count = 0; count < 4; count += 1) assert.equal((await forged()).status, 400);
+  const genuineResult = await removal("deauthorize", signedRequest(genuine), { store: { removeAccount: async () => "deleted" } });
+  assert.deepEqual(await genuineResult.json(), { removed: true });
+  for (let count = 0; count < 3; count += 1) assert.equal((await unconfigured()).status, 503);
+  now += 60000; await forged();
+  assert.deepEqual(lines, ["signature_invalid", "deleted", "pilot_unavailable", "signature_invalid skipped=3"].map((result) => `THREADS_REMOVAL action=deauthorize result=${result}`));
 });
 
 test("the deletion is limited to one provider account and to connections older than the request", async () => {
