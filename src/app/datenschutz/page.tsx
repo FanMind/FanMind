@@ -429,10 +429,86 @@ const sections: PrivacySection[] = [
         </p>
         <p>
           <strong>Rollen.</strong> Für die Daten der Personen, die schreiben oder kommentieren, ist
-          verantwortlich, wer die Seite, das Konto oder die Nummer betreibt; FanMind verarbeitet sie
-          in dessen Auftrag. Anfragen dieser Personen, die bei uns eingehen, leiten wir an den
-          Betreiber weiter und unterstützen ihn bei der Bearbeitung. Für die Verarbeitung bei Meta
+          verantwortlich, wer die Seite, das Konto oder die Nummer betreibt. Bei den Konten unserer
+          Kunden verarbeitet FanMind diese Daten in deren Auftrag. Anfragen dieser Personen, die bei
+          uns eingehen, leiten wir an den Betreiber weiter und unterstützen ihn bei der Bearbeitung.
+          Bei unserem eigenen Konto sind wir selbst verantwortlich. Für die Verarbeitung bei Meta
           und WhatsApp gelten deren Datenschutzrichtlinien.
+        </p>
+        <p>
+          <strong>Wenn du dein eigenes Instagram-Konto verbindest.</strong> Das geht, sobald die
+          Verbindung für dein FanMind-Konto verfügbar ist, und nur mit einem Instagram-Profikonto.
+          Verantwortlich für die Daten der Personen, die dir schreiben oder bei dir kommentieren,
+          bist dann du als Betreiber des Kontos. FanMind verarbeitet sie in deinem Auftrag. Dafür
+          ist eine Vereinbarung zur Auftragsverarbeitung nötig; wie du sie erhältst, steht unter{" "}
+          <Link href="/avv">/avv</Link>. Du sorgst für die Rechtsgrundlage und informierst die
+          betroffenen Personen. Die in dieser Erklärung genannten Rechtsgrundlagen für unsere eigene
+          Verarbeitung gelten dafür nicht.
+        </p>
+        <p>
+          Von Instagram laden wir die Kennung und den Benutzernamen deines Kontos, die erteilten
+          Berechtigungen und einen Zugriffstoken, den wir verschlüsselt speichern. Verbindest du die
+          Nachrichten, laden wir Direktnachrichten an dich und von dir, auch aus bereits vorhandenen
+          Unterhaltungen, mit Kennung und Namen oder Benutzernamen der anderen Person, Text, Angaben
+          und Links zu Anhängen und Zeitpunkt. Verbindest du Kommentare, soweit angeboten, übernehmen
+          wir Kommentare unter deinen Beiträgen mit Angaben zum Beitrag. Zweck ist, dass du diese
+          Nachrichten und Kommentare in FanMind ansehen, Kontakten zuordnen und bearbeiten kannst.
+          Gesendet wird nur, wenn du selbst den Sendeknopf drückst und das Senden für dein Konto
+          freigeschaltet ist.
+        </p>
+        <p>
+          Empfänger sind Meta (Instagram), Supabase (Datenbank) und Exoscale (Betrieb der
+          Anwendung). OpenAI erhält Ausschnitte nur, wenn du eine KI-Funktion anklickst.
+        </p>
+        <p>
+          Beim Trennen entfernen wir den Zugriffstoken. Übernommene Kontakte, Nachrichten und
+          Kommentare bleiben gespeichert, bis du sie löschst („Kontakt und Daten löschen“) oder dein
+          Workspace gelöscht wird. Gib zusätzlich bei Meta die Freigabe für FanMind zurück.
+        </p>
+        <p>
+          <strong>Du hast einem Konto geschrieben, das FanMind nutzt?</strong> Dann richte Auskunft,
+          Berichtigung, Löschung oder Widerspruch an die Person oder Firma, die dieses Konto
+          betreibt. Du kannst dich auch an{" "}
+          <a href="mailto:fanmind@fanmind.ch">fanmind@fanmind.ch</a> wenden; wir leiten deine
+          Anfrage weiter.
+        </p>
+        <p>
+          <strong>Unser eigenes Instagram-Konto (fanmind.crm).</strong> Verantwortlich ist Brigitte
+          Erika Guggenberger (Anschrift im Abschnitt „Verantwortlicher“). Wenn du diesem Konto
+          schreibst, lesen wir deine Nachricht in FanMind und antworten dir dort oder direkt in
+          Instagram. Wir bekommen dafür von Instagram deinen Namen oder Benutzernamen, eine Kennung,
+          den Text, Angaben und Links zu Anhängen und den Zeitpunkt und speichern auch unsere
+          Antworten. Beim Verbinden werden auch frühere Unterhaltungen geladen. Kommentare übernehmen
+          wir für dieses Konto nicht.
+        </p>
+        <p>
+          Zweck ist, Anfragen zu beantworten und den Verlauf nachzuvollziehen. Geht es um einen
+          Vertrag mit dir oder seine Vorbereitung, ist die Rechtsgrundlage Art. 6 Abs. 1 lit. b
+          DSGVO, sonst unser berechtigtes Interesse an diesem Zweck (Art. 6 Abs. 1 lit. f DSGVO). Du
+          musst uns nicht schreiben. Ohne diese Angaben können wir dir dort aber nicht antworten.
+        </p>
+        <p>
+          Für die Verarbeitung auf Instagram selbst ist Meta Platforms Ireland Limited
+          verantwortlich; es gilt die Datenschutzrichtlinie von Meta. Meta kann Daten in den USA
+          verarbeiten; Meta Platforms, Inc. ist nach dem EU-U.S. Data Privacy Framework
+          zertifiziert. In unserem Auftrag arbeiten Supabase Pte. Ltd., Singapur (Datenbank), und
+          Exoscale, Akenes SA, Schweiz (Betrieb der Anwendung). Nutzen wir eine KI-Funktion, gehen
+          die dafür nötigen Ausschnitte an OpenAI Ireland Ltd. Für Übermittlungen in Länder ohne
+          Angemessenheitsbeschluss der EU sehen die Verträge mit diesen Anbietern
+          EU-Standardvertragsklauseln vor. Auf Anfrage sagen wir dir, wo du sie einsehen kannst.
+        </p>
+        <p>
+          Wir löschen Unterhaltungen spätestens 24 Monate nach der letzten Nachricht, außer wir
+          brauchen sie länger für einen Vertrag oder wegen gesetzlicher Pflichten. In Sicherungen
+          können sie noch eine Zeit lang enthalten sein.
+        </p>
+        <p>
+          <strong>Du kannst der Verarbeitung aus Gründen, die sich aus deiner besonderen Situation
+          ergeben, widersprechen.</strong> Du kannst auch Auskunft, Berichtigung oder Löschung
+          verlangen: <a href="mailto:fanmind@fanmind.ch">fanmind@fanmind.ch</a>. Deine weiteren
+          Rechte und die Beschwerde bei der Datenschutzbehörde stehen im Abschnitt
+          „Betroffenenrechte“. Bitte schicke uns über Instagram nichts Vertrauliches und keine
+          Gesundheitsdaten.
         </p>
         <p>
           <strong>Trennen und Löschen.</strong> Beim Trennen entfernt FanMind den bei sich gespeicherten
@@ -581,10 +657,7 @@ const sections: PrivacySection[] = [
           Einige Dienstleister können Daten außerhalb der EU/des EWR verarbeiten. Eine Übermittlung
           erfolgt nur, soweit hierfür eine datenschutzrechtliche Grundlage besteht, zum Beispiel ein
           Angemessenheitsbeschluss, Standardvertragsklauseln oder sonstige geeignete Garantien.
-          Für aktive Anbieter werden Vertragsfassung, Rollen, Verarbeitungsregion,
-          Unterauftragsverarbeiter und Transfergrundlage vor echtem Drittpersonen-Onboarding
-          anhand des jeweiligen FanMind-Kontos geprüft. Eine bloß öffentlich verfügbare
-          Anbieter-DPA ersetzt diesen kontobezogenen Nachweis nicht.
+          Welche Grundlage für einen bestimmten Anbieter gilt, sagen wir dir auf Anfrage.
         </p>
       </>
     ),
@@ -599,14 +672,14 @@ const sections: PrivacySection[] = [
         <li>Die Marketing-Consent-Auswahl wird höchstens 180 Tage gespeichert und kann jederzeit geändert werden. Meta-Pixel-Daten entstehen bei FanMind erst nach Einwilligung; für eine weitere Verarbeitung bei Meta gelten die dortigen Aufbewahrungsregeln.</li>
         <li>Temporäre öffentliche Demo-Zugänge laufen nach einer Stunde ab und werden zur Bereinigung vorgemerkt. Der pseudonyme Browser-Schutz-Cookie bleibt höchstens 30 Tage bestehen.</li>
         <li>Account- und Workspace-Daten werden für die Dauer des Nutzerkontos, Vertrags oder freigegebenen Zugangs gespeichert. Bestätigte Account-Löschanfragen haben ein reguläres Bearbeitungsziel von höchstens 30 Tagen; laufende Verträge, notwendige Eigentumsübertragung oder gesetzliche Pflichten können einzelne Schritte begründet blockieren.</li>
-        <li>Kontakt-, Fan-, Nachrichten-, Kontaktwissen- und Follow-up-Daten bleiben für die Dauer des Workspace oder bis zur Löschung durch Nutzer oder Kunde gespeichert, soweit keine Pflichten entgegenstehen.</li>
+        <li>Kontakt-, Fan-, Nachrichten-, Kontaktwissen- und Follow-up-Daten bleiben für die Dauer des Workspace oder bis zur Löschung durch Nutzer oder Kunde gespeichert, soweit keine Pflichten entgegenstehen. Für unser eigenes Instagram-Konto gilt die Frist im Abschnitt „Kanäle, Integrationen und externe Plattformen“.</li>
         <li>Verbindungsdaten zu Facebook, Instagram und WhatsApp bleiben auch nach dem Trennen bis zur Löschung des Workspace gespeichert; der Zugriffstoken wird beim Trennen entfernt. Technische WhatsApp-Empfangsquittungen ohne Nachrichtentext (Kennungen der Nummer und der Nachricht, Prüfwert, Status und Zeitpunkte) bleiben auch nach Löschung eines Kontakts gespeichert, damit erneut zugestellte Nachrichten erkannt werden; sie werden mit der Löschung des Workspace gelöscht.</li>
-        <li>Aus Facebook, Instagram und WhatsApp übernommene Kontakte, Nachrichten und Kommentare werden derzeit nicht automatisch nach einer festen Frist gelöscht. Sie bleiben, bis sie im Workspace gelöscht werden oder der Workspace gelöscht wird.</li>
+        <li>Aus Facebook, Instagram und WhatsApp übernommene Kontakte, Nachrichten und Kommentare werden derzeit nicht automatisch nach einer festen Frist gelöscht. Sie bleiben, bis sie im Workspace gelöscht werden oder der Workspace gelöscht wird. Für unser eigenes Instagram-Konto gilt die Frist im Abschnitt „Kanäle, Integrationen und externe Plattformen“. Je Gespräch werden derzeit höchstens die neuesten 50 Nachrichten behalten, ältere werden entfernt.</li>
         <li>KI-Ausgaben und Analyseberichte werden gespeichert, solange sie im Workspace vorhanden sind oder für Nachvollziehbarkeit, Support und Produktfunktion erforderlich sind.</li>
         <li>Die verschlüsselte Mobile-Offline-Kontaktübersicht ist auf 50 Einträge und 24 Stunden begrenzt. Die vorbereitete, noch zustellungsfreie Mobile-Push-Registrierung läuft 30 Tage nach der letzten bestätigten Aktivität ab.</li>
         <li>Zahlungs- und Rechnungsdaten werden gemäß gesetzlichen Aufbewahrungspflichten gespeichert.</li>
         <li>Verschlüsselte lokale Backups werden zählerbasiert gehalten: je ein täglicher, wöchentlicher und monatlicher Stand für Datenbank, Storage und Serverkonfiguration sowie je ein wöchentlicher und monatlicher Full-Stand. Für Offsite-Backups ist dieselbe Auswahl derzeit nur als read-only Löschplan geprüft; eine vollständig ausgeführte zeitliche Offsite-Löschregel bleibt vor Vertragsfreigabe nachzuweisen.</li>
-        <li>Wo noch keine verbindliche Endfrist festgelegt ist, gelten Zweckfortfall, veranlasste Löschung, Vertragsende und gesetzliche Pflichten als Kriterien. Die konkreten Fristen für CRM-, Support-, Rechnungs-, Vertrags- und KI-Kostenereignisse werden vor echtem Drittpersonen-Onboarding rechts- beziehungsweise steuerfachlich bestätigt.</li>
+        <li>Wo keine feste Endfrist genannt ist, gelten Zweckfortfall, veranlasste Löschung, Vertragsende und gesetzliche Pflichten als Kriterien.</li>
       </ul>
     ),
   },
@@ -671,8 +744,9 @@ const sections: PrivacySection[] = [
           verarbeiten.
         </p>
         <p>
-          Soweit FanMind personenbezogene Daten im Auftrag eines Kunden verarbeitet, wird die
-          Auftragsverarbeitung bei Bedarf individuell vertraglich geregelt.
+          Soweit FanMind personenbezogene Daten im Auftrag eines Kunden verarbeitet, ist dafür eine
+          Vereinbarung zur Auftragsverarbeitung nach Art. 28 DSGVO erforderlich. Näheres steht unter{" "}
+          <Link href="/avv">/avv</Link>.
         </p>
       </>
     ),
