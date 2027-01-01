@@ -266,7 +266,7 @@ test('Instagram comment summary drops stale URLs when the latest comment has no 
   assert.equal(patch.reply_target_url, null);
   assert.equal(patch.external_comment_id, '505');
 });
-function route(processor){const secret='synthetic-secret-at-least-32-characters';const api=load('src/app/api/webhooks/meta/route.ts',{'@/lib/metaWebhook':{processMetaWebhookPayload:processor},'@/lib/webhookSecurityPolicy.mjs':security},{process:{env:{FACEBOOK_APP_SECRET:secret,FACEBOOK_WEBHOOK_VERIFY_TOKEN:secret}},setTimeout:(fn,ms)=>setTimeout(fn,Math.min(ms,25))});return {api,secret};}
+function route(processor){const secret='synthetic-secret-at-least-32-characters';const api=load('src/app/api/webhooks/meta/route.ts',{'next/server':{after(){}},'@/lib/instagramTokenRefresh':{},'@/lib/metaWebhook':{processMetaWebhookPayload:processor},'@/lib/webhookSecurityPolicy.mjs':security},{process:{env:{FACEBOOK_APP_SECRET:secret,FACEBOOK_WEBHOOK_VERIFY_TOKEN:secret}},setTimeout:(fn,ms)=>setTimeout(fn,Math.min(ms,25))});return {api,secret};}
 test('actual route verifies challenge and exact HMAC, rejects tampering, and returns redacted retry errors',async()=>{
  let calls=0;const {api,secret}=route(async()=>{calls++;throw Error('never return private provider text');});const body=JSON.stringify(dm());const signature='sha256='+createHmac('sha256',secret).update(body).digest('hex');
  const get=await api.GET(new Request(`https://staging.fanmind.invalid/api/webhooks/meta?hub.mode=subscribe&hub.verify_token=${secret}&hub.challenge=challenge`));assert.equal(await get.text(),'challenge');
@@ -303,7 +303,7 @@ test('actual persistence survives partial summary failure, replay and older new 
 
 test('provider-specific HMAC secrets cannot authenticate the other platform; explicit shared META binding can',async()=>{
  const fb='synthetic-facebook-app-secret-at-least-32',ig='synthetic-instagram-app-secret-at-least-32';let calls=0;
- const make=env=>load('src/app/api/webhooks/meta/route.ts',{'@/lib/metaWebhook':{processMetaWebhookPayload:async()=>{calls++;return {eventCount:1,saved:true,skipped:false};}},'@/lib/webhookSecurityPolicy.mjs':security},{process:{env}});
+ const make=env=>load('src/app/api/webhooks/meta/route.ts',{'next/server':{after(){}},'@/lib/instagramTokenRefresh':{},'@/lib/metaWebhook':{processMetaWebhookPayload:async()=>{calls++;return {eventCount:1,saved:true,skipped:false};}},'@/lib/webhookSecurityPolicy.mjs':security},{process:{env}});
  const request=(payload,secret)=>{const body=JSON.stringify(payload);return new Request('https://staging.fanmind.invalid/api/webhooks/meta',{method:'POST',body,headers:{'x-hub-signature-256':'sha256='+createHmac('sha256',secret).update(body).digest('hex')}});};
  const api=make({FACEBOOK_APP_SECRET:fb,INSTAGRAM_APP_SECRET:ig});
  assert.equal((await api.POST(request(dm(),ig))).status,403);
