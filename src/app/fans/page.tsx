@@ -32,7 +32,7 @@ import {
   getWorkspaceKpiStatsFromContacts,
   type FollowupCompletionRate,
 } from "@/lib/workspaceKpiStats";
-import { getFanGroupKey } from "@/lib/fanIdentity";
+import { getFanGroupKey, indexContacts } from "@/lib/fanIdentity";
 import { pickPrimaryContact } from "@/lib/contactDeletionScope.mjs";
 import dashboardStyles from "../dashboard/dashboard.module.css";
 import {
@@ -43,6 +43,7 @@ import {
   updateFan,
 } from "./actions";
 import { ConfirmSubmitButton } from "./ConfirmSubmitButton";
+import { MergeTargetFields } from "./MergeTargetFields";
 import { DialogKeyboard } from "./DialogKeyboard";
 import { TopFanToggleForm } from "./TopFanToggleForm";
 import {
@@ -57,6 +58,7 @@ import {
   findPossibleDuplicates,
   getAvailableFanTags,
   getFansListHref,
+  FAN_STATUS_LABELS,
   isProviderHandle,
   normalizeFanTag,
 } from "./filtering.mjs";
@@ -125,18 +127,6 @@ type FanGroup = {
   nextFollowup: FollowupRow | null;
   hasUnseenMessages: boolean;
   isTopFan: boolean;
-};
-
-const statusLabels: Record<string, string> = {
-  new: "Neu",
-  warm: "Warm",
-  vip: "VIP",
-  buyer: "Käufer",
-  inactive: "Inaktiv",
-  do_not_push: "Nicht drängen",
-  active: "Aktiv",
-  follow_up: "Follow-up",
-  paused: "Pausiert",
 };
 
 const channelFilters = [
@@ -817,6 +807,7 @@ function EditFanModal({
   mergeTarget?: FanGroup;
 }) {
   const primaryContact = group.primaryContact;
+  const shownHandle = primaryContact.handle || group.handles[0] || "";
   const providerHandle = group.contacts.some((contact) =>
     isProviderHandle(contact.handle, contact.source_platform),
   );
@@ -873,10 +864,11 @@ function EditFanModal({
           {providerHandle ? null : (
             <div className={styles.field}>
               <label htmlFor={`${getEditModalId(group)}-handle`}>Handle</label>
+              <input name="shown_handle" type="hidden" value={shownHandle} />
               <input
                 id={`${getEditModalId(group)}-handle`}
                 name="handle"
-                defaultValue={group.handles[0] ?? ""}
+                defaultValue={shownHandle}
                 placeholder="@handle"
               />
             </div>
@@ -963,26 +955,25 @@ function EditFanModal({
               type="hidden"
               value={primaryContact.id}
             />
-            <label htmlFor={`${getEditModalId(group)}-merge-target`}>{wt(locale, "Ziel-Fan auswählen")}</label>
-            <select
+            <MergeTargetFields
               id={`${getEditModalId(group)}-merge-target`}
-              name="target_contact_id"
-              required
-              defaultValue={selectedTarget?.primaryContact.id ?? ""}
-            >
-              <option value="" disabled>{wt(locale, "Nach Name/Handle auswählen")}</option>
-              {mergeTargets.map((target) => (
-                <option key={target.key} value={target.primaryContact.id}>
-                  {target.displayName} · Handles:{" "}
-                  {mergeTargetHandles(target.handles) || wt(locale, "kein Handle")} ·{" "}
-                  {wt(locale, "Kanäle")}:{" "}
-                  {target.platforms
+              locale={locale}
+              selectedId={selectedTarget?.primaryContact.id ?? ""}
+              source={{ name: group.displayName, status: statusChoice(group.primaryContact, locale) }}
+              targets={mergeTargets.map((target) => ({
+                id: target.primaryContact.id,
+                name: target.displayName,
+                status: statusChoice(target.primaryContact, locale),
+                label: [
+                  target.displayName,
+                  `Handles: ${mergeTargetHandles(target.handles) || wt(locale, "kein Handle")}`,
+                  `${wt(locale, "Kanäle")}: ${target.platforms
                     .map((platform) => wt(locale, formatPlatformLabel(platform)))
-                    .join("/") || wt(locale, "keine")}{" "}
-                  · {wt(locale, "Kontakte")}: {target.contacts.length}
-                </option>
-              ))}
-            </select>
+                    .join("/") || wt(locale, "keine")}`,
+                  `${wt(locale, "Kontakte")}: ${target.contacts.length}`,
+                ].join(" · "),
+              }))}
+            />
             <p className={styles.fieldHint}>{wt(locale, "Gespräche, Nachrichten, Kontaktwissen, Follow-ups, Antwortziele, Zusammenfassungen und Profile werden zum Ziel-Fan übertragen. Tags, Notizen und Kanäle werden zusammengeführt; die Quelle wird danach archiviert.")}</p>
             <ConfirmSubmitButton
               className={dashboardStyles.secondaryButton}
@@ -1075,8 +1066,9 @@ function ArchivedFans({
   locale: FanMindLanguage;
 }) {
   const fans = new Map<string, ContactRow[]>();
+  const known = indexContacts(contacts);
   for (const contact of contacts) {
-    const key = getFanGroupKey(contact);
+    const key = getFanGroupKey(contact, known);
     fans.set(key, [...(fans.get(key) ?? []), contact]);
   }
 
@@ -1221,9 +1213,10 @@ function groupContactsByFan(
   }
 
   const groups = new Map<string, ContactRow[]>();
+  const known = indexContacts(contacts);
 
   for (const contact of activeContacts) {
-    const groupKey = getFanGroupKey(contact);
+    const groupKey = getFanGroupKey(contact, known);
     groups.set(groupKey, [...(groups.get(groupKey) ?? []), contact]);
   }
 
@@ -1363,6 +1356,14 @@ function formatNotice(
       locale === "en"
         ? "Nothing was changed: one of the contacts is archived or has already been merged. Please reload the page."
         : "Nichts wurde geändert: Einer der Kontakte ist archiviert oder wurde bereits zusammengeführt. Bitte die Seite neu laden.",
+    contacts_merge_status_choice_failed:
+      locale === "en"
+        ? "Nothing was changed: please choose which status stays."
+        : "Nichts wurde geändert: Bitte auswählen, welcher Status bleiben soll.",
+    contacts_merged_status_failed:
+      locale === "en"
+        ? "Fans were merged, but the chosen status could not be saved. Please set it under “Edit”."
+        : "Fans wurden zusammengeführt, aber der gewählte Status konnte nicht gespeichert werden. Bitte unter „Bearbeiten“ einstellen.",
     contacts_merge_retry_failed:
       locale === "en"
         ? "Nothing was changed: the contacts are being updated right now. Please repeat the merge."
@@ -1583,8 +1584,12 @@ function getDateOnlyTime(value: string | null): number {
     : Number.POSITIVE_INFINITY;
 }
 
+function statusChoice(contact: ContactRow, locale: FanMindLanguage) {
+  return { value: contact.status ?? "new", label: formatStatus(contact.status, locale) };
+}
+
 function formatStatus(value: string | null, locale: FanMindLanguage): string {
-  const label = statusLabels[value ?? "new"];
+  const label = FAN_STATUS_LABELS[value ?? "new"];
   return label ? wt(locale, label) : (value ?? "");
 }
 
