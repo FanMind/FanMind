@@ -1,6 +1,8 @@
 import { stagingFacebookIngressEnabled } from "@/lib/facebookStagingIngressPolicy.mjs";
 import { stagingInstagramIngressEnabled } from "@/lib/instagramUnifiedPolicy.mjs";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
+import { runInstagramTokenRefresh } from "@/lib/instagramTokenRefresh";
 import { getPreActivationRedirect } from "@/lib/preActivation";
 import {
   checkMetaWebhookStorageHealth,
@@ -258,6 +260,7 @@ export default async function ChannelsPage({
   const workspace = workspaceResult.workspace;
   const preActivationRedirect = getPreActivationRedirect(workspace, data.user.email);
   if (preActivationRedirect) redirect(preActivationRedirect);
+  after(runInstagramTokenRefresh);
   const contactsResult = workspace
     ? await getWorkspaceContacts(workspace.id)
     : null;

@@ -240,6 +240,28 @@ export async function exchangeInstagramLongLivedToken(
   };
 }
 
+/** Renews a long-lived token that is at least 24 hours old and not expired. */
+export async function refreshInstagramLongLivedToken(
+  accessToken: string,
+): Promise<{ accessToken: string; expiresIn: number }> {
+  const url = new URL("https://graph.instagram.com/refresh_access_token");
+  url.searchParams.set("grant_type", "ig_refresh_token");
+  url.searchParams.set("access_token", accessToken);
+
+  const response = await fetch(url, { cache: "no-store", redirect: "error", signal: AbortSignal.timeout(15000) });
+  const payload = (await response.json().catch(() => null)) as {
+    access_token?: string;
+    expires_in?: number;
+    error?: { message?: string; code?: number; type?: string };
+  } | null;
+  const expiresIn = Math.trunc(Number(payload?.expires_in));
+  if (!response.ok || !payload?.access_token || !(expiresIn > 0)) {
+    logInstagramApiError("Instagram token refresh failed", payload);
+    throw new Error("Instagram-Zugriff konnte nicht verlängert werden.");
+  }
+  return { accessToken: payload.access_token, expiresIn };
+}
+
 export async function fetchInstagramProfile(
   token: InstagramToken,
 ): Promise<InstagramProfile> {

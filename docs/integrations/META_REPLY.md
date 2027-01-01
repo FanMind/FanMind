@@ -31,7 +31,9 @@ was die eigene Seite verfasst hat. Nichts wird gespeichert oder protokolliert.
 ## Einschalten (gesonderte Freigabe)
 
 1. `supabase/controlled/20261231130000_meta_reply_send_requests.sql` einspielen.
-   Rückweg: `..._rollback.sql`. Voraussetzung: `20260803120000`.
+   Rückweg: `..._rollback.sql`. Voraussetzung: `20260803120000` oder, falls die Migration
+   fehlt (Produktion, gelesen am 01.01.2027), vorher
+   `supabase/controlled/20270101230000_meta_customer_channel_indexes.sql`.
 2. `FANMIND_META_REPLY_ENABLED=true`, optional `FANMIND_META_REPLY_WORKSPACE_ID`.
 
 Ohne Tabelle wird nichts gesendet (`storage_unavailable`).

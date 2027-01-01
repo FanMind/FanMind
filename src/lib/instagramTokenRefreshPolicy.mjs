@@ -1,0 +1,81 @@
+// Instagram Login tokens live 60 days and can be renewed for another 60 days,
+// once they are at least 24 hours old. An expired token cannot be renewed, the
+// creator then has to connect again.
+// GET https://graph.instagram.com/refresh_access_token?grant_type=ig_refresh_token
+// https://developers.facebook.com/documentation/instagram-platform/instagram-api-with-instagram-login/business-login
+
+const DAY_MS = 24 * 60 * 60 * 1_000;
+export const INSTAGRAM_TOKEN_REFRESH_WINDOW_MS = 30 * DAY_MS;
+export const INSTAGRAM_TOKEN_REFRESH_BATCH = 10;
+export const INSTAGRAM_TOKEN_REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1_000;
+
+/** PostgREST range for connections that expire within the window, not before now. */
+export function instagramTokenRefreshRange(now) {
+  return {
+    from: new Date(now).toISOString(),
+    to: new Date(now + INSTAGRAM_TOKEN_REFRESH_WINDOW_MS).toISOString(),
+  };
+}
+
+export function isInstagramTokenRefreshDue(connection, now) {
+  if (
+    connection?.platform !== "instagram" ||
+    connection.status !== "connected" ||
+    connection.oauth_login_type !== "instagram_login" ||
+    !connection.page_access_token_encrypted ||
+    !connection.page_id
+  ) {
+    return false;
+  }
+  const expiresAt = Date.parse(connection.token_expires_at ?? "");
+  const connectedAt = Date.parse(connection.connected_at ?? "");
+  return (
+    expiresAt > now &&
+    expiresAt <= now + INSTAGRAM_TOKEN_REFRESH_WINDOW_MS &&
+    !(connectedAt > now - DAY_MS)
+  );
+}
+
+/**
+ * Renews every due token once. Each connection stands alone: a refusal by Meta
+ * keeps the stored token, which stays valid until its own expiry. Only counts
+ * leave this function, never tokens or provider texts.
+ */
+export async function refreshDueInstagramTokens(deps) {
+  const now = deps.now ? deps.now() : Date.now();
+  const counts = { due: 0, refreshed: 0, failed: 0 };
+  for (const connection of await deps.loadDue(now)) {
+    if (!isInstagramTokenRefreshDue(connection, now)) continue;
+    counts.due += 1;
+    try {
+      const token = deps.decrypt(connection);
+      if (!token) throw new Error("instagram_token_unreadable");
+      const renewed = await deps.refresh(token);
+      const encrypted = deps.encrypt(renewed.accessToken);
+      if (!encrypted) throw new Error("instagram_token_encryption");
+      // Saved only if nobody reconnected or disconnected in the meantime.
+      const saved = await deps.save(connection, {
+        encrypted,
+        lastFour: renewed.accessToken.slice(-4),
+        expiresAt: new Date(now + renewed.expiresIn * 1_000).toISOString(),
+      });
+      if (!saved) throw new Error("instagram_token_save");
+      counts.refreshed += 1;
+    } catch {
+      counts.failed += 1;
+    }
+  }
+  return counts;
+}
+
+/** At most one run per interval and server process, never two at once. */
+export function createInstagramTokenRefreshGate({
+  now = () => Date.now(),
+  state = { lastStartedAt: -Infinity },
+} = {}) {
+  return () => {
+    if (now() - state.lastStartedAt < INSTAGRAM_TOKEN_REFRESH_INTERVAL_MS) return false;
+    state.lastStartedAt = now();
+    return true;
+  };
+}

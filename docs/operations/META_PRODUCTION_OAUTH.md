@@ -133,6 +133,18 @@ Provider subscription changes also save a private durable prechange inventory.
 requires configured WhatsApp and the nginx log boundary; see
 `docs/integrations/WHATSAPP_CLOUD_INBOUND.md`.
 
+## Instagram token renewal
+
+Instagram Login tokens expire after 60 days. FanMind renews every connected
+account whose token runs out within 30 days (Meta requires an age of at least
+24 hours). The check runs after any signed Instagram webhook and after opening
+the channel page, at most every six hours per server process, for up to ten
+accounts of all Workspaces. There is no timer: without any Instagram event and
+without a visit to the channel page for 30 days nothing is renewed. The new
+token is saved only while the connection still holds the old one. A refusal
+keeps the old token; after its expiry the creator has to connect again. Logs
+contain counts only. Not yet tested against Meta.
+
 ## Webhook log boundary on Production
 
 Meta sends `hub.verify_token` in the query string. The manual workflow

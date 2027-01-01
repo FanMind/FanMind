@@ -10,6 +10,10 @@ import {
   statusBeforeArchive,
   type ContactDeletionPlan,
 } from "@/lib/contactDeletionScope.mjs";
+import {
+  INSTAGRAM_TOKEN_REFRESH_BATCH,
+  instagramTokenRefreshRange,
+} from "@/lib/instagramTokenRefreshPolicy.mjs";
 import type { FirstStepSignals } from "@/lib/firstSteps";
 import { isWhatsAppEnabledForWorkspace } from "@/lib/whatsappCloudSendPolicy.mjs";
 import {
@@ -1596,6 +1600,58 @@ export async function getWorkspaceSocialConnectionsServer(
   }
 
   return { connections: result.data ?? [], error: null };
+}
+
+/** Connected Instagram accounts of all workspaces whose token runs out soon. */
+export async function listInstagramConnectionsDueForTokenRefresh(
+  now: number,
+): Promise<SocialConnectionRow[]> {
+  const serviceAccessToken = getServiceAccessToken();
+  if (!serviceAccessToken) throw new Error("service_access_missing");
+  const { from, to } = instagramTokenRefreshRange(now);
+  const result = await postgrestSelect<SocialConnectionRow[]>(
+    "social_connections",
+    serviceAccessToken,
+    SOCIAL_CONNECTION_SECRET_COLUMNS,
+    [
+      ["platform", "instagram"],
+      ["status", "connected"],
+      ["oauth_login_type", "instagram_login"],
+    ],
+    INSTAGRAM_TOKEN_REFRESH_BATCH,
+    false,
+    "token_expires_at.asc",
+    `(and(token_expires_at.gt."${from}",token_expires_at.lte."${to}"))`,
+  );
+  if (result.error) throw result.error;
+  return result.data ?? [];
+}
+
+/** Writes only while the connection still holds the token that was renewed. */
+export async function saveRefreshedInstagramToken(
+  connection: SocialConnectionRow,
+  value: { encrypted: string; lastFour: string; expiresAt: string },
+): Promise<boolean> {
+  const serviceAccessToken = getServiceAccessToken();
+  if (!serviceAccessToken || !connection.page_access_token_encrypted) return false;
+  const result = await postgrestUpdate<{ id: string }>(
+    "social_connections",
+    {
+      page_access_token_encrypted: value.encrypted,
+      token_last_four: value.lastFour,
+      token_expires_at: value.expiresAt,
+    },
+    serviceAccessToken,
+    [
+      ["id", connection.id],
+      ["workspace_id", connection.workspace_id],
+      ["platform", "instagram"],
+      ["status", "connected"],
+      ["page_access_token_encrypted", connection.page_access_token_encrypted],
+    ],
+    { select: "id", single: true },
+  );
+  return !result.error && result.data?.id === connection.id;
 }
 
 export async function enqueueMetaConversationCatchup(input: {

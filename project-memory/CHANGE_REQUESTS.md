@@ -1,3 +1,12 @@
+## FM-CR-INSTAGRAM-CUSTOMER-ACCESS-20270101 — Instagram token renewal and customer channel indexes
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Bernd wants Instagram reception for all customers, not only the own account.
+- Risk: R3 (stored provider tokens, controlled SQL); no permission, switch or sending change.
+- Scope: renew Instagram Login tokens within 30 days of expiry; controlled SQL with three unique indexes that Production lacks and the reply log needs.
+- Boundary: source only; no SQL applied, no deployment, no Meta setting changed, App Review not submitted. Renewal is not tested against Meta.
+- Recovery: revert the merge commit; renewed tokens stay valid.
+
 ## FM-CR-CONTACT-DELETE-ALL-ENTRIES-20261231 — "Delete contact and data" removes every linked entry of a fan
 - Date: 2026-12-31
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
