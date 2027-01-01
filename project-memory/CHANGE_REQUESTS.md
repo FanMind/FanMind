@@ -882,3 +882,13 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: manual, main-only, owner-only workflow `production-account-deletion-settings.yml` (check, enable, disable). Creates a missing secret on the host and never replaces one; switches only the gate otherwise; atomic replacement with unchanged owner, mode and other lines; one root-only backup before the first change; no value in output or arguments; no restart. Tests with invented files; runbook in `docs/mobile/ACCOUNT_DELETION.md`.
 - Boundary: source only; no workflow dispatch, SSH, deployment or setting change. Starting enable or disable needs the Owner's approval.
 - Recovery: `disable`; revert the merge commit. The backup is only for a manual restore before the first deletion.
+
+## FM-CR-FANS-OPEN-AND-REFRESH-20270101 — "Ersten Fan anlegen" opens the form; the list follows every new fan
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: two faults seen on the live Fans page with a test account.
+- Risk: R2 (user interface and runtime configuration); no database, permission or data change.
+- Scope: the empty-list button and the onboarding link are plain anchors, so `:target` opens the form. The running server now takes the deployment ID from `FANMIND_RELEASE_COMMIT`; builds had it, the server did not, so the browser discarded the data of Server Action redirects and an unchanged address with a hash loaded nothing. Browser spec `fans-create` with a contact insert in the local fixture; the core-flow job builds and runs like a release.
+- Effect to accept: after release, client navigation stays inside the app again instead of reloading each page.
+- Boundary: source only; no deployment, no server setting read or changed.
+- Recovery: revert the commit.

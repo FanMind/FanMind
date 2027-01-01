@@ -587,3 +587,22 @@ test('Production config reads use one checked descriptor and reject links, modes
   await symlink(path, join(root, 'link'));
   assert.throws(() => readProductionFile(join(root, 'link'), owners, [0o600], 100));
 });
+
+test("the running server names the deployment of its build from the release commit", () => {
+  const releaseCommit = "2".repeat(40);
+  // PM2 and the staging unit pass no NEXT_DEPLOYMENT_ID to the running app.
+  const result = spawnSync(
+    process.execPath,
+    ["--input-type=module", "-e", `
+      import configModule from "next/dist/server/config.js";
+      const config = await configModule.default("phase-production-server", process.cwd(), { silent: true });
+      if (config.deploymentId !== process.env.FANMIND_RELEASE_COMMIT) process.exit(9);
+    `],
+    {
+      cwd: process.cwd(),
+      encoding: "utf8",
+      env: { ...process.env, NEXT_DEPLOYMENT_ID: "", FANMIND_RELEASE_COMMIT: releaseCommit },
+    },
+  );
+  assert.equal(result.status, 0, result.stderr || result.stdout);
+});

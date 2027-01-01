@@ -37,6 +37,7 @@ const MAX_JSON_BODY_BYTES = 32_768;
 
 const READ_METHODS = new Set(["GET", "HEAD"]);
 const MUTATION_CODES = Object.freeze({
+  contactCreated: "contacts:POST",
   memoryCreated: "memories:POST",
   followupCreated: "followups:POST",
   inboundSeen: "conversation_messages:PATCH:seen_at",
@@ -247,7 +248,7 @@ const TABLE_COLUMNS = Object.freeze({
 
 const TABLE_METHODS = Object.freeze({
   workspaces: new Set(["GET", "HEAD"]),
-  contacts: new Set(["GET", "HEAD"]),
+  contacts: new Set(["GET", "HEAD", "POST"]),
   conversations: new Set(["GET", "HEAD"]),
   conversation_messages: new Set(["GET", "HEAD", "PATCH"]),
   memories: new Set(["GET", "HEAD", "POST"]),
@@ -892,6 +893,48 @@ async function handleFollowupInsert(request, response, url, state) {
   mutationResponse(request, response, url, 201, row, selected);
 }
 
+// Only the manual "new fan" form writes contacts, always with the server key.
+async function handleContactInsert(request, response, url, state) {
+  const body = await readJsonBody(request);
+  const keys = [
+    "workspace_id",
+    "display_name",
+    "handle",
+    "source_platform",
+    "language",
+    "status",
+    "tags",
+    "summary",
+    ...(Object.hasOwn(body ?? {}, "internal_notes") ? ["internal_notes"] : []),
+  ];
+  if (
+    !hasExactKeys(body, keys) ||
+    body.workspace_id !== FIXTURE_IDS.workspace ||
+    typeof body.display_name !== "string" ||
+    !body.display_name.trim() ||
+    body.display_name.length > 200 ||
+    !Array.isArray(body.tags)
+  ) {
+    sendError(request, response, 400, "contact_insert_invalid");
+    return;
+  }
+
+  const selected = parseSelect(url, TABLE_COLUMNS.contacts);
+  parseFilters(url, TABLE_COLUMNS.contacts, new Set(["select"]));
+  const sequence = state.tables.contacts.length + 1;
+  const row = {
+    internal_notes: null,
+    ...body,
+    id: `30000000-0000-4000-8000-${String(100 + sequence).padStart(12, "0")}`,
+    is_top_fan: false,
+    created_at: FIXTURE_MUTATION_CREATED_AT,
+    updated_at: FIXTURE_MUTATION_CREATED_AT,
+  };
+  state.tables.contacts.push(row);
+  state.mutationCodes.push(MUTATION_CODES.contactCreated);
+  mutationResponse(request, response, url, 201, row, selected);
+}
+
 function filterMap(filters) {
   return new Map(
     filters.map((filter) => [
@@ -1024,6 +1067,14 @@ async function handlePostgrest(request, response, url, state) {
     handleRead(request, response, url, table, state);
     return;
   }
+  if (table === "contacts" && request.method === "POST") {
+    if (bearerToken(request) !== FIXTURE_SERVICE_ROLE_KEY) {
+      sendError(request, response, 403, "fixture_write_role_invalid");
+      return;
+    }
+    await handleContactInsert(request, response, url, state);
+    return;
+  }
   if (table === "memories" && request.method === "POST") {
     if (bearerToken(request) !== FIXTURE_ACCESS_TOKEN) {
       sendError(request, response, 403, "fixture_write_role_invalid");
@@ -1127,7 +1178,12 @@ function createRequestHandler(state) {
           return;
         }
         resetFixtureState(state);
-        if (url.searchParams.get("scenario") === "meta-inbox") {
+        if (url.searchParams.get("scenario") === "no-fans") {
+        for (const table of ["contacts", "conversations", "conversation_messages"]) {
+          state.tables[table] = [];
+        }
+      }
+      if (url.searchParams.get("scenario") === "meta-inbox") {
           const base = state.tables.conversations[0];
           for (const [suffix, post, comment] of [["002", "202", "303"], ["003", "203", "304"]]) {
             state.tables.conversations.push({

@@ -277,15 +277,19 @@ function OnboardingWorkspace({
                         <a className={styles.primaryButton} href={nextAction.href}>
                           {nextAction.label}
                         </a>
-                      ) : step.actions.map((action) => (
-                        <Link
-                          className={action === nextAction ? styles.primaryButton : styles.secondaryButton}
-                          href={action.href}
-                          key={action.label}
-                        >
-                          {action.label}
-                        </Link>
-                      ))}
+                      ) : step.actions.map((action) => {
+                        // The fan form opens through :target, which next/link does not trigger.
+                        const ActionLink = action.href === "/fans#new-fan-modal" ? "a" : Link;
+                        return (
+                          <ActionLink
+                            className={action === nextAction ? styles.primaryButton : styles.secondaryButton}
+                            href={action.href}
+                            key={action.label}
+                          >
+                            {action.label}
+                          </ActionLink>
+                        );
+                      })}
                     </div>
                   ) : null}
                 </div>

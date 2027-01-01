@@ -974,12 +974,10 @@ function FansEmptyState({
       </p>
       {readOnly ? null : (
         <div className={dashboardStyles.emptyActions}>
-          <Link
-            className={dashboardStyles.primaryButton}
-            href="/fans#new-fan-modal"
-          >
+          {/* A plain anchor: next/link changes the address without :target, which opens the form. */}
+          <a className={dashboardStyles.primaryButton} href="#new-fan-modal">
             {wt(locale, "Ersten Fan anlegen")}
-          </Link>
+          </a>
         </div>
       )}
     </div>

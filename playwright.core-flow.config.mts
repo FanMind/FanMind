@@ -75,6 +75,8 @@ export default defineConfig({
         ...process.env,
         HOSTNAME: "127.0.0.1",
         PORT: "3100",
+        // As on the server: the build gets the deployment ID, the running app only the release commit.
+        NEXT_DEPLOYMENT_ID: "",
         // Isolated browser fixtures intercept both OAuth routes; these are not real apps.
         FANMIND_FACEBOOK_ENABLED: "true",
         FANMIND_INSTAGRAM_ENABLED: "true",
