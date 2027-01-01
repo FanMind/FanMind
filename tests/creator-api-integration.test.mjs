@@ -30,7 +30,7 @@ function context() {
     voice: { ...bundle.voice, tone: "Warm and playful", avoidedPhrases: ["forbidden phrase"] }, playbook: bundle.playbook,
     strategy: creatorPolicy.deriveCreatorStrategy({ playbook: bundle.playbook }) };
 }
-function harness({ denied = false, owner = true, changed = false, summaryMismatch = false, enabled = true, creator = true, outputs = null, history = null, abortController = null, revokeAfterFirst = false, retryRateLimited = false } = {}) {
+function harness({ accessError = null, denied = false, owner = true, changed = false, summaryMismatch = false, enabled = true, creator = true, outputs = null, history = null, abortController = null, revokeAfterFirst = false, retryRateLimited = false } = {}) {
   const calls = { promptModes: [], ai: [], voices: 0, memories: 0, contexts: 0, saves: [], signals: [], usage: [], rateLimitCalls: 0 };
   const dependencies = {
     "@/lib/replyQualityPolicy.mjs": replyQualityPolicy,
@@ -48,6 +48,7 @@ function harness({ denied = false, owner = true, changed = false, summaryMismatc
     "@/lib/aiUsage": { getFanMindAiModel: () => "synthetic-model", recordAiUsageEvent: async event => { calls.usage.push(event); } },
     "@/lib/workspaceAiPrompts": { getWorkspaceAiPromptContext: async (_workspace, _profile, companyOnly) => { calls.promptModes.push(companyOnly); return { companyPrompt: "Agency rules", profileName: companyOnly ? "" : "Default", profilePrompt: companyOnly ? "" : "Follow approved rules" }; } },
     "@/lib/workspaceAuthorization": { ...authPolicy, requireContactInActiveAuthorizedWorkspace: async (id) => {
+      if (accessError) throw accessError;
       if (denied || id !== contactId) throw new authPolicy.WorkspaceAuthorizationError("Denied", "resource_forbidden");
       return { workspace: { id: workspaceId, owner_user_id: "owner" }, user: { id: owner ? "owner" : "member" }, contact: { id: contactId, workspace_id: workspaceId, display_name: "Synthetic fan" } };
     } },
@@ -104,6 +105,19 @@ test("foreign contact and mixed summary produce no AI request, while a changed p
   const h = harness({ changed: true });
   const response = await h.reply.POST(post("/api/ai/reply-suggestions", { contactId }));
   assert.equal(response.status, 500); assert.equal((await response.json()).reply_options, undefined);
+});
+
+test("a paused workspace gets an understandable reply message and never reaches the AI", async () => {
+  for (const [accessError, status, message] of [
+    [new authPolicy.WorkspaceAuthorizationError("Paused", "workspace_inactive"), 403, /für deinen Zugang gerade nicht freigeschaltet/u],
+    [new Error("synthetic"), 404, /konnte gerade nicht geladen werden/u],
+  ]) {
+    const h = harness({ accessError });
+    const response = await h.reply.POST(post("/api/ai/reply-suggestions", { contactId }));
+    assert.equal(response.status, status);
+    assert.match((await response.json()).error, message);
+    assert.equal(h.calls.ai.length, 0);
+  }
 });
 
 test("actual fan review route checks contact ownership, origin and rollout before any write", async () => {
