@@ -639,10 +639,6 @@ function parseFilters(url, columns, allowedControlParameters) {
       filters.push({ column: key, operation: "eq", value: value.slice(3) });
       continue;
     }
-    if (key === "created_at" && value.startsWith("gte.") && Number.isFinite(Date.parse(value.slice(4)))) {
-      filters.push({ column: key, operation: "gte", value: value.slice(4) });
-      continue;
-    }
     throw new Error("query_filter_invalid");
   }
 
@@ -654,7 +650,6 @@ function filterRows(rows, filters) {
     filters.every((filter) => {
       const value = row[filter.column];
       if (filter.operation === "is_null") return value === null;
-      if (filter.operation === "gte") return Boolean(value) && Date.parse(value) >= Date.parse(filter.value);
       return (
         value !== null && value !== undefined && String(value) === filter.value
       );
@@ -697,14 +692,12 @@ function projectRow(row, selected) {
 
 function parseReadQuery(url, table) {
   const columns = TABLE_COLUMNS[table];
-  const controls = new Set(["select", "limit", "order", "offset"]);
+  const controls = new Set(["select", "limit", "order"]);
   const selected = parseSelect(url, columns);
-  const offset = Number(url.searchParams.get("offset") ?? 0);
-  if (!Number.isInteger(offset) || offset < 0) throw new Error("query_offset_invalid");
   const limit = parseLimit(url);
   const orders = parseOrder(url, columns);
   const filters = parseFilters(url, columns, controls);
-  return { selected, limit, offset, orders, filters };
+  return { selected, limit, orders, filters };
 }
 
 function representationRequested(request, url) {
@@ -792,11 +785,11 @@ function handleRead(request, response, url, table, state) {
   const query = parseReadQuery(url, table);
   const filtered = filterRows(state.tables[table], query.filters);
   const ordered = orderRows(filtered, query.orders);
-  const limited = ordered.slice(query.offset, query.limit === null ? undefined : query.offset + query.limit);
+  const limited = query.limit === null ? ordered : ordered.slice(0, query.limit);
   const rows = limited.map((row) => projectRow(row, query.selected));
-  const contentRange = rows.length
-    ? `${query.offset}-${query.offset + rows.length - 1}/${filtered.length}`
-    : `*/${filtered.length}`;
+  const contentRange = filtered.length
+    ? `0-${Math.max(0, rows.length - 1)}/${filtered.length}`
+    : "*/0";
 
   if (request.method === "HEAD") {
     sendEmpty(request, response, 200, { "Content-Range": contentRange });

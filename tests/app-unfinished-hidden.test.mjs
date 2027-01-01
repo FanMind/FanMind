@@ -127,7 +127,7 @@ test("the menu has no reactivation entry while the address stays", async () => {
   const views = (state) =>
     run(source, withFlags(state)).getWorkspaceNavigation("fans").savedViews.map(({ href }) => href);
   assert.deepEqual(views(hidden), ["/top-fans"]);
-  assert.deepEqual(views(shown), ["/top-fans", "/reach", "/reactivation"]);
+  assert.deepEqual(views(shown), ["/top-fans", "/reactivation"]);
   assert.match(await read("src/app/reactivation/page.tsx"), /export default async function/u);
 });
 

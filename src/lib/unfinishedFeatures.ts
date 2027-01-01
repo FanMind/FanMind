@@ -15,8 +15,7 @@ export const showUnfinished: Record<
   | "workspaceSettingsPreview"
   | "referralProgram"
   | "insightsPermissions"
-  | "telegramSend"
-  | "ownAnalytics",
+  | "telegramSend",
   boolean
 > = {
   /** KPI card "Aktive Fans": fixed 0, nothing counts activity yet. */
@@ -47,6 +46,4 @@ export const showUnfinished: Record<
   insightsPermissions: false,
   /** Box "Manuell über Telegram senden": FanMind sends nothing itself. Also needs FANMIND_ENABLE_TELEGRAM_SEND. */
   telegramSend: false,
-  /** Page /reach with figures from the own fan data and its menu entry. Goes live after the launch; platform admins can look already. */
-  ownAnalytics: false,
 };
