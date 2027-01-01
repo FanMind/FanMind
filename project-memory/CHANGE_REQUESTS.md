@@ -940,3 +940,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: three first steps (add a fan, add a message, get a suggested reply) on the dashboard and fan list of Workspace owners with at most five contact entries, derived from saved data, gone when done or unknown; `/onboarding` shows the same steps; in-app help starts with short answers and moves connection diagnostics into one collapsed entry; the landing help shows fixed answers before the AI chat; the mobile start screen shows the same three steps and plain texts for accounts without a Workspace.
 - Boundary: source only; no deployment, no app build. The steps name no channel because channels are switched off in Production.
 - Recovery: revert the merge commit.
+
+## FM-CR-META-SYNC-COUNTS-20270101 — Counts-only server log entry per Meta message fetch
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: a message request accepted late on Instagram did not appear; the stored counter shows 0 whether Meta delivered nothing, FanMind skipped by time or a message had no sender id.
+- Risk: R2 (server diagnostics); no database, permission, import, send or interface change.
+- Scope: each Facebook and Instagram conversation fetch writes one server log entry `Meta conversation sync counts` with channel, conversations returned, skipped by the time limit, checked and imported, messages imported and without fan sender id, whether a further page waits and whether the run completed. No names, ids, texts or tokens.
+- Boundary: import behaviour unchanged. Late-accepted old conversations are still skipped: importing them needs a deletion block first, otherwise old conversations of deleted fans would return; separate item with a controlled database change. The channel view is unchanged, the server action returns no result to it. Source only; no deployment.
+- Recovery: revert the commit.

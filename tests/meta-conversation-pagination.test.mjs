@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
 
 import {
   resolveFacebookGraphPagingCursor,
@@ -16,6 +19,9 @@ import {
   normalizeMetaPagingCursor,
   resolveMetaConversationSyncCheckpoint,
 } from "../src/lib/metaConversationPaginationPolicy.mjs";
+import * as paginationPolicy from "../src/lib/metaConversationPaginationPolicy.mjs";
+import * as metaDataHandlingPolicy from "../src/lib/metaDataHandlingPolicy.mjs";
+import * as metaSyncScopePolicy from "../src/lib/metaSyncScopePolicy.mjs";
 
 const STARTED_AT = "2026-08-11T20:00:00.000Z";
 const SECOND_RUN_AT = "2026-08-11T20:05:00.000Z";
@@ -236,4 +242,124 @@ test("both providers use the same server-only continuation contract", async () =
     migration,
     /messenger_sync_continuation_after ~ '\^\[A-Za-z0-9\._~\+\/=-\]\+\$'/u,
   );
+});
+
+function loadSyncAction(path, dependencies, logs) {
+  const exports = {};
+  const code = ts.transpileModule(readFileSync(path, "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  runInNewContext(code, {
+    exports,
+    URL,
+    console: { info: (...entry) => logs.push(entry), log() {}, warn() {}, error() {} },
+    process: { env: {} },
+    require: (name) => dependencies[name] ?? {},
+  });
+  return exports;
+}
+
+async function runCountedSync(channel, { failMessages = false } = {}) {
+  const logs = [];
+  const stored = [];
+  const Channel = channel === "facebook" ? "Facebook" : "Instagram";
+  const participants = [{ id: "page-secret" }, { id: "fan-secret", name: "Name Secret" }];
+  const conversations = [
+    { id: "thread-old-secret", updatedTime: "2026-08-01T00:00:00.000Z", participants },
+    { id: "thread-new-secret", updatedTime: "2026-08-11T21:00:00.000Z", participants },
+    // No fan participant, so a message without sender cannot be assigned.
+    { id: "thread-anonymous-secret", updatedTime: "2026-08-11T21:00:00.000Z", participants: [] },
+  ];
+  const message = (id, from) => ({
+    id,
+    from,
+    to: [],
+    message: "Text Secret",
+    createdTime: "2026-08-11T21:00:00.000Z",
+    shares: [],
+  });
+  const fetchMessages = async (conversationId) => {
+    if (failMessages) throw new Error("private provider text");
+    return conversationId === "thread-new-secret"
+      ? [message("new-1", participants[1]), message("known-2", participants[1])]
+      : [message("anonymous-3", null)];
+  };
+  const actions = loadSyncAction(
+    `src/app/channels/${channel}WebhookActions.ts`,
+    {
+      "@/lib/metaConversationPaginationPolicy.mjs": paginationPolicy,
+      "@/lib/metaSyncScopePolicy.mjs": metaSyncScopePolicy,
+      "@/lib/metaDataHandlingPolicy.mjs": metaDataHandlingPolicy,
+      "@/lib/socialSync": { createEmptySocialSyncResult: () => ({ ok: false }) },
+      "@/lib/facebookIntegration": {
+        decryptToken: () => "token-secret",
+        fetchFacebookMessengerConversationPage: async () => ({ conversations, nextAfter: "cursor-secret" }),
+        fetchFacebookMessengerConversationMessages: fetchMessages,
+      },
+      "@/lib/sourceContext": { extractBusinessInboxUrlCandidates: () => [] },
+      "@/lib/messageAttachments": { getMessageKindFromAttachments: () => "text" },
+      "@/lib/instagramIntegration": {
+        unwrapInstagramCredential: (token) => token,
+        fetchInstagramConversationPage: async () => ({ conversations, nextAfter: "cursor-secret" }),
+        fetchInstagramConversationMessages: fetchMessages,
+      },
+      "@/lib/supabase/server": {
+        getMetaMessengerSyncContinuation: async () => ({
+          schemaReady: true,
+          continuationAfter: null,
+          continuationStartedAt: null,
+        }),
+        createMetaWebhookConversationMessage: async (input) => {
+          stored.push(input.externalMessageId);
+          return { conversation: input.externalMessageId === "known-2" ? null : {} };
+        },
+        [`update${Channel}MessengerSyncStatus`]: async () => ({}),
+      },
+    },
+    logs,
+  );
+  const result = await actions[`sync${Channel}MessengerConversationForContact`]({
+    connection: {
+      id: "connection-secret",
+      workspace_id: "workspace-secret",
+      page_id: "page-secret",
+      page_access_token_encrypted: "encrypted-secret",
+      last_messenger_sync_at: "2026-08-11T20:00:00.000Z",
+    },
+    revalidate: false,
+  });
+  const entries = logs.filter(([title]) => title === "Meta conversation sync counts");
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].length, 2);
+  assert.doesNotMatch(JSON.stringify(entries), /secret/iu);
+  return { result, stored, counts: { ...entries[0][1] } };
+}
+
+test("each Meta conversation fetch logs one entry with counts only", async () => {
+  for (const channel of ["facebook", "instagram"]) {
+    const { result, stored, counts } = await runCountedSync(channel);
+    assert.equal(result.ok, true);
+    assert.deepEqual(counts, {
+      channel,
+      conversationsReturned: 3,
+      conversationsSkippedByTime: 1,
+      conversationsChecked: 2,
+      // Facebook keeps storing a message without sender id, Instagram drops it.
+      conversationsImported: channel === "facebook" ? 2 : 1,
+      messagesImported: channel === "facebook" ? 2 : 1,
+      messagesWithoutSenderId: 1,
+      nextPagePending: true,
+      completed: true,
+    });
+    assert.deepEqual(
+      stored,
+      channel === "facebook" ? ["new-1", "known-2", "anonymous-3"] : ["new-1", "known-2"],
+    );
+
+    const failed = await runCountedSync(channel, { failMessages: true });
+    assert.equal(failed.result.ok, false);
+    assert.equal(failed.counts.completed, false);
+    assert.equal(failed.counts.conversationsReturned, 3);
+    assert.equal(failed.counts.messagesImported, 0);
+  }
 });
