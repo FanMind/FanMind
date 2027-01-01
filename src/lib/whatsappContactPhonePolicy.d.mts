@@ -11,11 +11,3 @@ export function saveContactPhone(
   },
 ): Promise<"saved" | "saved_history_pending" | "removed" | "invalid" | "taken" | "unavailable">;
 export type WhatsAppThreadRef = { socialConnectionId: string; phoneNumberId: string };
-type MergeContact = { id: string; source_platform?: string | null; handle?: string | null };
-export function transferWhatsAppPhoneOnMerge(
-  input: { workspaceId: string; source: MergeContact; target: MergeContact; required: boolean },
-  deps: {
-    read: (workspaceId: string, contactId: string) => Promise<{ phone: string | null; error: boolean }>;
-    update: (input: { workspaceId: string; contactId: string; phone: string | null }) => Promise<"saved" | "taken" | "unavailable">;
-  },
-): Promise<{ ok: boolean; note: string | null }>;

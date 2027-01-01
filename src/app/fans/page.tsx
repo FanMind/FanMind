@@ -11,6 +11,7 @@ import {
   getWorkspaceFirstStepSignals,
   getWorkspaceOpenFollowups,
   getWorkspaceUnseenInboundMessages,
+  isContactMergeAvailable,
   signOutSupabaseServerSession,
   type ContactRow,
   type FollowupRow,
@@ -42,6 +43,7 @@ import {
   updateFan,
 } from "./actions";
 import { ConfirmSubmitButton } from "./ConfirmSubmitButton";
+import { DialogKeyboard } from "./DialogKeyboard";
 import { TopFanToggleForm } from "./TopFanToggleForm";
 import {
   PLATFORM_OPTIONS,
@@ -78,6 +80,7 @@ type FansWorkspaceProps = {
   activeTag: string;
   searchQuery: string;
   editContactId: string;
+  mergeAvailable: boolean;
   mergeContactId: string;
   archivedContacts: ContactRow[] | null;
   notice?: string;
@@ -168,6 +171,7 @@ function FansWorkspace({
   activeTag,
   searchQuery,
   editContactId,
+  mergeAvailable,
   mergeContactId,
   archivedContacts,
   notice,
@@ -307,6 +311,7 @@ function FansWorkspace({
           ) : fanGroups.length ? (
             <>
               <PossibleDuplicates
+            mergeAvailable={mergeAvailable}
                 groups={possibleDuplicates}
                 listView={listView}
                 locale={locale}
@@ -454,6 +459,7 @@ function FansWorkspace({
             group={editGroup}
             locale={locale}
             key={`${getEditModalKey(editGroup)}:${mergeContactId}`}
+            mergeAvailable={mergeAvailable}
             mergeTarget={findGroup(mergeContactId)}
           />
         ) : null}
@@ -800,12 +806,14 @@ function EditFanModal({
   closeHref,
   group,
   locale,
+  mergeAvailable,
   mergeTarget,
 }: {
   allGroups: FanGroup[];
   closeHref: string;
   group: FanGroup;
   locale: FanMindLanguage;
+  mergeAvailable: boolean;
   mergeTarget?: FanGroup;
 }) {
   const primaryContact = group.primaryContact;
@@ -828,7 +836,9 @@ function EditFanModal({
       aria-labelledby={`${getEditModalId(group)}-title`}
       role="dialog"
       aria-modal="true"
+      tabIndex={-1}
     >
+      <DialogKeyboard closeHref={closeHref} dialogId={getEditModalId(group)} />
       <div className={styles.modalCard}>
         <div className={styles.modalHeader}>
           <div>
@@ -929,7 +939,7 @@ function EditFanModal({
             <button type="submit" className={dashboardStyles.primaryButton}>{wt(locale, "Änderungen speichern")}</button>
           </div>
         </form>
-        <div
+        {mergeAvailable ? <div
           className={styles.mergePanel}
           id={`${getEditModalId(group)}-merge`}
         >
@@ -980,7 +990,7 @@ function EditFanModal({
               question={wt(locale, "Diese beiden Fans jetzt zusammenführen? Das lässt sich nicht rückgängig machen.")}
             >{wt(locale, "Zusammenführen bestätigen")}</ConfirmSubmitButton>
           </form>
-        </div>
+        </div> : null}
         <form className={styles.dangerForm} action={archiveFan}>
           <input name="contact_id" type="hidden" value={primaryContact.id} />
           <p className={styles.fieldHint}>{wt(locale, "Nachrichten bleiben erhalten. Der Fan verschwindet aus der Liste, offene Follow-ups werden geschlossen. Unter „Archivierte Fans“ kannst du ihn zurückholen.")}</p>
@@ -999,7 +1009,9 @@ function PossibleDuplicates({
   groups,
   listView,
   locale,
+  mergeAvailable,
 }: {
+  mergeAvailable: boolean;
   groups: FanGroup[][];
   listView: ListView;
   locale: FanMindLanguage;
@@ -1037,7 +1049,7 @@ function PossibleDuplicates({
                   </span>
                 ))}
               </span>
-              <Link
+              {mergeAvailable ? <Link
                 className={styles.editFanLink}
                 href={getFansListHref({
                   ...listView,
@@ -1046,7 +1058,7 @@ function PossibleDuplicates({
                 })}
               >
                 {wt(locale, "Prüfen und zusammenführen")}
-              </Link>
+              </Link> : null}
             </li>
           );
         })}
@@ -1677,6 +1689,10 @@ export default async function FansPage({ searchParams }: FansPageProps) {
     workspace.role.trim().toLowerCase() === "owner"
       ? await getArchivedWorkspaceContacts(workspace.id)
       : null;
+  const mergeAvailable =
+    workspace?.role.trim().toLowerCase() === "owner" &&
+    (contactsResult?.contacts.length ?? 0) > 1 &&
+    (await isContactMergeAvailable());
   const followupsResult = workspace
     ? await getWorkspaceOpenFollowups(workspace.id)
     : null;
@@ -1710,6 +1726,7 @@ export default async function FansPage({ searchParams }: FansPageProps) {
           contactsError={contactsResult?.error?.message ?? archivedResult?.error?.message}
           archivedContacts={archivedResult && !archivedResult.error ? archivedResult.contacts : null}
           editContactId={editParam ?? ""}
+          mergeAvailable={mergeAvailable}
           mergeContactId={mergeParam ?? ""}
           followups={followupsResult?.followups ?? []}
           followupsError={followupsResult?.error?.message}

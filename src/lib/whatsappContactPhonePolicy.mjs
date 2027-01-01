@@ -48,32 +48,3 @@ export async function saveContactPhone(input, deps) {
   }
   return "saved";
 }
-
-/**
- * Before a merge: the number goes to the contact that stays. The source is
- * cleared first because one number belongs to one contact only. A second,
- * different number is returned as a note so that it is not lost.
- */
-export async function transferWhatsAppPhoneOnMerge(input, deps) {
-  const { workspaceId, source, target } = input;
-  const [from, to] = await Promise.all([
-    deps.read(workspaceId, source.id),
-    deps.read(workspaceId, target.id),
-  ]);
-  // Without the column (switch off, SQL not applied) there is nothing to carry.
-  if (from.error || to.error) return { ok: !input.required, note: null };
-  const sourcePhone = from.phone ?? phoneFromWhatsAppContact(source);
-  if (!sourcePhone) return { ok: true, note: null };
-  const targetPhone = to.phone ?? phoneFromWhatsAppContact(target);
-  if (targetPhone && targetPhone !== sourcePhone) {
-    return { ok: true, note: `Weitere WhatsApp-Nummer aus der Quelle: ${sourcePhone}` };
-  }
-  if (from.phone) {
-    const cleared = await deps.update({ workspaceId, contactId: source.id, phone: null });
-    if (cleared !== "saved") return { ok: false, note: null };
-  }
-  const saved = await deps.update({ workspaceId, contactId: target.id, phone: sourcePhone });
-  if (saved === "saved") return { ok: true, note: null };
-  if (from.phone) await deps.update({ workspaceId, contactId: source.id, phone: from.phone });
-  return { ok: false, note: null };
-}

@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
-import { transferWhatsAppPhoneOnMerge } from "@/lib/whatsappContactPhonePolicy.mjs";
 import {
+  archiveNoteLine,
+  hasMergedContacts,
+  isArchived,
   loadWorkspaceContactLinks,
-  mergedChannelEntryNote,
   mergedIntoId,
+  pickPrimaryContact,
   planContactDeletion,
+  statusBeforeArchive,
   type ContactDeletionPlan,
 } from "@/lib/contactDeletionScope.mjs";
 import type { FirstStepSignals } from "@/lib/firstSteps";
@@ -3288,21 +3291,22 @@ export async function restoreWorkspaceContactServer(input: {
     return contactUpdateError(missingContactServiceRoleError().message);
   }
 
-  // The status filter keeps a second click from changing a fan edited since.
-  const result = await postgrestUpdate<ContactRow>(
-    "contacts",
-    { status: "active" },
+  const existing = await getWorkspaceContactWithToken(
+    input.workspaceId,
+    input.contactId,
     accessToken,
-    [
-      ["workspace_id", input.workspaceId],
-      ["id", input.contactId],
-      ["status", "archived"],
-    ],
-    { select: CONTACT_COLUMNS, single: true },
   );
-  if (result.error) return contactUpdateError(result.error.message);
-  if (!result.data) return contactUpdateError("Kontakt wurde nicht gefunden.");
+  if (existing.error) return existing;
+  if (
+    !existing.contact ||
+    !isArchived(existing.contact) ||
+    mergedIntoId(existing.contact)
+  ) {
+    return contactUpdateError("Kontakt wurde nicht gefunden.");
+  }
 
+  // The contact comes last: after a failure it is still in the archive and the
+  // same button finishes the rest.
   const conversations = await postgrestUpdate<ConversationRow[]>(
     "conversations",
     {
@@ -3321,6 +3325,21 @@ export async function restoreWorkspaceContactServer(input: {
   if (conversations.error) {
     return contactUpdateError(conversations.error.message);
   }
+
+  // The status filter keeps a second click from changing a fan edited since.
+  const result = await postgrestUpdate<ContactRow>(
+    "contacts",
+    { status: statusBeforeArchive(existing.contact) },
+    accessToken,
+    [
+      ["workspace_id", input.workspaceId],
+      ["id", input.contactId],
+      ["status", "archived"],
+    ],
+    { select: CONTACT_COLUMNS, single: true },
+  );
+  if (result.error) return contactUpdateError(result.error.message);
+  if (!result.data) return contactUpdateError("Kontakt wurde nicht gefunden.");
 
   return { contact: result.data, error: null };
 }
@@ -3730,12 +3749,21 @@ export async function archiveWorkspaceContact(input: {
     return contactUpdateError("Kontakt wurde nicht gefunden.");
   }
 
-  const archiveNote = input.reason
-    ? `[Archiviert] ${input.reason}`
-    : "[Archiviert] Kontakt wurde manuell archiviert.";
+  // Another archive line would hide the link to a merge target. Only work that
+  // an interrupted archiving left open is closed.
+  if (isArchived(existing.contact)) {
+    const workItemsError = await archiveContactActiveWorkItems({
+      workspaceId: input.workspaceId,
+      contactId: input.contactId,
+      accessToken,
+    });
+    if (workItemsError) return contactUpdateError(workItemsError.message);
+    return existing;
+  }
+
   const internalNotes = mergeTextBlocks(
     existing.contact.internal_notes,
-    archiveNote,
+    archiveNoteLine(input.reason, existing.contact.status),
   );
 
   const result = await postgrestUpdate<ContactRow>(
@@ -3745,6 +3773,8 @@ export async function archiveWorkspaceContact(input: {
     [
       ["workspace_id", input.workspaceId],
       ["id", input.contactId],
+      // Not when the contact was merged or archived since it was read.
+      ["status", existing.contact.status],
     ],
     { select: CONTACT_COLUMNS, single: true },
   );
@@ -3753,6 +3783,10 @@ export async function archiveWorkspaceContact(input: {
     return contactUpdateError(
       `Kontakt konnte nicht archiviert werden: ${result.error.message}`,
     );
+  }
+
+  if (!result.data) {
+    return contactUpdateError("Kontakt wurde inzwischen geändert.");
   }
 
   const workItemsError = await archiveContactActiveWorkItems({
@@ -3788,12 +3822,21 @@ export async function archiveWorkspaceContactServer(input: {
     return contactUpdateError("Kontakt wurde nicht gefunden.");
   }
 
-  const archiveNote = input.reason
-    ? `[Archiviert] ${input.reason}`
-    : "[Archiviert] Kontakt wurde manuell archiviert.";
+  // Another archive line would hide the link to a merge target. Only work that
+  // an interrupted archiving left open is closed.
+  if (isArchived(existing.contact)) {
+    const workItemsError = await archiveContactActiveWorkItems({
+      workspaceId: input.workspaceId,
+      contactId: input.contactId,
+      accessToken,
+    });
+    if (workItemsError) return contactUpdateError(workItemsError.message);
+    return existing;
+  }
+
   const internalNotes = mergeTextBlocks(
     existing.contact.internal_notes,
-    archiveNote,
+    archiveNoteLine(input.reason, existing.contact.status),
   );
 
   const result = await postgrestUpdate<ContactRow>(
@@ -3803,6 +3846,8 @@ export async function archiveWorkspaceContactServer(input: {
     [
       ["workspace_id", input.workspaceId],
       ["id", input.contactId],
+      // Not when the contact was merged or archived since it was read.
+      ["status", existing.contact.status],
     ],
     { select: CONTACT_COLUMNS, single: true },
   );
@@ -3872,175 +3917,35 @@ export async function mergeWorkspaceContactsAtomic(input: {
   return { error: result.error };
 }
 
-// Step-by-step merge, used only while merge_workspace_contacts() is missing.
-export async function mergeWorkspaceContacts(input: {
-  workspaceId: string;
-  sourceContactId: string;
-  targetContactId: string;
-}): Promise<ContactUpdateResult> {
-  const workspaceError = assertContactWorkspaceInput(input.workspaceId);
-  if (workspaceError) return contactUpdateError(workspaceError.message);
+const MERGE_PROBE_CACHE_MS = { available: 10 * 60_000, missing: 60_000 };
+let mergeProbe: { available: boolean; validUntil: number } | null = null;
 
+/**
+ * Whether merge_workspace_contacts() is installed here. An empty request is
+ * refused by the function before it reads or locks anything.
+ */
+export async function isContactMergeAvailable(): Promise<boolean> {
+  if (mergeProbe && mergeProbe.validUntil > Date.now()) return mergeProbe.available;
   const accessToken = getContactServiceAccessToken();
-  if (!accessToken) {
-    return contactUpdateError(missingContactServiceRoleError().message);
-  }
-  if (input.sourceContactId === input.targetContactId) {
-    return contactUpdateError(
-      "Quelle und Ziel müssen unterschiedliche Kontakte sein.",
-    );
-  }
-
-  const [sourceResult, targetResult] = await Promise.all([
-    getWorkspaceContactWithToken(
-      input.workspaceId,
-      input.sourceContactId,
-      accessToken,
-    ),
-    getWorkspaceContactWithToken(
-      input.workspaceId,
-      input.targetContactId,
-      accessToken,
-    ),
-  ]);
-  if (sourceResult.error) return sourceResult;
-  if (targetResult.error) return targetResult;
-  const source = sourceResult.contact;
-  const target = targetResult.contact;
-  if (!source || !target)
-    return contactUpdateError("Quelle oder Ziel wurde nicht gefunden.");
-
-  // The legacy merge moves tables sequentially. Preserve confirmed Creator
-  // purchase evidence until an atomic merge can move all parent keys together.
-  if (process.env.FANMIND_CREATOR_INTELLIGENCE_ENABLED === "true") {
-    const creator = await postgrestSelect<{ id: string }[]>("creators", accessToken, "id", [["workspace_id", input.workspaceId]], 1);
-    if (creator.error) return contactUpdateError("Der Creator-Kontext konnte nicht geprüft werden. Es wurden keine Kontakte zusammengeführt.");
-    if (creator.data?.length) return contactUpdateError("Kontakte in Creator-Accounts können derzeit nicht zusammengeführt werden. Bitte die getrennten Fanverläufe beibehalten.");
-  }
-
-  // Before anything moves: a failure here leaves both contacts untouched.
-  const whatsappNumber = await transferWhatsAppPhoneOnMerge(
+  if (!accessToken) return false;
+  const { error } = await postgrestRequest(
+    "rpc/merge_workspace_contacts",
+    "POST",
     {
-      workspaceId: input.workspaceId,
-      source,
-      target,
-      required: isWhatsAppEnabledForWorkspace(process.env, input.workspaceId),
-    },
-    { read: getContactWhatsAppPhone, update: updateContactWhatsAppPhone },
-  );
-  if (!whatsappNumber.ok) {
-    return contactUpdateError("Die WhatsApp-Nummer konnte nicht übernommen werden. Es wurden keine Kontakte zusammengeführt.");
-  }
-
-  for (const table of [
-    "conversations",
-    "conversation_messages",
-    "memories",
-    "followups",
-    "contact_reply_targets",
-    "conversation_summaries",
-    "contact_ai_profiles",
-    "fan_analysis_reports",
-  ]) {
-    const moved = await postgrestUpdate(
-      table,
-      { contact_id: input.targetContactId },
-      accessToken,
-      [
-        ["workspace_id", input.workspaceId],
-        ["contact_id", input.sourceContactId],
-      ],
-    );
-    if (moved.error) {
-      return contactUpdateError(
-        `Merge abgebrochen: ${table} konnte nicht umgehängt werden: ${moved.error.message}`,
-      );
-    }
-  }
-
-  const mergedTags = uniqueTextValues([
-    ...(target.tags ?? []),
-    ...(source.tags ?? []),
-  ]);
-  const sourceHandleNote =
-    source.handle && source.handle !== target.handle
-      ? `Alias aus zusammengeführtem Kontakt: ${source.handle}`
-      : null;
-  const sourcePlatformNote =
-    source.source_platform && source.source_platform !== target.source_platform
-      ? `Zusätzlicher Quellkanal aus Merge: ${source.source_platform}`
-      : null;
-  const mergedSummary = mergeTextBlocks(
-    target.summary,
-    source.summary
-      ? `Aus zusammengeführtem Kontakt ${source.id}: ${source.summary}`
-      : null,
-  );
-  const mergedNotes = mergeTextBlocks(
-    target.internal_notes,
-    [
-      `Kontakt ${source.id} (${source.display_name}) wurde in diesen Kontakt zusammengeführt.`,
-      whatsappNumber.note,
-      sourceHandleNote,
-      sourcePlatformNote,
-      source.internal_notes
-        ? `Notizen aus Quelle: ${source.internal_notes}`
-        : null,
-    ]
-      .filter(Boolean)
-      .join("\n"),
-  );
-
-  const updatedTarget = await postgrestUpdate<ContactRow>(
-    "contacts",
-    {
-      tags: mergedTags,
-      summary: normalizeOptionalText(mergedSummary),
-      internal_notes: normalizeOptionalText(mergedNotes),
-      handle: target.handle ?? source.handle,
-      source_platform:
-        target.source_platform ?? source.source_platform ?? "manual",
+      p_workspace_id: null,
+      p_target_contact_id: null,
+      p_source_contact_ids: [],
+      p_block_creator: true,
+      p_require_whatsapp: false,
     },
     accessToken,
-    [
-      ["workspace_id", input.workspaceId],
-      ["id", input.targetContactId],
-    ],
-    { select: CONTACT_COLUMNS, single: true },
   );
-  if (updatedTarget.error)
-    return contactUpdateError(updatedTarget.error.message);
-  if (!updatedTarget.data) {
-    return contactUpdateError(
-      "Kontakt konnte nicht aktualisiert werden: keine Zeile geändert. Prüfe workspace_id/RLS.",
-    );
-  }
-
-  const sourcePlatform = normalizeOptionalText(source.source_platform);
-  const targetPlatform = normalizeOptionalText(target.source_platform);
-  if (sourcePlatform && sourcePlatform !== targetPlatform) {
-    const mergedChannel = await createWorkspaceContactServer({
-      workspaceId: input.workspaceId,
-      displayName: target.display_name || source.display_name,
-      handle: target.handle ?? source.handle,
-      sourcePlatform,
-      language: target.language ?? source.language ?? "de",
-      status: target.status ?? source.status ?? "new",
-      tags: mergedTags,
-      summary: normalizeOptionalText(mergedSummary),
-      internalNotes: mergedChannelEntryNote(input.targetContactId),
-    });
-    if (mergedChannel.error) return mergedChannel;
-  }
-
-  const archived = await archiveWorkspaceContactServer({
-    workspaceId: input.workspaceId,
-    contactId: input.sourceContactId,
-    reason: `Zusammengeführt in Kontakt ${input.targetContactId}.`,
-  });
-  if (archived.error) return archived;
-
-  return { contact: updatedTarget.data, error: null };
+  const available = /contact_merge_invalid_request\b/u.test(error?.message ?? "");
+  mergeProbe = {
+    available,
+    validUntil: Date.now() + MERGE_PROBE_CACHE_MS[available ? "available" : "missing"],
+  };
+  return available;
 }
 
 export async function updateContactInternalNotes(input: {
@@ -4625,6 +4530,9 @@ export async function getContactConversationChannels(
   return { conversations: result.data, error: null };
 }
 
+/** The row cap of the database API; older messages are not loaded. */
+export const CONTACT_MESSAGE_LIMIT = 1000;
+
 export async function getContactConversationMessages(
   workspaceId: string,
   contactId: string,
@@ -4645,9 +4553,9 @@ export async function getContactConversationMessages(
       ["workspace_id", workspaceId],
       ["contact_id", contactId],
     ],
-    undefined,
+    CONTACT_MESSAGE_LIMIT,
     false,
-    // The server caps the number of rows: a long chat keeps its newest messages.
+    // A long chat keeps its newest messages.
     "created_at.desc",
   );
 
@@ -5406,7 +5314,7 @@ export async function createMetaWebhookConversationMessage(input: {
   }
 
   if (!contact && senderId) {
-    const existing = await postgrestSelect<ContactRow>(
+    const existing = await postgrestSelect<ContactRow[]>(
       "contacts",
       getServiceAccessToken(),
       CONTACT_COLUMNS,
@@ -5414,12 +5322,16 @@ export async function createMetaWebhookConversationMessage(input: {
         ["workspace_id", input.workspaceId],
         ["handle", senderId],
       ],
-      1,
-      true,
     );
     if (existing.error)
       return conversationMessageCreateError(existing.error.message);
-    contact = existing.data;
+    const sameHandle = existing.data ?? [];
+    const visible = sameHandle.filter((row) => !isArchived(row));
+    contact =
+      pickPrimaryContact(visible) ??
+      sameHandle.find((row) => mergedIntoId(row)) ??
+      sameHandle[0] ??
+      null;
 
     if (!contact) {
       const aliasContact = await findPreferredContactBySenderAlias({
@@ -5431,6 +5343,12 @@ export async function createMetaWebhookConversationMessage(input: {
         return conversationMessageCreateError(aliasContact.error.message);
       contact = aliasContact.contact;
     }
+  }
+
+  if (contact) {
+    const current = await followMergedContact(input.workspaceId, contact);
+    if (current.error) return conversationMessageCreateError(current.error.message);
+    contact = current.contact ?? contact;
   }
 
   if (contact) {
@@ -5510,7 +5428,7 @@ export async function createMetaWebhookConversationMessage(input: {
   if (input.sourcePlatform === "facebook" && normalizedSourceType === "facebook_messages" && pageId && senderId) {
     const thread = await resolveFacebookMessageThread({
       workspaceId: input.workspaceId, contactId: contact.id, pageId, senderId,
-      threadIdentifiers,
+      threadIdentifiers, merged: hasMergedContacts(contact),
     });
     if (thread.error) return conversationMessageCreateError(thread.error.message);
     preferredThreadId = thread.threadId;
@@ -5965,7 +5883,7 @@ async function ensureMetaTestConversation(input: {
 // use page:sender in both webhook and manual recovery, without a Graph call.
 async function resolveFacebookMessageThread(input: {
   workspaceId: string; contactId: string; pageId: string; senderId: string;
-  threadIdentifiers: string[];
+  threadIdentifiers: string[]; merged?: boolean;
 }): Promise<{ threadId: string | null; error: Error | null }> {
   const canonical = `${input.pageId}:${input.senderId}`;
   const result = await postgrestSelect<ConversationRow[]>(
@@ -5976,6 +5894,14 @@ async function resolveFacebookMessageThread(input: {
   );
   if (result.error) return { threadId: null, error: new Error("facebook_thread_lookup_failed") };
   const rows = result.data ?? [];
+  // A merged fan can hold chats of several senders with the same Page. The Page
+  // in a link then says nothing about the sender: only an exact thread counts,
+  // else this sender gets an own thread.
+  if (input.merged) {
+    const exact = [...input.threadIdentifiers, canonical].find((id) =>
+      rows.some((row) => row.external_thread_id === id));
+    return { threadId: exact ?? canonical, error: null };
+  }
   if (rows.length >= 25) return { threadId: null, error: new Error("facebook_thread_mapping_ambiguous") };
   const verifiedPage = (value: string | null) => {
     if (!value) return null;
@@ -6136,6 +6062,24 @@ async function getContactById(
   }
 
   return { contact: result.data, error: null };
+}
+
+/** Messages for a contact that was merged belong to the fan it lives on in. */
+async function followMergedContact(
+  workspaceId: string,
+  contact: ContactRow,
+): Promise<{ contact: ContactRow | null; error: Error | null }> {
+  const seen = new Set([contact.id]);
+  let current = contact;
+  for (;;) {
+    const targetId = mergedIntoId(current);
+    if (!targetId || seen.has(targetId)) return { contact: current, error: null };
+    seen.add(targetId);
+    const target = await getContactById(workspaceId, targetId);
+    if (target.error) return target;
+    if (!target.contact) return { contact: current, error: null };
+    current = target.contact;
+  }
 }
 
 async function findPreferredContactBySenderAlias(input: {
@@ -8173,18 +8117,6 @@ function mergeTextBlocks(
     .map((value) => value?.trim())
     .filter((value): value is string => Boolean(value));
   return blocks.length ? blocks.join("\n\n") : null;
-}
-
-function uniqueTextValues(values: Array<string | null | undefined>): string[] {
-  const seen = new Set<string>();
-  return values.flatMap((value) => {
-    const trimmed = value?.trim();
-    if (!trimmed) return [];
-    const key = trimmed.toLowerCase();
-    if (seen.has(key)) return [];
-    seen.add(key);
-    return [trimmed];
-  });
 }
 
 function contactsError(message: string): ContactsResult {

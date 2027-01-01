@@ -41,6 +41,7 @@ const MUTATION_CODES = Object.freeze({
   contactArchived: "contacts:PATCH:archived",
   contactRestored: "contacts:PATCH:active",
   contactEdited: "contacts:PATCH:edited",
+  contactsMerged: "rpc:merge_workspace_contacts",
   memoryCreated: "memories:POST",
   followupCreated: "followups:POST",
   inboundSeen: "conversation_messages:PATCH:seen_at",
@@ -996,7 +997,7 @@ async function handleContactServerPatch(request, response, url, state, table) {
     sendEmpty(request, response, 204);
     return;
   }
-  const restores = hasExactKeys(body, ["status"]) && body.status === "active";
+  const restores = hasExactKeys(body, ["status"]) && body.status !== "archived";
   const edits = hasExactKeys(body, [
     "display_name",
     "handle",
@@ -1126,7 +1127,41 @@ async function handleFollowupStatusPatch(request, response, url, state) {
   mutationResponse(request, response, url, 200, row, selected);
 }
 
+// A small stand-in for merge_workspace_contacts(); its own proof runs on PG17.
+async function handleContactMerge(request, response, state) {
+  if (request.method !== "POST" || bearerToken(request) !== FIXTURE_SERVICE_ROLE_KEY) {
+    sendError(request, response, 403, "fixture_write_role_invalid");
+    return;
+  }
+  const body = await readJsonBody(request);
+  const sources = body?.p_source_contact_ids;
+  if (!body?.p_workspace_id || !body.p_target_contact_id || !sources?.length) {
+    sendError(request, response, 400, "contact_merge_invalid_request");
+    return;
+  }
+  const find = (id) =>
+    state.tables.contacts.find(
+      (row) => row.id === id && row.workspace_id === FIXTURE_IDS.workspace,
+    );
+  const target = find(body.p_target_contact_id);
+  if (body.p_workspace_id !== FIXTURE_IDS.workspace || !target || !sources.every(find)) {
+    sendError(request, response, 400, "contact_merge_not_found");
+    return;
+  }
+  for (const source of sources.map(find)) {
+    source.status = "archived";
+    source.internal_notes = `[Archiviert] Zusammengeführt in Kontakt ${target.id}.`;
+    target.internal_notes = `Kontakt ${source.id} (${source.display_name}) wurde in diesen Kontakt zusammengeführt.`;
+  }
+  state.mutationCodes.push(MUTATION_CODES.contactsMerged);
+  sendJson(request, response, 200, { result: "merged", merged: sources });
+}
+
 async function handlePostgrest(request, response, url, state) {
+  if (url.pathname === "/rest/v1/rpc/merge_workspace_contacts") {
+    await handleContactMerge(request, response, state);
+    return;
+  }
   const pathMatch = /^\/rest\/v1\/([a-z][a-z0-9_]*)$/u.exec(url.pathname);
   const table = pathMatch?.[1];
   if (!table || !Object.hasOwn(TABLE_COLUMNS, table)) {

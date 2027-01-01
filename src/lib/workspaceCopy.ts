@@ -313,6 +313,7 @@ const workspaceTranslations: Record<string, string> = {
   "Plattformen/Kanäle": "Platforms/channels",
   "Änderungen speichern": "Save changes",
   "Duplikate": "Duplicates",
+  "Das ist ein sehr langes Gespräch. Hier stehen die neuesten 1000 Nachrichten, ältere werden nicht angezeigt.": "This is a very long conversation. The newest 1000 messages are shown here; older ones are not displayed.",
   "Doppelten Fan zusammenführen": "Merge duplicate fan",
   "Ziel-Fan auswählen": "Select target fan",
   "Nach Name/Handle auswählen": "Select by name/handle",

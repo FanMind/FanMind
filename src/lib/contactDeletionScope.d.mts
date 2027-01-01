@@ -26,7 +26,11 @@ export type ContactDeletionPlan = {
 };
 
 export function channelEntryNote(parentContactId: string): string;
-export function mergedChannelEntryNote(targetContactId: string): string;
+type NotedContact = { status?: string | null; internal_notes?: string | null };
+export function archiveNoteLine(reason: string | null | undefined, status: string | null | undefined): string;
+export function statusBeforeArchive(contact: NotedContact): string;
+export function hasMergedContacts(contact: NotedContact): boolean;
+export function isArchived(contact: NotedContact): boolean;
 export function mergedIntoId(contact: { status?: string | null; internal_notes?: string | null }): string | null;
 export function pickPrimaryContact<T extends { internal_notes?: string | null }>(contacts: T[]): T;
 export function loadWorkspaceContactLinks(input: {

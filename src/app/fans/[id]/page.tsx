@@ -4,6 +4,7 @@ import { getPreActivationRedirect } from "@/lib/preActivation";
 import {
   getContactConversationChannels,
   getContactDeletionPlan,
+  CONTACT_MESSAGE_LIMIT,
   getContactConversationMessages,
   getContactFollowups,
   getContactMemories,
@@ -670,6 +671,9 @@ function FanDetailContent({
                 <strong>{wt(locale, "Nachrichten konnten nicht geladen werden.")}</strong>
                 {locale === "en" ? null : <span>{messagesError}</span>}
               </p>
+            ) : null}
+            {messages.length >= CONTACT_MESSAGE_LIMIT ? (
+              <p className={styles.sourceHint}>{wt(locale, "Das ist ein sehr langes Gespräch. Hier stehen die neuesten 1000 Nachrichten, ältere werden nicht angezeigt.")}</p>
             ) : null}
             {demoConnectionsDisabled ? (
               <p className={styles.demoCompactNotice}>{wt(locale, "Demo-Modus: Externe Kanalzugriffe sind deaktiviert. KI-Vorschläge und interne Bearbeitung können getestet werden.")}</p>

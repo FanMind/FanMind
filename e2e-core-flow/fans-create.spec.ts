@@ -150,6 +150,26 @@ for (const viewport of [
     await page.getByRole("link", { name: "Prüfen und zusammenführen" }).click();
     await expect(page.getByRole("dialog", { name: NAMES[0] })).toBeVisible();
     await expect(page.locator('select[name="target_contact_id"]')).not.toHaveValue("");
+
+    // The open form has the focus, keeps it, and Escape closes it.
+    const editor = page.getByRole("dialog", { name: NAMES[0] });
+    await expect(editor).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(editor.getByRole("button", { name: "Fan archivieren" })).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(editor.getByRole("link", { name: "Modal schließen" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(editor).toHaveCount(0);
+
+    // The merge is really sent: one of the two fans stays.
+    const fansBefore = Number(await totalFans(page).textContent());
+    await page.getByText("Mögliche Doppelte (1)").click();
+    await page.getByRole("link", { name: "Prüfen und zusammenführen" }).click();
+    page.once("dialog", (question) => question.accept());
+    await editor.getByRole("button", { name: "Zusammenführen bestätigen" }).click();
+    await expect(page).toHaveURL(listUrl("contacts_merged"));
+    await expect(totalFans(page)).toHaveText(String(fansBefore - 1));
+    await expect(page.getByText(/^Mögliche Doppelte/u)).toHaveCount(0);
     expect(errors).toEqual([]);
   });
 }
