@@ -1,4 +1,3 @@
-export function mergeContactGroup(deps: {
-  atomic: () => Promise<{ error: Error | null }>;
-  stepwise: () => Promise<void>;
-}): Promise<"merged" | "blocked" | "busy" | "failed">;
+export function contactMergeOutcome(
+  error: Error | null,
+): "merged" | "blocked" | "busy" | "failed";

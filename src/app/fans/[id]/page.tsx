@@ -4,6 +4,7 @@ import { getPreActivationRedirect } from "@/lib/preActivation";
 import {
   getContactConversationChannels,
   getContactDeletionPlan,
+  CONTACT_MESSAGE_LIMIT,
   getContactConversationMessages,
   getContactFollowups,
   getContactMemories,
@@ -71,7 +72,6 @@ import { AiReplySuggestions, type ReplyMode } from "./AiReplySuggestions";
 import { NewestMessageStart } from "./NewestMessageStart";
 import { FanContextPanel } from "./FanContextPanel";
 import { showUnfinished } from "@/lib/unfinishedFeatures";
-import { FanActionMenu } from "./FanActionMenu";
 import { ManualSaveForm } from "./ManualSaveForm";
 import { WhatsAppReplyBox } from "./WhatsAppReplyBox";
 import { MetaReplyBox } from "./MetaReplyBox";
@@ -525,12 +525,17 @@ function FanDetailContent({
                 locale={locale}
                 returnTo={localizedWorkspaceHref(`/fans/${contact.id}`, locale)}
               />
-              {showUnfinished.contactActionMenu ? (
-                <FanActionMenu
-                  locale={locale}
-                  fanName={contact.display_name || contact.handle || "Fan"}
-                />
-              ) : null}
+              {isArchivedContact(contact) ? null : (
+                <Link
+                  className={dashboardStyles.secondaryButton}
+                  href={localizedWorkspaceHref(
+                    `/fans?edit=${contact.id}#fans-list`,
+                    locale,
+                  )}
+                >
+                  {wt(locale, "Fan bearbeiten")}
+                </Link>
+              )}
             </div>
           )}
         </div>
@@ -666,6 +671,9 @@ function FanDetailContent({
                 <strong>{wt(locale, "Nachrichten konnten nicht geladen werden.")}</strong>
                 {locale === "en" ? null : <span>{messagesError}</span>}
               </p>
+            ) : null}
+            {messages.length >= CONTACT_MESSAGE_LIMIT ? (
+              <p className={styles.sourceHint}>{wt(locale, "Das ist ein sehr langes Gespräch. Hier stehen die neuesten 1000 Nachrichten, ältere werden nicht angezeigt.")}</p>
             ) : null}
             {demoConnectionsDisabled ? (
               <p className={styles.demoCompactNotice}>{wt(locale, "Demo-Modus: Externe Kanalzugriffe sind deaktiviert. KI-Vorschläge und interne Bearbeitung können getestet werden.")}</p>

@@ -162,8 +162,7 @@ test("channel entry lines with contact ids do not reach the provider", () => {
 });
 
 test("the filter still matches the note labels written by the contact merge", () => {
-  const server = readFileSync("src/lib/supabase/server.ts", "utf8");
-  const phone = readFileSync("src/lib/whatsappContactPhonePolicy.mjs", "utf8");
-  assert.ok(server.includes("`Alias aus zusammengeführtem Kontakt: ${source.handle}`"));
-  assert.ok(phone.includes("`Weitere WhatsApp-Nummer aus der Quelle: ${sourcePhone}`"));
+  const merge = readFileSync("supabase/controlled/20261231160000_merge_workspace_contacts.sql", "utf8");
+  assert.ok(merge.includes("'Alias aus zusammengeführtem Kontakt: ' || v_source.handle"));
+  assert.ok(merge.includes("'Weitere WhatsApp-Nummer aus der Quelle: ' || v_source_phone"));
 });

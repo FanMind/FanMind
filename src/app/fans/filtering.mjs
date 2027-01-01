@@ -6,7 +6,11 @@
  *   searchQuery?: string,
  *   tag?: string,
  *   locale?: string,
+ *   edit?: string,
+ *   mergeWith?: string,
+ *   archive?: boolean,
  * }} FansListHrefOptions
+ * @typedef {{ key: string, name: string | null | undefined, handles: string[] }} FanLookalike
  */
 
 /** @param {string | null | undefined} value */
@@ -60,6 +64,9 @@ export function getFansListHref({
   searchQuery = "",
   tag = "",
   locale = "de",
+  edit = "",
+  mergeWith = "",
+  archive = false,
 } = {}) {
   const params = new URLSearchParams();
   if (channel !== "all") {
@@ -75,6 +82,66 @@ export function getFansListHref({
     params.set("lang", locale);
   }
 
+  if (archive) params.set("view", "archive");
+  if (edit) params.set("edit", edit);
+  if (edit && mergeWith) params.set("merge", mergeWith);
+
   const queryString = params.toString();
   return queryString ? `/fans?${queryString}#fans-list` : "/fans#fans-list";
+}
+
+/**
+ * A sender id from a provider. Incoming messages find their contact by it, so
+ * it is neither shown as a name nor changed by hand.
+ * @param {string | null | undefined} handle
+ * @param {string | null | undefined} [platform]
+ */
+export function isProviderHandle(handle, platform) {
+  const value = handle?.trim() ?? "";
+  return (
+    /^(?:[0-9a-f-]{36}:\d+|\d{14,})$/iu.test(value) ||
+    (platform === "whatsapp" && /^\+?\d{6,}$/u.test(value))
+  );
+}
+
+/** @param {string | null | undefined} value */
+function comparableText(value) {
+  return (value ?? "")
+    .normalize("NFKD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+}
+
+// Names that FanMind gives senders without a name; they say nothing about the person.
+const PLACEHOLDER_NAME = /^(?:(?:facebook|instagram|tiktok|telegram) nutzer|whatsapp kontakt|website besucher)(?: |$)/u;
+
+/**
+ * Fans that share a name or a handle but are stored apart. Only a hint: nothing
+ * is merged without the user.
+ * @template {FanLookalike} T
+ * @param {T[]} fans
+ * @returns {T[][]}
+ */
+export function findPossibleDuplicates(fans) {
+  const byText = new Map();
+  for (const fan of fans) {
+    const name = comparableText(fan.name);
+    const keys = new Set();
+    if (name.length > 1 && !PLACEHOLDER_NAME.test(name)) keys.add(`name:${name}`);
+    for (const handle of fan.handles) {
+      const text = comparableText(handle);
+      if (text.length > 1 && !isProviderHandle(handle)) keys.add(`handle:${text}`);
+    }
+    for (const key of keys) byText.set(key, [...(byText.get(key) ?? []), fan]);
+  }
+
+  const seen = new Set();
+  return [...byText.values()].filter((group) => {
+    const id = group.map(({ key }) => key).sort().join("\n");
+    if (group.length < 2 || seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
 }

@@ -106,7 +106,7 @@ test("the Fans list opens the entry with the data after a merge, not the newer c
     "@/lib/supabase/server": {
       getSupabaseServerUser: async () => ({ data: { user } }),
       getWorkspaceContacts: async () => ({ contacts }),
-      getWorkspaceOpenFollowups: empty,
+      getWorkspaceOpenFollowups: empty, isContactMergeAvailable: async () => false,
       getWorkspaceConversationMessages: empty, getWorkspaceUnseenInboundMessages: empty,
     },
     "@/lib/workspaceLocale": { resolveWorkspaceLocale: async () => "de" },

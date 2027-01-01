@@ -506,4 +506,4 @@ Source-only extension. No SQL apply, workflow run or Root-bundle installation.
 | `..._merge_workspace_contacts_rollback.sql` | `contact_merge_function_rollback` | Same as the forward script | `NOT_IN_EFFECT` / `verified_recovery_not_applied` |
 
 The SQL may be applied before or after the app release. Without the function the
-app keeps the previous step-by-step merge.
+app does not offer merging; everything else works.
