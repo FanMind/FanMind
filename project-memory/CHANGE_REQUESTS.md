@@ -922,3 +922,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: the reply prompt asks for German `label` and `tone`; the mobile app translates known English labels, including the three Creator labels, and hides a badge that repeats the headline.
 - Boundary: the API labels of Creator replies stay unchanged; the website still shows them in English. No app build, no deployment.
 - Recovery: revert the merge commit.
+
+## FM-CR-INBOX-COMMENTS-EASY-20270101 — Fan comments are easy to find in the inbox
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner finds direct messages in the inbox but not the comments of his fans under posts.
+- Risk: R2 (user interface and wording); no database, permission, AI request, send or data change.
+- Scope: views are named All, Direct messages, Comments and show the number of entries under the active channel, filter and search; comments are listed newest first; a message is shown once when preview and excerpt are the same; rows wrap instead of overlapping where the table does not fit (desktop and phone); in the comment view the row action is "Suggest AI reply" and opens the same fan page as before.
+- Boundary: source only; no deployment. The AI request still needs the own click on the fan page.
+- Recovery: revert the merge commit.
