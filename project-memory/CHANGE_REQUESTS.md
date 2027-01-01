@@ -1032,3 +1032,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Security review follow-up: `enable-instagram` requires the limit in the live release; a switched-off channel is no longer synchronised; `subscribe-webhook` requires the same nginx log boundary; the controller job refuses a re-run by another actor; the Production settings check accepts `FANMIND_INSTAGRAM_ENABLED=true` only with one valid workspace ID.
 - Boundary: source only; no workflow run, deployment, provider or database change. Without the variable the channel behaves as before, except that a switched-off channel no longer stores incoming Instagram events and no longer synchronises.
 - Recovery: revert the merge commit.
+
+## FM-CR-FAN-IDENTITY-SCRIPTS-20270101 — Tell names and handles of every script apart
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: three remarks from the review of the namesake fix.
+- Risk: R2 (grouping of contacts and the edit action); no database, permission or environment change.
+- Scope: letters of every script count when names are compared. Handles are the same only when they differ in nothing but a leading @ and upper or lower case, so "anna.b" and "anna_b" are two fans. An edit form whose handle was changed in another window saves nothing and says so. Tags that differ only in upper and lower case keep their spelling when they were not changed.
+- Boundary: older unlinked entries whose handles are spelled differently are listed on their own and suggested as possible duplicates when the name is the same. Incoming messages and the import find a contact by the exact sender id and do not use this comparison. No stored data is changed by this release.
+- Recovery: revert the commit.
