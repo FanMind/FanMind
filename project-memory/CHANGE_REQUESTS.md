@@ -995,3 +995,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: `sudo -n` only for the file type (`stat`) and at most 4097 bytes (`dd`, no link following) of `/etc/fanmind-backup/recipient.txt`, piped into node without sudo. Results add `RESULT=missing` and `RESULT=sudo_denied`; messages of sudo and stat are never printed.
 - Boundary: no sudoers change, nothing written by the workflow, no other file. Source only; the changed workflow was not run.
 - Recovery: revert the commit.
+
+## FM-CR-OWN-ANALYTICS-20270101 — Figures from the own fan data, switched off
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: owner request to prepare roadmap work that goes live only after the launch.
+- Risk: R2 (read-only page); no database, permission, provider or AI change.
+- Scope: `/reach` shows received messages and comments, fans who wrote, new fans and stored replies for 7, 30 or 90 days with the previous period, a trend and a table per channel. It replaces the invented demo figures. Rows are read with the session of the user (RLS), without message texts; above 20,000 rows the page says that the figures are incomplete, and an error is never shown as zero.
+- Boundary: `showUnfinished.ownAnalytics` is false: customers see no menu entry and no figures, only platform admins can open the page. Views and reach of posts are not available and are named as missing.
+- Recovery: keep the switch off or revert the merge commit.

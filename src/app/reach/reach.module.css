@@ -1,0 +1,197 @@
+.periods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.periods a {
+  display: inline-grid;
+  min-height: 44px;
+  place-items: center;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 999px;
+  padding: 0 18px;
+  color: #cbd5e1;
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.periods a[aria-current] {
+  border-color: #67e8f9;
+  color: #ffffff;
+  background: rgba(34, 211, 238, 0.16);
+  font-weight: 700;
+}
+
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.tiles > div {
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 16px;
+  padding: 14px;
+  background: rgba(15, 23, 42, 0.74);
+}
+
+.tiles dt {
+  color: #cbd5e1;
+  font-size: 13px;
+}
+
+.tiles dd {
+  margin: 6px 0 0;
+  color: #ffffff;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.1;
+}
+
+.tiles .small {
+  color: #a8b6c9;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.heading {
+  font-size: 16px;
+}
+
+.peak,
+.note {
+  margin: 4px 0 0;
+  color: #a8b6c9;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.bars {
+  display: flex;
+  height: 170px;
+  margin: 12px 0 0;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.4);
+  padding: 0;
+  list-style: none;
+}
+
+/* The whole column reacts, also above a short bar. */
+.bars li {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: end;
+  justify-content: center;
+  padding: 0 1px;
+}
+
+.bars li > span {
+  width: 100%;
+  max-width: 24px;
+  border-radius: 4px 4px 0 0;
+  background: #22b8cf;
+}
+
+.bars li:hover,
+.bars li:focus-visible {
+  background: rgba(148, 163, 184, 0.14);
+}
+
+.bars em {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  z-index: 2;
+  display: none;
+  transform: translateX(-50%);
+  border: 1px solid rgba(148, 163, 184, 0.4);
+  border-radius: 8px;
+  padding: 6px 10px;
+  color: #cbd5e1;
+  background: #0f172a;
+  font-size: 12px;
+  font-style: normal;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.bars em strong {
+  display: block;
+  color: #ffffff;
+  font-size: 15px;
+}
+
+.bars li:hover em,
+.bars li:focus-visible em {
+  display: block;
+}
+
+/* Near the edge the label opens towards the middle. */
+.bars li:nth-child(-n + 4) em {
+  left: 0;
+  transform: none;
+}
+
+.bars li:nth-last-child(-n + 4) em {
+  right: 0;
+  left: auto;
+  transform: none;
+}
+
+.axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 6px;
+  color: #a8b6c9;
+  font-size: 12px;
+}
+
+.details {
+  margin-top: 8px;
+}
+
+.details summary {
+  min-height: 44px;
+  color: #67e8f9;
+  font-size: 13px;
+  line-height: 44px;
+  cursor: pointer;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.channels {
+  margin-top: 10px;
+}
+
+.table th,
+.table td {
+  border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+  padding: 9px 4px;
+  color: #dbeafe;
+  font-weight: 400;
+  text-align: right;
+}
+
+.table thead th {
+  color: #a8b6c9;
+  font-size: 12px;
+}
+
+.table th:first-child {
+  text-align: left;
+}
+
+@media (max-width: 760px) {
+  .tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
