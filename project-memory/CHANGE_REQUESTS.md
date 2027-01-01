@@ -1004,3 +1004,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: `/reach` shows received messages and comments, fans who wrote, new fans and stored replies for 7, 30 or 90 days with the previous period, a trend and a table per channel. It replaces the invented demo figures. Rows are read with the session of the user (RLS), without message texts; above 20,000 rows the page says that the figures are incomplete, and an error is never shown as zero.
 - Boundary: `showUnfinished.ownAnalytics` is false: customers see no menu entry and no figures, only platform admins can open the page. Views and reach of posts are not available and are named as missing.
 - Recovery: keep the switch off or revert the merge commit.
+
+## FM-CR-FAN-LISTS-20270101 — Ready-made fan lists and tagging several fans, switched off
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: owner request to prepare roadmap work that goes live only after the launch.
+- Risk: R3 (writes contact tags on the click of the Workspace owner); no database, permission, provider, sending or AI change.
+- Scope: `/fans` offers five lists with counts (waiting for a reply, follow-up due, new, not heard from, top fans), combinable with channel, tag and search. "Not heard from" leaves out fans marked "Nicht drängen" or "Pausiert" and is not offered when the loaded messages do not reach back 30 days. The owner can put the selected fans on an own list or take them off; an own list is a tag. Only the tags are written, with the session of the user; archived or foreign entries are never written and an incomplete save is reported.
+- Boundary: `showUnfinished.fanLists` is false: nothing is shown and the action refuses to write. Freely saved filter combinations need a table and are not part of this change.
+- Recovery: keep the switch off or revert the commit; added tags can be taken off in the same form.
