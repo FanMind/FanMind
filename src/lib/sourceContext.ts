@@ -81,12 +81,16 @@ export function getMessageSourceContext(
   const contentLabel = buildContentLabel(
     message.original_text_excerpt ?? message.content,
   );
+  // The label shows the comment's own text, so it has to say that it is a comment.
+  // Only the label: the context key stays, and with it every stored link.
+  const isComment = sourceType.includes("comment") ||
+    normalizeText(message.message_type).includes("comment");
 
   if (externalPostId) {
     const contextType = getPostContextType(platform, sourceType, contextUrl);
     return {
       contextKey: [platform || "source", contextType, externalPostId].join(":"),
-      contextLabel: `${getContextTypeLabel(contextType)}: ${contentLabel ?? shortenIdentifier(externalPostId)}`,
+      contextLabel: `${isComment ? "Kommentar" : getContextTypeLabel(contextType)}: ${contentLabel ?? shortenIdentifier(externalPostId)}`,
       contextType,
       contextUrl,
     };
@@ -109,7 +113,7 @@ export function getMessageSourceContext(
   if (inferredVideoId) {
     return {
       contextKey: [platform || "source", "video", inferredVideoId].join(":"),
-      contextLabel: `Video: ${contentLabel ?? shortenIdentifier(inferredVideoId)}`,
+      contextLabel: `${isComment ? "Kommentar" : "Video"}: ${contentLabel ?? shortenIdentifier(inferredVideoId)}`,
       contextType: "video",
       contextUrl,
     };

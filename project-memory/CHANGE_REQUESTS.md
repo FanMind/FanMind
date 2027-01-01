@@ -874,6 +874,15 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: source only; no workflow dispatch, SSH, deployment, setting or database change. Setting the execution gate and hash secret is a separate workflow (next entry).
 - Recovery: revert the merge commit; an executed deletion cannot be restored from source.
 
+## FM-CR-FAN-VIEW-COMMENTS-VISIBLE-20270101 — Comments in the fan view are not overlooked
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner on the Staging site: a Facebook comment of a fan looked lost because the fan page opens the private chat and the comment sat behind a filter labelled "Post: <comment text>".
+- Risk: R2 (user interface and wording); no database, permission, API, AI context or reply target change.
+- Scope: source filters show their message count (with an accessible name); a comment is labelled "Kommentar:"/"Comment:" (filter, history badge, dashboard); below the filters a hint links to messages of the same channel that the chosen filter leaves out. The website shows the Creator labels Recommended/Softer/Stronger in German with the words of the app, display only.
+- Boundary: filter keys, existing links and the private chat as start view are unchanged. No deployment.
+- Recovery: revert the merge commit.
+
 ## FM-CR-PRODUCTION-ACCOUNT-DELETION-SETTINGS-20270101 — Switch account deletion on for one deletion and off again
 - Date: 2027-01-01
 - Status: SOURCE_COMPLETE_PENDING_PR_CI

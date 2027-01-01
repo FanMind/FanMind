@@ -237,3 +237,91 @@ test("the last contact follows the history to related contacts, and tells nothin
   assert.deepEqual(await lastContactWithRowLimit({}, [], { failFor: "c1" }).then(({ at, failed }) => [at, failed]), [null, true]);
   assert.deepEqual(await lastContactWithRowLimit({ c2: related }, ["c2", "c3"], { failFor: "c3" }).then(({ at, failed }) => [at, failed]), [null, true]);
 });
+
+const sourceContext = run(await read("src/lib/sourceContext.ts"), {
+  "@/lib/socialHandoffPolicy.mjs": await import("../src/lib/socialHandoffPolicy.mjs"),
+  "@/lib/facebookCommentTarget.mjs": await import("../src/lib/facebookCommentTarget.mjs"),
+  "@/lib/instagramCommentTarget.mjs": await import("../src/lib/instagramCommentTarget.mjs"),
+});
+const chatMessage = { source_platform: "facebook", source_type: "facebook_messages", message_type: "dm", content: "Hallo" };
+const commentMessage = {
+  source_platform: "facebook", source_type: "facebook_comments", message_type: "comment",
+  external_post_id: "101_202", external_comment_id: "303", content: "Servus",
+};
+
+test("a comment is named as a comment and keeps its filter key", () => {
+  const comment = sourceContext.getMessageSourceContext(commentMessage);
+  assert.equal(comment.contextLabel, "Kommentar: Servus");
+  assert.equal(comment.contextKey, "facebook:post:101_202");
+  assert.equal(comment.contextType, "post");
+  assert.equal(copy.wtSourceLabel("en", comment.contextLabel), "Comment: Servus");
+  const post = sourceContext.getMessageSourceContext({ source_platform: "facebook", external_post_id: "101_202", content: "Servus" });
+  assert.equal(post.contextLabel, "Post: Servus");
+});
+
+const filterFunctions = ["buildSourceFilters", "buildOtherSourcesHint", "getAvailableSourceContexts", "filterMessagesBySource", "filterMessagesByChannel"];
+const { buildSourceFilters, buildOtherSourcesHint } = run(
+  `const getMessageSourceContext = require("context").getMessageSourceContext, wtSourceLabel = require("copy").wtSourceLabel;\n`
+  + filterFunctions.map((name) => {
+    const start = page.indexOf(`function ${name}(`);
+    assert.notEqual(start, -1, name);
+    return page.slice(start, page.indexOf("\n}\n", start) + 3);
+  }).join("")
+  + "export { buildSourceFilters, buildOtherSourcesHint };",
+  { context: sourceContext, copy },
+);
+const hintText = (hint) => `${hint.before}${hint.label}${hint.after}`;
+
+test("every source filter says how many messages it holds", () => {
+  for (const [locale, names] of [
+    ["de", ["Allgemeiner Chat, 2 Nachrichten", "Kommentar: Servus, 1 Nachricht"]],
+    ["en", ["General chat, 2 messages", "Comment: Servus, 1 message"]],
+  ]) {
+    const filters = buildSourceFilters([chatMessage, chatMessage, commentMessage], "c1", "all", "general_chat", locale);
+    assert.deepEqual(filters.map((filter) => filter.accessibleLabel), names);
+    assert.deepEqual(filters.map((filter) => filter.count), [2, 1]);
+    assert.equal(filters[1].href, "/fans/c1?source=facebook%3Apost%3A101_202");
+  }
+  assert.match(page, /aria-label=\{filter\.accessibleLabel\}/u);
+});
+
+test("the chosen filter points to the messages it leaves out", () => {
+  const hint = (messages, source, locale) =>
+    buildOtherSourcesHint(messages, source, buildSourceFilters(messages, "c1", "all", source, locale), locale);
+  const one = hint([chatMessage, commentMessage], "general_chat", "de");
+  assert.equal(hintText(one), "1 weitere Nachricht unter „Kommentar: Servus“");
+  assert.equal(one.href, "/fans/c1?source=facebook%3Apost%3A101_202");
+  assert.equal(hintText(hint([chatMessage, commentMessage], "general_chat", "en")), "1 more message under “Comment: Servus”");
+
+  const second = { ...commentMessage, external_post_id: "101_203", content: "Hallo zusammen" };
+  const several = [chatMessage, commentMessage, second];
+  assert.equal(hintText(hint(several, "general_chat", "de")), "2 weitere Nachrichten in anderen Filtern, zuletzt unter „Kommentar: Hallo zusammen“");
+  assert.equal(hintText(hint(several, "general_chat", "en")), "2 more messages in other filters, latest under “Comment: Hallo zusammen”");
+
+  assert.equal(hint([chatMessage, chatMessage], "general_chat", "de"), null);
+  assert.equal(hint(several, "all", "de"), null);
+  // Only the link leads there; the shown history stays with the chosen filter.
+  assert.match(page, /const filteredMessages = filterMessagesBySource\(\s+channelMessages,\s+effectiveSource,\s+\);/u);
+});
+
+test("creator suggestion labels are German in German and unchanged in English", async () => {
+  const before = globalThis.fetch;
+  const reply_options = ["Recommended", "Softer", "Stronger"].map((label) => ({ tone: label.toLowerCase(), label, text: "Beispiel" }));
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ reply_options, safety_note: "" }) });
+  try {
+    for (const [locale, button, shown] of [
+      ["de", "KI-Vorschläge erzeugen", ["Empfohlen", "Sanfter", "Direkter"]],
+      ["en", copy.wt("en", "KI-Vorschläge erzeugen"), ["Recommended", "Softer", "Stronger"]],
+    ]) {
+      const render = mount({ contact, modes: defaultReplyModes, locale });
+      all(render()).find((node) => node.type === "button" && text(node) === button).props.onClick();
+      await new Promise((resolve) => setImmediate(resolve));
+      const cards = all(render()).filter((node) => node.type === "article" && node.props.className === "suggestionCard");
+      assert.deepEqual(cards.map((card) => text(all(card).find((node) => node.type === "strong"))), shown);
+      // The badge would only repeat the headline.
+      assert.deepEqual(cards.map((card) => all(card).filter((node) => node.type === "p").length), [1, 1, 1]);
+    }
+  } finally {
+    globalThis.fetch = before;
+  }
+});

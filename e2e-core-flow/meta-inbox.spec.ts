@@ -59,6 +59,9 @@ test("one fan's chats and post comments stay separate with exact manual reply ta
   const privateTimeline = page.getByRole("main", { name: "Kanalübergreifender Nachrichtenverlauf", exact: true });
   await expect(privateTimeline.getByText("Synthetic post comment 202", { exact: true })).toHaveCount(0);
   await expect(privateTimeline.getByText("Synthetic post comment 203", { exact: true })).toHaveCount(0);
+  // The comments are not in the private chat of all channels, but the page says where they are.
+  await expect(page.getByRole("link", { name: "Kommentar: Synthetic post comment 202, 1 Nachricht", exact: true })).toBeVisible();
+  await expect(page.getByText(/^2 weitere Nachrichten in anderen Filtern, zuletzt unter „Kommentar: /u)).toBeVisible();
   await page.goto(`${detailPath}?channel=facebook&source=facebook%3Apost%3A101_missing`);
   await expect(page.getByRole("main", { name: "Kanalübergreifender Nachrichtenverlauf", exact: true }).getByText("Synthetic post comment 202", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Zum Facebook-Kommentar wechseln", exact: true })).toHaveCount(0);

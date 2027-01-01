@@ -587,6 +587,26 @@
   background: rgba(6, 95, 70, 0.28);
 }
 
+.sourceCount {
+  margin-left: 6px;
+  border-radius: 999px;
+  padding: 0 5px;
+  background: rgba(148, 163, 184, 0.22);
+}
+
+.sourceHint {
+  margin: 0 0 7px;
+  color: #a8b6c9;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.sourceHint a {
+  color: #bbf7d0;
+  font-weight: 900;
+  text-decoration: underline;
+}
+
 .sourceBadge {
   border: 1px solid rgba(52, 211, 153, 0.22);
   padding: 3px 7px;
