@@ -163,8 +163,10 @@ for (const viewport of [
 
     // The merge is really sent: one of the two fans stays.
     const fansBefore = Number(await totalFans(page).textContent());
-    await page.getByText("Mögliche Doppelte (1)").click();
-    await page.getByRole("link", { name: "Prüfen und zusammenführen" }).click();
+    // The hint is still open unless closing the form has loaded the page anew.
+    const review = page.getByRole("link", { name: "Prüfen und zusammenführen" });
+    if (!(await review.isVisible())) await page.getByText("Mögliche Doppelte (1)").click();
+    await review.click();
     page.once("dialog", (question) => question.accept());
     await editor.getByRole("button", { name: "Zusammenführen bestätigen" }).click();
     await expect(page).toHaveURL(listUrl("contacts_merged"));
