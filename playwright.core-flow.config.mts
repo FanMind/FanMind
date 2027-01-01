@@ -78,6 +78,8 @@ export default defineConfig({
         // Isolated browser fixtures intercept both OAuth routes; these are not real apps.
         FANMIND_FACEBOOK_ENABLED: "true",
         FANMIND_INSTAGRAM_ENABLED: "true",
+        // Synthetic local Workspaces only; the production build admits nobody without this value.
+        FANMIND_INSTAGRAM_WORKSPACE_ID: "all",
         META_APP_ID: "123456789012345",
         META_APP_SECRET: "fanmind-synthetic-meta-secret",
         INSTAGRAM_REDIRECT_URI: `${APP_ORIGIN}/api/integrations/instagram/callback`,
