@@ -1,9 +1,9 @@
 ## FM-CR-PRIVACY-INSTAGRAM-20270101 — Privacy page covers Instagram for the own account and for customers
 - Date: 2027-01-01
-- Status: PREPARED, wartet auf Bernds Ja. Do not merge or deploy before the Owner approves the text.
+- Status: OWNER_APPROVED (Bernd, 2027-01-01), WAITING_FOR_PROVIDER_CONTRACTS. Do not publish before the provider contracts are recorded.
 - Source: privacy pre-review of Instagram for fanmind.crm and for customer accounts (no legal advice; lawyer questions open).
 - Risk: R4 (legal text).
-- Scope: `datenschutz` only, German only: roles, own Instagram account of a user, people who wrote to a connected account, the FanMind account fanmind.crm, third-country basis on request, retention, processing agreement with link to `/avv`.
+- Scope: `datenschutz` only, German only: roles, own Instagram account of a user, people who wrote to a connected account, the FanMind account fanmind.crm, third-country basis on request, retention, processing agreement with link to `/avv`. After the privacy review: replies in FanMind or directly in Instagram, links to attachments, the own-account period also referenced at the contact data item, and the current limit of 50 messages per conversation (database rule in Production; change the sentence when that rule is removed).
 - Preconditions (open): provider contracts of Supabase, Exoscale and OpenAI recorded with date; Meta entry in the Data Privacy Framework list checked; monthly deletion reminder for the 24-month period; record of processing. Before the first external customer: concluded processing agreement and Meta app review.
 - Publication: set the "Stand" date to the day of publication (unchanged here).
 - Boundary: source only; no deployment, provider action, switch or database change.

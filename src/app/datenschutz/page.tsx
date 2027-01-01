@@ -450,8 +450,8 @@ const sections: PrivacySection[] = [
           Berechtigungen und einen Zugriffstoken, den wir verschlüsselt speichern. Verbindest du die
           Nachrichten, laden wir Direktnachrichten an dich und von dir, auch aus bereits vorhandenen
           Unterhaltungen, mit Kennung und Namen oder Benutzernamen der anderen Person, Text, Angaben
-          zu Anhängen und Zeitpunkt. Verbindest du Kommentare, soweit angeboten, übernehmen wir
-          Kommentare unter deinen Beiträgen mit Angaben zum Beitrag. Zweck ist, dass du diese
+          und Links zu Anhängen und Zeitpunkt. Verbindest du Kommentare, soweit angeboten, übernehmen
+          wir Kommentare unter deinen Beiträgen mit Angaben zum Beitrag. Zweck ist, dass du diese
           Nachrichten und Kommentare in FanMind ansehen, Kontakten zuordnen und bearbeiten kannst.
           Gesendet wird nur, wenn du selbst den Sendeknopf drückst und das Senden für dein Konto
           freigeschaltet ist.
@@ -475,10 +475,11 @@ const sections: PrivacySection[] = [
         <p>
           <strong>Unser eigenes Instagram-Konto (fanmind.crm).</strong> Verantwortlich ist Brigitte
           Erika Guggenberger (Anschrift im Abschnitt „Verantwortlicher“). Wenn du diesem Konto
-          schreibst, lesen und beantworten wir deine Nachricht in FanMind. Wir bekommen dafür von
-          Instagram deinen Namen oder Benutzernamen, eine Kennung, den Text, Angaben zu Anhängen und
-          den Zeitpunkt und speichern auch unsere Antworten. Beim Verbinden werden auch frühere
-          Unterhaltungen geladen. Kommentare übernehmen wir für dieses Konto nicht.
+          schreibst, lesen wir deine Nachricht in FanMind und antworten dir dort oder direkt in
+          Instagram. Wir bekommen dafür von Instagram deinen Namen oder Benutzernamen, eine Kennung,
+          den Text, Angaben und Links zu Anhängen und den Zeitpunkt und speichern auch unsere
+          Antworten. Beim Verbinden werden auch frühere Unterhaltungen geladen. Kommentare übernehmen
+          wir für dieses Konto nicht.
         </p>
         <p>
           Zweck ist, Anfragen zu beantworten und den Verlauf nachzuvollziehen. Geht es um einen
@@ -671,9 +672,9 @@ const sections: PrivacySection[] = [
         <li>Die Marketing-Consent-Auswahl wird höchstens 180 Tage gespeichert und kann jederzeit geändert werden. Meta-Pixel-Daten entstehen bei FanMind erst nach Einwilligung; für eine weitere Verarbeitung bei Meta gelten die dortigen Aufbewahrungsregeln.</li>
         <li>Temporäre öffentliche Demo-Zugänge laufen nach einer Stunde ab und werden zur Bereinigung vorgemerkt. Der pseudonyme Browser-Schutz-Cookie bleibt höchstens 30 Tage bestehen.</li>
         <li>Account- und Workspace-Daten werden für die Dauer des Nutzerkontos, Vertrags oder freigegebenen Zugangs gespeichert. Bestätigte Account-Löschanfragen haben ein reguläres Bearbeitungsziel von höchstens 30 Tagen; laufende Verträge, notwendige Eigentumsübertragung oder gesetzliche Pflichten können einzelne Schritte begründet blockieren.</li>
-        <li>Kontakt-, Fan-, Nachrichten-, Kontaktwissen- und Follow-up-Daten bleiben für die Dauer des Workspace oder bis zur Löschung durch Nutzer oder Kunde gespeichert, soweit keine Pflichten entgegenstehen.</li>
+        <li>Kontakt-, Fan-, Nachrichten-, Kontaktwissen- und Follow-up-Daten bleiben für die Dauer des Workspace oder bis zur Löschung durch Nutzer oder Kunde gespeichert, soweit keine Pflichten entgegenstehen. Für unser eigenes Instagram-Konto gilt die Frist im Abschnitt „Kanäle, Integrationen und externe Plattformen“.</li>
         <li>Verbindungsdaten zu Facebook, Instagram und WhatsApp bleiben auch nach dem Trennen bis zur Löschung des Workspace gespeichert; der Zugriffstoken wird beim Trennen entfernt. Technische WhatsApp-Empfangsquittungen ohne Nachrichtentext (Kennungen der Nummer und der Nachricht, Prüfwert, Status und Zeitpunkte) bleiben auch nach Löschung eines Kontakts gespeichert, damit erneut zugestellte Nachrichten erkannt werden; sie werden mit der Löschung des Workspace gelöscht.</li>
-        <li>Aus Facebook, Instagram und WhatsApp übernommene Kontakte, Nachrichten und Kommentare werden derzeit nicht automatisch nach einer festen Frist gelöscht. Sie bleiben, bis sie im Workspace gelöscht werden oder der Workspace gelöscht wird. Für unser eigenes Instagram-Konto gilt die Frist im Abschnitt „Kanäle, Integrationen und externe Plattformen“.</li>
+        <li>Aus Facebook, Instagram und WhatsApp übernommene Kontakte, Nachrichten und Kommentare werden derzeit nicht automatisch nach einer festen Frist gelöscht. Sie bleiben, bis sie im Workspace gelöscht werden oder der Workspace gelöscht wird. Für unser eigenes Instagram-Konto gilt die Frist im Abschnitt „Kanäle, Integrationen und externe Plattformen“. Je Gespräch werden derzeit höchstens die neuesten 50 Nachrichten behalten, ältere werden entfernt.</li>
         <li>KI-Ausgaben und Analyseberichte werden gespeichert, solange sie im Workspace vorhanden sind oder für Nachvollziehbarkeit, Support und Produktfunktion erforderlich sind.</li>
         <li>Die verschlüsselte Mobile-Offline-Kontaktübersicht ist auf 50 Einträge und 24 Stunden begrenzt. Die vorbereitete, noch zustellungsfreie Mobile-Push-Registrierung läuft 30 Tage nach der letzten bestätigten Aktivität ab.</li>
         <li>Zahlungs- und Rechnungsdaten werden gemäß gesetzlichen Aufbewahrungspflichten gespeichert.</li>
