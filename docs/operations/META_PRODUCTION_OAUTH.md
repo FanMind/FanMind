@@ -152,22 +152,67 @@ value, also an empty one, lets nobody pass. Incoming Instagram events for a
 switched-off channel or another workspace are answered with 200 and not stored.
 Disconnecting stays possible.
 
-Order on Production, each step with its own Owner approval and the confirmation
-`production-meta-<action>`:
+### Order on Production
 
-0. Deploy the release that contains the limit.
-1. `configure-instagram-login` (App ID and secret).
-2. Apply the webhook log boundary (next section).
-3. Set the repository or environment variable
-   `FANMIND_PRODUCTION_INSTAGRAM_WORKSPACE_ID` to the own workspace ID and run
-   `enable-instagram`. It writes `FANMIND_INSTAGRAM_ENABLED=true` and the
-   workspace limit. It refuses without a complete login setup and never replaces
-   another stored workspace ID.
-4. `subscribe-instagram-webhook`. It stops before any request to Meta unless
-   every HTTPS server block of `fanmind.ch` keeps `/api/webhooks/meta` out of the
-   nginx logs. It asks for `messages` only. An existing `comments` field is
-   accepted while `messages` is active and is never added, removed or
-   overwritten.
+Each step needs its own Owner approval. Controller actions run with the
+confirmation `production-meta-<action>`. Stop at the first step that fails.
+
+| Step | Do | Way back |
+| --- | --- | --- |
+| 1 | Deploy the release that contains the limit. | Return to the earlier release. Once step 7 ran, only after `disable-instagram`. |
+| 2 | `inspect`. Every value of `PRODUCTION_META_READINESS` must be `true`. | Nothing changes. |
+| 3 | Only with gaps: `configure`, then `inspect` again. | A failed health check restores the file by itself. Afterwards no action undoes it; the snapshot `.env.production.meta-before-<run>` stays on the host and restoring it is a manual Production change. Never replace the encryption key once tokens are stored. |
+| 4 | `configure-instagram-login`. | `remove-instagram-login`. |
+| 5 | Webhook log boundary (next section): `inspect`, `apply`, `inspect`. | `rollback` with the `ROLLBACK_BACKUP_RUN` value of `apply`. |
+| 6 | Set `FANMIND_PRODUCTION_INSTAGRAM_WORKSPACE_ID` to the own workspace ID. | Remove the variable. |
+| 7 | `enable-instagram`. | `disable-instagram`. |
+| 8 | `subscribe-instagram-webhook`. | No action removes it. After `disable-instagram` its events are not stored. Removing it in the Meta console is a separate approval; the earlier state is in `.env.production.meta-subscription-before-<run>` on the host. |
+| 9 | `inspect`: all values of `PRODUCTION_INSTAGRAM_LOGIN_READINESS` and `PRODUCTION_INSTAGRAM_CHANNEL` are `true`. | Nothing changes. |
+| 10 | Make sure the Instagram account is connected in this one workspace only. | Nothing changes. |
+| 11 | Connect the account on the Channels page of the own workspace. | Disconnect there. |
+| 12 | Send a test message from another Instagram account and check that it arrives. | Delete the test contact in FanMind. |
+
+What the actions require:
+
+- `configure` writes the `FACEBOOK_*` values and, only if no encrypted token is
+  stored yet, `FANMIND_TOKEN_ENCRYPTION_KEY`. It needs the matching app secret
+  and `SUPABASE_SERVICE_ROLE_KEY` on the host; it never sets the latter.
+- `configure-instagram-login` needs a valid `FANMIND_TOKEN_ENCRYPTION_KEY`,
+  `SUPABASE_SERVICE_ROLE_KEY`, the variable
+  `FANMIND_PRODUCTION_INSTAGRAM_APP_ID` and the secret
+  `FANMIND_PRODUCTION_INSTAGRAM_APP_SECRET`. It never replaces other stored
+  Instagram values.
+- `enable-instagram` needs `FANMIND_TOKEN_ENCRYPTION_KEY`,
+  `SUPABASE_SERVICE_ROLE_KEY`, the complete Instagram login of step 4, the
+  workspace variable and a live release with the limit. It writes
+  `FANMIND_INSTAGRAM_ENABLED=true` and the workspace limit and never replaces
+  another stored workspace ID. It does not check the log boundary.
+- `subscribe-instagram-webhook` needs `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`,
+  `FACEBOOK_REDIRECT_URI`, `FACEBOOK_WEBHOOK_VERIFY_TOKEN`,
+  `FANMIND_TOKEN_ENCRYPTION_KEY`, the complete Instagram login and the log
+  boundary. It stops before any request to Meta unless every HTTPS server block
+  of `fanmind.ch` keeps `/api/webhooks/meta` out of the nginx logs. It asks for
+  `messages` only. An existing `comments` field is accepted while `messages` is
+  active and is never added, removed or overwritten.
+
+`inspect` does not report `SUPABASE_SERVICE_ROLE_KEY`; a missing key stops the
+action with `service_key_missing`.
+
+**Step 5:** if the boundary workflow reports
+`OLD_VERIFY_TOKEN_LOG_LINES_PRESENT=yes`, stop before step 6. The verify token
+is in old logs; replacing it changes Production credentials and needs the
+Owner's approval. No controller action replaces it.
+
+**Step 10:** FanMind refuses to connect an account that is still connected in
+another workspace. Disconnect it there first.
+
+**Step 12:** while the Meta app is unpublished, Meta may deliver nothing (see the
+owner reception rollout above).
+
+**Replying through FanMind stays off.** These steps only receive messages.
+Replying needs its own SQL file
+(`supabase/controlled/20261231130000_meta_reply_send_requests.sql`) and
+`FANMIND_META_REPLY_ENABLED=true`, see `docs/integrations/META_REPLY.md`.
 
 `disable-instagram` removes both values: Instagram is off again on Production.
 Login settings, stored connections and the Meta subscription stay; later
@@ -177,7 +222,8 @@ Disconnecting stays possible.
 Queued catch-up jobs are then retried and end after their attempts. `inspect` reports
 `PRODUCTION_INSTAGRAM_CHANNEL` as booleans.
 
-Comments are not subscribed on Production, so they do not arrive on their own.
+Comments are not subscribed on Production, so they do not arrive on their own. The
+channel page offers no Instagram comment approval there.
 
 ## Webhook log boundary on Production
 

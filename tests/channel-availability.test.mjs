@@ -4,6 +4,7 @@ import test from "node:test";
 import ts from "typescript";
 
 import {
+  isInstagramCommentsOffered,
   isInstagramWorkspaceAllowed,
   isMetaChannelEnabled,
   isMetaChannelEnabledForWorkspace,
@@ -127,7 +128,7 @@ async function pageProps() {
   const empty = async () => ({ connections: [], contacts: [], events: [], messages: [], error: null });
   const page = await load("src/app/channels/page.tsx", {
     "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "fragment" },
-    "@/lib/channelAvailability.mjs": { isMetaChannelEnabled, isMetaChannelEnabledForWorkspace },
+    "@/lib/channelAvailability.mjs": { isInstagramCommentsOffered, isMetaChannelEnabled, isMetaChannelEnabledForWorkspace },
     "@/lib/whatsappCloudSendPolicy.mjs": { isWhatsAppEnabledForWorkspace },
     "@/lib/socialProviderPolicy.mjs": { isSocialPilotEnabled },
     "@/lib/facebookStagingIngressPolicy.mjs": { stagingFacebookIngressEnabled: () => false },
@@ -231,7 +232,7 @@ async function instagramRoute(path, workspaceId, environment, subscribe = async 
     "@/lib/supabase/server": {
       getSupabaseServerUser: async () => ({ data: { user: { id: "user-1" } } }),
       upsertInstagramSocialConnection: note("save", { connection: { id: "connection-1" }, error: null }),
-      updateInstagramWebhookSubscribed: note("status", { error: null }),
+      updateInstagramWebhookSubscribed: async (_id, value) => { calls.push(`status:${value}`); return { error: null }; },
       loadMetaReplyContext: note("load", null),
     },
     "@/lib/workspaceAuthorization": {
@@ -289,7 +290,7 @@ test("start, callback and reply refuse a foreign workspace before anything happe
   const start = await instagramRoute(START, FOREIGN, LIMITED);
   assert.deepEqual(start.calls, []);
   assert.match(start.location, /instagram_error=channel_unavailable/u);
-  assert.match((await instagramRoute(START, OWN, LIMITED)).location, /instagram\.com/u);
+  assert.match((await instagramRoute(START, OWN, LIMITED)).location, /^https:\/\/www\.instagram\.com\//u);
 
   const callback = await instagramRoute(CALLBACK, FOREIGN, LIMITED);
   assert.deepEqual(callback.calls, []);
@@ -304,14 +305,20 @@ test("start, callback and reply refuse a foreign workspace before anything happe
 });
 
 test("a failed subscription after connecting reaches the channel page", async () => {
-  for (const subscribe of [async () => false, async () => { throw new Error("synthetic"); }]) {
+  for (const [subscribe, stored] of [
+    [async () => false, ["status:false"]],
+    // A call that broke off leaves a previously stored subscription untouched.
+    [async () => { throw new Error("synthetic"); }, []],
+    [async () => true, ["status:true"]],
+  ]) {
     const result = await instagramRoute(CALLBACK, OWN, LIMITED, subscribe);
-    assert.match(result.location, /connected=instagram_messages&meta_import=complete&instagram_webhook=failed$/u);
-    assert.ok(result.calls.includes("status"));
+    assert.equal(result.location.endsWith("&meta_import=complete&instagram_webhook=failed"), stored[0] !== "status:true");
+    assert.match(result.location, /connected=instagram_messages&meta_import=complete/u);
+    assert.deepEqual(result.calls.filter((call) => call.startsWith("status")), stored);
   }
   assert.match(
     await source("src/app/channels/page.tsx"),
-    /instagramConnection && singleSearchParam\(params\.instagram_webhook\) === "failed"[\s\S]{0,300}Instagram ist verbunden, aber der automatische Empfang konnte nicht eingeschaltet werden\./u,
+    /instagramConnection && singleSearchParam\(params\.instagram_webhook\) === "failed"[\s\S]{0,300}Instagram ist verbunden, aber der automatische Empfang konnte nicht eingeschaltet werden\. Bitte verbinde Instagram noch einmal\./u,
   );
 });
 
@@ -437,4 +444,23 @@ test("fetching and synchronising Instagram refuses a foreign workspace", async (
     assert.equal(worker.error, "Instagram ist noch nicht verfügbar.");
   });
   assert.deepEqual(calls, []);
+});
+
+test("the comment approval is offered on test systems only, never on Production", async () => {
+  for (const [environment, offered] of [
+    [{ FANMIND_RUNTIME_ENVIRONMENT: "staging" }, true],
+    [{ FANMIND_RUNTIME_ENVIRONMENT: "test" }, true],
+    [LIMITED, false],
+    [{ FANMIND_INSTAGRAM_ENABLED: "true" }, false],
+  ]) {
+    await withEnvironment(environment, async () => {
+      assert.equal((await pageProps()).instagramCommentsOffered, offered);
+    });
+  }
+  const page = await source("src/app/channels/page.tsx");
+  assert.match(page, /instagramCommentsOffered=\{instagramCommentsOffered\}/u);
+  assert.match(
+    await source("src/app/channels/ChannelsGrid.tsx"),
+    /\{instagramCommentsAuthorized \|\| !instagramCommentsOffered \? null : \(\s*<button[^\n]*beginMetaAuthorization\("instagram", "comments"\)/u,
+  );
 });

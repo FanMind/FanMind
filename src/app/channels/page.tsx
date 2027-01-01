@@ -41,6 +41,7 @@ import {
 } from "@/lib/facebookIntegration";
 import { isWhatsAppEnabledForWorkspace } from "@/lib/whatsappCloudSendPolicy.mjs";
 import {
+  isInstagramCommentsOffered,
   isMetaChannelEnabled,
   isMetaChannelEnabledForWorkspace,
 } from "@/lib/channelAvailability.mjs";
@@ -93,6 +94,7 @@ type ChannelsWorkspaceProps = {
   instagramError?: string | null;
   instagramOAuthConfigured: boolean;
   metaChannelsEnabled: { facebook: boolean; instagram: boolean };
+  instagramCommentsOffered: boolean;
   metaWebhookEvents: MetaWebhookEventRow[];
   metaWebhookError?: string | null;
   metaWebhookStorageHealth: {
@@ -135,6 +137,7 @@ function ChannelsWorkspace({
   instagramError,
   instagramOAuthConfigured,
   metaChannelsEnabled,
+  instagramCommentsOffered,
   metaWebhookEvents,
   metaWebhookError,
   metaWebhookStorageHealth,
@@ -199,6 +202,7 @@ function ChannelsWorkspace({
         instagramError={instagramError}
         instagramOAuthConfigured={instagramOAuthConfigured}
         metaChannelsEnabled={metaChannelsEnabled}
+        instagramCommentsOffered={instagramCommentsOffered}
         metaWebhookEvents={metaWebhookEvents}
         metaWebhookError={metaWebhookError}
         metaWebhookStorageHealth={metaWebhookStorageHealth}
@@ -313,8 +317,8 @@ export default async function ChannelsPage({
       {instagramConnection && singleSearchParam(params.instagram_webhook) === "failed" ? (
         <p role="status">
           {locale === "en"
-            ? "Instagram is connected, but automatic receiving could not be switched on."
-            : "Instagram ist verbunden, aber der automatische Empfang konnte nicht eingeschaltet werden."}
+            ? "Instagram is connected, but automatic receiving could not be switched on. Please connect Instagram again."
+            : "Instagram ist verbunden, aber der automatische Empfang konnte nicht eingeschaltet werden. Bitte verbinde Instagram noch einmal."}
         </p>
       ) : null}
       {workspace ? (
@@ -364,6 +368,7 @@ export default async function ChannelsPage({
           } : null}
           instagramError={knownChannelError("instagram", singleSearchParam(params.instagram_error))}
           instagramOAuthConfigured={isInstagramOAuthConfigured() && isTokenEncryptionConfigured()}
+          instagramCommentsOffered={isInstagramCommentsOffered(process.env)}
           metaChannelsEnabled={{
             facebook: isMetaChannelEnabled(process.env, "facebook"),
             instagram: isMetaChannelEnabledForWorkspace(process.env, "instagram", workspace.id),

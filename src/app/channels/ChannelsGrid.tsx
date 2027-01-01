@@ -712,6 +712,7 @@ export function ChannelsGrid({
   threadsEnabled = false,
   instagramOAuthConfigured,
   metaChannelsEnabled = { facebook: false, instagram: false },
+  instagramCommentsOffered = true,
   demoConnectionsDisabled = false,
   locale,
   whatsappEnabled = false,
@@ -731,6 +732,8 @@ export function ChannelsGrid({
   instagramOAuthConfigured: boolean;
   /** Which Meta channels take new connections. The server routes enforce it. */
   metaChannelsEnabled?: { facebook: boolean; instagram: boolean };
+  /** False where comments are not subscribed, as on Production. */
+  instagramCommentsOffered?: boolean;
   connectedSocialChannels?: string[];
   /** Switched on for this test account, or still connected. The server routes enforce it. */
   threadsEnabled?: boolean;
@@ -1213,7 +1216,7 @@ export function ChannelsGrid({
                             {metaChannelsEnabled.instagram ? (
                               <>
                                 <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("instagram", "messages")}>{wt(locale, "DM-Zugriff prüfen")}</button>
-                                {instagramCommentsAuthorized ? null : (
+                                {instagramCommentsAuthorized || !instagramCommentsOffered ? null : (
                                   <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("instagram", "comments")}>{wt(locale, "Kommentare freigeben")}</button>
                                 )}
                               </>

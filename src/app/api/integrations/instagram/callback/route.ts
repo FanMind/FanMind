@@ -121,7 +121,8 @@ export async function GET(request: Request) {
     if (state.connectionType !== "instagram_insights" && result.connection) {
       // The connection is already saved: a failed subscription must neither
       // look like a failed login nor stay unnoticed.
-      let subscribed = false;
+      // null: the call broke off, so Meta may or may not have the subscription.
+      let subscribed: boolean | null = null;
       try {
         subscribed = await subscribeInstagramAccount(
           profile.userId,
@@ -134,16 +135,20 @@ export async function GET(request: Request) {
         });
       }
       if (!subscribed) webhookNotice = "&instagram_webhook=failed";
-      const webhookResult = await updateInstagramWebhookSubscribed(
-        result.connection.id,
-        Boolean(subscribed),
-      );
-      if (webhookResult.error) {
-        console.error("Instagram webhook status save failed", {
-          code: "instagram_webhook_status_save_failed",
-          accountIdPresent: true,
+      // An open outcome keeps the stored state of this connection, so a working
+      // subscription is not marked as switched off. A clear refusal stores false.
+      if (subscribed !== null) {
+        const webhookResult = await updateInstagramWebhookSubscribed(
+          result.connection.id,
           subscribed,
-        });
+        );
+        if (webhookResult.error) {
+          console.error("Instagram webhook status save failed", {
+            code: "instagram_webhook_status_save_failed",
+            accountIdPresent: true,
+            subscribed,
+          });
+        }
       }
     }
 

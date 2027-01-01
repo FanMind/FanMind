@@ -13,3 +13,7 @@ export function isMetaChannelEnabledForWorkspace(
   channel: string,
   workspaceId: string | undefined,
 ): boolean;
+
+export function isInstagramCommentsOffered(
+  environment: Record<string, string | undefined> | undefined,
+): boolean;

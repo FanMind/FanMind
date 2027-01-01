@@ -37,3 +37,13 @@ export function isMetaChannelEnabledForWorkspace(environment = {}, channel, work
   return isMetaChannelEnabled(environment, channel) &&
     (channel !== "instagram" || isInstagramWorkspaceAllowed(environment, workspaceId));
 }
+
+/**
+ * Comments are subscribed on test systems only. Production subscribes direct
+ * messages alone, so the comment approval is not offered there.
+ */
+export function isInstagramCommentsOffered(environment = {}) {
+  return TEST_RUNTIMES.has(
+    String(environment.FANMIND_RUNTIME_ENVIRONMENT ?? "").trim().toLowerCase(),
+  );
+}
