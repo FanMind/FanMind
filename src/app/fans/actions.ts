@@ -40,7 +40,7 @@ import {
   normalizePlatform,
   type PlatformValue,
 } from "@/lib/contactPlatform";
-import { getFanGroupKey, indexContacts, isSameFanIdentity } from "@/lib/fanIdentity";
+import { getFanGroupKey, indexContacts, normalizeFanHandle } from "@/lib/fanIdentity";
 import {
   allowsManualMessages,
   manualMessageContentError,
@@ -548,15 +548,17 @@ export async function updateFan(formData: FormData) {
     const shownHandle = formData.has("shown_handle")
       ? formValue(formData, "shown_handle")
       : primaryContact.handle;
+    const sameHandle = (left?: string | null, right?: string | null) =>
+      normalizeFanHandle(left) === normalizeFanHandle(right);
     const handleChanged =
       formData.has("handle") && baseContact.handle !== (shownHandle ?? "").trim();
     // The handle was changed in another window meanwhile: save nothing and say so.
     outdated =
       handleChanged &&
       formData.has("shown_handle") &&
-      !group.some(({ handle }) => isSameFanIdentity(handle, baseContact.handle)) &&
+      !group.some(({ handle }) => sameHandle(handle, baseContact.handle)) &&
       (shownHandle
-        ? !group.some(({ handle }) => isSameFanIdentity(handle, shownHandle))
+        ? !group.some(({ handle }) => sameHandle(handle, shownHandle))
         : group.some(({ handle }) => handle?.trim()));
     if (outdated) throw new Error("contact_form_outdated");
     // Every entry keeps its own note, its exact channel and its sender id, which
@@ -576,7 +578,7 @@ export async function updateFan(formData: FormData) {
         // Only the handle that the form showed is replaced, not that of another channel.
         handle:
           handleChanged &&
-          isSameFanIdentity(contact.handle, shownHandle) &&
+          sameHandle(contact.handle, shownHandle) &&
           !isProviderHandle(contact.handle, normalizePlatform(contact.source_platform))
             ? baseContact.handle
             : contact.handle,

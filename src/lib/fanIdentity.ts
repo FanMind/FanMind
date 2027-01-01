@@ -12,15 +12,9 @@ export function normalizeFanIdentity(value: string | null | undefined): string {
     .trim();
 }
 
-/** A value without letters or digits is the same only when it is written the same. */
-export function isSameFanIdentity(
-  left: string | null | undefined,
-  right: string | null | undefined,
-): boolean {
-  const identity = normalizeFanIdentity(left);
-  return identity
-    ? identity === normalizeFanIdentity(right)
-    : (left ?? "").trim() === (right ?? "").trim();
+/** Only a leading @ and upper or lower case do not matter: "anna.b" and "anna_b" are two people. */
+export function normalizeFanHandle(value: string | null | undefined): string {
+  return (value ?? "").normalize("NFC").trim().replace(/^@+/u, "").trim().toLowerCase();
 }
 
 export function getContactGroupIdentity(contact: ContactRow): string | null {
@@ -34,7 +28,7 @@ export function getContactGroupIdentity(contact: ContactRow): string | null {
 function sharedIdentity(contact: ContactRow): string | null {
   const groupIdentity = getContactGroupIdentity(contact);
   if (groupIdentity) return groupIdentity;
-  const handleKey = normalizeFanIdentity(contact.handle);
+  const handleKey = normalizeFanHandle(contact.handle);
   if (!handleKey) return null;
   const nameKey = normalizeFanIdentity(contact.display_name);
   return nameKey ? `name-handle:${nameKey}:${handleKey}` : `handle:${handleKey}`;

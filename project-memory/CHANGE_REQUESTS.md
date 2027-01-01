@@ -1028,6 +1028,6 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
 - Source: three remarks from the review of the namesake fix.
 - Risk: R2 (grouping of contacts and the edit action); no database, permission or environment change.
-- Scope: letters of every script count when names and handles are compared, so different people are not joined because their Latin part is the same. An edit form whose handle was changed in another window saves nothing and says so. Tags that differ only in upper and lower case keep their spelling when they were not changed.
-- Boundary: accents and separators such as "." and "_" are still ignored in a handle when the name is the same. No stored data is changed by this release.
+- Scope: letters of every script count when names are compared. Handles are the same only when they differ in nothing but a leading @ and upper or lower case, so "anna.b" and "anna_b" are two fans. An edit form whose handle was changed in another window saves nothing and says so. Tags that differ only in upper and lower case keep their spelling when they were not changed.
+- Boundary: older unlinked entries whose handles are spelled differently are listed on their own and suggested as possible duplicates when the name is the same. Incoming messages and the import find a contact by the exact sender id and do not use this comparison. No stored data is changed by this release.
 - Recovery: revert the commit.

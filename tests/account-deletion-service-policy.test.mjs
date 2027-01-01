@@ -1036,12 +1036,17 @@ test("names and handles in other scripts are told apart", () => {
     contact("a", { handle: "@安娜" }), contact("b", { handle: "@李娜" }),
     contact("c", { handle: "@anna安" }), contact("d", { handle: "@anna李" }),
     contact("e", { display_name: "Ольга", handle: "@team" }), contact("f", { display_name: "Ирина", handle: "@team" }),
-    contact("g", { handle: "@_" }), contact("h", { handle: "@__" }),
+    contact("g", { handle: "@anna.b" }), contact("h", { handle: "@anna_b" }), contact("i", { handle: "@annab" }),
+    contact("j", { handle: "@könig" }), contact("k", { handle: "@konig" }),
   ];
   assert.equal(fanIdentity.countUniqueFans(people), people.length);
-  assert.equal(fanIdentity.countUniqueFans([people[0], contact("x", { handle: "@安娜 " })]), 1);
-  assert.equal(fanIdentity.isSameFanIdentity("@_", "@__"), false);
-  assert.equal(fanIdentity.isSameFanIdentity(null, ""), true);
+  // Only the leading @ and upper or lower case do not matter.
+  for (const [handle, same] of [["@安娜", "安娜 "], ["@Anna.B", "anna.b"], ["@Ko\u0308nig", "@könig"]]) {
+    assert.equal(fanIdentity.countUniqueFans([contact("x", { handle }), contact("y", { handle: same })]), 1, handle);
+  }
+  // Sender ids of a channel are always stored the same way.
+  const sender = { handle: "178414000000000001" };
+  assert.equal(fanIdentity.countUniqueFans([contact("x", sender), contact("y", { ...sender, source_platform: "facebook" })]), 1);
 });
 
 test("an outdated form saves nothing, and unchanged tags keep their spelling", async () => {
