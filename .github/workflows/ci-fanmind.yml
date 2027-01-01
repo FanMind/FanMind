@@ -97,7 +97,7 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          { npm run test:operations && node --test src/lib/supportOwnerAcceptance.test.mjs; } 2>&1 | tee operations-test-report.txt
+          { npm run test:operations && node --test src/lib/supportOwnerAcceptance.test.mjs tests/production-account-deletion.cases.mjs; } 2>&1 | tee operations-test-report.txt
 
       - name: Test changed-component selection
         run: python3 scripts/ci/test_pr_component_scope.py

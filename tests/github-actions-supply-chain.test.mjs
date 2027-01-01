@@ -319,6 +319,7 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
       "enable-staging-webhook-log-boundary.yml",
       "install-production-audit-policy.yml",
       DAILY_PRODUCTION_CONTROL_WORKFLOW,
+      "production-account-deletion.yml",
       "production-meta-runtime.yml",
       STAGING_PROVISION_WORKFLOW,
       RESTORE_DATABASE_WORKFLOW,
@@ -348,6 +349,12 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
   assert.ok(privilegedBackupJob);
   assert.doesNotMatch(privilegedBackupJob, /actions\/(?:checkout|setup-node)@/u);
   assert.match(privilegedBackupJob, /sudo -n \/usr\/local\/sbin\/fanmind-backup-worker-control/u);
+  // Hosted checkout for reference checksums only; the host job has none.
+  const accountDeletion = selfHostedWorkflows.find(workflow => workflow.file === "production-account-deletion.yml");
+  assert.deepEqual(accountDeletion?.checkoutShas, [HOSTED_CHECKOUT_V7_0_1_SHA]);
+  const privilegedDeletionJob = accountDeletion.source.split("\n  account-deletion:")[1];
+  assert.ok(privilegedDeletionJob);
+  assert.doesNotMatch(privilegedDeletionJob, /actions\/(?:checkout|setup-node)@/u);
   const auditPolicy = selfHostedWorkflows.find(workflow => workflow.file === "install-production-audit-policy.yml");
   assert.deepEqual(auditPolicy?.checkoutShas, [HOSTED_CHECKOUT_V7_0_1_SHA]);
   const privilegedAuditJob = auditPolicy.source.split("\n  install:")[1];

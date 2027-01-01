@@ -126,6 +126,28 @@ Der Processor:
 
 Eine fehlgeschlagene Zustellung verändert die abgeschlossene Kontolöschung nicht. Der Request bleibt dann als `completed_notification_pending` mit der minimal notwendigen E-Mail-Adresse für einen kontrollierten Zustellversuch sichtbar.
 
+### Geschützter Hand-Workflow
+
+`.github/workflows/production-account-deletion.yml` (Actions: `FanMind Production Account Deletion`) startet den installierten Processor auf dem Production-Server ohne SSH. Nur `main`, nur das Inhaberkonto, Umgebung `production`, nie gleichzeitig mit einem Deployment.
+
+Eingaben:
+
+- `action`: `check` (Standard, nur lesend), `dry-run` (nur lesend), `execute`, `resume`;
+- `confirmation`: `production-account-deletion-<action>`;
+- `expected_current_release`: `releaseCommit` aus `https://fanmind.ch/api/version`;
+- `request_id`: außer bei `check` die Antrags-ID in Kleinbuchstaben, aus der Betriebsmail zum Löschantrag;
+- `execution_confirmation`: nur bei `execute` `execute-account-deletion-<request_id>`, bei `resume` `resume-account-deletion-<request_id>`.
+
+Ablauf: `check`, dann `dry-run` und die Ausgabe bewerten (insbesondere `ACCOUNT_DELETION_FOREIGN_WORKSPACE_AFFECTED_COUNT`), dann `execute`. `execute` und `resume` wiederholen den Probelauf unmittelbar davor und brechen ohne `ELIGIBLE=true` und `DATABASE_DEPENDENCIES=clear` ab. Ausnahme bei `resume`: Ist der Login bereits gelöscht, meldet der Processor `auth_user_already_absent` und `dry_run_resume_ready`.
+
+Jede Aktion vergleicht zuerst das installierte Programm und seine drei Hilfsdateien per Prüfsumme mit dem Live-Commit (die Prüfsummen bildet ein GitHub-Job, auf dem Server wird nichts ausgecheckt). Bei `installed_program_differs_from_release` wird nichts gestartet.
+
+Das Repository und seine Protokolle sind öffentlich. Die Antrags-ID wird deshalb maskiert, ausgegeben werden nur feste `ACCOUNT_DELETION_*`-Codes. Nie mit aktiviertem Debug-Logging erneut starten. Eine Liste offener Anträge gibt es aus demselben Grund nicht: Ohne ID wäre sie nutzlos.
+
+`check` meldet den Freigabeschalter als `true`, `not_true` oder `missing` sowie Hash-Secret, `RESEND_API_KEY` und `FANMIND_NOTIFICATION_FROM` als `present`, `missing` oder `too_short`, nie Werte. Gesetzt werden diese Angaben nicht durch den Workflow. Eine offene Abschlussmail (`completed_notification_pending`) erledigt der Workflow ebenfalls nicht.
+
+Nach einem Deployment dieses Stands prüft ein `check`-Lauf die Bereitschaft. Rückweg für den Workflow: den Merge zurücknehmen. Eine ausgeführte Löschung lässt sich nicht zurücknehmen.
+
 ### Datenbankfreigabe vor der ersten Löschung
 
 Zeilen in `chat_characters.created_by_user_id`, `workspace_chat_admin_capabilities.granted_to_user_id`, `ai_capacity_workspace_entitlements` und `workspace_analysis_settings.confirmed_by` können die Auth-Löschung verhindern. Die Freigabe liegt als kontrollierte SQL-Datei vor, die kein Deployment anwendet:

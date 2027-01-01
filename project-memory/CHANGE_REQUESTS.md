@@ -864,3 +864,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: manual, main-only workflow `production-runtime-environment.yml` (inspect, apply, rollback) that appends exactly this line, keeps owner, mode and all other bytes, and refuses every other state. Tests with invented files; runbook `docs/operations/PRODUCTION_RUNTIME_ENVIRONMENT.md`.
 - Boundary: source only; no workflow dispatch, SSH, restart, build or deployment. Starting `apply` needs the Owner's approval.
 - Recovery: `rollback` with the apply run id; revert the merge commit for the workflow.
+
+## FM-CR-PRODUCTION-ACCOUNT-DELETION-WORKFLOW-20270101 — Protected manual start of the account deletion processor
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 (irreversible deletion of personal data in Production, root execution, public logs).
+- Source: the reviewed processor is installed on the Production host, but no workflow starts it there.
+- Scope: manual, main-only, owner-only workflow `production-account-deletion.yml` (check, dry-run, execute, resume), bound to the live release, the checksums of the installed processor and its imports, and the deployment concurrency group. The processor's own gates stay unchanged; execute/resume need an extra confirmation naming the request and a clear dry run in the same run. The request id is masked; only fixed codes are printed, so no list action. Tests with invented data run in FanMind CI; runbook in `docs/mobile/ACCOUNT_DELETION.md`.
+- Boundary: source only; no workflow dispatch, SSH, deployment, setting or database change. Setting the execution gate and hash secret stays a separate approved step.
+- Recovery: revert the merge commit; an executed deletion cannot be restored from source.
