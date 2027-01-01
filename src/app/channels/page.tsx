@@ -30,6 +30,7 @@ import {
 import dashboardStyles from "../dashboard/dashboard.module.css";
 import { knownChannelError } from "./channelNotices";
 import { ChannelsGrid } from "./ChannelsGrid";
+import { isSocialPilotEnabled } from "@/lib/socialProviderPolicy.mjs";
 import { getConnectedSocialChannels } from "./connectedSocialChannels";
 import { getTelegramWebhookStatus, type TelegramWebhookStatus } from "@/lib/telegramStatus";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
@@ -101,6 +102,7 @@ type ChannelsWorkspaceProps = {
   telegramMessagesError?: string | null;
   telegramSetupStatus: TelegramWebhookStatus;
   connectedSocialChannels: string[];
+  threadsEnabled: boolean;
   telegramCheckRequested: boolean;
   demoConnectionsDisabled: boolean;
   locale: FanMindLanguage;
@@ -138,6 +140,7 @@ function ChannelsWorkspace({
   telegramMessagesError,
   telegramSetupStatus,
   connectedSocialChannels,
+  threadsEnabled,
   telegramCheckRequested,
   demoConnectionsDisabled,
   locale,
@@ -201,6 +204,7 @@ function ChannelsWorkspace({
         telegramMessagesError={telegramMessagesError}
         telegramSetupStatus={telegramSetupStatus}
         connectedSocialChannels={connectedSocialChannels}
+        threadsEnabled={threadsEnabled}
         telegramCheckRequested={telegramCheckRequested}
         demoConnectionsDisabled={demoConnectionsDisabled}
         locale={locale}
@@ -367,6 +371,7 @@ export default async function ChannelsPage({
           telegramMessagesError={telegramMessagesResult?.error?.message ?? null}
           telegramSetupStatus={telegramSetupStatus}
           connectedSocialChannels={connectedSocialChannels}
+          threadsEnabled={isSocialPilotEnabled("threads", workspace.id) || connectedSocialChannels.includes("threads")}
           telegramCheckRequested={telegramCheckRequested}
           demoConnectionsDisabled={areDemoConnectionsDisabled(data.user, workspace)}
           locale={locale}

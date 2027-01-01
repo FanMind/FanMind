@@ -8,13 +8,13 @@ on:
         required: true
         default: verify
         type: choice
-        options: [verify, apply]
+        options: [verify, apply, verify-threads, apply-threads]
       reviewed_commit:
         description: 'Exact reviewed main commit containing the pinned controlled SQL'
         required: true
         type: string
       confirmation:
-        description: 'Type verify-social-provider-schema or apply-social-provider-schema for the selected action'
+        description: 'Type verify-social-provider-schema, apply-social-provider-schema, verify-social-threads-schema or apply-social-threads-schema for the selected action'
         required: true
         type: string
 
@@ -32,7 +32,7 @@ jobs:
       ${{
         github.ref == 'refs/heads/main' &&
         inputs.reviewed_commit == github.sha &&
-        ((inputs.action == 'verify' && inputs.confirmation == 'verify-social-provider-schema') || (inputs.action == 'apply' && inputs.confirmation == 'apply-social-provider-schema'))
+        ((inputs.action == 'verify' && inputs.confirmation == 'verify-social-provider-schema') || (inputs.action == 'apply' && inputs.confirmation == 'apply-social-provider-schema') || (inputs.action == 'verify-threads' && inputs.confirmation == 'verify-social-threads-schema') || (inputs.action == 'apply-threads' && inputs.confirmation == 'apply-social-threads-schema'))
       }}
     timeout-minutes: 8
     runs-on: ubuntu-24.04
@@ -45,8 +45,8 @@ jobs:
       FANMIND_PRODUCTION_API_ORIGIN: https://fanmind.ch
       FANMIND_TARGET_SUPABASE_PROJECT_REF: ${{ vars.FANMIND_STAGING_SUPABASE_PROJECT_REF }}
       FANMIND_PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.FANMIND_PRODUCTION_SUPABASE_PROJECT_REF }}
-      FANMIND_ENABLE_NON_PRODUCTION_WRITES: ${{ inputs.action == 'apply' && 'true' || 'false' }}
-      FANMIND_NON_PRODUCTION_WRITE_ACK: ${{ inputs.action == 'apply' && 'I_UNDERSTAND_NON_PRODUCTION_ONLY' || '' }}
+      FANMIND_ENABLE_NON_PRODUCTION_WRITES: ${{ (inputs.action == 'apply' || inputs.action == 'apply-threads') && 'true' || 'false' }}
+      FANMIND_NON_PRODUCTION_WRITE_ACK: ${{ (inputs.action == 'apply' || inputs.action == 'apply-threads') && 'I_UNDERSTAND_NON_PRODUCTION_ONLY' || '' }}
       FANMIND_SOCIAL_PROVIDER_SCHEMA_REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
       FANMIND_SOCIAL_PROVIDER_SCHEMA_APPLY_CONFIRM: ${{ inputs.confirmation }}
       FANMIND_SOCIAL_PROVIDER_SCHEMA_VERIFY_CONFIRM: ${{ inputs.confirmation }}
@@ -100,6 +100,8 @@ jobs:
           case "$SOCIAL_SCHEMA_ACTION" in
             verify) node scripts/operations/social-provider-schema-staging-runner.mjs --verify ;;
             apply) node scripts/operations/social-provider-schema-staging-runner.mjs --apply ;;
+            verify-threads) node scripts/operations/social-provider-schema-staging-runner.mjs --verify-threads ;;
+            apply-threads) node scripts/operations/social-provider-schema-staging-runner.mjs --apply-threads ;;
             *) exit 1 ;;
           esac
 
