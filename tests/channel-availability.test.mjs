@@ -209,7 +209,7 @@ test("the Instagram workspace limit admits exactly one workspace and fails close
   assert.equal(isMetaChannelEnabledForWorkspace(LIMITED, "instagram", OWN), true);
   assert.equal(isMetaChannelEnabledForWorkspace(LIMITED, "instagram", FOREIGN), false);
   assert.equal(isMetaChannelEnabledForWorkspace(LIMITED, "instagram", undefined), false);
-  for (const value of ["", " ", "*", "all", "true", `${OWN},${FOREIGN}`, OWN.slice(1)]) {
+  for (const value of ["", " ", "*", "All", "ALL", " all", "all ", "all,all", `all,${OWN}`, "\"all\"", "true", `${OWN},${FOREIGN}`, OWN.slice(1)]) {
     for (const id of [OWN, FOREIGN, value, undefined]) {
       assert.equal(isMetaChannelEnabledForWorkspace({ ...ON, FANMIND_INSTAGRAM_WORKSPACE_ID: value }, "instagram", id), false, value);
     }
@@ -219,14 +219,14 @@ test("the Instagram workspace limit admits exactly one workspace and fails close
 });
 
 /** Runs the real Instagram start, callback or send route for one workspace. */
-async function instagramRoute(path, workspaceId, environment, subscribe = async () => true) {
+async function instagramRoute(path, workspaceId, environment, subscribe = async () => true, search = "") {
   const calls = [];
   const note = (name, value) => async () => { calls.push(name); return value; };
   const workspace = { id: workspaceId, role: "owner" };
   const api = await load(path, {
     "next/navigation": { redirect: (location) => { throw new Error(`redirect:${location}`); } },
     "next/cache": { revalidatePath() {} },
-    "@/lib/channelAvailability.mjs": availability,
+    "@/lib/channelAvailability.mjs": { ...availability, isInstagramCommentsOffered },
     "@/lib/demoMode": { areDemoConnectionsDisabled: () => false },
     "@/lib/metaIntegrationPolicy.mjs": { canManageMetaConnections: () => true },
     "@/lib/supabase/server": {
@@ -271,7 +271,7 @@ async function instagramRoute(path, workspaceId, environment, subscribe = async 
     return await withEnvironment(environment, async () => {
       const handler = api.GET ?? api.POST;
       try {
-        const response = await handler(new Request("https://fanmind.ch/api?code=code&state=state"));
+        const response = await handler(new Request(`https://fanmind.ch/api${search || "?code=code&state=state"}`));
         return { calls, location: response.headers.get("location"), body: api.POST ? await response.json() : null };
       } catch (error) {
         return { calls, location: error.message.replace(/^redirect:/u, "") };
@@ -463,4 +463,32 @@ test("the comment approval is offered on test systems only, never on Production"
     await source("src/app/channels/ChannelsGrid.tsx"),
     /\{instagramCommentsAuthorized \|\| !instagramCommentsOffered \? null : \(\s*<button[^\n]*beginMetaAuthorization\("instagram", "comments"\)/u,
   );
+});
+
+const OPEN = { ...ON, FANMIND_INSTAGRAM_WORKSPACE_ID: "all" };
+
+test("only the exact value all opens Instagram to every workspace, and only while switched on", async () => {
+  for (const id of [OWN, FOREIGN]) assert.equal(isMetaChannelEnabledForWorkspace(OPEN, "instagram", id), true);
+  assert.equal(isMetaChannelEnabledForWorkspace(OPEN, "instagram", undefined), false);
+  assert.equal(isMetaChannelEnabledForWorkspace({ ...OPEN, FANMIND_INSTAGRAM_ENABLED: "false" }, "instagram", OWN), false);
+  assert.match((await instagramRoute(START, FOREIGN, OPEN)).location, /^https:\/\/www\.instagram\.com\//u);
+  assert.ok((await instagramRoute(CALLBACK, FOREIGN, OPEN)).calls.includes("save"));
+});
+
+test("the comment login is refused by address too where comments are not subscribed", async () => {
+  const comments = "?type=instagram_comments";
+  const production = await instagramRoute(START, OWN, OPEN, undefined, comments);
+  assert.equal(production.location, "/channels");
+  assert.deepEqual(production.calls, []);
+  const staging = await instagramRoute(START, OWN, { FANMIND_RUNTIME_ENVIRONMENT: "staging" }, undefined, comments);
+  assert.match(staging.location, /^https:\/\/www\.instagram\.com\//u);
+});
+
+test("the contact page offers no Instagram refresh and says not available while blocked", async () => {
+  const page = await source("src/app/fans/[id]/page.tsx");
+  assert.match(page, /\{instagramAvailable \? \(\s*<form\s+action=\{syncInstagramChatForContact\.bind\(null, contact\.id\)\}/u);
+  assert.equal(page.match(/syncInstagramChatForContact\.bind/gu)?.length, 1);
+  assert.match(page, /notice === "instagram_sync_failed" && !instagramAvailable\s*\? instagramUnavailableText\(locale\)/u);
+  assert.match(page, /instagramAvailable=\{isMetaChannelEnabledForWorkspace\(\s*process\.env,\s*"instagram",\s*workspace\.id,\s*\)\}/u);
+  assert.match(page, /"Instagram ist noch nicht verfügbar\."/u);
 });

@@ -8,7 +8,7 @@ export const WHATSAPP_FIELDS = ['FANMIND_WHATSAPP_ENABLED','FANMIND_WHATSAPP_WOR
 export const CHANNEL_ACTIONS = ['configure-instagram-login','remove-instagram-login','configure-whatsapp','disable-whatsapp'];
 export const INSTAGRAM_CHANNEL_FIELDS = ['FANMIND_INSTAGRAM_ENABLED','FANMIND_INSTAGRAM_WORKSPACE_ID'];
 // Production only: on Staging the channel is on without a setting.
-export const INSTAGRAM_SWITCH_ACTIONS = ['enable-instagram','disable-instagram'];
+export const INSTAGRAM_SWITCH_ACTIONS = ['enable-instagram','disable-instagram','open-instagram-for-all','limit-instagram-to-one-workspace'];
 const STAGING_UNIFIED_APP = '1547928503809961';
 const APP_ID = /^\d{5,32}$/u, SECRET = /^[a-f0-9]{32}$/iu, TOKEN = /^[A-Za-z0-9_-]{32,128}$/u;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -30,7 +30,8 @@ export function whatsappReadiness(values) {
 
 export function instagramChannelReadiness(values) {
   return { enabled: values.FANMIND_INSTAGRAM_ENABLED === 'true',
-    workspace: UUID.test(values.FANMIND_INSTAGRAM_WORKSPACE_ID ?? '') };
+    workspace: UUID.test(values.FANMIND_INSTAGRAM_WORKSPACE_ID ?? ''),
+    ...(values.FANMIND_INSTAGRAM_WORKSPACE_ID === 'all' ? { allWorkspaces: true } : {}) };
 }
 
 // Returns the managed names and their target values (undefined means "remove").
@@ -38,6 +39,15 @@ export function channelPlan(action, values, input, { origin, replaceUnified = fa
   if (action === 'disable-whatsapp') return Object.fromEntries(WHATSAPP_FIELDS.map(n => [n, undefined]));
   // Switching off needs no prerequisite. Login settings and connections stay.
   if (action === 'disable-instagram') return Object.fromEntries(INSTAGRAM_CHANNEL_FIELDS.map(n => [n, undefined]));
+  // The way back from "all" only narrows, so it needs no key or login setting.
+  // It never switches the channel on and never replaces another workspace.
+  if (action === 'limit-instagram-to-one-workspace') {
+    if (values.FANMIND_INSTAGRAM_ENABLED !== 'true') fail('instagram_not_enabled');
+    if (!UUID.test(input.instagramWorkspaceId ?? '')) fail('channel_input_invalid');
+    const stored = values.FANMIND_INSTAGRAM_WORKSPACE_ID;
+    if (![undefined, 'all', input.instagramWorkspaceId].includes(stored)) fail('instagram_channel_configuration_conflict');
+    return { FANMIND_INSTAGRAM_ENABLED: 'true', FANMIND_INSTAGRAM_WORKSPACE_ID: input.instagramWorkspaceId };
+  }
   if (action === 'remove-instagram-login') {
     // The reviewed Unified setup is not touched by this action.
     if (values.INSTAGRAM_LOGIN_MODE) fail('instagram_unified_active');
@@ -55,6 +65,12 @@ export function channelPlan(action, values, input, { origin, replaceUnified = fa
     // Always exactly one workspace; another stored one is never replaced.
     desired = { FANMIND_INSTAGRAM_ENABLED: 'true', FANMIND_INSTAGRAM_WORKSPACE_ID: input.instagramWorkspaceId };
     if (values.FANMIND_INSTAGRAM_WORKSPACE_ID && values.FANMIND_INSTAGRAM_WORKSPACE_ID !== input.instagramWorkspaceId) fail('instagram_channel_configuration_conflict');
+  } else if (action === 'open-instagram-for-all') {
+    if (values.INSTAGRAM_LOGIN_MODE) fail('instagram_unified_active');
+    if (!Object.values(instagramReadiness(values, origin)).every(Boolean)) fail('instagram_login_incomplete');
+    // Only from the tested state: switched on for exactly one workspace.
+    if (values.FANMIND_INSTAGRAM_ENABLED !== 'true' || !UUID.test(values.FANMIND_INSTAGRAM_WORKSPACE_ID ?? '')) fail('instagram_not_limited_to_one_workspace');
+    desired = { FANMIND_INSTAGRAM_ENABLED: 'true', FANMIND_INSTAGRAM_WORKSPACE_ID: 'all' };
   } else if (action === 'configure-instagram-login') {
     if (!APP_ID.test(input.instagramAppId ?? '') || !SECRET.test(input.instagramAppSecret ?? '')) fail('channel_input_invalid');
     desired = { INSTAGRAM_APP_ID: input.instagramAppId, INSTAGRAM_APP_SECRET: input.instagramAppSecret,

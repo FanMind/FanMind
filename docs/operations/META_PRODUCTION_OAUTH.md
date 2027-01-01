@@ -147,8 +147,10 @@ check this by itself.
 `FANMIND_INSTAGRAM_WORKSPACE_ID` limits Instagram to one workspace: login start,
 Meta callback, fetch/synchronise (including the internal catch-up worker and the
 first import), reply and incoming messages. Other workspaces see the channel as
-not available yet. Without the variable nothing changes. A set but unusable
-value, also an empty one, lets nobody pass. Incoming Instagram events for a
+not available yet. Without the variable nothing changes, so a switched-on
+channel is then open to every workspace; the settings check is red in that state.
+The explicit value `all` (exactly so) opens it to every workspace. Every other
+unusable value, also an empty one, `All` or a list, lets nobody pass. Incoming Instagram events for a
 switched-off channel or another workspace are answered with 200 and not stored.
 Disconnecting stays possible.
 
@@ -224,6 +226,44 @@ Queued catch-up jobs are then retried and end after their attempts. `inspect` re
 
 Comments are not subscribed on Production, so they do not arrive on their own. The
 channel page offers no Instagram comment approval there.
+
+### Opening Instagram for every customer
+
+Not open today. Opening needs all of these first:
+
+- Meta has granted advanced access for the Instagram permissions in use, and the
+  app is published;
+- the data processing agreement covers Instagram messages;
+- the privacy text describes the Instagram processing;
+- the Owner's explicit yes.
+
+Steps, each with its own Owner approval and the confirmation
+`production-meta-<action>`:
+
+1. Instagram is on for exactly one workspace (steps above) and the test worked.
+2. Deploy a release that knows the value `all`.
+3. `inspect`.
+4. `open-instagram-for-all`. It changes only `FANMIND_INSTAGRAM_WORKSPACE_ID` to
+   `all`. It stops unless Instagram is on with exactly one workspace ID, the
+   Instagram login is complete, the live release has the limit and knows `all`,
+   and the webhook log boundary is active
+   (`instagram_not_limited_to_one_workspace`, `instagram_login_incomplete`,
+   `instagram_limit_missing_in_release`,
+   `instagram_open_state_missing_in_release`, `nginx_log_boundary_missing`).
+5. `inspect` shows `PRODUCTION_INSTAGRAM_CHANNEL` with `allWorkspaces: true` and
+   `workspace: false`. The settings check shows
+   `PRODUCTION_SETTINGS_INSTAGRAM=all_workspaces`.
+
+**Way back:** `limit-instagram-to-one-workspace` writes the ID from
+`FANMIND_PRODUCTION_INSTAGRAM_WORKSPACE_ID` again. It needs the channel to be on
+and a live release with the limit; it never switches the channel on.
+`disable-instagram` switches Instagram off for everyone, from either state.
+Connections that other workspaces made in the meantime stay stored, but they are
+no longer synchronised or answered and their incoming messages are not stored.
+
+A release with the limit but without `all` reads `all` as unusable and admits
+nobody. Before going back to a release without the limit, run
+`disable-instagram` first, as above.
 
 ## Webhook log boundary on Production
 

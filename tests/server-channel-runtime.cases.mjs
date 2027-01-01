@@ -130,3 +130,28 @@ test('an existing Instagram comments field is kept as it is and never overwritte
  await assert.rejects(run(item(true,'comments')),/subscription_conflict/);
  await assert.rejects(run(item(true,'messages','mentions')),/subscription_conflict/);
 });
+
+test('Instagram opens for all only from one workspace, and the way back only narrows',()=>{
+ const workspace='00000000-0000-4000-8000-000000000000';
+ const input_={instagramWorkspaceId:workspace};
+ const one={...base,...instagramValues,FANMIND_INSTAGRAM_ENABLED:'true',FANMIND_INSTAGRAM_WORKSPACE_ID:workspace};
+ const open=renderChannelConfiguration('KEEP=1\n',[],plan('open-instagram-for-all',one,input_));
+ assert.equal(parseEnv(open).FANMIND_INSTAGRAM_WORKSPACE_ID,'all');
+ assert.equal(parseEnv(open).FANMIND_INSTAGRAM_ENABLED,'true');
+ assert.deepEqual(instagramChannelReadiness(parseEnv(open)),{enabled:true,workspace:false,allWorkspaces:true});
+ for(const patch of [{FANMIND_INSTAGRAM_ENABLED:undefined},{FANMIND_INSTAGRAM_ENABLED:'false'},{FANMIND_INSTAGRAM_WORKSPACE_ID:undefined},{FANMIND_INSTAGRAM_WORKSPACE_ID:''},{FANMIND_INSTAGRAM_WORKSPACE_ID:'all'},{FANMIND_INSTAGRAM_WORKSPACE_ID:workspace+','+workspace}]){
+  assert.throws(()=>plan('open-instagram-for-all',{...one,...patch},input_),/instagram_not_limited_to_one_workspace/);
+ }
+ assert.throws(()=>plan('open-instagram-for-all',{...one,INSTAGRAM_APP_ID:''},input_),/instagram_login_incomplete/);
+ assert.throws(()=>plan('open-instagram-for-all',{...one,INSTAGRAM_LOGIN_MODE:'unified'},input_),/instagram_unified_active/);
+ assert.throws(()=>plan('open-instagram-for-all',one,input_,{encryptionValid:false}),/encryption_key_missing/);
+ // Back: no key or login needed, the same result as before opening.
+ const back=renderChannelConfiguration(open,[],plan('limit-instagram-to-one-workspace',parseEnv(open),input_,{encryptionValid:false}));
+ assert.equal(parseEnv(back).FANMIND_INSTAGRAM_WORKSPACE_ID,workspace);
+ assert.equal(parseEnv(back).FANMIND_INSTAGRAM_ENABLED,'true');
+ assert.throws(()=>plan('limit-instagram-to-one-workspace',{},input_),/instagram_not_enabled/);
+ assert.throws(()=>plan('limit-instagram-to-one-workspace',parseEnv(open),{instagramWorkspaceId:'all'}),/channel_input_invalid/);
+ assert.throws(()=>plan('limit-instagram-to-one-workspace',{...one,FANMIND_INSTAGRAM_WORKSPACE_ID:'11111111-1111-4111-8111-111111111111'},input_),/instagram_channel_configuration_conflict/);
+ assert.throws(()=>plan('enable-instagram',{...one,FANMIND_INSTAGRAM_WORKSPACE_ID:'all'},input_),/instagram_channel_configuration_conflict/);
+ assert.equal(renderChannelConfiguration(open,[],plan('disable-instagram',{})),'KEEP=1\n');
+});

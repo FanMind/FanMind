@@ -1,7 +1,8 @@
 // Which Meta channels may take new connections and replies. Server only.
 // A channel is released for Production once its test with a real message passed.
 // WhatsApp has its own switch, see whatsappCloudSendPolicy.mjs.
-// FANMIND_INSTAGRAM_WORKSPACE_ID optionally limits Instagram to one workspace.
+// FANMIND_INSTAGRAM_WORKSPACE_ID optionally limits Instagram to one workspace,
+// or names the explicit state "all".
 
 const SWITCHES = Object.freeze({
   facebook: "FANMIND_FACEBOOK_ENABLED",
@@ -21,6 +22,9 @@ export function isMetaChannelEnabled(environment = {}, channel) {
   );
 }
 
+/** The only value that opens Instagram to every workspace, exactly so. */
+export const INSTAGRAM_ALL_WORKSPACES = "all";
+
 /**
  * Only the workspace limit, not the channel switch. Without the setting every
  * workspace passes. A set but unusable value (also empty) lets nobody pass.
@@ -28,6 +32,8 @@ export function isMetaChannelEnabled(environment = {}, channel) {
 export function isInstagramWorkspaceAllowed(environment = {}, workspaceId) {
   const only = environment.FANMIND_INSTAGRAM_WORKSPACE_ID;
   if (only === undefined) return true;
+  // Compared as stored: another spelling, spaces or a list admit nobody.
+  if (only === INSTAGRAM_ALL_WORKSPACES) return Boolean(workspaceId);
   const value = String(only).trim().toLowerCase();
   return WORKSPACE_ID.test(value) && value === String(workspaceId ?? "").toLowerCase();
 }
