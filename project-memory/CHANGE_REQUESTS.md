@@ -1022,3 +1022,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: `20261231160000_merge_workspace_contacts.sql` no longer requires the table and uses it only when it exists. Same file, because it was never applied to Production. Forward and rollback accept the previous body `6d19358332af793df41b4e9185f9ea72` and the new `9c328366288d93c4b9ab1b52d58cea79`; script checksums and the evidence adapter follow. PostgreSQL 17 proof covers with and without the table and the upgrade.
 - Boundary: no Staging or Production SQL, workflow run or deployment. Replacing the installed test version needs a separate approval.
 - Recovery: revert the commit; where the new body was installed, run the new rollback script first.
+
+## FM-CR-FAN-IDENTITY-SCRIPTS-20270101 — Tell names and handles of every script apart
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: three remarks from the review of the namesake fix.
+- Risk: R2 (grouping of contacts and the edit action); no database, permission or environment change.
+- Scope: letters of every script count when names and handles are compared, so different people are not joined because their Latin part is the same. An edit form whose handle was changed in another window saves nothing and says so. Tags that differ only in upper and lower case keep their spelling when they were not changed.
+- Boundary: accents and separators such as "." and "_" are still ignored in a handle when the name is the same. No stored data is changed by this release.
+- Recovery: revert the commit.

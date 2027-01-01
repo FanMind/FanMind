@@ -7,8 +7,20 @@ export function normalizeFanIdentity(value: string | null | undefined): string {
     .toLowerCase()
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
+    // Letters of every script count, or different names would look the same.
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim();
+}
+
+/** A value without letters or digits is the same only when it is written the same. */
+export function isSameFanIdentity(
+  left: string | null | undefined,
+  right: string | null | undefined,
+): boolean {
+  const identity = normalizeFanIdentity(left);
+  return identity
+    ? identity === normalizeFanIdentity(right)
+    : (left ?? "").trim() === (right ?? "").trim();
 }
 
 export function getContactGroupIdentity(contact: ContactRow): string | null {

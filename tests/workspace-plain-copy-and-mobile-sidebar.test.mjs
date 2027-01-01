@@ -175,6 +175,10 @@ test("every notice of the contact list has its exact German and English wording"
       "Kontakt gelöscht. Ob alle Lerndaten entfernt wurden, konnten wir nicht bestätigen. Bitte nicht erneut löschen, sondern den Support kontaktieren.",
       "Contact was deleted, but we could not confirm that all learning data was removed. Please do not delete it again; contact support instead.",
     ],
+    fan_form_outdated_failed: [
+      "Nichts wurde geändert: Das Handle wurde inzwischen in einem anderen Fenster geändert. Bitte den Fan neu öffnen.",
+      "Nothing was changed: the handle was changed in another window meanwhile. Please open the fan again.",
+    ],
     fan_update_failed: [
       "Kanäle konnten nicht aktualisiert werden. Bitte erneut versuchen oder Admin prüfen.",
       "Channels could not be updated. Please try again or ask an admin to check.",
