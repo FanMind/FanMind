@@ -168,7 +168,7 @@ test('meta sync report accepts counts only in their exact shape and repeats no c
   logged(title,{...base,completed:token}),
   logged(title,{...base,channel:name}),
   logged(title,{channel:'instagram',conversationsReturned:1,url}),
-  logged(title,base).replace('\n',`\n  ${message}\n`),
+  logged(title,base).split('\n').toSpliced(1,0,`  ${message}`).join('\n'),
  ];
  const output=stagingMetaSyncReport(journal([1,`${name} wrote: ${message} ${token} ${url}`],...hostile.map(text=>[2,text])));
  for(const canary of canaries)assert.ok(!output.join('\n').includes(canary),canary);
