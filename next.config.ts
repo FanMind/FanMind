@@ -20,14 +20,7 @@ if (process.env.NODE_ENV === "production") {
   securityHeaders.push({ key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" });
 }
 
-// The server must name the same deployment as the build, or the browser drops the
-// data of every Server Action redirect and loads the page again instead; on an
-// unchanged address with a hash that loads nothing at all. Builds get
-// NEXT_DEPLOYMENT_ID, the running server only gets the release commit.
-const releaseCommit = process.env.FANMIND_RELEASE_COMMIT?.trim() ?? "";
-const deploymentId =
-  process.env.NEXT_DEPLOYMENT_ID?.trim() ||
-  (/^[0-9a-f]{40}$/u.test(releaseCommit) ? releaseCommit : undefined);
+const deploymentId = process.env.NEXT_DEPLOYMENT_ID?.trim();
 
 if (deploymentId && !/^[0-9a-f]{40}$/u.test(deploymentId)) {
   throw new Error("NEXT_DEPLOYMENT_ID must be a full lowercase Git commit SHA");

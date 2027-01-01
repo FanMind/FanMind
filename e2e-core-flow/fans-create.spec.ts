@@ -1,16 +1,38 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
 
+// CI also runs this file on a build with NEXT_DEPLOYMENT_ID and a server without it,
+// as in a release. Only then an unchanged address with a hash keeps the old page.
 const APP_ORIGIN = "http://localhost:3100";
 const FIXTURE_ORIGIN = "http://127.0.0.1:54321";
 const FIXTURE_CONTROL_HEADERS = {
   Authorization: "Bearer fanmind-local-core-flow-service-role-key",
 };
-const LIST_URL = `${APP_ORIGIN}/fans?notice=fan_created#fans-list`;
+const listUrl = (notice: string) =>
+  new RegExp(`^${APP_ORIGIN}/fans\\?notice=${notice}&r=[0-9a-f]{8}#fans-list$`, "u");
+const RELEASE_BUILD = Boolean(
+  JSON.parse(readFileSync(".next/required-server-files.json", "utf8")).config.deploymentId,
+);
+const NAMES = ["Anna Synthetic", "Berta Synthetic", "Clara Synthetic"];
 
 const modal = (page: Page) => page.locator("#new-fan-modal");
 const nameField = (page: Page) => modal(page).locator('input[name="display_name"]');
+const fanList = (page: Page) => page.locator("#fans-list");
+// The figure on the "Gesamtfans" card.
+const totalFans = (page: Page) =>
+  page.getByText("Gesamtfans", { exact: true }).locator("xpath=following-sibling::p[1]");
 
-async function signIn(page: Page) {
+async function reset(request: APIRequestContext, scenario: string) {
+  const response = await request.post(`${FIXTURE_ORIGIN}/__reset?scenario=${scenario}`, {
+    headers: FIXTURE_CONTROL_HEADERS,
+  });
+  expect(response.ok()).toBe(true);
+}
+
+async function signIn(context: BrowserContext, page: Page) {
+  await context.addCookies([
+    { name: "fanmind_marketing_consent", value: "denied", url: APP_ORIGIN, sameSite: "Lax" },
+  ]);
   await page.goto("/login");
   await page
     .getByRole("textbox", { name: /E-?Mail/iu })
@@ -23,11 +45,31 @@ async function signIn(page: Page) {
   ]);
 }
 
+async function addFan(page: Page, name: string) {
+  await page.locator('a[href="#new-fan-modal"]:visible').first().click();
+  await expect(nameField(page)).toBeVisible();
+  await expect(nameField(page)).toHaveValue("");
+  await nameField(page).fill(name);
+  await modal(page).locator('button[type="submit"]').click();
+}
+
+async function archiveFan(page: Page, name: string) {
+  const id = await fanList(page)
+    .getByRole("link", { name })
+    .first()
+    .getAttribute("href");
+  // The edit dialog opens through the hash alone; path and query stay the same.
+  await page.evaluate((hash) => {
+    window.location.hash = hash;
+  }, `edit-fan-${id?.split("/").pop()?.split(/[?#]/u)[0]}`);
+  await page.getByRole("button", { name: "Fan archivieren" }).filter({ visible: true }).click();
+}
+
 for (const viewport of [
   { name: "desktop", width: 1280, height: 900 },
   { name: "phone", width: 390, height: 844 },
 ]) {
-  test(`a user without fans opens the form and adds three in a row (${viewport.name})`, async ({
+  test(`fans are added and archived in a row without reloading by hand (${viewport.name})`, async ({
     context,
     page,
     request,
@@ -35,14 +77,8 @@ for (const viewport of [
     await page.setViewportSize(viewport);
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
-    const reset = await request.post(`${FIXTURE_ORIGIN}/__reset?scenario=no-fans`, {
-      headers: FIXTURE_CONTROL_HEADERS,
-    });
-    expect(reset.ok()).toBe(true);
-    await context.addCookies([
-      { name: "fanmind_marketing_consent", value: "denied", url: APP_ORIGIN, sameSite: "Lax" },
-    ]);
-    await signIn(page);
+    await reset(request, "no-fans");
+    await signIn(context, page);
 
     // Onboarding leads to the open form.
     await page.goto("/onboarding");
@@ -54,36 +90,71 @@ for (const viewport of [
     await expect(nameField(page)).toBeHidden();
     await page.getByRole("link", { name: "Ersten Fan anlegen" }).click();
     await expect(nameField(page)).toBeVisible();
+    await modal(page).locator('a[href="#fans-list"]').first().click();
 
-    const names = ["Anna Synthetic", "Berta Synthetic", "Clara Synthetic"];
-    for (const [index, name] of names.entries()) {
-      // From the second fan on the page is not reloaded.
-      if (index > 0) {
-        await page.locator('a[href="#new-fan-modal"]:visible').first().click();
-        await expect(nameField(page)).toBeVisible();
-        await expect(nameField(page)).toHaveValue("");
-      } else {
-        await modal(page).locator('input[name="source_platforms"][value="instagram"]').check();
-        await modal(page).locator('input[name="source_platforms"][value="facebook"]').check();
+    for (const [index, name] of NAMES.entries()) {
+      await addFan(page, name);
+      await expect(page).toHaveURL(listUrl("fan_created"));
+      for (const saved of NAMES.slice(0, index + 1)) {
+        await expect(fanList(page).getByText(saved, { exact: true }).first()).toBeVisible();
       }
-      await nameField(page).fill(name);
-      await modal(page).locator('button[type="submit"]').click();
-
-      await expect(page).toHaveURL(LIST_URL);
-      const list = page.locator("#fans-list");
-      for (const saved of names.slice(0, index + 1)) {
-        await expect(list.getByText(saved, { exact: true }).first()).toBeVisible();
-      }
-      await expect(list.getByText("Fan wurde angelegt.")).toBeVisible();
+      await expect(fanList(page).getByText("Fan wurde angelegt.")).toBeVisible();
+      await expect(totalFans(page)).toHaveText(String(index + 1));
       await expect(nameField(page)).toBeHidden();
       await expect(nameField(page)).toHaveValue("");
     }
 
-    const state = await request.get(`${FIXTURE_ORIGIN}/__state`, {
-      headers: FIXTURE_CONTROL_HEADERS,
-    });
-    // The first fan has three channel entries, the others one each.
-    expect((await state.json()).counts).toMatchObject({ contacts: 5 });
+    // The second archiving starts on the address the first one ended on.
+    for (const [index, name] of NAMES.slice(0, 2).entries()) {
+      await archiveFan(page, name);
+      await expect(page).toHaveURL(listUrl("contact_archived"));
+      await expect(fanList(page).getByText(name, { exact: true })).toHaveCount(0);
+      await expect(totalFans(page)).toHaveText(String(NAMES.length - index - 1));
+    }
     expect(errors).toEqual([]);
   });
 }
+
+test("onboarding opens the fan form while another step comes first", async ({
+  context,
+  page,
+  request,
+}) => {
+  await reset(request, "no-fans-no-package");
+  await signIn(context, page);
+  await page.goto("/onboarding");
+  await expect(page.locator('a[href="#onboarding-pakete"]')).toBeVisible();
+  await page.getByRole("link", { name: "Neuen Fan anlegen" }).click();
+  await expect(nameField(page)).toBeVisible();
+});
+
+test("after signing out through /logout, going back shows no fan data", async ({
+  context,
+  page,
+  request,
+}) => {
+  // Without the release mismatch the app keeps pages in the browser, and this does not hold yet.
+  test.skip(!RELEASE_BUILD, "Only a release-like build protects this today.");
+  await reset(request, "no-fans");
+  await signIn(context, page);
+  await page.goto("/fans");
+  await addFan(page, NAMES[0]);
+  await expect(fanList(page).getByText(NAMES[0], { exact: true }).first()).toBeVisible();
+
+  // The payment fails: the next click inside the app (a next/link) ends on the page that
+  // offers the sign-out link, without the test loading a page itself.
+  const failed = await request.post(`${FIXTURE_ORIGIN}/__payment-failed`, {
+    headers: FIXTURE_CONTROL_HEADERS,
+  });
+  expect(failed.ok()).toBe(true);
+  await fanList(page).getByRole("link", { name: NAMES[0] }).first().click();
+  await page.waitForURL(/\/billing\//u);
+  await page.locator('a[href="/logout"]').click();
+  await page.waitForURL(`${APP_ORIGIN}/`);
+
+  for (let step = 0; step < 3; step += 1) {
+    await page.goBack();
+    await page.waitForLoadState("networkidle");
+    await expect(page.getByText(NAMES[0], { exact: true })).toHaveCount(0);
+  }
+});

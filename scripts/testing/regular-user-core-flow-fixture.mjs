@@ -38,6 +38,7 @@ const MAX_JSON_BODY_BYTES = 32_768;
 const READ_METHODS = new Set(["GET", "HEAD"]);
 const MUTATION_CODES = Object.freeze({
   contactCreated: "contacts:POST",
+  contactArchived: "contacts:PATCH:archived",
   memoryCreated: "memories:POST",
   followupCreated: "followups:POST",
   inboundSeen: "conversation_messages:PATCH:seen_at",
@@ -248,8 +249,8 @@ const TABLE_COLUMNS = Object.freeze({
 
 const TABLE_METHODS = Object.freeze({
   workspaces: new Set(["GET", "HEAD"]),
-  contacts: new Set(["GET", "HEAD", "POST"]),
-  conversations: new Set(["GET", "HEAD"]),
+  contacts: new Set(["GET", "HEAD", "POST", "PATCH"]),
+  conversations: new Set(["GET", "HEAD", "PATCH"]),
   conversation_messages: new Set(["GET", "HEAD", "PATCH"]),
   memories: new Set(["GET", "HEAD", "POST"]),
   followups: new Set(["GET", "HEAD", "POST", "PATCH"]),
@@ -935,6 +936,40 @@ async function handleContactInsert(request, response, url, state) {
   mutationResponse(request, response, url, 201, row, selected);
 }
 
+// Archiving a fan: the contact row changes, and its open work items are closed.
+// Only contacts without open work items can be archived here.
+async function handleArchivePatch(request, response, url, state, table) {
+  const body = await readJsonBody(request);
+  const columns = TABLE_COLUMNS[table];
+  const selected = parseSelect(url, columns);
+  const filters = parseFilters(url, columns, new Set(["select"]));
+  const scope = filterMap(filters);
+  if (scope.get("workspace_id") !== `eq.${FIXTURE_IDS.workspace}`) {
+    sendError(request, response, 400, "mutation_scope_invalid");
+    return;
+  }
+  const matches = filterRows(state.tables[table], filters);
+  if (table !== "contacts") {
+    if (matches.length || !scope.has("contact_id")) {
+      sendError(request, response, 400, "mutation_scope_invalid");
+      return;
+    }
+    sendEmpty(request, response, 204);
+    return;
+  }
+  if (
+    !hasExactKeys(body, ["status", "internal_notes"]) ||
+    body.status !== "archived" ||
+    matches.length !== 1
+  ) {
+    sendError(request, response, 400, "contact_patch_invalid");
+    return;
+  }
+  Object.assign(matches[0], body);
+  state.mutationCodes.push(MUTATION_CODES.contactArchived);
+  mutationResponse(request, response, url, 200, matches[0], selected);
+}
+
 function filterMap(filters) {
   return new Map(
     filters.map((filter) => [
@@ -1075,6 +1110,19 @@ async function handlePostgrest(request, response, url, state) {
     await handleContactInsert(request, response, url, state);
     return;
   }
+  const closesOpenWork =
+    request.method === "PATCH" &&
+    (table === "contacts" ||
+      table === "conversations" ||
+      (table === "followups" && bearerToken(request) === FIXTURE_ACCESS_TOKEN));
+  if (closesOpenWork) {
+    if (bearerToken(request) !== FIXTURE_ACCESS_TOKEN) {
+      sendError(request, response, 403, "fixture_write_role_invalid");
+      return;
+    }
+    await handleArchivePatch(request, response, url, state, table);
+    return;
+  }
   if (table === "memories" && request.method === "POST") {
     if (bearerToken(request) !== FIXTURE_ACCESS_TOKEN) {
       sendError(request, response, 403, "fixture_write_role_invalid");
@@ -1163,6 +1211,19 @@ function createRequestHandler(state) {
         sendJson(request, response, 200, redactedState(state));
         return;
       }
+      // A payment fails while somebody is signed in.
+      if (url.pathname === "/__payment-failed") {
+        if (request.method !== "POST") {
+          methodNotAllowed(request, response, new Set(["POST"]));
+          return;
+        }
+        if (!requireFixtureToken(request, response, new Set([FIXTURE_SERVICE_ROLE_KEY]))) {
+          return;
+        }
+        state.tables.workspaces[0].billing_status = "past_due";
+        sendJson(request, response, 200, { ok: true });
+        return;
+      }
       if (url.pathname === "/__reset") {
         if (request.method !== "POST") {
           methodNotAllowed(request, response, new Set(["POST"]));
@@ -1178,10 +1239,14 @@ function createRequestHandler(state) {
           return;
         }
         resetFixtureState(state);
-        if (url.searchParams.get("scenario") === "no-fans") {
+        const scenario = url.searchParams.get("scenario");
+      if (scenario === "no-fans" || scenario === "no-fans-no-package") {
         for (const table of ["contacts", "conversations", "conversation_messages"]) {
           state.tables[table] = [];
         }
+      }
+      if (scenario === "no-fans-no-package") {
+        Object.assign(state.tables.workspaces[0], { plan_id: null, commercial_option: null });
       }
       if (url.searchParams.get("scenario") === "meta-inbox") {
           const base = state.tables.conversations[0];

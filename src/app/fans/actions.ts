@@ -47,6 +47,7 @@ import {
   manualMessageContentError,
   normalizeManualMessage,
 } from "@/lib/manualEntry.mjs";
+import { freshAddress } from "@/lib/freshAddress";
 import { isAllowedManualFacebookThreadUrl } from "@/lib/sourceContext";
 import { runManualSave, type ManualSaveState } from "./manualSave";
 
@@ -499,7 +500,7 @@ export async function createFan(formData: FormData) {
 
   revalidatePath("/fans");
   revalidatePath("/dashboard");
-  redirect("/fans?notice=fan_created#fans-list");
+  redirect(freshAddress("/fans?notice=fan_created#fans-list"));
 }
 
 export async function updateFan(formData: FormData) {
@@ -646,7 +647,7 @@ export async function updateFan(formData: FormData) {
     redirectFanUpdateFailed();
   }
 
-  redirect(successRedirect);
+  redirect(freshAddress(successRedirect));
 }
 
 export async function archiveFan(formData: FormData) {
@@ -662,7 +663,7 @@ export async function archiveFan(formData: FormData) {
   revalidatePath("/fans");
   revalidatePath("/dashboard");
   revalidatePath("/inbox");
-  redirect("/fans?notice=contact_archived#fans-list");
+  redirect(freshAddress("/fans?notice=contact_archived#fans-list"));
 }
 
 export async function mergeFanContacts(formData: FormData) {
@@ -739,17 +740,17 @@ export async function mergeFanContacts(formData: FormData) {
 
   if (outcome === "failed") redirectMergeFailed(returnTo);
   if (outcome === "busy") {
-    redirect(`${returnTo}?notice=contacts_merge_retry_failed#fans-list`);
+    redirect(freshAddress(`${returnTo}?notice=contacts_merge_retry_failed#fans-list`));
   }
   if (outcome === "blocked") {
-    redirect(`${returnTo}?notice=contacts_merge_not_allowed#fans-list`);
+    redirect(freshAddress(`${returnTo}?notice=contacts_merge_not_allowed#fans-list`));
   }
 
   revalidatePath("/fans");
   revalidatePath("/dashboard");
   revalidatePath("/inbox");
   revalidatePath(`/fans/${targetContactId}`);
-  redirect(`${returnTo}?notice=contacts_merged#fans-list`);
+  redirect(freshAddress(`${returnTo}?notice=contacts_merged#fans-list`));
 }
 
 async function getExistingOrNewConversation(
@@ -903,14 +904,14 @@ function redirectFanUpdateFailed(): never {
     code: "contact_update_failed",
   });
   redirect(
-    "/fans?notice=fan_update_failed&error=contact_update_failed#fans-list",
+    freshAddress("/fans?notice=fan_update_failed&error=contact_update_failed#fans-list"),
   );
 }
 
 function redirectMergeFailed(returnTo = "/fans"): never {
   console.error("Fan-Merge fehlgeschlagen.", { code: "contact_merge_failed" });
   redirect(
-    `${returnTo}?notice=contacts_merge_failed&error=contact_merge_failed#fans-list`,
+    freshAddress(`${returnTo}?notice=contacts_merge_failed&error=contact_merge_failed#fans-list`),
   );
 }
 
@@ -953,7 +954,7 @@ function sanitizeFanReturnTo(value: string): string {
 function withQuery(path: string, query: string): string {
   const [address, ...anchor] = path.split("#");
   const separator = address.includes("?") ? "&" : "?";
-  return [`${address}${separator}${query}`, ...anchor].join("#");
+  return freshAddress([`${address}${separator}${query}`, ...anchor].join("#"));
 }
 
 function formValue(formData: FormData, key: string): string {

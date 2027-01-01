@@ -187,7 +187,7 @@ test("top fan changes return to an internal page with a notice the server can re
   const targetOf = async (returnTo, isTopFan = "true", error = null) => {
     const names = ["sanitizeFanReturnTo", "withQuery", "formValue"];
     const { updateTopFanMark } = run(
-      `const { redirect, revalidatePath, requireContactInActiveAuthorizedWorkspace, updateContactTopFanMarkServer } = require("stubs");
+      `const { redirect, revalidatePath, requireContactInActiveAuthorizedWorkspace, updateContactTopFanMarkServer, freshAddress } = require("stubs");
       ${names.map((name) => functionSource(actions, name)).join("\n")}
       export async ${functionSource(actions, "updateTopFanMark")}`,
       {
@@ -196,6 +196,8 @@ test("top fan changes return to an internal page with a notice the server can re
             throw new Redirect(target);
           },
           revalidatePath() {},
+          // The marker on the address is covered by tests/fresh-address.test.mjs.
+          freshAddress: (href) => href,
           requireContactInActiveAuthorizedWorkspace: async () => ({
             workspace: { id: "w" },
             contact: { workspace_id: "w" },

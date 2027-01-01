@@ -81,9 +81,6 @@ jobs:
       NEXT_PUBLIC_SITE_URL: http://localhost:3100
       NEXT_PUBLIC_META_PIXEL_ID: "2069553844439892"
       FANMIND_CORE_FLOW_FIXTURE_ACK: fanmind-local-synthetic-core-flow
-      # Build and run like a release: the fan list spec fails if the server drops the deployment ID.
-      NEXT_DEPLOYMENT_ID: ${{ github.sha }}
-      FANMIND_RELEASE_COMMIT: ${{ github.sha }}
       FANMIND_PUBLIC_DEMO_ENABLED: "false"
       FANMIND_ENABLE_REFERRAL_BILLING: "false"
       FANMIND_ENABLE_TELEGRAM_SEND: "false"
@@ -113,6 +110,16 @@ jobs:
 
       - name: Run the local regular-user core flow
         run: npm run test:e2e:core-flow
+
+      # A release builds with a deployment ID and starts without it, so the browser loads
+      # redirect targets anew. The fan list must stay current under exactly that condition.
+      - name: Rebuild like a release
+        env:
+          NEXT_DEPLOYMENT_ID: ${{ github.sha }}
+        run: npm run build
+
+      - name: Check the fan list on the release-like build
+        run: npm run test:e2e:core-flow -- fans-create
 
       - name: Upload failure-oriented synthetic core-flow evidence
         if: always()

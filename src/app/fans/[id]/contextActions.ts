@@ -6,6 +6,7 @@ import {
   getSupabaseHeaders,
   getSupabaseRestUrl,
 } from "@/lib/supabase/config";
+import { freshAddress } from "@/lib/freshAddress";
 import { requireContactInActiveAuthorizedWorkspace } from "@/lib/workspaceAuthorization";
 import { CONFIRMED_CHAT_LEARNING_SCHEMA_STATE } from "@/lib/dataDisclosureMetaExport";
 import { verifyConfirmedChatLearningContactDeletion } from "@/lib/confirmedChatLearningDeletionVerification.mjs";
@@ -42,7 +43,7 @@ function contactPath(
 ): string {
   const params = new URLSearchParams({ notice });
   if (locale === "en") params.set("lang", "en");
-  return `/fans/${encodeURIComponent(contactId)}?${params.toString()}#${hash}`;
+  return freshAddress(`/fans/${encodeURIComponent(contactId)}?${params.toString()}#${hash}`);
 }
 
 /** The contact page hands these ids to the next attempt, which checks them again. */
@@ -484,7 +485,7 @@ export async function deleteContactAndCreatorData(formData: FormData) {
   // Read again: success only when nothing confirmed or linked is left.
   const after = await loadContacts();
   if (!after) {
-    redirect(`/fans?notice=contact_delete_unchecked_failed${locale === "en" ? "&lang=en" : ""}#fans-list`);
+    redirect(freshAddress(`/fans?notice=contact_delete_unchecked_failed${locale === "en" ? "&lang=en" : ""}#fans-list`));
   }
   const stillThere = new Set(after.map((row) => row.id));
   const remaining = planContactDeletion({
@@ -509,15 +510,15 @@ export async function deleteContactAndCreatorData(formData: FormData) {
         ),
       );
     }
-    redirect(`/fans?notice=contact_delete_remaining_failed${locale === "en" ? "&lang=en" : ""}#fans-list`);
+    redirect(freshAddress(`/fans?notice=contact_delete_remaining_failed${locale === "en" ? "&lang=en" : ""}#fans-list`));
   }
 
   const learningVerification = { ok: !unverified.length };
   if (!learningVerification.ok) {
     redirect(
-      `/fans?notice=contact_delete_verification_failed${
+      freshAddress(`/fans?notice=contact_delete_verification_failed${
         locale === "en" ? "&lang=en" : ""
-      }#fans-list`,
+      }#fans-list`),
     );
   }
 
