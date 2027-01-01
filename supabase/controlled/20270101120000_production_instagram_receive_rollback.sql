@@ -9,6 +9,7 @@
 begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '60s';
+set local search_path = pg_catalog, pg_temp;
 
 do $rollback$
 declare
@@ -35,13 +36,19 @@ begin
     end if;
   end loop;
 
-  -- The check constraint over both columns goes with the first dropped one.
+  -- A check constraint over two columns blocks dropping either, so it goes first.
+  if exists (select 1 from pg_constraint k
+              where k.conrelid = 'public.social_connections'::regclass
+                and k.conname = 'social_connections_messenger_sync_continuation_check'
+                and obj_description(k.oid, 'pg_constraint') = marker) then
+    alter table public.social_connections
+      drop constraint social_connections_messenger_sync_continuation_check;
+  end if;
+
   foreach name in array array['messenger_sync_continuation_after', 'messenger_sync_continuation_started_at'] loop
     select attnum into position from pg_attribute
      where attrelid = 'public.social_connections'::regclass and attname = name and not attisdropped;
     if found and col_description('public.social_connections'::regclass, position) = marker then
-      alter table public.social_connections
-        drop constraint if exists social_connections_messenger_sync_continuation_check;
       execute format('alter table public.social_connections drop column %I', name);
     end if;
   end loop;

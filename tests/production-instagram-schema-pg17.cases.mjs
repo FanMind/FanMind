@@ -1,7 +1,7 @@
 // Native PG17 proof for 20270101120000_production_instagram_receive.sql on a
 // rebuild of the older Production schema. Disposable databases only.
 import assert from "node:assert/strict";
-import {execFileSync} from "node:child_process";
+import {execFileSync, spawn} from "node:child_process";
 import {readFileSync, readdirSync} from "node:fs";
 import test from "node:test";
 
@@ -19,6 +19,21 @@ function run(db, query) {
 }
 function fails(db, query, pattern) {
   assert.throws(() => run(db, query), (error) => pattern.test(String(error.stderr)), `expected ${pattern}`);
+}
+// A second session that keeps its transaction open.
+function hold(db, query) {
+  const child = spawn("docker", ["exec", "-i", container, "psql", "-X", "-U", "postgres", "-d", db,
+    "-v", "ON_ERROR_STOP=1", "-qAt"], {stdio: ["pipe", "ignore", "pipe"]});
+  const done = new Promise((resolve) => child.once("close", resolve));
+  child.stdin.end(`${query}\n`);
+  return done;
+}
+async function sleeping(db) {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (run(db, "select count(*) from pg_stat_activity where datname=current_database() and wait_event='PgSleep';") === "1") return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.fail("second session did not start");
 }
 const apply = (db) => run(db, TARGET + controlled(NAME));
 const rollback = (db) => run(db, TARGET + controlled(`${NAME}_rollback`));
@@ -41,14 +56,18 @@ grant execute on all functions in schema auth to anon, authenticated, service_ro
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;`;
 
-// Not in Production: website chat, the continuation columns, assignment and
-// the incremental-history change (Production still trims to 50).
+// Not in Production: website chat, the continuation columns, assignment, the
+// incremental-history change (Production still trims to 50) and the analysis
+// settings table.
 const ABSENT = ["website_chat", "20260726120000", "20260813210000", "20260811220000",
   "20260808140000", "20260803210000"];
 const OLDER = `drop trigger contacts_set_updated_at on public.contacts;
 drop index public.social_connections_active_external_account_unique_idx;
 drop index public.social_connections_id_workspace_unique_idx cascade;
-drop index public.conversations_id_workspace_unique_idx cascade;`;
+drop index public.conversations_id_workspace_unique_idx cascade;
+drop function public.create_default_workspace_analysis_settings() cascade;
+drop table public.workspace_analysis_settings cascade;
+alter table public.social_connections add column last_comment_fetch_imported_count integer;`;
 
 function build(db) {
   run("postgres", `create database ${db};`);
@@ -174,6 +193,104 @@ test("older Production schema: Instagram receipt addition", {skip: !enabled}, as
     apply(other);
     rollback(other);
     assert.equal(footprint(other), kept);
+  });
+
+  await t.test("an open write makes it give up at the lock, before counting", async () => {
+    const other = `${db}_locked`;
+    build(other);
+    const untouched = footprint(other);
+    // The open transaction holds an uncommitted duplicate.
+    const writer = hold(other, `begin; ${message(10, "external_message_id", "secret-id")}
+      ${message(10, "external_message_id", "secret-id")} select pg_sleep(9); rollback;`);
+    await sleeping(other);
+    assert.throws(() => apply(other), (error) => /lock timeout/u.test(String(error.stderr))
+      && /lock table public\.social_connections/u.test(String(error.stderr))
+      && !String(error.stderr).includes("secret-id"));
+    assert.equal(await writer, 0);
+    assert.equal(footprint(other), untouched);
+  });
+
+  await t.test("the tables stay locked against writes until the commit", async () => {
+    const other = `${db}_held`;
+    build(other);
+    const slow = controlled(NAME).replace("$lock$;\n", "$lock$;\nselect pg_sleep(5);\n");
+    const applying = hold(other, TARGET + slow);
+    await sleeping(other);
+    for (const table of ["social_connections", "conversations", "conversation_messages"]) {
+      fails(other, `set lock_timeout='500ms'; update public.${table} set workspace_id = workspace_id;`, /lock timeout/u);
+      assert.match(run(other, `select count(*) from public.${table};`), /^\d+$/u);
+    }
+    assert.equal(await applying, 0);
+    assert.match(footprint(other), /continuation_after:/u);
+  });
+
+  await t.test("a missing table is named", () => {
+    const other = `${db}_missing`;
+    build(other);
+    run(other, "alter table public.conversations rename to conversations_elsewhere;");
+    fails(other, TARGET + controlled(NAME), /instagram_receive_table_missing: conversations/u);
+  });
+
+  await t.test("an index with a narrower filter or a different constraint aborts", () => {
+    for (const [suffix, seed, pattern] of [
+      ["narrow", `create unique index conversation_messages_meta_external_message_unique_idx
+         on public.conversation_messages (workspace_id, source_platform, external_message_id)
+         where source_platform = 'instagram' and external_message_id is not null;`, /instagram_receive_index_contract/u],
+      ["extra", `create unique index social_connections_active_external_account_unique_idx
+         on public.social_connections (platform, external_account_id)
+         where status = 'connected' and external_account_id is not null and platform = 'facebook';`, /instagram_receive_index_contract/u],
+      ["facebook", `create unique index conversation_messages_meta_external_message_unique_idx
+         on public.conversation_messages (workspace_id, source_platform, external_message_id)
+         where source_platform = 'facebook';`, /instagram_receive_index_contract/u],
+      ["status", `create unique index social_connections_active_external_account_unique_idx
+         on public.social_connections (platform, external_account_id) where status = 'error';`,
+        /instagram_receive_index_contract/u],
+      ["type", `alter table public.social_connections add column messenger_sync_continuation_after text,
+         add column messenger_sync_continuation_started_at text;`,
+        /instagram_receive_column_contract: messenger_sync_continuation_started_at/u],
+      ["true", `alter table public.social_connections add column messenger_sync_continuation_after text,
+         add column messenger_sync_continuation_started_at timestamptz,
+         add constraint social_connections_messenger_sync_continuation_check check (true);`,
+        /instagram_receive_constraint_contract/u],
+      ["check", `alter table public.social_connections add column messenger_sync_continuation_after text,
+         add column messenger_sync_continuation_started_at timestamptz,
+         add constraint social_connections_messenger_sync_continuation_check
+         check (messenger_sync_continuation_after is null or messenger_sync_continuation_started_at is not null);`,
+        /instagram_receive_constraint_contract/u],
+    ]) {
+      const other = `${db}_${suffix}`;
+      build(other);
+      run(other, seed);
+      const seeded = footprint(other);
+      fails(other, TARGET + controlled(NAME), pattern);
+      assert.equal(footprint(other), seeded, suffix);
+    }
+  });
+
+  await t.test("the constraint is marked and the rollback follows the mark", () => {
+    const columns = `alter table public.social_connections add column messenger_sync_continuation_after text,
+      add column messenger_sync_continuation_started_at timestamptz;`;
+    const check = /CONSTRAINT|continuation/u;
+    const marked = `select coalesce(obj_description(oid,'pg_constraint'),'unmarked') from pg_constraint
+      where conname='social_connections_messenger_sync_continuation_check';`;
+    const columnsOnly = `${db}_columns`;
+    build(columnsOnly);
+    run(columnsOnly, columns);
+    let previous = footprint(columnsOnly);
+    apply(columnsOnly);
+    assert.equal(run(columnsOnly, marked), `fanmind:${NAME}`);
+    rollback(columnsOnly);
+    assert.equal(footprint(columnsOnly), previous);
+    // Columns and constraint from the original migration stay, unmarked.
+    const original = `${db}_original`;
+    build(original);
+    run(original, readFileSync("supabase/migrations/20260811220000_meta_conversation_sync_continuation.sql", "utf8"));
+    previous = footprint(original);
+    assert.match(previous, check);
+    apply(original);
+    assert.equal(run(original, marked), "unmarked");
+    rollback(original);
+    assert.equal(footprint(original), previous);
   });
 
   await t.test("a wrong index under an expected name aborts", () => {

@@ -1078,7 +1078,7 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Risk: R4 source (customer data, access tokens); nothing applied.
 - Scope: `20270101120000_production_instagram_receive.sql` with rollback: two paging columns, unique external message and comment ids, one active binding per external account, and the two `(id, workspace_id)` keys the reply send log needs. It replaces the separate index file of draft PR 1733. Operator guide with backup contract in `docs/operations/PRODUCTION_INSTAGRAM_RECEIVE_SCHEMA.md`.
 - Boundary: source only; no Production or Staging SQL, workflow run, deployment or channel switch. No catch-up queue, reply, WhatsApp, Threads or sales state.
-- Evidence: `tests/production-instagram-schema-pg17.cases.mjs` on a rebuild of the older schema (before, target check, aborts, twice, reply send log afterwards, rollback). Not part of a CI job yet.
+- Evidence: `tests/production-instagram-schema-pg17.cases.mjs` on a rebuild of the older schema (before, target check, aborts including wrong index filters, column type and constraint, write lock, twice, reply send log afterwards, rollback). Not part of a CI job yet.
 - Recovery: switch Instagram off, then run the rollback file; revert the commit.
 
 ## FM-CR-INSTAGRAM-OPEN-FOR-ALL-20270101 — Open Instagram for every customer later without a rebuild

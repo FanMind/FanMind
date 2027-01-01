@@ -24,6 +24,23 @@
 begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '60s';
+set local search_path = pg_catalog, pg_temp;
+
+-- No write between the duplicate count and the index build: a late duplicate
+-- would fail the build with an id in the error text. Reading stays possible.
+do $lock$
+declare
+  required text;
+begin
+  foreach required in array array['social_connections', 'conversations', 'conversation_messages'] loop
+    if to_regclass('public.' || required) is null then
+      raise exception 'instagram_receive_table_missing: %', required;
+    end if;
+  end loop;
+  lock table public.social_connections, public.conversations, public.conversation_messages
+    in share row exclusive mode;
+end
+$lock$;
 
 do $precheck$
 declare
@@ -35,9 +52,6 @@ begin
     raise exception 'instagram_receive_target_not_confirmed';
   end if;
   foreach required in array array['social_connections', 'conversations', 'conversation_messages'] loop
-    if to_regclass('public.' || required) is null then
-      raise exception 'instagram_receive_table_missing: %', required;
-    end if;
     if not (select relrowsecurity from pg_class where oid = ('public.' || required)::regclass) then
       raise exception 'instagram_receive_rls_disabled: %', required;
     end if;
@@ -115,6 +129,20 @@ begin
     end if;
   end loop;
 
+  -- A column that already existed must have the intended type.
+  for item in
+    select * from (values
+      ('messenger_sync_continuation_after', 'text'),
+      ('messenger_sync_continuation_started_at', 'timestamp with time zone')) v(name, type)
+  loop
+    if not exists (select 1 from pg_attribute
+                    where attrelid = 'public.social_connections'::regclass
+                      and attname = item.name and not attisdropped
+                      and format_type(atttypid, atttypmod) = item.type and not attnotnull) then
+      raise exception 'instagram_receive_column_contract: %', item.name;
+    end if;
+  end loop;
+
   if not exists (select 1 from pg_constraint
                   where conrelid = 'public.social_connections'::regclass
                     and conname = 'social_connections_messenger_sync_continuation_check') then
@@ -128,6 +156,7 @@ begin
             and length(messenger_sync_continuation_after) between 1 and 2048
             and messenger_sync_continuation_after ~ '^[A-Za-z0-9._~+/=-]+$')
       );
+    execute format('comment on constraint social_connections_messenger_sync_continuation_check on public.social_connections is %L', marker);
   end if;
 
   -- Names and definitions of migrations 20260803120000 and 20260806160000, so
@@ -169,15 +198,28 @@ declare
   privilege text;
   column_name text;
 begin
-  -- An index that already carried one of the names must be the intended one.
+  -- A constraint or index that already carried one of the names must be the
+  -- intended one, with the complete definition.
+  if not exists (
+    select 1 from pg_constraint k
+     where k.conrelid = 'public.social_connections'::regclass
+       and k.conname = 'social_connections_messenger_sync_continuation_check'
+       and k.contype = 'c' and k.convalidated
+       and pg_get_constraintdef(k.oid) = $def$CHECK ((((messenger_sync_continuation_after IS NULL) AND (messenger_sync_continuation_started_at IS NULL)) OR ((messenger_sync_continuation_after IS NOT NULL) AND (messenger_sync_continuation_started_at IS NOT NULL) AND ((length(messenger_sync_continuation_after) >= 1) AND (length(messenger_sync_continuation_after) <= 2048)) AND (messenger_sync_continuation_after ~ '^[A-Za-z0-9._~+/=-]+$'::text))))$def$
+  ) then
+    raise exception 'instagram_receive_constraint_contract';
+  end if;
   for item in
     select * from (values
       ('social_connections_active_external_account_unique_idx', 'social_connections',
-       array['platform', 'external_account_id'], 'external_account_id IS NOT NULL'),
+       array['platform', 'external_account_id'],
+       $p$((status = 'connected'::text) AND (external_account_id IS NOT NULL))$p$),
       ('conversation_messages_meta_external_message_unique_idx', 'conversation_messages',
-       array['workspace_id', 'source_platform', 'external_message_id'], 'external_message_id IS NOT NULL'),
+       array['workspace_id', 'source_platform', 'external_message_id'],
+       $p$((source_platform = ANY (ARRAY['facebook'::text, 'instagram'::text])) AND (external_message_id IS NOT NULL))$p$),
       ('conversation_messages_meta_external_comment_unique_idx', 'conversation_messages',
-       array['workspace_id', 'source_platform', 'external_comment_id'], 'external_comment_id IS NOT NULL'),
+       array['workspace_id', 'source_platform', 'external_comment_id'],
+       $p$((source_platform = ANY (ARRAY['facebook'::text, 'instagram'::text])) AND (external_comment_id IS NOT NULL))$p$),
       ('social_connections_id_workspace_unique_idx', 'social_connections', array['id', 'workspace_id'], null),
       ('conversations_id_workspace_unique_idx', 'conversations', array['id', 'workspace_id'], null)
     ) v(name, tbl, columns, predicate)
@@ -187,8 +229,7 @@ begin
        where i.indexrelid = to_regclass('public.' || item.name)
          and i.indrelid = ('public.' || item.tbl)::regclass
          and i.indisunique and i.indisvalid and i.indimmediate and i.indexprs is null
-         and case when item.predicate is null then i.indpred is null
-                  else pg_get_expr(i.indpred, i.indrelid) like '%' || item.predicate || '%' end
+         and pg_get_expr(i.indpred, i.indrelid) is not distinct from item.predicate
          and (select array_agg(a.attname::text order by k.ord)
                 from unnest(i.indkey::int2[]) with ordinality k(num, ord)
                 join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.num) = item.columns
