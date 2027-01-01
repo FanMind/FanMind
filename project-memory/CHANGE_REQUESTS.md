@@ -949,3 +949,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: each Facebook and Instagram conversation fetch writes one server log entry `Meta conversation sync counts` with channel, conversations returned, skipped by the time limit, checked and imported, messages imported and without fan sender id, whether a further page waits and whether the run completed. No names, ids, texts or tokens.
 - Boundary: import behaviour unchanged. Late-accepted old conversations are still skipped: importing them needs a deletion block first, otherwise old conversations of deleted fans would return; separate item with a controlled database change. The channel view is unchanged, the server action returns no result to it. Source only; no deployment.
 - Recovery: revert the commit.
+
+## FM-CR-BACKUP-RECIPIENT-COMPARE-20270101 — Read-only comparison of the Production backup recipient
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: the owner approved on 2027-01-01 to compare the installed public age recipient with the one he confirmed, read-only and without printing it.
+- Risk: R2 (backup configuration diagnostics); no database, permission, host change or application behaviour change.
+- Scope: manual workflow `production-backup-recipient-compare.yml` (main, owner actor, first attempt, exact commit, confirmation, Production environment, no checkout, no sudo). It reads `/etc/fanmind-backup/recipient.txt` only and prints one of `RESULT=match`, `RESULT=different`, `RESULT=invalid_format`, `RESULT=not_readable`. Green only for `match`.
+- Boundary: the repository holds only a digest of the beginning and end of the confirmed recipient, so `match` confirms those parts and the key format, not every character. `not_readable` also covers a failed or timed-out check. Source only; the workflow was not run.
+- Recovery: revert the commit.

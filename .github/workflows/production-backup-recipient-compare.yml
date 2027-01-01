@@ -1,0 +1,76 @@
+name: FanMind Production Backup Recipient Compare
+
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_commit:
+        description: Exact current main commit
+        type: string
+        required: true
+      confirmation:
+        description: compare-backup-recipient
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# Own group: this job never queues behind or in front of a deployment group.
+concurrency:
+  group: fanmind-production-backup-recipient-compare
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    name: Compare the installed public backup recipient without writes
+    if: >-
+      github.ref == 'refs/heads/main' && github.actor_id == '270165082' && github.run_attempt == 1 &&
+      inputs.reviewed_commit == github.sha && inputs.confirmation == 'compare-backup-recipient'
+    environment: production
+    runs-on: [self-hosted, fanmind-prod, exoscale, linux, x64]
+    timeout-minutes: 3
+    steps:
+      # No checkout and no sudo. The only output is one fixed RESULT line.
+      - name: Print match or mismatch only
+        shell: bash
+        run: |
+          set -uo pipefail
+          low=(env)
+          if command -v nice >/dev/null 2>&1; then low+=(nice -n 19); fi
+          if command -v ionice >/dev/null 2>&1; then low+=(ionice -c 3); fi
+          result="$("${low[@]}" timeout 20 node - 2>/dev/null <<'NODE'
+          const fs = require('node:fs');
+          const { createHash } = require('node:crypto');
+          const path = '/etc/fanmind-backup/recipient.txt';
+          // SHA-256 of the first 10 and last 5 characters of the owner-confirmed recipient.
+          const expected = '4e4804751040f581e462f789d253090dc9cd73b9d60b274cfcfb974c1c1de329';
+          function compare() {
+            let fd;
+            let text;
+            try {
+              fd = fs.openSync(path, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+              const stat = fs.fstatSync(fd);
+              if (!stat.isFile()) return 'not_readable';
+              if (stat.size > 4096) return 'invalid_format';
+              text = fs.readFileSync(fd, 'utf8');
+            } catch {
+              return 'not_readable';
+            } finally {
+              if (fd !== undefined) fs.closeSync(fd);
+            }
+            if (/AGE-SECRET-KEY/i.test(text)) return 'invalid_format';
+            const lines = text.split(/\r?\n/).filter(line => line !== '' && !line.startsWith('#'));
+            if (lines.length !== 1 || !/^age1[0-9a-z]{58}$/.test(lines[0])) return 'invalid_format';
+            const ends = lines[0].slice(0, 10) + lines[0].slice(-5);
+            return createHash('sha256').update(ends).digest('hex') === expected ? 'match' : 'different';
+          }
+          process.stdout.write('RESULT=' + compare());
+          NODE
+          )" || result=''
+          case "$result" in
+            RESULT=match|RESULT=different|RESULT=invalid_format|RESULT=not_readable) ;;
+            *) result=RESULT=not_readable ;;
+          esac
+          printf '%s\n' "$result"
+          # Green only for a confirmed match.
+          [[ "$result" == RESULT=match ]]

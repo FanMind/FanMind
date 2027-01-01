@@ -1,9 +1,10 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile, stat, readdir, access } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, readFile, rm, writeFile, stat, readdir, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { extractProductionBody } from '../scripts/operations/monthly-release-control.mjs';
 
@@ -785,4 +786,58 @@ test('heartbeat interval is decoupled from the job poll interval and configurabl
   else process.env.FANMIND_BACKUP_HEARTBEAT_MS = previousHeartbeat;
   if (previousPoll === undefined) delete process.env.FANMIND_BACKUP_POLL_MS;
   else process.env.FANMIND_BACKUP_POLL_MS = previousPoll;
+});
+
+const RECIPIENT_COMPARE_WORKFLOW = '.github/workflows/production-backup-recipient-compare.yml';
+const recipientCompareSource = async () => (await readFile(RECIPIENT_COMPARE_WORKFLOW, 'utf8')).replace(/\r\n/g, '\n');
+
+test('recipient compare workflow is manual, owner-bound, read-only and isolated from deployments', async () => {
+  const source = await recipientCompareSource();
+  for (const binding of [
+    "github.ref == 'refs/heads/main' && github.actor_id == '270165082' && github.run_attempt == 1",
+    "inputs.reviewed_commit == github.sha && inputs.confirmation == 'compare-backup-recipient'",
+    'permissions:\n  contents: read', 'environment: production', 'timeout-minutes: 3',
+    'runs-on: [self-hosted, fanmind-prod, exoscale, linux, x64]',
+    'group: fanmind-production-backup-recipient-compare', "const path = '/etc/fanmind-backup/recipient.txt';",
+  ]) assert.ok(source.includes(binding), binding);
+  assert.doesNotMatch(source, /uses:|sudo |set -[a-z]*x|secrets\.|upload-artifact|workflow_run:|schedule:|push:|writeFile|appendFile|GITHUB_(?:OUTPUT|ENV|STEP_SUMMARY)/);
+});
+
+test('recipient compare prints exactly one fixed result and never the file content', async () => {
+  const source = await recipientCompareSource();
+  const script = source.split('        run: |\n')[1].replace(/^ {10}/gm, '');
+  const directory = await mkdtemp(join(fixtureRoot, 'recipient-compare-'));
+  // Synthetic recipient; the expected digest in the script is rebound to it.
+  const key = `age1${'q'.repeat(6)}${'p'.repeat(47)}${'z'.repeat(5)}`;
+  const digest = createHash('sha256').update(key.slice(0, 10) + key.slice(-5)).digest('hex');
+  const secret = `AGE-SECRET-KEY-1${'Q'.repeat(58)}`;
+  const run = (path) => spawnSync('bash', ['-c', script
+    .replace("'/etc/fanmind-backup/recipient.txt'", () => JSON.stringify(path.replace(/\\/g, '/')))
+    .replace(/const expected = '[0-9a-f]{64}';/, () => `const expected = '${digest}';`)], { encoding: 'utf8' });
+  const cases = [
+    ['match', `# backup\n\n${key}\n`],
+    ['match', `${key}\r\n`],
+    ['different', `age1${'r'.repeat(58)}\n`],
+    ['different', `${key.slice(0, -1)}y\n`],
+    ['invalid_format', ''],
+    ['invalid_format', `${key}\n${key}\n`],
+    ['invalid_format', `${key} \n`],
+    ['invalid_format', `${key.slice(0, -1)}\n`],
+    ['invalid_format', `# ${secret}\n${key}\n`],
+    ['invalid_format', `${secret}\n`],
+    ['invalid_format', `${key}\n#${'x'.repeat(5000)}\n`],
+  ];
+  const expectOnly = (outcome, result) => {
+    assert.equal(outcome.stdout, `RESULT=${result}\n`);
+    assert.equal(outcome.stderr, '');
+    assert.equal(outcome.status, result === 'match' ? 0 : 1);
+  };
+  for (const [index, [result, content]] of cases.entries()) {
+    const path = join(directory, `recipient-${index}.txt`);
+    await writeFile(path, content);
+    expectOnly(run(path), result);
+  }
+  await mkdir(join(directory, 'folder'));
+  expectOnly(run(join(directory, 'folder')), 'not_readable');
+  expectOnly(run(join(directory, 'missing.txt')), 'not_readable');
 });
