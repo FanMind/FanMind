@@ -200,14 +200,16 @@ function FollowupsWorkspace({
                   const contact = contactsById.get(followup.contact_id);
                   return (
                     <tr key={followup.id}>
-                      <td>{contact?.display_name || contact?.handle || followup.contact_id}</td>
+                      <td>{contact ? contact.display_name || contact.handle : contactsError ? "—" : locale === "en" ? "Archived fan" : "Archivierter Fan"}</td>
                       <td>{followup.reason}</td>
                       <td>{followup.due_date ?? "—"}</td>
                       <td>{followup.priority ?? "normal"}</td>
                       <td>{followup.status ?? "open"}</td>
-                      <td><Link href={`/fans/${followup.contact_id}`}>{locale === "en" ? "Open fan" : "Fan öffnen"}</Link></td>
+                      <td>{contact || contactsError ? <Link href={`/fans/${followup.contact_id}`}>{locale === "en" ? "Open fan" : "Fan öffnen"}</Link> : "—"}</td>
                       <td>
-                        {memberReadOnly ? (
+                        {!contact && !contactsError ? (
+                          "—"
+                        ) : memberReadOnly ? (
                           <span>{locale === "en" ? "Read-only" : "Nur Lesen"}</span>
                         ) : (
                           <FollowupStatusForm contactId={followup.contact_id} followup={followup} locale={locale} returnTo="followups" />
@@ -244,6 +246,7 @@ function formatFollowupNotice(value: string, locale: FanMindLanguage): string {
   if (value === "followup_reopened") return locale === "en" ? "Follow-up was reopened." : "Follow-up wurde wieder geöffnet.";
   if (value === "followup_status_invalid") return locale === "en" ? "Follow-up could not be identified." : "Follow-up konnte nicht eindeutig erkannt werden.";
   if (value === "followup_status_failed") return locale === "en" ? "Follow-up could not be changed. It may have already been deleted or belongs to another workspace." : "Follow-up konnte nicht geändert werden. Es wurde möglicherweise bereits gelöscht oder gehört zu einem anderen Workspace.";
+  if (value === "followup_fan_archived_failed") return locale === "en" ? "The fan is archived. Bring the fan back first, then reopen the follow-up." : "Der Fan ist archiviert. Hol ihn zuerst zurück, dann kannst du das Follow-up wieder öffnen.";
   // Anything else comes from the address only and is not shown.
   return "";
 }

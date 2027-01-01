@@ -1084,3 +1084,18 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Preconditions to open: Meta advanced access and published app, data processing agreement, privacy text, Owner approval.
 - Boundary: source only; no workflow run, deployment, provider or database change. In Production (also without a runtime name) a missing variable now admits no workspace; Staging, test and development are unchanged.
 - Recovery: before rolling back to a release that does not support `all`, run `limit-instagram-to-one-workspace` first. Otherwise `limit-instagram-to-one-workspace` or `disable-instagram`; to revert the code, first run one of them so that `all` is no longer stored, then revert the merge commit and deploy.
+## FM-CR-PUBLIC-ROADMAP-CONTACT-DATA-20270101 — Describe clean contact data as it is online
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: editing, archiving and merging fans went live on fanmind.ch on 2027-01-01 (release 76217621).
+- Risk: R1 (public text); no status, price, channel or behaviour change.
+- Scope: the public roadmap says in German and English that possible duplicates are pointed out and merged by the user, and that contacts can be edited, archived and restored. All entries keep their status; the internal roadmap is unchanged.
+- Recovery: revert the commit.
+
+## FM-CR-ARCHIVED-FAN-FOLLOWUPS-20270101 — Hide the follow-ups of an archived fan instead of closing them
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R2 (reads and archiving of fans); no SQL, no permission, provider or AI change, no change of stored rows.
+- Scope: open follow-ups of an archived fan no longer appear in any list, badge or count of the web app. Archiving no longer sets them to "done", so they are back when the fan is brought back. Follow-ups closed by an earlier archiving stay closed. The list of completed follow-ups names an archived fan as such instead of showing an id. A completed follow-up of an archived fan cannot be reopened, and the fan form says that the follow-ups of a deselected channel are hidden.
+- Dependency: the mobile app reads the table itself and needs the same filter. Push reminders are switched off; before they are activated, their target check must leave out archived fans as well.
+- Recovery: revert the commit; follow-ups of fans archived meanwhile would then show as open.
