@@ -23,6 +23,7 @@ import {
   createContactLoadSequence,
   resolveContactLoadTarget,
 } from "@/lib/contactRefreshPolicy.mjs";
+import { contactStatusLabel } from "@/lib/contactStatusPolicy.mjs";
 import { listContacts } from "@/lib/data";
 import {
   readOfflineReadCache,
@@ -91,7 +92,7 @@ function ContactRow({
         ) : null}
       </View>
       <StatusPill tone={contact.status === "vip" ? "accent" : "neutral"}>
-        {contact.status || "neu"}
+        {contactStatusLabel(contact.status)}
       </StatusPill>
     </Pressable>
   );

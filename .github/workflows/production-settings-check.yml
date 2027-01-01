@@ -88,7 +88,7 @@ jobs:
             'FANMIND_AI_TIER_STRIPE_PERSISTENCE_ENABLED',
             'FANMIND_STRIPE_BILLING_EVENT_LEDGER_ENABLED',
           ];
-          // Instagram alone may be on, and only while limited to one workspace.
+          // Instagram alone may be on: limited to one workspace, or explicitly "all".
           const INSTAGRAM = 'FANMIND_INSTAGRAM_ENABLED';
           const INSTAGRAM_WORKSPACE = 'FANMIND_INSTAGRAM_WORKSPACE_ID';
           const WORKSPACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -158,8 +158,13 @@ jobs:
             // The app has to read exactly one usable ID, and nothing may contradict it.
             const onlyHost = processor.get(INSTAGRAM_WORKSPACE) ?? [];
             const onlyWeb = app.get(INSTAGRAM_WORKSPACE) ?? [];
-            const instagramLimited = onlyWeb.length === 1 && onlyHost.length <= 1 &&
-              [...onlyHost, ...onlyWeb].every(entry => !entry.expands && WORKSPACE_ID.test(entry.value.trim()));
+            const only = [...onlyHost, ...onlyWeb];
+            const usable = onlyWeb.length === 1 && onlyHost.length <= 1 && only.every(entry => !entry.expands);
+            let instagramScope = null;
+            // The app compares "all" exactly, so nothing is trimmed away here.
+            if (usable && only.every(entry => entry.value === 'all')) instagramScope = 'all_workspaces';
+            else if (usable && only.every(entry => WORKSPACE_ID.test(entry.value.trim()))) instagramScope = 'one_workspace';
+            let instagramOn = false;
 
             for (const name of NAMES) {
               const host = processor.get(name) ?? [];
@@ -188,12 +193,14 @@ jobs:
 
               if (web.some(entry => entry.expands)) blocking.push(`${name}|unevaluable_reference`);
               if (name === RUNTIME && state !== 'production') blocking.push(`${name}|not_production`);
-              if (MUST_BE_OFF.includes(name) && isTrue && !(name === INSTAGRAM && instagramLimited)) {
+              if (name === INSTAGRAM) instagramOn = isTrue;
+              if (MUST_BE_OFF.includes(name) && isTrue && !(name === INSTAGRAM && instagramScope)) {
                 blocking.push(`${name}|true`);
               }
             }
 
             for (const line of states) console.log(line);
+            if (instagramOn && instagramScope) console.log(`PRODUCTION_SETTINGS_INSTAGRAM=${instagramScope}`);
             for (const reason of blocking) console.log(`PRODUCTION_SETTINGS_BLOCKING=${reason}`);
             console.log(`PRODUCTION_SETTINGS_RESULT=${blocking.length ? 'fail' : 'pass'}`);
             process.exitCode = blocking.length ? 1 : 0;

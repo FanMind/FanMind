@@ -3278,7 +3278,7 @@ export async function getArchivedWorkspaceContacts(
   };
 }
 
-/** Undoes an archiving. Follow-ups that were closed with it stay closed. */
+/** Undoes an archiving. Its open follow-ups were only hidden and show up again. */
 export async function restoreWorkspaceContactServer(input: {
   workspaceId: string;
   contactId: string;
@@ -3705,6 +3705,7 @@ export async function updateWorkspaceContactServer(
 /** Marks conversations that were closed by archiving their contact. */
 const ARCHIVED_NEXT_STEP = "Kontakt archiviert";
 
+/** Open follow-ups stay as they are: the lists and counts leave out archived contacts. */
 async function archiveContactActiveWorkItems(input: {
   workspaceId: string;
   contactId: string;
@@ -3734,23 +3735,6 @@ async function archiveContactActiveWorkItems(input: {
         `Offene Conversations konnten nicht archiviert werden: ${withOptionalSchemaHint(result.error.message, "conversations")}`,
       );
     }
-  }
-
-  const followupsResult = await postgrestUpdate<FollowupRow[]>(
-    "followups",
-    { status: "done" },
-    input.accessToken,
-    [
-      ["workspace_id", input.workspaceId],
-      ["contact_id", input.contactId],
-      ["status", "open"],
-    ],
-  );
-
-  if (followupsResult.error) {
-    return new Error(
-      `Offene Follow-ups konnten nicht geschlossen werden: ${withOptionalSchemaHint(followupsResult.error.message, "followups")}`,
-    );
   }
 
   return null;
@@ -6531,7 +6515,7 @@ export async function getOpenFollowupCount(
   const countResult = await postgrestCount("followups", accessToken, [
     ["workspace_id", workspaceId],
     ["status", "open"],
-  ]);
+  ], true);
 
   if (countResult.error) {
     return {
@@ -6564,7 +6548,7 @@ export async function getFollowupCompletionCounts(
     postgrestCount("followups", accessToken, [
       ["workspace_id", workspaceId],
       ["status", "open"],
-    ]),
+    ], true),
     postgrestCount("followups", accessToken, [
       ["workspace_id", workspaceId],
       ["status", "completed"],
@@ -6616,6 +6600,8 @@ export async function getWorkspaceOpenFollowups(
     undefined,
     false,
     "due_date.asc.nullslast,created_at.desc",
+    undefined,
+    true,
   );
 
   if (followupsResult.error) {
@@ -6655,6 +6641,8 @@ export async function getWorkspaceFollowups(
     undefined,
     false,
     "due_date.asc.nullslast,created_at.desc",
+    undefined,
+    normalizedStatus === "open",
   );
 
   if (followupsResult.error) {
@@ -8021,14 +8009,22 @@ async function postgrestDelete(
   }
 }
 
+/** Only rows whose contact is not archived; a contact without a status counts as active. */
+function leaveOutArchivedContacts(url: URL): void {
+  url.searchParams.set("select", `${url.searchParams.get("select")},contacts!inner(id)`);
+  url.searchParams.set("contacts.or", "(status.is.null,status.neq.archived)");
+}
+
 async function postgrestCount(
   table: string,
   accessToken: string,
   filters: [string, SupabaseFilterValue][],
+  activeContactsOnly = false,
 ): Promise<PostgrestCountResult> {
   try {
     const url = new URL(getSupabaseRestUrl(table));
     url.searchParams.set("select", "id");
+    if (activeContactsOnly) leaveOutArchivedContacts(url);
 
     for (const [column, value] of filters) {
       url.searchParams.set(
@@ -8077,10 +8073,12 @@ async function postgrestSelect<T>(
   single?: boolean,
   order?: string,
   matchAny?: string,
+  activeContactsOnly = false,
 ): Promise<PostgrestResult<T>> {
   try {
     const url = new URL(getSupabaseRestUrl(table));
     url.searchParams.set("select", columns);
+    if (activeContactsOnly) leaveOutArchivedContacts(url);
 
     for (const [column, value] of filters) {
       url.searchParams.set(

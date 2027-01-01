@@ -4,7 +4,7 @@ on:
     inputs:
       action:
         type: choice
-        options: [inspect, configure, rebind, subscribe-webhook, configure-instagram, subscribe-instagram-webhook, subscribe-whatsapp-webhook, configure-instagram-login, remove-instagram-login, configure-whatsapp, disable-whatsapp]
+        options: [inspect, configure, rebind, subscribe-webhook, configure-instagram, subscribe-instagram-webhook, subscribe-whatsapp-webhook, configure-instagram-login, remove-instagram-login, configure-whatsapp, disable-whatsapp, configure-threads, disable-threads]
         required: true
       reviewed_commit:
         description: Exact main commit already deployed to Staging
@@ -20,6 +20,10 @@ on:
         required: false
       instagram_config_id:
         description: Exact reviewed Instagram Unified Login configuration
+        type: string
+        required: false
+      threads_app_id:
+        description: Public Threads App ID for configure-threads; never put a secret here
         type: string
         required: false
       confirmation:
@@ -58,6 +62,9 @@ jobs:
           CHANNEL_INSTAGRAM_APP_SECRET: ${{ secrets.FANMIND_STAGING_INSTAGRAM_APP_SECRET }}
           CHANNEL_WHATSAPP_VERIFY_TOKEN: ${{ secrets.FANMIND_STAGING_WHATSAPP_VERIFY_TOKEN }}
           CHANNEL_WHATSAPP_WORKSPACE_ID: ${{ vars.FANMIND_STAGING_WHATSAPP_WORKSPACE_ID }}
+          CHANNEL_THREADS_APP_ID: ${{ inputs.threads_app_id }}
+          CHANNEL_THREADS_APP_SECRET: ${{ secrets.FANMIND_STAGING_THREADS_APP_SECRET }}
+          CHANNEL_THREADS_WORKSPACE_ID: ${{ vars.FANMIND_STAGING_THREADS_WORKSPACE_ID || vars.FANMIND_STAGING_WHATSAPP_WORKSPACE_ID }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"

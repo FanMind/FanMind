@@ -690,6 +690,25 @@ function projectRow(row, selected) {
   return Object.fromEntries(selected.map((column) => [column, row[column]]));
 }
 
+const ACTIVE_CONTACT_EMBED = ",contacts!inner(id)";
+
+/** Takes the "contact is not archived" filter off the address; true when it was there. */
+function takeActiveContactFilter(url, table) {
+  const select = url.searchParams.get("select") ?? "";
+  const filter = url.searchParams.get("contacts.or");
+  if (filter === null && !select.endsWith(ACTIVE_CONTACT_EMBED)) return false;
+  if (
+    table !== "followups" ||
+    !select.endsWith(ACTIVE_CONTACT_EMBED) ||
+    filter !== "(status.is.null,status.neq.archived)"
+  ) {
+    throw new Error("query_filter_invalid");
+  }
+  url.searchParams.set("select", select.slice(0, -ACTIVE_CONTACT_EMBED.length));
+  url.searchParams.delete("contacts.or");
+  return true;
+}
+
 function parseReadQuery(url, table) {
   const columns = TABLE_COLUMNS[table];
   const controls = new Set(["select", "limit", "order"]);
@@ -782,8 +801,15 @@ async function handleAuth(request, response, url) {
 }
 
 function handleRead(request, response, url, table, state) {
+  const activeContactsOnly = takeActiveContactFilter(url, table);
   const query = parseReadQuery(url, table);
-  const filtered = filterRows(state.tables[table], query.filters);
+  const filtered = filterRows(state.tables[table], query.filters).filter(
+    (row) =>
+      !activeContactsOnly ||
+      state.tables.contacts.some(
+        ({ id, status }) => id === row.contact_id && status !== "archived",
+      ),
+  );
   const ordered = orderRows(filtered, query.orders);
   const limited = query.limit === null ? ordered : ordered.slice(0, query.limit);
   const rows = limited.map((row) => projectRow(row, query.selected));
@@ -1203,12 +1229,7 @@ async function handlePostgrest(request, response, url, state) {
   }
   const closesOpenWork =
     request.method === "PATCH" &&
-    (table === "contacts" ||
-      table === "conversations" ||
-      // Archiving closes the follow-ups of a contact, never one entry by its id.
-      (table === "followups" &&
-        !url.searchParams.has("id") &&
-        bearerToken(request) === FIXTURE_ACCESS_TOKEN));
+    (table === "contacts" || table === "conversations");
   if (
     request.method === "PATCH" &&
     (table === "contacts" || table === "conversations") &&
