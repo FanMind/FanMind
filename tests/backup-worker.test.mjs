@@ -1,7 +1,7 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile, stat, readdir, access } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile, stat, readdir, access, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
 import { execFile, spawnSync } from 'node:child_process';
@@ -798,9 +798,14 @@ test('recipient compare workflow is manual, owner-bound, read-only and isolated 
     "inputs.reviewed_commit == github.sha && inputs.confirmation == 'compare-backup-recipient'",
     'permissions:\n  contents: read', 'environment: production', 'timeout-minutes: 3',
     'runs-on: [self-hosted, fanmind-prod, exoscale, linux, x64]',
-    'group: fanmind-production-backup-recipient-compare', "const path = '/etc/fanmind-backup/recipient.txt';",
+    'group: fanmind-production-backup-recipient-compare', 'path=/etc/fanmind-backup/recipient.txt\n',
   ]) assert.ok(source.includes(binding), binding);
-  assert.doesNotMatch(source, /uses:|sudo |set -[a-z]*x|secrets\.|upload-artifact|workflow_run:|schedule:|push:|writeFile|appendFile|GITHUB_(?:OUTPUT|ENV|STEP_SUMMARY)/);
+  // sudo is limited to type and bounded content of the one file; node never runs with it.
+  assert.deepEqual(source.match(/\/usr\/bin\/sudo -n (?:-l )?\S+/g), [
+    '/usr/bin/sudo -n /usr/bin/stat', '/usr/bin/sudo -n "${read_args[@]}"', '/usr/bin/sudo -n -l "${read_args[@]}"',
+  ]);
+  assert.ok(source.includes('read_args=(/usr/bin/dd "if=$path" iflag=nofollow,nonblock,fullblock bs=4097 count=1 status=none)'));
+  assert.doesNotMatch(source, /uses:|set -[a-z]*x|secrets\.|upload-artifact|workflow_run:|schedule:|push:|writeFile|appendFile|GITHUB_(?:OUTPUT|ENV|STEP_SUMMARY)/);
 });
 
 test('recipient compare prints exactly one fixed result and never the file content', async () => {
@@ -811,9 +816,24 @@ test('recipient compare prints exactly one fixed result and never the file conte
   const key = `age1${'q'.repeat(6)}${'p'.repeat(47)}${'z'.repeat(5)}`;
   const digest = createHash('sha256').update(key.slice(0, 10) + key.slice(-5)).digest('hex');
   const secret = `AGE-SECRET-KEY-1${'Q'.repeat(58)}`;
-  const run = (path) => spawnSync('bash', ['-c', script
-    .replace("'/etc/fanmind-backup/recipient.txt'", () => JSON.stringify(path.replace(/\\/g, '/')))
-    .replace(/const expected = '[0-9a-f]{64}';/, () => `const expected = '${digest}';`)], { encoding: 'utf8' });
+  // Stand-in for sudo: refuses like sudo does, otherwise runs the command unprivileged.
+  const sudo = join(directory, 'sudo.sh');
+  await writeFile(sudo, [
+    'shift',
+    'if [[ "$1" == -l ]]; then [[ "$FAKE_SUDO" != deny_read ]]; exit; fi',
+    'if [[ "$FAKE_SUDO" == deny || ( "$FAKE_SUDO" == deny_read && "$1" == */dd ) ]]; then echo "sudo: a password is required" >&2; exit 1; fi',
+    'if [[ "$FAKE_SUDO" == fail_read && "$1" == */dd ]]; then echo "canary $FAKE_SUDO" >&2; exit 1; fi',
+    'if [[ "$FAKE_SUDO" == warn ]]; then echo "sudo: unable to resolve host canary" >&2; fi',
+    'exec "$@"', '',
+  ].join('\n'));
+  const portable = (path) => path.replace(/\\/g, '/');
+  const run = (path, mode = '') => spawnSync('bash', ['-c', script
+    .replace('path=/etc/fanmind-backup/recipient.txt', () => `path='${portable(path)}'`)
+    // The MSYS dd on Windows has no nofollow; Linux runs the unchanged flags.
+    .replace('iflag=nofollow,', process.platform === 'win32' ? 'iflag=' : 'iflag=nofollow,')
+    .replaceAll('/usr/bin/sudo -n', () => `bash '${portable(sudo)}' -n`)
+    .replace(/const expected = '[0-9a-f]{64}';/, () => `const expected = '${digest}';`)],
+  { encoding: 'utf8', env: { ...process.env, FAKE_SUDO: mode } });
   const cases = [
     ['match', `# backup\n\n${key}\n`],
     ['match', `${key}\r\n`],
@@ -839,5 +859,17 @@ test('recipient compare prints exactly one fixed result and never the file conte
   }
   await mkdir(join(directory, 'folder'));
   expectOnly(run(join(directory, 'folder')), 'not_readable');
-  expectOnly(run(join(directory, 'missing.txt')), 'not_readable');
+  expectOnly(run(join(directory, 'missing.txt')), 'missing');
+  const valid = join(directory, 'recipient-0.txt');
+  expectOnly(run(valid, 'warn'), 'match');
+  expectOnly(run(valid, 'deny'), 'sudo_denied');
+  expectOnly(run(valid, 'deny_read'), 'sudo_denied');
+  expectOnly(run(valid, 'fail_read'), 'not_readable');
+  // Links and pipes need a POSIX host.
+  if (process.platform !== 'win32') {
+    await symlink(valid, join(directory, 'link'));
+    expectOnly(run(join(directory, 'link')), 'not_readable');
+    assert.equal(spawnSync('mkfifo', [join(directory, 'pipe')]).status, 0);
+    expectOnly(run(join(directory, 'pipe')), 'not_readable');
+  }
 });
