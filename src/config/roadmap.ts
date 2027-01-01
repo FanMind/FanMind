@@ -48,6 +48,7 @@ export const roadmapPhases: RoadmapPhase[] = [
     items: [
       { label: "Fan-Mapping", state: "done" },
       { label: "Duplikaterkennung", state: "done" },
+      { label: "Kontakte bearbeiten, archivieren & zusammenführen", state: "done", status: "Seit 01.01.2027 auf fanmind.ch" },
       { label: "Segment-Vorbereitung", state: "done" },
     ],
   },

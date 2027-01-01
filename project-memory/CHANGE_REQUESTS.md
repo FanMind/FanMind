@@ -1031,3 +1031,11 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: letters of every script count when names are compared. Handles are the same only when they differ in nothing but a leading @ and upper or lower case, so "anna.b" and "anna_b" are two fans. An edit form whose handle was changed in another window saves nothing and says so. Tags that differ only in upper and lower case keep their spelling when they were not changed.
 - Boundary: older unlinked entries whose handles are spelled differently are listed on their own and suggested as possible duplicates when the name is the same. Incoming messages and the import find a contact by the exact sender id and do not use this comparison. No stored data is changed by this release.
 - Recovery: revert the commit.
+
+## FM-CR-PUBLIC-ROADMAP-CONTACT-DATA-20270101 — Describe clean contact data as it is online
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: editing, archiving and merging fans went live on fanmind.ch on 2027-01-01 (release 76217621).
+- Risk: R1 (public text); no status, price, channel or behaviour change.
+- Scope: the public roadmap says in German and English that possible duplicates are pointed out and merged by the user, and that contacts can be edited, archived and restored. The internal roadmap names the same item as done. All other entries keep their status.
+- Recovery: revert the commit.
