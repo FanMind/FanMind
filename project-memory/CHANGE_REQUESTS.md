@@ -1114,6 +1114,7 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: Staging controller actions `enable-meta-reply` / `disable-meta-reply` (one workspace required, abort without `meta_reply_send_requests`, snapshot and restore) and workflow `meta-reply-schema-staging.yml` that verifies or applies the pinned reply SQL on Staging `vshyhvgcmrlagvfnvomc` only.
 - Boundary: source only; no workflow run, SQL, deployment, message or Production change. Builds on the Threads controller change of PR 1729.
 - Recovery: run `disable-meta-reply`, then revert the commit. Removing the table needs the owner's approval.
+
 ## FM-CR-MOBILE-ARCHIVED-FANS-20270101 — The app leaves archived fans and their follow-ups out
 - Date: 2027-01-01
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
