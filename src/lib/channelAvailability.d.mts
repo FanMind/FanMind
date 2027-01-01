@@ -17,3 +17,5 @@ export function isMetaChannelEnabledForWorkspace(
 export function isInstagramCommentsOffered(
   environment: Record<string, string | undefined> | undefined,
 ): boolean;
+
+export const INSTAGRAM_REVIEW_MAX_DAYS: 60;

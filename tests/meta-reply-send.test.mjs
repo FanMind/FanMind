@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 
@@ -12,6 +13,13 @@ import {
   replyTargetFromThread,
   sendMetaReply,
 } from "../src/lib/metaReplyPolicy.mjs";
+import {
+  buildMetaReplyApply,
+  buildMetaReplyVerification,
+  checkMetaReplyArtifact,
+  META_REPLY_STATE_SQL,
+  runMetaReplySchemaMode,
+} from "../scripts/operations/meta-reply-schema-staging-runner.mjs";
 
 const NOW = Date.parse("2026-12-31T12:00:00.000Z");
 const CONNECTION = "11111111-1111-4111-8111-111111111111";
@@ -335,3 +343,125 @@ test("the send log SQL is closed to browsers and has a rollback", async () => {
   assert.doesNotMatch(sql, /message_text|access_token|\bcontent text/u);
   assert.match(await readFile(`${base}_rollback.sql`, "utf8"), /drop table if exists public\.meta_reply_send_requests/u);
 });
+
+const schemaArtifact = await readFile("supabase/controlled/20261231130000_meta_reply_send_requests.sql", "utf8");
+function schemaEnvironment(mode) {
+  const write = mode === "apply";
+  const commit = "a".repeat(40);
+  const host = "aws-0-eu-central-1.pooler.supabase.com";
+  return {
+    FANMIND_RUNTIME_ENVIRONMENT: "staging", NEXT_PUBLIC_APP_URL: "https://staging.fanmind.ch",
+    NEXT_PUBLIC_SUPABASE_URL: "https://vshyhvgcmrlagvfnvomc.supabase.co",
+    FANMIND_TARGET_API_ORIGIN: "https://staging.fanmind.ch", FANMIND_PRODUCTION_API_ORIGIN: "https://fanmind.ch",
+    FANMIND_TARGET_SUPABASE_PROJECT_REF: "vshyhvgcmrlagvfnvomc",
+    FANMIND_PRODUCTION_SUPABASE_PROJECT_REF: "drqkpdvtbbrrdwmtrodz",
+    FANMIND_ENABLE_NON_PRODUCTION_WRITES: write ? "true" : "false",
+    FANMIND_NON_PRODUCTION_WRITE_ACK: write ? "I_UNDERSTAND_NON_PRODUCTION_ONLY" : "",
+    GITHUB_REF: "refs/heads/main", GITHUB_SHA: commit, FANMIND_META_REPLY_SCHEMA_REVIEWED_COMMIT: commit,
+    FANMIND_META_REPLY_SCHEMA_CONFIRM: `${mode}-meta-reply-schema`,
+    PGHOST: host, FANMIND_TARGET_DB_HOST: host, PGPORT: "5432", PGDATABASE: "postgres",
+    PGUSER: "postgres.vshyhvgcmrlagvfnvomc", PGSSLMODE: "verify-full", PGSSLROOTCERT: "/tmp/ca.crt",
+  };
+}
+function schemaRun(mode, outputs, environment = schemaEnvironment(mode)) {
+  const calls = [];
+  const run = () => runMetaReplySchemaMode(mode, schemaArtifact, environment, (query) => {
+    calls.push(query);
+    const next = outputs[calls.length - 1];
+    return next === undefined ? { status: 1, stdout: "" } : { status: 0, stdout: next };
+  });
+  return { calls, run };
+}
+
+test("the send log reaches only the bound Staging database", () => {
+  for (const change of [
+    { FANMIND_TARGET_SUPABASE_PROJECT_REF: "drqkpdvtbbrrdwmtrodz" },
+    { NEXT_PUBLIC_SUPABASE_URL: "https://drqkpdvtbbrrdwmtrodz.supabase.co" },
+    { PGUSER: "postgres.drqkpdvtbbrrdwmtrodz" }, { NEXT_PUBLIC_APP_URL: "https://fanmind.ch" },
+    { PGHOST: "elsewhere.pooler.supabase.com" }, { PGPORT: "6543" }, { PGSSLMODE: "require" },
+    { PGSERVICE: "alias" }, { GITHUB_REF: "refs/heads/feature" }, { GITHUB_SHA: "b".repeat(40) },
+    { FANMIND_META_REPLY_SCHEMA_CONFIRM: "verify-meta-reply-schema" }, { FANMIND_NON_PRODUCTION_WRITE_ACK: "" },
+  ]) {
+    const { calls, run } = schemaRun("apply", [], { ...schemaEnvironment("apply"), ...change });
+    assert.throws(run, /META_REPLY_SCHEMA_ERROR=/u, JSON.stringify(change));
+    assert.equal(calls.length, 0);
+  }
+  assert.throws(() => checkMetaReplyArtifact(`${schemaArtifact}\n`), /artifact_checksum/u);
+});
+
+test("verify never writes, apply checks afterwards and an unclear result is not repeated", () => {
+  const absent = "META_REPLY_SCHEMA_STATE=absent";
+  const verify = schemaRun("verify", [absent]);
+  assert.ok(verify.run().includes("META_REPLY_SCHEMA_NEXT=apply"));
+  assert.equal(verify.calls.length, 1);
+  assert.doesNotMatch(verify.calls[0], /create |alter |grant |insert /iu);
+
+  const apply = schemaRun("apply", [absent, "META_REPLY_SCHEMA_APPLY=COMMITTED", "META_REPLY_SCHEMA_POSTFLIGHT=PASS"]);
+  assert.ok(apply.run().includes("META_REPLY_SCHEMA_APPLY=committed"));
+  assert.equal(apply.calls.length, 3);
+
+  const present = schemaRun("apply", ["META_REPLY_SCHEMA_STATE=present", "META_REPLY_SCHEMA_POSTFLIGHT=PASS"]);
+  assert.ok(present.run().includes("META_REPLY_SCHEMA_APPLY=not_requested"));
+  assert.doesNotMatch(present.calls[1], /create table public\./u);
+
+  const unclear = schemaRun("apply", [absent]);
+  assert.throws(unclear.run, /apply_indeterminate_verify_before_retry/u);
+  assert.equal(unclear.calls.length, 2);
+  assert.throws(schemaRun("verify", [""]).run, /preflight_failed/u);
+});
+
+const pg17Container = process.env.FANMIND_CREATOR_PG17_CONTAINER_ID ?? "";
+test("PG17 proves the send log apply, drift rejection and rollback",
+  { skip: process.env.FANMIND_CREATOR_PG17_REQUIRED !== "true" }, async () => {
+    const database = `fanmind_meta_reply_ci_${process.pid}`;
+    const sql = (query, db = database) => execFileSync("docker",
+      ["exec", "-i", pg17Container, "psql", "-X", "-U", "postgres", "-d", db, "-v", "ON_ERROR_STOP=1", "-At"],
+      { input: query, encoding: "utf8", timeout: 60000, stdio: ["pipe", "pipe", "pipe"] });
+    assert.match(pg17Container, /^[0-9a-f]{12,64}$/u);
+    sql(`create database ${database};`, "postgres");
+    try {
+      sql(`do $$ begin
+        if not exists(select 1 from pg_roles where rolname='anon') then create role anon nologin; end if;
+        if not exists(select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin; end if;
+        if not exists(select 1 from pg_roles where rolname='service_role') then create role service_role nologin bypassrls; end if;
+      end $$;
+      create schema auth;
+      create table auth.users(id uuid primary key);
+      create table public.workspaces(id uuid primary key);
+      create table public.social_connections(id uuid primary key, workspace_id uuid);
+      create table public.conversations(id uuid primary key, workspace_id uuid);
+      alter default privileges for role postgres in schema public grant all on tables to anon,authenticated,service_role;`);
+      const apply = buildMetaReplyApply(schemaArtifact);
+      const { verify } = buildMetaReplyVerification(schemaArtifact);
+      assert.throws(() => sql(apply), (error) => String(error.stderr).includes("meta_reply_foundation_missing"));
+      sql(`create unique index social_connections_id_workspace_unique_idx on public.social_connections(id, workspace_id);
+        create unique index conversations_id_workspace_unique_idx on public.conversations(id, workspace_id);`);
+      assert.match(sql(META_REPLY_STATE_SQL), /STATE=absent/u);
+      const forced = apply.replace("end $verify$;", "raise exception 'forced_postflight_failure'; end $verify$;");
+      assert.throws(() => sql(forced), (error) => String(error.stderr).includes("forced_postflight_failure"));
+      assert.match(sql(META_REPLY_STATE_SQL), /STATE=absent/u);
+      assert.match(sql(apply), /APPLY=COMMITTED/u);
+      assert.match(sql(verify), /POSTFLIGHT=PASS/u);
+      const table = "public.meta_reply_send_requests";
+      for (const mutation of [
+        `alter table ${table} add column unexpected text;`,
+        `alter table ${table} no force row level security;`,
+        `grant select on ${table} to authenticated;`,
+        `grant delete on ${table} to service_role;`,
+        `grant select(content_sha256) on ${table} to anon;`,
+        `drop index public.meta_reply_send_requests_in_flight_idx;`,
+        `alter table ${table} drop constraint meta_reply_send_conversation_fk;`,
+        `create policy unexpected on ${table} using (true);`,
+        `alter table ${table} alter column status set default 'accepted';`,
+      ]) {
+        sql(mutation);
+        assert.throws(() => sql(verify), (error) => /meta_reply_\w+_drift/u.test(String(error.stderr)), mutation);
+        sql(await readFile("supabase/controlled/20261231130000_meta_reply_send_requests_rollback.sql", "utf8"));
+        assert.match(sql(META_REPLY_STATE_SQL), /STATE=absent/u);
+        sql(apply);
+        assert.match(sql(verify), /POSTFLIGHT=PASS/u);
+      }
+    } finally {
+      sql(`drop database ${database} with (force);`, "postgres");
+    }
+  });
