@@ -1160,7 +1160,7 @@ export function ChannelsGrid({
                         <ChannelConnectionSteps name="Instagram" locale={locale} />
                       ) : (
                         <p role="status">{instagramConnection
-                          ? wt(locale, "Neue Verbindungen und erneute Freigaben sind derzeit nicht verfügbar. Deine bestehende Verbindung kannst du weiter abgleichen und trennen.")
+                          ? wt(locale, "Deine Verbindung besteht weiter. Neue Verbindungen sind derzeit nicht möglich.")
                           : wt(locale, "Derzeit nicht verfügbar. Eine neue Verbindung ist noch nicht möglich.")}</p>
                       )}
                       {instagramError && instagramError !== "channel_unavailable" ? (
@@ -1195,7 +1195,8 @@ export function ChannelsGrid({
                           {instagramConnection.unified ? <StagingInstagramIngressControls locale={locale} /> : null}
                           <div className={styles.connectionCardActions}>
                             <form action={syncInstagramMessengerHistoryFromChannelPage}>
-                              <button type="submit" disabled={demoConnectionsDisabled}>{wt(locale, "Instagram-DMs jetzt synchronisieren")}</button>
+                              {/* The server refuses to fetch while Instagram is off for this workspace. */}
+                              <button type="submit" disabled={demoConnectionsDisabled || !metaChannelsEnabled.instagram}>{wt(locale, "Instagram-DMs jetzt synchronisieren")}</button>
                             </form>
                             {metaChannelsEnabled.instagram ? (
                               <>

@@ -367,6 +367,44 @@ test("incoming Instagram messages and comments are stored only for an enabled, p
   }
 });
 
+test("a switched off channel is not synchronised, Staging stays on without a setting", async () => {
+  for (const [environment, reads] of [
+    [{ FANMIND_RUNTIME_ENVIRONMENT: "production" }, 0],
+    [{ ...LIMITED, FANMIND_INSTAGRAM_ENABLED: "false" }, 0],
+    [{ FANMIND_RUNTIME_ENVIRONMENT: "staging" }, 2],
+    [LIMITED, 2],
+  ]) {
+    const calls = [];
+    const actions = await load("src/app/channels/instagramWebhookActions.ts", {
+      "@/lib/channelAvailability.mjs": availability,
+      "@/lib/demoMode": { areDemoConnectionsDisabled: () => false },
+      "@/lib/metaIntegrationPolicy.mjs": { canManageMetaConnections: () => true },
+      "@/lib/metaDataHandlingPolicy.mjs": { META_INITIAL_CHAT_BACKFILL_LIMIT: 20, META_INCREMENTAL_CHAT_FETCH_LIMIT: 10 },
+      "@/lib/metaConversationPaginationPolicy.mjs": { META_CONVERSATION_SYNC_EXECUTION_BUDGET_MS: 1000 },
+      "@/lib/socialSync": { createEmptySocialSyncResult: (value) => value },
+      "@/lib/facebookIntegration": { decryptToken: () => { calls.push("token"); return null; } },
+      "@/lib/metaSyncScopePolicy.mjs": { shouldPersistMetaConnectionSyncStatus: () => false },
+      "@/lib/supabase/server": {
+        getSupabaseServerUser: async () => ({ data: { user: { id: "user-1" } } }),
+        getUserWorkspaceDashboard: async () => ({ workspace: { id: OWN, role: "owner" } }),
+        getWorkspaceProcessingEntitlement: async () => ({ allowed: true }),
+        getWorkspaceSocialConnectionsServer: async () => ({ connections: [{ id: "c", workspace_id: OWN, platform: "instagram", status: "connected", page_id: "17840", page_access_token_encrypted: "x" }] }),
+      },
+    });
+    await withEnvironment(environment, async () => {
+      await actions.syncInstagramMessengerHistory({ revalidate: false });
+      await actions.syncInstagramMessengerConversationForContact({
+        connection: { id: "c", workspace_id: OWN, page_id: "17840", page_access_token_encrypted: "x" }, revalidate: false,
+      });
+    });
+    assert.equal(calls.length, reads, JSON.stringify(environment));
+  }
+  assert.match(
+    await source("src/app/channels/ChannelsGrid.tsx"),
+    /<button type="submit" disabled=\{demoConnectionsDisabled \|\| !metaChannelsEnabled\.instagram\}>\{wt\(locale, "Instagram-DMs jetzt synchronisieren"\)\}/u,
+  );
+});
+
 test("fetching and synchronising Instagram refuses a foreign workspace", async () => {
   const calls = [];
   const note = (name, value) => async () => { calls.push(name); return value; };

@@ -108,7 +108,8 @@ snapshot is saved before the atomic env update. PM2 reload retains the existing
 release and Support setting; health/version failure invokes rollback.
 
 `subscribe-webhook` separately checks the exact Production Page app subscription
-and may request only messages/feed. Conflicting callbacks/extra Page fields fail
+and may request only messages/feed. It first requires the nginx log boundary for
+`/api/webhooks/meta` (see below) and otherwise calls Meta not at all. Conflicting callbacks/extra Page fields fail
 closed. It does not subscribe a Page or enable a local connection. The normal
 Creator OAuth flow performs its own explicit Page selection and Page subscription;
 verify that separately after user authorization. Never use a Staging Operator
@@ -135,6 +136,14 @@ requires configured WhatsApp and the nginx log boundary; see
 
 ## Instagram for one own workspace first
 
+**Deploy first, then switch on.** The live release must already contain this
+limit. `enable-instagram` checks the two enforcing files of the live release and
+stops with `instagram_limit_missing_in_release` before any change. **Before
+going back to a release without the limit, run `disable-instagram` first:** such
+code ignores the workspace ID but obeys `FANMIND_INSTAGRAM_ENABLED=true`, so
+Instagram would be open to every workspace. A deployment or rollback does not
+check this by itself.
+
 `FANMIND_INSTAGRAM_WORKSPACE_ID` limits Instagram to one workspace: login start,
 Meta callback, fetch/synchronise (including the internal catch-up worker and the
 first import), reply and incoming messages. Other workspaces see the channel as
@@ -146,6 +155,7 @@ Disconnecting stays possible.
 Order on Production, each step with its own Owner approval and the confirmation
 `production-meta-<action>`:
 
+0. Deploy the release that contains the limit.
 1. `configure-instagram-login` (App ID and secret).
 2. Apply the webhook log boundary (next section).
 3. Set the repository or environment variable
@@ -161,8 +171,10 @@ Order on Production, each step with its own Owner approval and the confirmation
 
 `disable-instagram` removes both values: Instagram is off again on Production.
 Login settings, stored connections and the Meta subscription stay; later
-incoming events are not stored. As before this limit, an existing connection can
-then still be synchronised by hand. `inspect` reports
+incoming events are not stored and existing connections are no longer
+synchronised, neither by hand nor by the worker (the sync button is greyed out).
+Disconnecting stays possible.
+Queued catch-up jobs are then retried and end after their attempts. `inspect` reports
 `PRODUCTION_INSTAGRAM_CHANNEL` as booleans.
 
 Comments are not subscribed on Production, so they do not arrive on their own.

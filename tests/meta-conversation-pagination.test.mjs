@@ -256,7 +256,8 @@ function loadSyncAction(path, dependencies, logs) {
     exports,
     URL,
     console: { info: (...entry) => logs.push(entry), log() {}, warn() {}, error() {} },
-    process: { env: {} },
+    // A test system, where Instagram is on without a setting.
+    process: { env: { FANMIND_RUNTIME_ENVIRONMENT: "test" } },
     require: (name) => dependencies[name] ??
       (name === "@/lib/channelAvailability.mjs" ? channelAvailability : {}),
   });
