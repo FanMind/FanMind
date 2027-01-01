@@ -901,3 +901,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: the reply prompt asks for German `label` and `tone`; the mobile app translates known English labels, including the three Creator labels, and hides a badge that repeats the headline.
 - Boundary: the API labels of Creator replies stay unchanged; the website still shows them in English. No app build, no deployment.
 - Recovery: revert the merge commit.
+
+## FM-CR-PRIVACY-ANDROID-AI-20270101 — Privacy page covers the Android app and the real AI data scope
+- Date: 2027-01-01
+- Status: PREPARED, WAITING_FOR_OWNER_APPROVAL. Do not merge or deploy before the Owner approves the text.
+- Source: privacy and legal pre-review of Android 1.0.1 (no legal advice).
+- Risk: R4 (legal text).
+- Scope: section "KI-Funktionen mit OpenAI" and the OpenAI recipient line in `datenschutz`: data of reply suggestions, Creator profile and contact analysis, consent in the Android app, OpenAI Ireland, retention, training, legal bases.
+- Preconditions: the OpenAI account has data sharing switched off and its contracting entity is OpenAI Ireland (open). Confirmed on 2027-01-01: Production `3e1f0e0b` does not send the handle as a field; the website chat AI is disabled.
+- Recovery: revert the merge commit and deploy.

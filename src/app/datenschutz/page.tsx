@@ -313,21 +313,63 @@ const sections: PrivacySection[] = [
     content: (
       <>
         <p>
-          FanMind nutzt OpenAI über serverseitige API-Aufrufe, soweit eine KI-Funktion ausgelöst
-          wird. Bei KI-Antwortvorschlägen können Kontakt-ID, Anzeigename, Quelle,
-          Plattform, Sprache, Status, Tags, Zusammenfassung, relevante interne Fan-Notizen,
-          eingefügter Chat-Kontext, eine begrenzte Auswahl der vorhandenen Nachrichtenhistorie, eingehende
-          Nachricht, gewünschter Antwortmodus und vorhandener Analysebericht verarbeitet werden.
+          FanMind nutzt OpenAI über serverseitige API-Aufrufe, soweit eine KI-Funktion
+          ausgelöst wird.
         </p>
         <p>
-          Bei Kontaktanalysen können Kontaktdaten, interne Notizen, Kontaktwissen, gespeicherte
-          Nachrichten oder Kontexte, ausgewählte Nachrichtenhistorie, Anhänge nur als Hinweis und
-          ein generierter Analysebericht verarbeitet werden. Es wird keine Bildanalyse behauptet.
+          Bei KI-Antwortvorschlägen können verarbeitet werden: technische Kontakt-ID,
+          Anzeigename, Plattform, Sprache, Status, Tags und Zusammenfassung des Kontakts; eine
+          begrenzte Auswahl gespeicherter Nachrichten und im Verlauf gespeicherter Notizen
+          (auch aus Facebook, Instagram und WhatsApp) mit Zeit, Richtung und Kanal; die
+          eingefügte oder zuletzt eingegangene Nachricht; Antwortmodus und deine Anweisung;
+          Angaben zu Ton, Sprache und Schreibstil; deine Unternehmensvorgaben und dein
+          Antwortprofil; ein vorhandener Analysebericht.
+        </p>
+        <p>
+          Ist ein Creator-Profil eingerichtet, kommen hinzu: dieses Profil (etwa Name,
+          Beschreibung, öffentliches Alter, Ort, Sprachen, Plattformen, Schreibstil,
+          Verkaufsregeln und ein passendes Angebot), gespeichertes Wissen über den Kontakt,
+          die Gesprächszusammenfassung sowie Einschätzungen zum Kaufinteresse und
+          Verkaufshinweise, die auch aus früheren Käufen und Angeboten abgeleitet sind.
+        </p>
+        <p>
+          Bei Kontaktanalysen können Anzeigename, Plattform, Sprache, Status, Tags,
+          Zusammenfassung, interne Notizen, Kontaktwissen, eine ausgewählte
+          Nachrichtenhistorie mit Autorenbezeichnung, Anhänge nur als Hinweis und deine
+          Anweisung verarbeitet werden. Daraus entsteht ein Analysebericht, den FanMind
+          speichert. Bilder werden nicht ausgewertet.
         </p>
         <p>
           Das Handle eines Kontakts wird nicht als eigenes Feld an OpenAI übermittelt.
-          Telefonnummern, E-Mail-Adressen oder Kennungen können dennoch enthalten sein, wenn sie in
-          Nachrichtentexten, Namen, Notizen, Kontaktwissen oder Analyseberichten stehen.
+          Telefonnummern, E-Mail-Adressen oder Kennungen können dennoch enthalten sein, wenn
+          sie in Nachrichtentexten, Namen, Notizen, Kontaktwissen oder Analyseberichten
+          stehen.
+        </p>
+        <p>
+          <strong>Android-App.</strong> Ab Version 1.0.1 fragt die FanMind-App vor der ersten
+          KI-Anfrage nach deiner Zustimmung. Ohne Zustimmung sendet die App keine KI-Anfrage;
+          die übrigen Funktionen bleiben nutzbar. Die Zustimmung wird je Benutzerkonto nur auf
+          deinem Gerät gespeichert und beim Abmelden gelöscht. Du kannst sie in der App unter
+          „Konto“ mit Wirkung für die Zukunft widerrufen. Bereits übermittelte Daten werden
+          dadurch nicht zurückgeholt. Die Testversion 1.0.0 und die Web-Anwendung fragen diese
+          Zustimmung nicht ab.
+        </p>
+        <p>
+          <strong>Empfänger und Übermittlung.</strong> Nach den Vertragsbedingungen von OpenAI
+          für Geschäftskunden ist für Kunden mit Sitz im Europäischen Wirtschaftsraum oder in
+          der Schweiz die OpenAI Ireland Limited (Irland) Vertragspartnerin. Die Daten können
+          auch in den USA verarbeitet werden. Für Übermittlungen aus dem Europäischen
+          Wirtschaftsraum in Länder außerhalb sieht der Auftragsverarbeitungsvertrag von
+          OpenAI Standardvertragsklauseln der Europäischen Kommission oder einen
+          Angemessenheitsbeschluss vor.
+        </p>
+        <p>
+          <strong>Training und Speicherung bei OpenAI.</strong> Nach den Angaben von OpenAI
+          werden über die API gesendete Daten standardmäßig nicht zum Training der Modelle
+          verwendet. Protokolle zur Missbrauchskontrolle bewahrt OpenAI bis zu 30 Tage auf,
+          länger nur, wenn dies gesetzlich vorgeschrieben oder zum Schutz vor Schäden
+          erforderlich ist. Die Einstellung <code>store: false</code> ändert an dieser Frist
+          nichts.
         </p>
         <p>
           Der öffentliche Informationschat auf der Landingpage ist ohne Anmeldung nutzbar.
@@ -361,9 +403,23 @@ const sections: PrivacySection[] = [
           Vorschläge eigenverantwortlich.
         </p>
         <p>
-          Rechtsgrundlagen sind Art. 6 Abs. 1 lit. b DSGVO, soweit die KI-Funktion Teil des
-          Vertrags oder Funktionsumfangs ist, sowie Art. 6 Abs. 1 lit. f DSGVO für Sicherheit,
-          Fehleranalyse, Missbrauchsprävention und Qualitätssicherung.
+          Rechtsgrundlagen für die Verarbeitung deiner eigenen Daten sind Art. 6 Abs. 1 lit. b
+          DSGVO, wenn du selbst unser Vertragspartner bist und die KI-Funktion Teil des
+          Vertrags oder Funktionsumfangs ist, sowie Art. 6 Abs. 1 lit. f DSGVO in den übrigen
+          Fällen und für Sicherheit, Fehleranalyse, Missbrauchsprävention und
+          Qualitätssicherung. Unser berechtigtes Interesse ist ein funktionierender und
+          sicherer Dienst.
+        </p>
+        <p>
+          Soweit FanMind Daten von Fans, Kontakten und anderen Personen im Auftrag eines
+          Kunden verarbeitet, ist dieser Kunde dafür verantwortlich. Er braucht eine eigene
+          Rechtsgrundlage und muss diese Personen informieren.
+        </p>
+        <p>
+          Mit der Zustimmung in der Android-App (dort auch „KI-Einwilligung“) erlaubst du der
+          App, Daten für KI-Antwortvorschläge an OpenAI zu übermitteln. Die oben genannten
+          Rechtsgrundlagen ändern sich dadurch nicht. Gegenüber anderen Personen ersetzt die
+          Zustimmung weder eine Rechtsgrundlage noch deren Information.
         </p>
       </>
     ),
@@ -560,7 +616,7 @@ const sections: PrivacySection[] = [
         <ul>
           <li>Exoscale als Hosting-/Serveranbieter, soweit FanMind produktiv auf Exoscale betrieben wird.</li>
           <li>Supabase für Authentifizierung, Datenbank, PostgREST und Session-/Account-Verwaltung.</li>
-          <li>OpenAI für KI-Antwortvorschläge und Analysefunktionen, soweit ausgelöst.</li>
+          <li>OpenAI (für den Europäischen Wirtschaftsraum und die Schweiz laut Anbieterbedingungen: OpenAI Ireland Limited) für KI-Antwortvorschläge und Analysefunktionen, soweit ausgelöst.</li>
           <li>Stripe für Zahlungsabwicklung, soweit Checkout produktiv aktiviert ist.</li>
           <li>E-Mail-Dienstleister, soweit aktiv.</li>
           <li>Meta (Facebook, Instagram, WhatsApp), soweit ein Nutzer einen dieser Kanäle verbindet: Anmeldung bzw. Verbindung und Empfang oder Abruf von Nachrichten und Kommentaren, bei WhatsApp und, soweit freigeschaltet, bei Facebook- und Instagram-Direktnachrichten auch Versand der vom Nutzer ausgelösten Antworten. Eine Verarbeitung durch Meta außerhalb der EU/des EWR kann nicht ausgeschlossen werden.</li>
