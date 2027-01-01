@@ -24,8 +24,15 @@ test("visitor chats inline without login or navigation; consent, history, resize
 });
 test("ready answers need neither consent nor an AI request",async({page})=>{
  let calls=0;await page.route("**/api/public-support",route=>{calls++;return route.abort();});
+ await page.setViewportSize({width:360,height:640});
  await page.goto("/");await page.getByRole("button",{name:"Hilfe & Support",exact:true}).click();
  const panel=page.getByRole("dialog",{name:"FanMind Support"});
+ // The greeting stays visible: the ready answers open at the top, also on small phones.
+ await expect(panel.getByText("Hallo! Tippe auf eine Frage",{exact:false})).toBeInViewport();
+ expect(await panel.getByRole("log").evaluate(element=>element.scrollTop)).toBe(0);
+ await panel.getByText("Wie fange ich an?",{exact:true}).click();
+ await expect(panel.getByText("erst freigeschaltet werden",{exact:false})).toBeVisible();
+ await expect(panel.getByRole("link",{name:"Demo starten"})).toHaveAttribute("href","/login?demo=start");
  await panel.getByText("Was kostet es?",{exact:true}).click();
  await expect(panel.getByText("Die Anmeldung ist kostenlos",{exact:false})).toBeVisible();
  await panel.getByRole("link",{name:"Preise ansehen"}).click();

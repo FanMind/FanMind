@@ -6,16 +6,16 @@ type Turn={role:"user"|"assistant";text:string};
 const QUICK_ANSWERS={
  de:[
   {q:"Was macht FanMind?",a:"FanMind sammelt deine Fans, ihre Nachrichten und deine Notizen an einem Ort. Zu einer Nachricht schlägt dir die KI Antworten vor. Du suchst eine aus und verschickst sie selbst.",href:"#produkt-showcase",link:"Funktionen ansehen"},
-  {q:"Wie fange ich an?",a:"Konto anlegen, E-Mail bestätigen und anmelden. Danach führt dich FanMind in drei Schritten zur ersten Antwort.",href:"/register",link:"Konto anlegen"},
+  {q:"Wie fange ich an?",a:"Am schnellsten mit der kostenlosen Demo: 1 Stunde mit Beispieldaten, ohne Kreditkarte. Ein eigenes Konto kannst du auch anlegen. Es muss aber erst freigeschaltet werden, bevor du damit arbeiten kannst.",href:"/login?demo=start",link:"Demo starten"},
   {q:"Was kostet es?",a:"Die Anmeldung ist kostenlos und startet kein Abo. Die aktuellen Preise stehen auf dieser Seite.",href:"#preise",link:"Preise ansehen"},
-  {q:"Kann ich Facebook und Instagram verbinden?",a:"Beides ist vorgesehen, aber noch nicht für alle freigeschaltet. Fans und Nachrichten kannst du von Hand eintragen.",href:"",link:""},
+  {q:"Kann ich Facebook und Instagram verbinden?",a:"Noch nicht. Beides ist in Arbeit. Facebook ist für Seiten vorgesehen, nicht für persönliche Profile. Fans und Nachrichten kannst du von Hand eintragen.",href:"",link:""},
   {q:"Ich kann mich nicht anmelden",a:"Setz zuerst dein Passwort zurück. Klappt es dann noch nicht, schreib uns an fanmind@fanmind.ch.",href:"/forgot-password",link:"Passwort zurücksetzen"},
  ],
  en:[
   {q:"What does FanMind do?",a:"FanMind keeps your fans, their messages and your notes in one place. The AI suggests replies to a message. You pick one and send it yourself.",href:"#produkt-showcase",link:"See features"},
-  {q:"How do I start?",a:"Create an account, confirm your email and log in. FanMind then takes you to your first reply in three steps.",href:"/register?lang=en",link:"Create account"},
+  {q:"How do I start?",a:"The quickest way is the free demo: 1 hour with sample data, no credit card. You can also create your own account, but it has to be activated before you can work with it.",href:"/login?demo=start&lang=en",link:"Start demo"},
   {q:"What does it cost?",a:"Signing up is free and starts no subscription. Current prices are on this page.",href:"#preise",link:"See prices"},
-  {q:"Can I connect Facebook and Instagram?",a:"Both are planned but not released for everyone yet. You can add fans and messages by hand.",href:"",link:""},
+  {q:"Can I connect Facebook and Instagram?",a:"Not yet. Both are in progress. Facebook is intended for Pages, not personal profiles. You can add fans and messages by hand.",href:"",link:""},
   {q:"I can’t log in",a:"Reset your password first. If that does not help, write to fanmind@fanmind.ch.",href:"/forgot-password?lang=en",link:"Reset password"},
  ],
 };
@@ -48,7 +48,8 @@ export function PublicSupportAssistant({language}:{language:"de"|"en"}){
  function withdraw(){generation.current++;request.current?.abort();setBusy(false);setConsent(false);setTurns([]);setError("");input.current?.focus();}
  function clear(){generation.current++;request.current?.abort();setBusy(false);setTurns([]);setText("");setError("");setConsent(false);}
  useEffect(()=>{if(!open)return;input.current?.focus();const escape=(e:KeyboardEvent)=>{if(e.key==="Escape")close();};document.addEventListener("keydown",escape);return()=>document.removeEventListener("keydown",escape);},[open]);
- useEffect(()=>{if(log.current)log.current.scrollTop=log.current.scrollHeight;},[turns,busy,open]);
+ // The ready answers start at the top; only a conversation follows its end.
+ useEffect(()=>{if(log.current&&(turns.length||busy))log.current.scrollTop=log.current.scrollHeight;},[turns,busy,open]);
  useEffect(()=>()=>{generation.current++;request.current?.abort();},[]);
  async function send(){
   const question=text.trim();if(!consent||!question||busy)return;

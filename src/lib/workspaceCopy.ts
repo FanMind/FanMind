@@ -795,6 +795,7 @@ const workspaceTranslations: Record<string, string> = {
   "Fan anlegen": "Add a fan",
   "Ein Name reicht. Zum Ausprobieren bitte einen erfundenen Namen nehmen.": "A name is enough. Please use a made-up name for trying things out.",
   "Nachricht eintragen": "Add a message",
+  "Von Hand geht das nur bei Fans mit der Quelle „Manuell / Sonstiges“. Leg dafür einen neuen Fan an.": "You can only do this by hand for fans with the source “Manual / other”. Add a new fan for it.",
   "Öffne den Fan, tippe auf „Nachricht eintragen“ und schreib hinein, was er dir geschrieben haben könnte.": "Open the fan, tap “Add message” and enter something the fan might have written to you.",
   "Antwort vorschlagen lassen": "Get a suggested reply",
   "Tippe beim Fan auf „KI-Vorschläge erzeugen“. Such dir eine Antwort aus und kopiere sie. FanMind verschickt nichts von selbst.": "Tap “Generate AI suggestions” on the fan page. Pick a reply and copy it. FanMind never sends anything by itself.",

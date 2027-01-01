@@ -1,4 +1,6 @@
 /** The three steps that show a new owner what FanMind does, based on saved data only. */
+import { allowsManualMessages } from "@/lib/manualEntry.mjs";
+
 export type FirstStepKey = "fan" | "message" | "reply";
 
 export type FirstStep = {
@@ -6,7 +8,11 @@ export type FirstStep = {
   done: boolean;
   /** Null while an earlier step is missing. */
   href: string | null;
+  /** Messages can only be added to fans without a channel, and none exists yet. */
+  needsManualFan?: boolean;
 };
+
+export type FirstStepContact = { id: string; source_platform: string | null };
 
 export type FirstStepSignals = {
   /** Fan of the newest incoming message, null without any message. */
@@ -25,7 +31,7 @@ export const NO_FIRST_STEP_SIGNALS: FirstStepSignals = {
 };
 
 export function getFirstSteps(
-  contacts: readonly { id: string }[],
+  contacts: readonly FirstStepContact[],
   signals: FirstStepSignals,
 ): FirstStep[] {
   const firstContact = contacts[0]?.id ?? null;
@@ -33,11 +39,23 @@ export function getFirstSteps(
   const replyContact =
     contacts.find((contact) => contact.id === signals.messageContactId)?.id ??
     firstContact;
+  const manualContact = contacts.find((contact) =>
+    allowsManualMessages(contact, []),
+  );
+  const needsManualFan =
+    firstContact !== null && !manualContact && !signals.hasMessage;
   const fanHref = (id: string | null) => (id ? `/fans/${id}` : null);
 
   return [
     { key: "fan", done: firstContact !== null, href: "/fans#new-fan-modal" },
-    { key: "message", done: signals.hasMessage, href: fanHref(firstContact) },
+    {
+      key: "message",
+      done: signals.hasMessage,
+      href: needsManualFan
+        ? "/fans#new-fan-modal"
+        : fanHref(manualContact?.id ?? null),
+      needsManualFan,
+    },
     {
       key: "reply",
       done: signals.hasReply,

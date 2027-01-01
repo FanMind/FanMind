@@ -4,6 +4,7 @@ import type { FanMindLanguage } from "@/lib/fanmindCopy";
 import {
   getFirstSteps,
   type FirstStep,
+  type FirstStepContact,
   type FirstStepKey,
   type FirstStepSignals,
 } from "@/lib/firstSteps";
@@ -27,6 +28,13 @@ const stepCopy: Record<FirstStepKey, { title: string; text: string; action: stri
   },
 };
 
+/** Shown for the message step while every fan belongs to a channel. */
+const manualFanCopy = {
+  title: stepCopy.message.title,
+  text: "Von Hand geht das nur bei Fans mit der Quelle „Manuell / Sonstiges“. Leg dafür einen neuen Fan an.",
+  action: stepCopy.fan.action,
+};
+
 /** `blocked`: something else comes first, so no step is marked as the next one. */
 export function FirstStepsList({
   steps,
@@ -42,7 +50,7 @@ export function FirstStepsList({
   return (
     <ol className={styles.onboardingChecklist}>
       {steps.map((step, index) => {
-        const copy = stepCopy[step.key];
+        const copy = step.needsManualFan ? manualFanCopy : stepCopy[step.key];
         const isNext = step === next;
         const state = step.done ? "done" : isNext ? "next" : "recommended";
         // The fan form opens through :target, which next/link does not trigger.
@@ -86,7 +94,7 @@ export function FirstStepsCard({
   signals,
   locale,
 }: {
-  contacts: readonly { id: string }[];
+  contacts: readonly FirstStepContact[];
   signals: FirstStepSignals;
   locale: FanMindLanguage;
 }) {

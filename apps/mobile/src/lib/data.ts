@@ -8,6 +8,10 @@ import {
   type ContactDraft,
   type NormalizedContactDraft,
 } from "@/lib/contactDraftPolicy.mjs";
+import {
+  isWorkspaceActivatedForFirstSteps,
+  type FirstStepsWorkspaceAccess,
+} from "@/lib/firstStepsAccessPolicy.mjs";
 import { isOfflineEligibleStatus } from "@/lib/offlineReadCachePolicy.mjs";
 import { normalizeManualFollowupDraft } from "@/lib/manualFollowupPolicy.mjs";
 import type {
@@ -768,11 +772,18 @@ export async function completeFollowup(
 /** With more contacts than this the workspace is in use and needs no introduction. */
 const FIRST_STEPS_MAX_CONTACTS = 5;
 
-/** Null once a reply was prepared, with many contacts, or when that is unknown. */
+/** Null without activation, once a reply was prepared, with many contacts, or when that is unknown. */
 export async function loadFirstSteps(
   workspaceId: string,
 ): Promise<{ contactId: string | null } | null> {
-  const [contactsResult, repliesResult] = await Promise.all([
+  const [workspaceResult, contactsResult, repliesResult] = await Promise.all([
+    supabase
+      .from("workspaces")
+      .select(
+        "workspace_access_mode,billing_status,billing_suspended_at,billing_manual_override,subscription_effective_end_at,test_access_flags",
+      )
+      .eq("id", workspaceId)
+      .maybeSingle(),
     supabase
       .from("contacts")
       .select("id,status")
@@ -787,7 +798,14 @@ export async function loadFirstSteps(
       .eq("status", "ok")
       .limit(1),
   ]);
-  if (contactsResult.error || repliesResult.error) return null;
+  if (workspaceResult.error || contactsResult.error || repliesResult.error) return null;
+  if (
+    !isWorkspaceActivatedForFirstSteps(
+      workspaceResult.data as FirstStepsWorkspaceAccess | null,
+    )
+  ) {
+    return null;
+  }
   const contacts = contactsResult.data ?? [];
   if (repliesResult.data?.length || contacts.length > FIRST_STEPS_MAX_CONTACTS) return null;
   const active = contacts.find(

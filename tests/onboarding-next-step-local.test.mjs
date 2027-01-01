@@ -6,6 +6,10 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { isWorkspaceActivatedForFirstSteps } from '../apps/mobile/src/lib/firstStepsAccessPolicy.mjs';
+import { resolveAdminCrmAccessTransition } from '../src/lib/adminCrmAccessPolicy.mjs';
+import * as manualEntry from '../src/lib/manualEntry.mjs';
+import { evaluateWorkspaceProcessingEntitlement } from '../src/lib/workspaceProcessingPolicy.mjs';
 
 const root = join(import.meta.dirname, '..');
 function load(path, modules) {
@@ -19,7 +23,7 @@ function load(path, modules) {
   return exports;
 }
 const styles = { default: new Proxy({}, { get: (_, key) => key }) };
-const firstSteps = load('src/lib/firstSteps.ts', {});
+const firstSteps = load('src/lib/firstSteps.ts', { '@/lib/manualEntry.mjs': manualEntry });
 const components = load('src/components/FirstSteps.tsx', {
   'react/jsx-runtime': jsxRuntime,
   'next/link': { default: 'a' },
@@ -28,7 +32,7 @@ const components = load('src/components/FirstSteps.tsx', {
   '@/lib/workspaceCopy': { wt: (_, text) => text },
 });
 const none = { messageContactId: null, hasMessage: false, hasReply: false };
-const fan = { id: 'test-fan' };
+const fan = { id: 'test-fan', source_platform: 'manual' };
 
 async function render({ plan = 'starter', contacts = [], signals = none } = {}) {
   const workspace = { id: 'fixture', name: 'Fixture', plan_id: plan };
@@ -78,9 +82,9 @@ test('Jeder Stand hat genau einen nächsten Schritt mit einer Hauptaktion', asyn
   for (const [state, title, href] of [
     [{}, 'Fan anlegen', '/fans#new-fan-modal'],
     [{ contacts: [fan] }, 'Nachricht eintragen', '/fans/test-fan'],
-    [{ contacts: [{ id: 'other' }, fan], signals: message }, 'Antwort vorschlagen lassen', '/fans/test-fan'],
+    [{ contacts: [{ ...fan, id: 'other' }, fan], signals: message }, 'Antwort vorschlagen lassen', '/fans/test-fan'],
     // The fan of the newest message is no longer in the list.
-    [{ contacts: [{ id: 'other' }], signals: message }, 'Antwort vorschlagen lassen', '/fans/other'],
+    [{ contacts: [{ ...fan, id: 'other' }], signals: message }, 'Antwort vorschlagen lassen', '/fans/other'],
   ]) {
     const [next, ...more] = current(await render(state));
     assert.equal(more.length, 0);
@@ -125,4 +129,34 @@ test('Die Karte verschwindet, wenn alles erledigt ist, und erscheint nur neuen I
   assert.equal(firstSteps.mayShowFirstSteps('owner', 6), false);
   assert.equal(firstSteps.mayShowFirstSteps('member', 0), false);
   assert.equal(firstSteps.mayShowFirstSteps(undefined, 0), false);
+});
+
+test('Schritt 2 führt nur zu einem Fan, bei dem sich eine Nachricht eintragen lässt', async () => {
+  const facebook = { id: 'facebook-fan', source_platform: 'facebook' };
+  const mixed = current(await render({ contacts: [facebook, fan] }))[0];
+  assert.deepEqual(primary(mixed), ['<a class="primaryButton" href="/fans/test-fan"']);
+  const channelOnly = current(await render({ contacts: [facebook] }))[0];
+  assert.match(channelOnly, /Nachricht eintragen[\s\S]*Manuell \/ Sonstiges/);
+  assert.deepEqual(primary(channelOnly), ['<a class="primaryButton" href="/fans#new-fan-modal"']);
+});
+
+test('Die App zeigt die Karte nur freigeschalteten Inhabern, nie öfter als der Server es erlaubt', () => {
+  const now = new Date('2027-01-01T12:00:00Z');
+  const base = { workspace_access_mode: 'active', billing_status: 'active', billing_suspended_at: null, billing_manual_override: false, subscription_effective_end_at: null, test_access_flags: null };
+  const access = (input) => resolveAdminCrmAccessTransition(input, now).values;
+  for (const [expected, workspace] of [
+    [true, base],
+    [true, { ...base, ...access({ mode: 'permanent' }) }],
+    [true, { ...base, ...access({ mode: 'temporary', expiresAt: '2027-02-01' }) }],
+    [false, { ...base, ...access({ mode: 'temporary', expiresAt: '2027-01-02' }), test_access_flags: { temporary_processing_access: true, temporary_processing_access_expires_at: '2026-12-31T00:00:00Z' } }],
+    [false, { ...base, ...access({ mode: 'blocked' }) }],
+    [false, { ...base, billing_status: 'pending_payment_setup' }],
+    [false, { ...base, billing_status: 'demo_free' }],
+    [false, { ...base, workspace_access_mode: 'archived_readonly' }],
+    [false, { ...base, subscription_effective_end_at: '2026-12-31T00:00:00Z' }],
+  ]) {
+    assert.equal(isWorkspaceActivatedForFirstSteps(workspace, now), expected);
+    assert.equal(evaluateWorkspaceProcessingEntitlement(workspace, now).allowed, expected);
+  }
+  assert.equal(isWorkspaceActivatedForFirstSteps(null, now), false);
 });
