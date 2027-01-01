@@ -5,6 +5,9 @@ import nodeFs from 'node:fs';
 import {syncBuiltinESMExports} from 'node:module';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+import {inspect} from 'node:util';
+import {assertReportBoundary as assertSyncBoundary,ERROR_TITLES,stagingMetaSyncReport} from '../scripts/operations/staging-meta-sync-report.mjs';
+import {createMetaConversationSyncCounts} from '../src/lib/metaConversationPaginationPolicy.mjs';
 import {assertReportBoundary,filesystemLine,measureTree,receiptStatus,recoveryLines,sized,sizeClass,stagingDiskReport} from '../scripts/operations/staging-disk-report.mjs';
 
 const receipt=(run,status='accepted')=>JSON.stringify({version:1,run,source:'b'.repeat(40),previous:'a'.repeat(40),status});
@@ -97,4 +100,102 @@ test('public sizes are rounded to 100 MB and Production backups only have classe
  const home=sandbox(t);fs.writeFileSync(join(home,'dump'),'x');
  const lines=stagingDiskReport({home,filesystems:[],targets:[['backups_production',home]]});
  assert.equal(lines.at(-1),'FOLDER=backups_production size_class=under_1gb');
+});
+
+// One journal record per printed line, as journalctl --output=json returns them.
+const journal=(...messages)=>messages.flatMap(([second,text,pid='7'])=>text.split('\n').map(line=>JSON.stringify({__REALTIME_TIMESTAMP:String(Date.UTC(2027,0,1,10,0,second)*1000),_PID:pid,MESSAGE:line}))).join('\n');
+const logged=(title,value)=>`${title} ${inspect(value)}`;
+
+const ERROR='Instagram conversations fetch failed';
+const errorOutput=(detail,second='01')=>`2027-01-01T10:00:${second}.000Z error title="${ERROR}" ${detail}`;
+const report=(...messages)=>stagingMetaSyncReport(journal(...messages)).slice(0,-1);
+
+test('meta sync report rebuilds counts and provider codes from the exact logged shapes',()=>{
+ const counts={...createMetaConversationSyncCounts('instagram'),conversationsReturned:3,completed:true};
+ const text=logged('Meta conversation sync counts',counts);
+ assert.ok(text.split('\n').length>1);
+ assert.deepEqual(stagingMetaSyncReport(journal(
+  [1,text],
+  [2,logged(ERROR,{code:190,type:'OAuthException'})],
+  [3,'Facebook Messenger conversations fetch failed {\n  code: null,\n  type: null\n}'],
+  [4,logged('Facebook OAuth code exchange failed',{code:100,type:'GraphMethodException'})],
+  [5,logged('Facebook Page subscribe failed',{code:10,type:'IGApiException'})],
+ )),[
+  '2027-01-01T10:00:01.000Z counts channel=instagram conversationsReturned=3 conversationsSkippedByTime=0 conversationsChecked=0 conversationsImported=0 messagesImported=0 messagesWithoutSenderId=0 nextPagePending=false completed=true',
+  errorOutput('code=190 type=OAuthException','02'),
+  '2027-01-01T10:00:03.000Z error title="Facebook Messenger conversations fetch failed" code=null type=none',
+  '2027-01-01T10:00:04.000Z error title="Facebook OAuth code exchange failed" code=100 type=GraphMethodException',
+  '2027-01-01T10:00:05.000Z error title="Facebook Page subscribe failed" code=10 type=IGApiException',
+  'ENTRIES=5',
+ ]);
+});
+
+test('meta sync report never prints a type outside its fixed list',()=>{
+ const types=['EAAGfakeCanaryToken123456','E'+'a1'.repeat(31)+'Z','abcdef0123456789abcdef0123456789','eyJhbGci.eyJzdWIi.c2ln','Mustermann','erika.example.invalid'];
+ for(const type of types){
+  assert.deepEqual(report([1,logged(ERROR,{code:190,type})]),[errorOutput('code=190 type=other')],type);
+ }
+ assert.deepEqual(report([1,logged(ERROR,{code:190,type:'instagram_provider_error'})]),[errorOutput('code=190 type=instagram_provider_error')]);
+});
+
+test('meta sync report does not read values out of any other shape',()=>{
+ const canary='CanaryName';
+ const hostile=[
+  logged(ERROR,{code:1,type:'OAuthException',message:`hi, type: '${canary}', code: 42, x`}),
+  logged(ERROR,{code:190,type:{type:canary},error:{type:canary,message:'x'.repeat(70)}}),
+  logged(ERROR,{type:canary,code:190}),
+  logged(ERROR,{code:190,type:'EAAG'+'a1'.repeat(98)}),
+  `${ERROR} { code: 1, type: '${canary} erika@example.invalid' }`,
+  `${ERROR} { code: 4, type: 'OAuthException' } ${canary}`,
+  `${ERROR} {\n  code: 190,\n  type: 'OAuthException',\nOther log {\n  type: '${canary}',\n}`,
+  `${ERROR} {\n  code: 190,\n    type: '${canary}'\n}`,
+  `${ERROR} {\n  code: 190,\n  type: 'OAuthException'`,
+ ];
+ for(const text of hostile)assert.deepEqual(report([1,text]),[errorOutput('code=unparsed')],text);
+ // Lines of another process never enter an entry.
+ assert.deepEqual(report([1,`${ERROR} {`],[1,`  type: '${canary}',`,'8'],[1,"  code: 5,\n  type: 'OAuthException'\n}"]),[errorOutput('code=5 type=OAuthException')]);
+ assert.doesNotThrow(()=>stagingMetaSyncReport('{"__REALTIME_TIMESTAMP":"1798797600000000","_PID":{"toString":1},"MESSAGE":"x"}'));
+});
+
+test('meta sync report accepts counts only in their exact shape and repeats no content',()=>{
+ const title='Meta conversation sync counts';
+ const base=createMetaConversationSyncCounts('instagram');
+ const canaries=['Erika Mustermann','EAAGsecretToken123','17841400000000000','private message text','https://graph.example/x?access_token=abc'];
+ const [name,token,id,message,url]=canaries;
+ const hostile=[
+  logged(title,{...base,senderName:name}),
+  logged(title,{...base,conversationsReturned:id}),
+  logged(title,{...base,completed:token}),
+  logged(title,{...base,channel:name}),
+  logged(title,{channel:'instagram',conversationsReturned:1,url}),
+  logged(title,base).split('\n').toSpliced(1,0,`  ${message}`).join('\n'),
+ ];
+ const output=stagingMetaSyncReport(journal([1,`${name} wrote: ${message} ${token} ${url}`],...hostile.map(text=>[2,text])));
+ for(const canary of canaries)assert.ok(!output.join('\n').includes(canary),canary);
+ assert.deepEqual(output,[...hostile.map(()=>'2027-01-01T10:00:02.000Z counts values=unparsed'),'ENTRIES=6']);
+});
+
+test('meta sync report says when it finds nothing and limits its output',()=>{
+ assert.deepEqual(stagingMetaSyncReport(''),['JOURNAL=empty_or_not_readable']);
+ assert.deepEqual(stagingMetaSyncReport(journal([1,'ready'])),['RESULT=no_matching_entries']);
+ const many=stagingMetaSyncReport(journal(...Array.from({length:130},()=>[1,"Instagram profile fetch failed { code: 1, type: 'OAuthException' }"])));
+ assert.equal(many.length,102);
+ assert.equal(many[0],'OMITTED_OLDER_ENTRIES=30');
+ assert.equal(many.at(-1),'ENTRIES=100');
+});
+
+test('meta sync report titles are exactly those the integrations log',()=>{
+ const sources=['src/lib/instagramIntegration.ts','src/lib/facebookIntegration.ts'].map(path=>fs.readFileSync(path,'utf8')).join('\n');
+ for(const title of ERROR_TITLES)assert.ok(sources.includes(`"${title}"`),title);
+});
+
+test('meta sync report is manual, owner-bound, exact-main and read-only',()=>{
+ const env={GITHUB_REPOSITORY:'FanMind/FanMind',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR_ID:'270165082',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:'c'.repeat(40),REVIEWED_COMMIT:'c'.repeat(40),CONFIRMATION:'report-staging-meta-sync',REPORT_HOURS:'3'};
+ for(const hours of ['1','3','24'])assert.doesNotThrow(()=>assertSyncBoundary({...env,REPORT_HOURS:hours}));
+ for(const key of Object.keys(env))assert.throws(()=>assertSyncBoundary({...env,[key]:'other'}),/report_boundary/u);
+ const workflow=fs.readFileSync('.github/workflows/staging-meta-sync-report.yml','utf8').replace(/\r\n/gu,'\n');
+ for(const binding of ['permissions:\n  contents: read\n','group: fanmind-staging-deploy','cancel-in-progress: false','environment: staging',"github.ref == 'refs/heads/main'","github.actor_id == '270165082'",'inputs.reviewed_commit == github.sha','github.run_attempt == 1',"inputs.confirmation == 'report-staging-meta-sync'","options: ['1', '3', '24']",'runs-on: [self-hosted, fanmind-staging, exoscale, linux, x64]','persist-credentials: false','nice -n 19','ionice -c 3','timeout-minutes: 10'])assert.ok(workflow.includes(binding),binding);
+ assert.doesNotMatch(workflow,/\bsudo\b|schedule:|push:|pull_request|workflow_run|upload-artifact|secrets\.|\.env/u);
+ const script=fs.readFileSync('scripts/operations/staging-meta-sync-report.mjs','utf8');
+ assert.doesNotMatch(script,/\bsudo\b|writeFile|appendFile|rmSync|rmdirSync|unlink|rename|chmod|readFile|dotenv|\.env\.(?:local|staging|production)/u);
 });
