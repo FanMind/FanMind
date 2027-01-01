@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getPreActivationRedirect } from "@/lib/preActivation";
 import {
   getSupabaseServerUser,
+  getArchivedWorkspaceContacts,
   getWorkspaceContacts,
   getWorkspaceConversationMessages,
   getWorkspaceOpenFollowups,
@@ -30,7 +31,14 @@ import {
 import { getFanGroupKey } from "@/lib/fanIdentity";
 import { pickPrimaryContact } from "@/lib/contactDeletionScope.mjs";
 import dashboardStyles from "../dashboard/dashboard.module.css";
-import { archiveFan, createFan, mergeFanContacts, updateFan } from "./actions";
+import {
+  archiveFan,
+  createFan,
+  mergeFanContacts,
+  restoreFan,
+  updateFan,
+} from "./actions";
+import { ConfirmSubmitButton } from "./ConfirmSubmitButton";
 import { TopFanToggleForm } from "./TopFanToggleForm";
 import {
   PLATFORM_OPTIONS,
@@ -41,8 +49,10 @@ import {
 import styles from "./fans.module.css";
 import {
   filterFanGroupsByTag,
+  findPossibleDuplicates,
   getAvailableFanTags,
   getFansListHref,
+  isProviderHandle,
   normalizeFanTag,
 } from "./filtering.mjs";
 
@@ -64,6 +74,9 @@ type FansWorkspaceProps = {
   activeChannel: PlatformValue | "all";
   activeTag: string;
   searchQuery: string;
+  editContactId: string;
+  mergeContactId: string;
+  archivedContacts: ContactRow[] | null;
   notice?: string;
   activePlatformsNotice?: string;
   archivedChannelsNotice?: string;
@@ -80,7 +93,17 @@ type FansPageProps = {
     lang?: string | string[];
     q?: string | string[];
     tag?: string | string[];
+    edit?: string | string[];
+    merge?: string | string[];
+    view?: string | string[];
   }>;
+};
+
+type ListView = {
+  channel: PlatformValue | "all";
+  searchQuery: string;
+  tag: string;
+  locale: FanMindLanguage;
 };
 
 type FanGroup = {
@@ -140,6 +163,9 @@ function FansWorkspace({
   activeChannel,
   activeTag,
   searchQuery,
+  editContactId,
+  mergeContactId,
+  archivedContacts,
   notice,
   activePlatformsNotice,
   archivedChannelsNotice,
@@ -168,6 +194,23 @@ function FansWorkspace({
   const channelFilteredFanGroups = filterFanGroupsByChannel(fanGroups, activeChannel);
   const tagFilteredFanGroups = filterFanGroupsByTag(channelFilteredFanGroups, activeTag);
   const visibleFanGroups = filterFanGroupsBySearch(tagFilteredFanGroups, searchQuery);
+
+  const listView = { channel: activeChannel, searchQuery, tag: activeTag, locale };
+  const findGroup = (contactId: string) =>
+    contactId
+      ? fanGroups.find((group) => group.contacts.some(({ id }) => id === contactId))
+      : undefined;
+  const editGroup = memberReadOnly ? undefined : findGroup(editContactId);
+  const possibleDuplicates = memberReadOnly
+    ? []
+    : findPossibleDuplicates(
+        fanGroups.map((group) => ({
+          key: group.key,
+          name: group.primaryContact.display_name,
+          handles: readableHandles(group.handles),
+          group,
+        })),
+      ).map((entries) => entries.map(({ group }) => group));
 
   const noticeText = notice
     ? formatNotice(notice, locale, activePlatformsNotice, archivedChannelsNotice)
@@ -251,8 +294,15 @@ function FansWorkspace({
               {locale === "en" ? null : <span>{unseenMessagesError}</span>}
             </p>
           ) : null}
-          {fanGroups.length ? (
+          {archivedContacts ? (
+            <ArchivedFans contacts={archivedContacts} locale={locale} />
+          ) : fanGroups.length ? (
             <>
+              <PossibleDuplicates
+                groups={possibleDuplicates}
+                listView={listView}
+                locale={locale}
+              />
               <div className={styles.listToolbar}>
                 <div className={styles.filterControls}>
                   <ChannelFilters
@@ -276,12 +326,7 @@ function FansWorkspace({
                   fanGroups={visibleFanGroups}
                   locale={locale}
                   readOnly={memberReadOnly}
-                  returnTo={getFansListHref({
-                    channel: activeChannel,
-                    searchQuery,
-                    tag: activeTag,
-                    locale,
-                  })}
+                  listView={listView}
                 />
               ) : (
                 <div className={dashboardStyles.emptyState}>
@@ -296,6 +341,13 @@ function FansWorkspace({
             </>
           ) : (
             <FansEmptyState locale={locale} readOnly={memberReadOnly} />
+          )}
+          {memberReadOnly || archivedContacts ? null : (
+            <p className={styles.archiveLinkRow}>
+              <Link className={styles.filterResetLink} href={getFansListHref({ locale, archive: true })}>
+                {wt(locale, "Archivierte Fans ansehen")}
+              </Link>
+            </p>
           )}
         </section>
 
@@ -387,16 +439,16 @@ function FansWorkspace({
           </section>
         )}
 
-        {memberReadOnly
-          ? null
-          : fanGroups.map((group) => (
-              <EditFanModal
-                allGroups={fanGroups}
-                group={group}
-                locale={locale}
-                key={getEditModalKey(group)}
-              />
-            ))}
+        {editGroup ? (
+          <EditFanModal
+            allGroups={fanGroups}
+            closeHref={getFansListHref(listView)}
+            group={editGroup}
+            locale={locale}
+            key={`${getEditModalKey(editGroup)}:${mergeContactId}`}
+            mergeTarget={findGroup(mergeContactId)}
+          />
+        ) : null}
       </div>
     </WorkspaceShell>
   );
@@ -543,13 +595,14 @@ function FansTable({
   fanGroups,
   locale,
   readOnly,
-  returnTo,
+  listView,
 }: {
   fanGroups: FanGroup[];
   locale: FanMindLanguage;
   readOnly: boolean;
-  returnTo: string;
+  listView: ListView;
 }) {
+  const returnTo = getFansListHref(listView);
   return (
     // Narrow screens show each row as a card. The roles keep the table
     // readable for assistive technology when CSS changes the display.
@@ -584,6 +637,15 @@ function FansTable({
                   ) : readableHandles(group.handles).length ? (
                     <span>{formatLimitedList(readableHandles(group.handles), 2, locale)}</span>
                   ) : null}
+                  {readOnly ? null : (
+                    <Link
+                      aria-label={`${wt(locale, "Fan bearbeiten")}: ${group.displayName}`}
+                      className={styles.editFanLink}
+                      href={getFansListHref({ ...listView, edit: group.primaryContact.id })}
+                    >
+                      {wt(locale, "Bearbeiten")}
+                    </Link>
+                  )}
                 </span>
               </td>
               <td role="cell" data-label={wt(locale, "Status")}>
@@ -659,7 +721,7 @@ function FansTable({
 
 /** Without long sender ids, with or without the leading connection id. */
 function readableHandles(handles: string[]): string[] {
-  return handles.filter((handle) => !/^(?:[0-9a-f-]{36}:\d+|\d{14,})$/iu.test(handle));
+  return handles.filter((handle) => !isProviderHandle(handle));
 }
 
 /** Two fans of the same name stay apart: a long sender id is shown by its last digits. */
@@ -727,14 +789,23 @@ function getEditModalKey(group: FanGroup): string {
 
 function EditFanModal({
   allGroups,
+  closeHref,
   group,
   locale,
+  mergeTarget,
 }: {
   allGroups: FanGroup[];
+  closeHref: string;
   group: FanGroup;
   locale: FanMindLanguage;
+  mergeTarget?: FanGroup;
 }) {
   const primaryContact = group.primaryContact;
+  const providerHandle = group.contacts.some((contact) =>
+    isProviderHandle(contact.handle, contact.source_platform),
+  );
+  const contactPlatforms = uniquePlatforms(group.contacts);
+  const selectedTarget = mergeTarget?.key === group.key ? undefined : mergeTarget;
   const mergeTargets = allGroups.filter(
     (candidate) => candidate.key !== group.key,
   );
@@ -744,7 +815,7 @@ function EditFanModal({
 
   return (
     <section
-      className={styles.modalOverlay}
+      className={`${styles.modalOverlay} ${styles.modalOverlayOpen}`}
       id={getEditModalId(group)}
       aria-labelledby={`${getEditModalId(group)}-title`}
       role="dialog"
@@ -756,13 +827,13 @@ function EditFanModal({
             <p className={dashboardStyles.eyebrow}>{wt(locale, "Fan bearbeiten")}</p>
             <h2 id={`${getEditModalId(group)}-title`}>{group.displayName}</h2>
           </div>
-          <a
+          <Link
             className={styles.modalClose}
-            href="#fans-list"
+            href={closeHref}
             aria-label={wt(locale, "Modal schließen")}
           >
             ×
-          </a>
+          </Link>
         </div>
         <form className={styles.formGrid} action={updateFan}>
           <input
@@ -770,7 +841,6 @@ function EditFanModal({
             type="hidden"
             value={primaryContact.id}
           />
-          <input name="fan_group_key" type="hidden" value={group.key} />
           <div className={styles.fieldWide}>
             <label htmlFor={`${getEditModalId(group)}-display-name`}>
               Name
@@ -782,15 +852,17 @@ function EditFanModal({
               defaultValue={group.displayName}
             />
           </div>
-          <div className={styles.field}>
-            <label htmlFor={`${getEditModalId(group)}-handle`}>Handle</label>
-            <input
-              id={`${getEditModalId(group)}-handle`}
-              name="handle"
-              defaultValue={group.handles[0] ?? ""}
-              placeholder="@handle"
-            />
-          </div>
+          {providerHandle ? null : (
+            <div className={styles.field}>
+              <label htmlFor={`${getEditModalId(group)}-handle`}>Handle</label>
+              <input
+                id={`${getEditModalId(group)}-handle`}
+                name="handle"
+                defaultValue={group.handles[0] ?? ""}
+                placeholder="@handle"
+              />
+            </div>
+          )}
           <div className={styles.field}>
             <label htmlFor={`${getEditModalId(group)}-language`}>{wt(locale, "Sprache")}</label>
             <select
@@ -841,11 +913,11 @@ function EditFanModal({
           </div>
           <div className={styles.fieldFull}>
             <span className={styles.groupLabel}>{wt(locale, "Plattformen/Kanäle")}</span>
-            <PlatformCheckboxes locale={locale} selectedPlatforms={group.platforms} />
+            <PlatformCheckboxes locale={locale} selectedPlatforms={contactPlatforms} />
             <p className={styles.fieldHint}>{wt(locale, "Jeder Kanal wird derzeit als eigener Kontakteintrag des Fans gespeichert. Abgewählte Kanäle werden archiviert, Nachrichten und Antwortziele bleiben erhalten.")}</p>
           </div>
           <div className={styles.formActions}>
-            <a className={dashboardStyles.secondaryButton} href="#fans-list">{wt(locale, "Abbrechen")}</a>
+            <Link className={dashboardStyles.secondaryButton} href={closeHref}>{wt(locale, "Abbrechen")}</Link>
             <button type="submit" className={dashboardStyles.primaryButton}>{wt(locale, "Änderungen speichern")}</button>
           </div>
         </form>
@@ -878,7 +950,7 @@ function EditFanModal({
               id={`${getEditModalId(group)}-merge-target`}
               name="target_contact_id"
               required
-              defaultValue=""
+              defaultValue={selectedTarget?.primaryContact.id ?? ""}
             >
               <option value="" disabled>{wt(locale, "Nach Name/Handle auswählen")}</option>
               {mergeTargets.map((target) => (
@@ -894,20 +966,129 @@ function EditFanModal({
               ))}
             </select>
             <p className={styles.fieldHint}>{wt(locale, "Gespräche, Nachrichten, Kontaktwissen, Follow-ups, Antwortziele, Zusammenfassungen und Profile werden zum Ziel-Fan übertragen. Tags, Notizen und Kanäle werden zusammengeführt; die Quelle wird danach archiviert.")}</p>
-            <button
+            <ConfirmSubmitButton
               className={dashboardStyles.secondaryButton}
-              type="submit"
               disabled={!mergeTargets.length}
-            >{wt(locale, "Zusammenführen bestätigen")}</button>
+              question={wt(locale, "Diese beiden Fans jetzt zusammenführen? Das lässt sich nicht rückgängig machen.")}
+            >{wt(locale, "Zusammenführen bestätigen")}</ConfirmSubmitButton>
           </form>
         </div>
         <form className={styles.dangerForm} action={archiveFan}>
           <input name="contact_id" type="hidden" value={primaryContact.id} />
-          <p className={styles.fieldHint}>{wt(locale, "Nachrichten bleiben erhalten. Der Fan wird aus der Standardliste ausgeblendet.")}</p>
-          <button className={styles.dangerButton} type="submit">{wt(locale, "Fan archivieren")}</button>
+          <p className={styles.fieldHint}>{wt(locale, "Nachrichten bleiben erhalten. Der Fan verschwindet aus der Liste, offene Follow-ups werden geschlossen. Unter „Archivierte Fans“ kannst du ihn zurückholen.")}</p>
+          <ConfirmSubmitButton
+            className={styles.dangerButton}
+            question={wt(locale, "Diesen Fan mit allen Kanälen archivieren?")}
+          >{wt(locale, "Fan archivieren")}</ConfirmSubmitButton>
         </form>
       </div>
     </section>
+  );
+}
+
+/** Fans with the same name or handle; the user decides whether they belong together. */
+function PossibleDuplicates({
+  groups,
+  listView,
+  locale,
+}: {
+  groups: FanGroup[][];
+  listView: ListView;
+  locale: FanMindLanguage;
+}) {
+  if (!groups.length) return null;
+
+  return (
+    <details className={styles.duplicateHint}>
+      <summary>
+        {wt(locale, "Mögliche Doppelte")} ({groups.length})
+      </summary>
+      <p className={styles.fieldHint}>
+        {wt(locale, "Gleicher Name oder gleiches Handle. Es können auch verschiedene Personen sein, prüfe deshalb zuerst.")}
+      </p>
+      <ul>
+        {groups.slice(0, 20).map((fans) => {
+          const [target, source] = fans;
+          return (
+            <li key={fans.map(({ key }) => key).join("|")}>
+              <span>
+                {fans.map((fan, index) => (
+                  <span key={fan.key}>
+                    {index ? " + " : ""}
+                    <Link className={styles.fanDetailLink} href={`/fans/${fan.primaryContact.id}`}>
+                      {fan.displayName}
+                    </Link>{" "}
+                    (
+                    {[
+                      mergeTargetHandles(fan.handles),
+                      ...fan.platforms.map((platform) => wt(locale, formatPlatformLabel(platform))),
+                    ]
+                      .filter(Boolean)
+                      .join(", ")}
+                    )
+                  </span>
+                ))}
+              </span>
+              <Link
+                className={styles.editFanLink}
+                href={getFansListHref({
+                  ...listView,
+                  edit: source.primaryContact.id,
+                  mergeWith: target.primaryContact.id,
+                })}
+              >
+                {wt(locale, "Prüfen und zusammenführen")}
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
+function ArchivedFans({
+  contacts,
+  locale,
+}: {
+  contacts: ContactRow[];
+  locale: FanMindLanguage;
+}) {
+  const fans = new Map<string, ContactRow[]>();
+  for (const contact of contacts) {
+    const key = getFanGroupKey(contact);
+    fans.set(key, [...(fans.get(key) ?? []), contact]);
+  }
+
+  return (
+    <div className={styles.archivedFans}>
+      <h2>{wt(locale, "Archivierte Fans")}</h2>
+      <Link className={styles.backLink} href={getFansListHref({ locale })}>
+        {wt(locale, "← Zurück zur Fanliste")}
+      </Link>
+      {fans.size ? (
+        <ul>
+          {[...fans.entries()].map(([key, entries]) => (
+            <li key={key}>
+              <span>
+                <strong>
+                  {entries[0].display_name || entries[0].handle || wt(locale, "Unbenannter Fan")}
+                </strong>{" "}
+                ({entries.map((entry) => wt(locale, formatPlatformLabel(normalizePlatform(entry.source_platform)))).join(", ")})
+              </span>
+              <form action={restoreFan}>
+                <input name="contact_id" type="hidden" value={entries[0].id} />
+                <button className={dashboardStyles.secondaryButton} type="submit">
+                  {wt(locale, "Zurückholen")}
+                </button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className={styles.mutedText}>{wt(locale, "Keine archivierten Fans.")}</p>
+      )}
+    </div>
   );
 }
 
@@ -1099,6 +1280,16 @@ function formatNotice(
       : "Fan wurde aktualisiert.",
     contact_archived:
       locale === "en" ? "Contact was archived." : "Kontakt wurde archiviert.",
+    contact_archive_failed:
+      locale === "en"
+        ? "The fan could not be archived completely. Please reload the page and check."
+        : "Der Fan konnte nicht vollständig archiviert werden. Bitte die Seite neu laden und prüfen.",
+    fan_restored:
+      locale === "en" ? "Fan is back in the list." : "Fan ist wieder in der Liste.",
+    fan_restore_failed:
+      locale === "en"
+        ? "The fan could not be brought back. Please try again."
+        : "Der Fan konnte nicht zurückgeholt werden. Bitte erneut versuchen.",
     contacts_merged:
       locale === "en" ? "Fans were merged." : "Fans wurden zusammengeführt.",
     contact_deleted:
@@ -1445,6 +1636,12 @@ export default async function FansPage({ searchParams }: FansPageProps) {
   const tagParam = Array.isArray(resolvedSearchParams?.tag)
     ? resolvedSearchParams?.tag[0]
     : resolvedSearchParams?.tag;
+  const editParam = Array.isArray(resolvedSearchParams?.edit)
+    ? resolvedSearchParams?.edit[0]
+    : resolvedSearchParams?.edit;
+  const mergeParam = Array.isArray(resolvedSearchParams?.merge)
+    ? resolvedSearchParams?.merge[0]
+    : resolvedSearchParams?.merge;
   const activeChannel = getActiveChannel(channelParam);
   const activeTag = tagParam?.trim() ?? "";
   const searchQuery = queryParam?.trim() ?? "";
@@ -1466,6 +1663,12 @@ export default async function FansPage({ searchParams }: FansPageProps) {
   const contactsResult = workspace
     ? await getWorkspaceContacts(workspace.id)
     : null;
+  const archivedResult =
+    workspace &&
+    resolvedSearchParams?.view === "archive" &&
+    workspace.role.trim().toLowerCase() === "owner"
+      ? await getArchivedWorkspaceContacts(workspace.id)
+      : null;
   const followupsResult = workspace
     ? await getWorkspaceOpenFollowups(workspace.id)
     : null;
@@ -1489,7 +1692,10 @@ export default async function FansPage({ searchParams }: FansPageProps) {
             workspace.name,
           )}
           contacts={contactsResult?.contacts ?? []}
-          contactsError={contactsResult?.error?.message}
+          contactsError={contactsResult?.error?.message ?? archivedResult?.error?.message}
+          archivedContacts={archivedResult && !archivedResult.error ? archivedResult.contacts : null}
+          editContactId={editParam ?? ""}
+          mergeContactId={mergeParam ?? ""}
           followups={followupsResult?.followups ?? []}
           followupsError={followupsResult?.error?.message}
           openFollowupCount={followupKpis?.openFollowupCount ?? 0}

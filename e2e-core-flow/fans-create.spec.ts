@@ -53,16 +53,15 @@ async function addFan(page: Page, name: string) {
   await modal(page).locator('button[type="submit"]').click();
 }
 
+async function openEdit(page: Page, name: string) {
+  await page.getByRole("link", { name: `Fan bearbeiten: ${name}`, exact: true }).click();
+  await expect(page.getByRole("dialog", { name })).toBeVisible();
+}
+
 async function archiveFan(page: Page, name: string) {
-  const id = await fanList(page)
-    .getByRole("link", { name })
-    .first()
-    .getAttribute("href");
-  // The edit dialog opens through the hash alone; path and query stay the same.
-  await page.evaluate((hash) => {
-    window.location.hash = hash;
-  }, `edit-fan-${id?.split("/").pop()?.split(/[?#]/u)[0]}`);
-  await page.getByRole("button", { name: "Fan archivieren" }).filter({ visible: true }).click();
+  await openEdit(page, name);
+  page.once("dialog", (dialog) => dialog.accept());
+  await page.getByRole("button", { name: "Fan archivieren" }).click();
 }
 
 for (const viewport of [
@@ -111,6 +110,38 @@ for (const viewport of [
       await expect(fanList(page).getByText(name, { exact: true })).toHaveCount(0);
       await expect(totalFans(page)).toHaveText(String(NAMES.length - index - 1));
     }
+
+    // Cancelling the question changes nothing.
+    await openEdit(page, NAMES[2]);
+    page.once("dialog", (dialog) => dialog.dismiss());
+    await page.getByRole("button", { name: "Fan archivieren" }).click();
+    const dialog = page.getByRole("dialog", { name: NAMES[2] });
+    await dialog.locator('input[name="display_name"]').fill("Clara Edited");
+    await dialog.getByRole("button", { name: "Änderungen speichern" }).click();
+    await expect(page).toHaveURL(/notice=fan_updated/u);
+    await expect(fanList(page).getByText("Clara Edited", { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole("dialog", { name: "Clara Edited" })).toHaveCount(0);
+
+    // An archived fan can be brought back.
+    await page.getByRole("link", { name: "Archivierte Fans ansehen" }).click();
+    await page
+      .getByRole("listitem")
+      .filter({ hasText: NAMES[0] })
+      .getByRole("button", { name: "Zurückholen" })
+      .click();
+    await expect(page).toHaveURL(listUrl("fan_restored"));
+    await expect(fanList(page).getByText(NAMES[0], { exact: true }).first()).toBeVisible();
+
+    // Two fans of the same name are pointed out, with the merge prepared.
+    await page.locator('a[href="#new-fan-modal"]:visible').first().click();
+    await nameField(page).fill(NAMES[0]);
+    await modal(page).locator('input[name="handle"]').fill("@anna.synthetic");
+    await modal(page).locator('button[type="submit"]').click();
+    await expect(page).toHaveURL(listUrl("fan_created"));
+    await page.getByText("Mögliche Doppelte (1)").click();
+    await page.getByRole("link", { name: "Prüfen und zusammenführen" }).click();
+    await expect(page.getByRole("dialog", { name: NAMES[0] })).toBeVisible();
+    await expect(page.locator('select[name="target_contact_id"]')).not.toHaveValue("");
     expect(errors).toEqual([]);
   });
 }

@@ -3,7 +3,10 @@
   position: fixed; right: 20px; bottom: 20px; z-index: 1000;
   width: min(440px, calc(100vw - 40px)); font: 14px/1.5 Arial, Helvetica, sans-serif;
   color: var(--fanmind-shell-text, #fff); overflow-wrap: anywhere;
+  /* The empty space beside the button must not swallow taps on the page below. */
+  pointer-events: none;
 }
+.fm-help > * { pointer-events: auto; }
 .fm-help-panel {
   display: flex; flex-direction: column; min-height: 0;
   max-height: min(760px, calc(100dvh - 100px)); margin-bottom: 10px;

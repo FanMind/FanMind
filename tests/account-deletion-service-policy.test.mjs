@@ -662,36 +662,101 @@ test("creating a contact stores the channel link and the step-by-step merge writ
   assert.equal(posted[1].internal_notes, contactDeletionScope.mergedChannelEntryNote("t"));
 });
 
-test("editing a fan stores the link on a newly added channel entry", async () => {
-  const created = [];
-  const rows = [contact("a")];
+// The real list actions on rows in memory.
+async function fanActions(rows) {
+  const redirects = [];
+  const writes = [];
+  const patch = (input, change) => {
+    const row = rows.find(({ id }) => id === input.contactId);
+    Object.assign(row, change);
+    writes.push([row.id, row.status]);
+    return { contact: row, error: null };
+  };
+  const archive = async (input) => patch(input, { status: "archived" });
   const actions = await loadTypeScript("src/app/fans/actions.ts", {
     "next/cache": { revalidatePath: () => {} },
-    "next/navigation": { redirect: () => {} },
+    "next/navigation": { redirect: (address) => { redirects.push(address); } },
     "@/lib/freshAddress": freshAddress,
-    "@/lib/workspaceAuthorization": { requireActiveAuthorizedWorkspace: async () => ({ workspace: { id: "workspace-1" } }) },
+    "./filtering.mjs": await import("../src/app/fans/filtering.mjs"),
+    "@/lib/workspaceAuthorization": { requireContactInActiveAuthorizedWorkspace: async () => ({ workspace: { id: "workspace-1" } }), requireActiveAuthorizedWorkspace: async () => ({ workspace: { id: "workspace-1" } }) },
     "@/lib/contactPlatform": { normalizePlatform: (value) => value, formatPlatformLabel: (value) => value },
     "@/lib/contactDeletionScope.mjs": contactDeletionScope,
     "@/lib/fanIdentity": await loadTypeScript("src/lib/fanIdentity.ts", {}),
     "@/lib/supabase/server": {
-      getWorkspaceContact: async () => ({ contact: rows[0], error: null }),
-      getWorkspaceContacts: async () => ({ contacts: [...rows, ...created], error: null }),
-      updateWorkspaceContactServer: async () => ({ contact: rows[0], error: null }),
+      getWorkspaceContact: async (_, id) => ({ contact: rows.find((row) => row.id === id) ?? null, error: null }),
+      getWorkspaceContacts: async () => ({ contacts: rows.filter(({ status }) => status !== "archived"), error: null }),
+      getArchivedWorkspaceContacts: async () => ({ contacts: rows.filter(({ status }) => status === "archived"), error: null }),
+      archiveWorkspaceContact: archive,
+      archiveWorkspaceContactServer: archive,
+      restoreWorkspaceContactServer: async (input) => patch(input, { status: "active" }),
+      updateWorkspaceContactServer: async (input) => patch(input, {
+        display_name: input.displayName, handle: input.handle, summary: input.summary,
+      }),
       createWorkspaceContactServer: async (input) => {
-        const row = contact("b", { source_platform: input.sourcePlatform, internal_notes: input.internalNotes ?? null });
-        created.push(row);
+        const row = contact(`new-${rows.length}`, {
+          display_name: input.displayName, handle: input.handle,
+          source_platform: input.sourcePlatform, internal_notes: input.internalNotes ?? null,
+        });
+        rows.push(row);
         return { contact: row, error: null };
       },
     },
   }, { console: { error: () => {} } });
-  const formData = new FormData();
-  formData.set("primary_contact_id", "a");
-  formData.set("display_name", "Anna");
-  formData.append("source_platforms", "instagram");
-  formData.append("source_platforms", "facebook");
-  await actions.updateFan(formData);
-  assert.equal(created.length, 1);
-  assert.equal(created[0].internal_notes, contactDeletionScope.channelEntryNote("a"));
+  const send = async (name, fields) => {
+    const formData = new FormData();
+    for (const [key, value] of fields) formData.append(key, value);
+    await actions[name](formData);
+    return redirects[0];
+  };
+  return { send, writes };
+}
+
+test("editing a fan stores the link on a newly added channel entry", async () => {
+  const rows = [contact("a", { source_platform: "instagram" })];
+  const { send } = await fanActions(rows);
+  await send("updateFan", [
+    ["primary_contact_id", "a"], ["display_name", "Anna"], ["handle", rows[0].handle],
+    ["source_platforms", "instagram"], ["source_platforms", "facebook"],
+  ]);
+  assert.equal(rows.length, 2);
+  assert.equal(rows[1].internal_notes, contactDeletionScope.channelEntryNote("a"));
+});
+
+test("editing a fan keeps sender ids, notes per channel and other fans of the same name", async () => {
+  const sender = "178414000000000001";
+  const rows = [
+    contact("a", { display_name: "Anna", handle: sender, source_platform: "instagram", summary: "alt" }),
+    contact("b", { display_name: "Anna", handle: sender, source_platform: "facebook", summary: "eigene Notiz" }),
+    contact("other", { display_name: "Anna", handle: "@andere", source_platform: "instagram", summary: "fremd" }),
+  ];
+  const { send } = await fanActions(rows);
+  const address = await send("updateFan", [
+    ["primary_contact_id", "a"], ["display_name", "Anna Neu"], ["summary", "neu"],
+    ["source_platforms", "instagram"], ["source_platforms", "facebook"],
+  ]);
+  assert.match(address, /notice=fan_updated&active=facebook%2Cinstagram&archived=0/u);
+  assert.deepEqual(rows.map(({ display_name, handle, summary, status }) => [display_name, handle, summary, status === "archived"]), [
+    ["Anna Neu", sender, "neu", false],
+    ["Anna Neu", sender, "eigene Notiz", false],
+    ["Anna", "@andere", "fremd", false],
+  ]);
+});
+
+test("archiving takes every channel of the fan out of the list and bringing back returns them", async () => {
+  const rows = [
+    contact("a", { handle: "@anna", source_platform: "instagram" }),
+    contact("b", { handle: "@anna", source_platform: "facebook" }),
+    contact("other", { handle: "@andere" }),
+  ];
+  const archived = await fanActions(rows);
+  assert.match(await archived.send("archiveFan", [["contact_id", "a"]]), /notice=contact_archived/u);
+  assert.deepEqual(archived.writes, [["a", "archived"], ["b", "archived"]]);
+  const restored = await fanActions(rows);
+  assert.match(await restored.send("restoreFan", [["contact_id", "b"]]), /notice=fan_restored/u);
+  assert.deepEqual(restored.writes, [["a", "active"], ["b", "active"]]);
+  const missing = await fanActions(rows);
+  assert.match(await missing.send("restoreFan", [["contact_id", "other"]]), /notice=fan_restore_failed/u);
+  assert.deepEqual(missing.writes, []);
 });
 
 test("the contact page gives up loading the entries after its time limit", async () => {

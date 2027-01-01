@@ -13,6 +13,8 @@ import {
   createWorkspaceContactServer,
   archiveWorkspaceContact,
   archiveWorkspaceContactServer,
+  getArchivedWorkspaceContacts,
+  restoreWorkspaceContactServer,
   mergeWorkspaceContacts,
   mergeWorkspaceContactsAtomic,
   getContactConversationChannels,
@@ -38,10 +40,7 @@ import {
   normalizePlatform,
   type PlatformValue,
 } from "@/lib/contactPlatform";
-import {
-  getContactGroupIdentity,
-  normalizeFanIdentity,
-} from "@/lib/fanIdentity";
+import { getFanGroupKey } from "@/lib/fanIdentity";
 import {
   allowsManualMessages,
   manualMessageContentError,
@@ -49,6 +48,7 @@ import {
 } from "@/lib/manualEntry.mjs";
 import { freshAddress } from "@/lib/freshAddress";
 import { isAllowedManualFacebookThreadUrl } from "@/lib/sourceContext";
+import { isProviderHandle } from "./filtering.mjs";
 import { runManualSave, type ManualSaveState } from "./manualSave";
 
 type SuggestedSaveResult = {
@@ -505,110 +505,71 @@ export async function createFan(formData: FormData) {
 
 export async function updateFan(formData: FormData) {
   const workspace = await getCurrentWorkspaceOrThrow();
-  const primaryContactId =
-    formValue(formData, "primary_contact_id") ||
-    formValue(formData, "group_primary_contact_id");
-  const submittedGroupKey = formValue(formData, "fan_group_key");
+  const primaryContactId = formValue(formData, "primary_contact_id");
   const platforms = formPlatforms(formData, "source_platforms", {
     fallbackManual: false,
   });
   const baseContact = getContactFormValues(formData);
 
-  if (!primaryContactId) {
-    redirectFanUpdateFailed();
-  }
-
-  if (!platforms.length) {
+  if (!primaryContactId || !platforms.length || !baseContact.displayName) {
     redirectFanUpdateFailed();
   }
 
   let successRedirect = "/fans?notice=fan_updated#fans-list";
 
   try {
-    const [primaryResult, contactsResult] = await Promise.all([
-      getWorkspaceContact(workspace.id, primaryContactId),
-      getWorkspaceContacts(workspace.id),
-    ]);
-
-    if (primaryResult.error) {
-      throw new Error("primary_contact_load_failed");
+    const group = await loadFanGroup(workspace.id, primaryContactId);
+    if (group.some(({ status }) => status?.trim().toLowerCase() === "archived")) {
+      throw new Error("contact_archived");
     }
-    if (!primaryResult.contact) {
-      throw new Error("Primärer Kontakt wurde nicht gefunden.");
-    }
-    if (contactsResult.error) {
-      throw new Error("contact_list_load_failed");
-    }
-
-    const primaryContact = primaryResult.contact;
-    const editableContacts = resolveServerFanGroup(
-      primaryContact,
-      contactsResult.contacts,
-      submittedGroupKey,
-    );
+    const primaryContact = group.find(({ id }) => id === primaryContactId)!;
     const selectedPlatforms = new Set(platforms);
-    const contactsByPlatform = new Map<PlatformValue, ContactRow[]>();
+    const archivedPlatforms = new Set<PlatformValue>();
 
-    for (const contact of editableContacts) {
+    for (const contact of group) {
       const platform = normalizePlatform(contact.source_platform);
-      contactsByPlatform.set(platform, [
-        ...(contactsByPlatform.get(platform) ?? []),
-        contact,
-      ]);
-    }
-
-    const archivedPlatforms: PlatformValue[] = [];
-
-    for (const [platform, platformContacts] of contactsByPlatform) {
-      const sortedPlatformContacts = [...platformContacts].sort(
-        compareContactAgeAsc,
-      );
 
       if (!selectedPlatforms.has(platform)) {
-        for (const contact of sortedPlatformContacts) {
-          const archived = await archiveWorkspaceContactServer({
-            workspaceId: workspace.id,
-            contactId: contact.id,
-            reason: `Kanal ${formatPlatformLabel(platform)} in der Fan-Bearbeitung abgewählt.`,
-          });
-          assertUpdatedContact(
-            archived,
-            `Kanal ${formatPlatformLabel(platform)} konnte nicht archiviert werden.`,
-          );
-        }
-        archivedPlatforms.push(platform);
+        const archived = await archiveWorkspaceContactServer({
+          workspaceId: workspace.id,
+          contactId: contact.id,
+          reason: `Kanal ${formatPlatformLabel(platform)} in der Fan-Bearbeitung abgewählt.`,
+        });
+        assertUpdatedContact(archived, "contact_channel_archive_failed");
+        archivedPlatforms.add(platform);
         continue;
       }
 
-      const [keptContact, ...duplicateContacts] = sortedPlatformContacts;
+      // Every entry keeps its own note and its sender id, which incoming
+      // messages use to find the contact.
       const updated = await updateWorkspaceContactServer({
         ...baseContact,
         workspaceId: workspace.id,
-        contactId: keptContact.id,
+        contactId: contact.id,
         sourcePlatform: platform,
+        handle:
+          !formData.has("handle") || isProviderHandle(contact.handle, platform)
+            ? contact.handle
+            : baseContact.handle,
+        summary:
+          contact.id === primaryContactId
+            ? baseContact.summary
+            : contact.summary,
       });
-      assertUpdatedContact(
-        updated,
-        `Kanal ${formatPlatformLabel(platform)} konnte nicht aktualisiert werden.`,
-      );
-
-      for (const duplicate of duplicateContacts) {
-        const archived = await archiveWorkspaceContactServer({
-          workspaceId: workspace.id,
-          contactId: duplicate.id,
-          reason: `Doppelter aktiver Kontakt für ${formatPlatformLabel(platform)} in der Fan-Bearbeitung archiviert; Kontakt ${keptContact.id} bleibt aktiv.`,
-        });
-        assertUpdatedContact(
-          archived,
-          `Doppelter Kanal ${formatPlatformLabel(platform)} konnte nicht archiviert werden.`,
-        );
-      }
+      assertUpdatedContact(updated, "contact_update_failed");
     }
 
+    const existingPlatforms = new Set(
+      group.map((contact) => normalizePlatform(contact.source_platform)),
+    );
     for (const platform of platforms) {
-      if ((contactsByPlatform.get(platform) ?? []).length > 0) continue;
+      if (existingPlatforms.has(platform)) continue;
       const created = await createWorkspaceContactServer({
         ...baseContact,
+        // The same handle keeps the new entry with its fan.
+        handle: formData.has("handle")
+          ? baseContact.handle
+          : primaryContact.handle,
         workspaceId: workspace.id,
         sourcePlatform: platform,
         internalNotes: channelEntryNote(primaryContact.id),
@@ -618,31 +579,13 @@ export async function updateFan(formData: FormData) {
       }
     }
 
-    const verificationResult = await getWorkspaceContacts(workspace.id);
-    if (verificationResult.error) {
-      throw new Error("contact_update_verification_failed");
-    }
-    const verifyGroup = resolveServerFanGroup(
-      { ...primaryContact, ...baseContact },
-      verificationResult.contacts,
-      submittedGroupKey,
-    );
-    const activePlatforms = uniqueActionPlatforms(verifyGroup);
-    const expectedPlatforms = [...selectedPlatforms].sort();
-
-    if (activePlatforms.join(",") !== expectedPlatforms.join(",")) {
-      throw new Error(
-        `Kanäle konnten nicht aktualisiert werden: aktiv sind ${formatActionPlatformList(activePlatforms)}, erwartet war ${formatActionPlatformList(expectedPlatforms)}.`,
-      );
-    }
-
     revalidatePath("/fans");
     revalidatePath("/dashboard");
     revalidatePath("/inbox");
-    for (const contact of editableContacts) {
+    for (const contact of group) {
       revalidatePath(`/fans/${contact.id}`);
     }
-    successRedirect = `/fans?notice=fan_updated&active=${encodeURIComponent(activePlatforms.join(","))}&archived=${archivedPlatforms.length}#fans-list`;
+    successRedirect = `/fans?notice=fan_updated&active=${encodeURIComponent([...selectedPlatforms].sort().join(","))}&archived=${archivedPlatforms.size}#fans-list`;
   } catch {
     redirectFanUpdateFailed();
   }
@@ -654,16 +597,51 @@ export async function archiveFan(formData: FormData) {
   const workspace = await getCurrentWorkspaceOrThrow();
   const contactId = formValue(formData, "contact_id");
   await ensureContactInWorkspace(workspace.id, contactId);
-  const result = await archiveWorkspaceContact({
-    workspaceId: workspace.id,
-    contactId,
-    reason: "Kontakt wurde über FanMind archiviert.",
-  });
-  if (result.error) throw new Error("contact_archive_failed");
+  let notice = "contact_archived";
+  try {
+    // All channels of the fan, otherwise the fan would stay in the list.
+    for (const contact of await loadFanGroup(workspace.id, contactId)) {
+      const result = await archiveWorkspaceContact({
+        workspaceId: workspace.id,
+        contactId: contact.id,
+        reason: "Kontakt wurde über FanMind archiviert.",
+      });
+      if (result.error) throw new Error("contact_archive_failed");
+    }
+  } catch {
+    console.error("Fan-Archivierung fehlgeschlagen.", { code: "contact_archive_failed" });
+    notice = "contact_archive_failed";
+  }
   revalidatePath("/fans");
   revalidatePath("/dashboard");
   revalidatePath("/inbox");
-  redirect(freshAddress("/fans?notice=contact_archived#fans-list"));
+  redirect(freshAddress(`/fans?notice=${notice}#fans-list`));
+}
+
+export async function restoreFan(formData: FormData) {
+  const workspace = await getCurrentWorkspaceOrThrow();
+  const contactId = formValue(formData, "contact_id");
+  let notice = "fan_restored";
+  try {
+    const { contacts, error } = await getArchivedWorkspaceContacts(workspace.id);
+    const contact = contacts.find(({ id }) => id === contactId);
+    if (error || !contact) throw new Error("contact_restore_failed");
+    const key = getFanGroupKey(contact);
+    for (const entry of contacts.filter((row) => getFanGroupKey(row) === key)) {
+      const result = await restoreWorkspaceContactServer({
+        workspaceId: workspace.id,
+        contactId: entry.id,
+      });
+      if (result.error) throw new Error("contact_restore_failed");
+    }
+  } catch {
+    console.error("Fan konnte nicht zurückgeholt werden.", { code: "contact_restore_failed" });
+    notice = "fan_restore_failed";
+  }
+  revalidatePath("/fans");
+  revalidatePath("/dashboard");
+  revalidatePath("/inbox");
+  redirect(freshAddress(`/fans?notice=${notice}#fans-list`));
 }
 
 export async function mergeFanContacts(formData: FormData) {
@@ -688,24 +666,13 @@ export async function mergeFanContacts(formData: FormData) {
       throw new Error("Quelle und Ziel dürfen nicht identisch sein.");
     }
 
-    const [sourceResult, targetResult, contactsResult] = await Promise.all([
-      getWorkspaceContact(workspace.id, sourceContactId),
-      getWorkspaceContact(workspace.id, targetContactId),
-      getWorkspaceContacts(workspace.id),
-    ]);
-
-    if (sourceResult.error) throw new Error("merge_source_load_failed");
+    const targetResult = await getWorkspaceContact(workspace.id, targetContactId);
     if (targetResult.error) throw new Error("merge_target_load_failed");
-    if (contactsResult.error) throw new Error("merge_contact_list_load_failed");
-    if (!sourceResult.contact || !targetResult.contact) {
-      throw new Error("Quelle oder Ziel wurde nicht gefunden.");
-    }
+    if (!targetResult.contact) throw new Error("merge_target_missing");
 
-    const sourceGroup = resolveServerFanGroup(
-      sourceResult.contact,
-      contactsResult.contacts,
-      "",
-    ).filter((contact) => contact.id !== targetContactId);
+    const sourceGroup = (await loadFanGroup(workspace.id, sourceContactId)).filter(
+      (contact) => contact.id !== targetContactId,
+    );
 
     if (!sourceGroup.length) {
       throw new Error("Keine Quellkontakte zum Zusammenführen gefunden.");
@@ -838,56 +805,22 @@ function getActionUserLabel(
   return fallback || "Team";
 }
 
-function resolveServerFanGroup(
-  primaryContact: ContactRow,
-  contacts: ContactRow[],
-  submittedGroupKey: string,
-): ContactRow[] {
-  const activeContacts = contacts.filter(
-    (contact) => contact.status?.trim().toLowerCase() !== "archived",
-  );
-  const contactsById = new Map(
-    activeContacts.map((contact) => [contact.id, contact]),
-  );
-  const primary = contactsById.get(primaryContact.id) ?? primaryContact;
-  const groupIdentity = getContactGroupIdentity(primary);
-  const normalizedName = normalizeFanIdentity(primary.display_name);
-  const normalizedHandle = normalizeFanIdentity(primary.handle);
-  const exactName = primary.display_name?.trim();
-  const exactNameKey = exactName?.toLowerCase() ?? "";
-
-  const group = activeContacts.filter((contact) => {
-    if (contact.id === primary.id) return true;
-
-    const contactGroupIdentity = getContactGroupIdentity(contact);
-    if (groupIdentity && contactGroupIdentity === groupIdentity) return true;
-    if (submittedGroupKey && contactGroupIdentity === submittedGroupKey)
-      return true;
-
-    const contactName = normalizeFanIdentity(contact.display_name);
-    const contactHandle = normalizeFanIdentity(contact.handle);
-    if (normalizedName && normalizedHandle) {
-      if (
-        contactName === normalizedName &&
-        contactHandle === normalizedHandle
-      ) {
-        return true;
-      }
-      if (contactHandle === normalizedHandle) return true;
-    }
-
-    if (
-      exactNameKey &&
-      contact.display_name?.trim().toLowerCase() === exactNameKey &&
-      !normalizedHandle
-    ) {
-      return true;
-    }
-
-    return false;
-  });
-
-  return group.length ? group : [primary];
+/** The entries that the fan list shows as one fan, never further look-alikes. */
+async function loadFanGroup(
+  workspaceId: string,
+  contactId: string,
+): Promise<ContactRow[]> {
+  const { contacts, error } = await getWorkspaceContacts(workspaceId);
+  if (error) throw new Error("contact_list_load_failed");
+  const contact = contacts.find(({ id }) => id === contactId);
+  if (!contact) {
+    // Archived meanwhile: the merge tells a repeated request from a new one.
+    const single = await getWorkspaceContact(workspaceId, contactId);
+    if (single.error || !single.contact) throw new Error("contact_missing");
+    return [single.contact];
+  }
+  const key = getFanGroupKey(contact);
+  return contacts.filter((entry) => getFanGroupKey(entry) === key);
 }
 
 function assertUpdatedContact(
@@ -916,34 +849,7 @@ function redirectMergeFailed(returnTo = "/fans"): never {
 }
 
 function getMergeReturnPath(value: string): string {
-  if (value.startsWith("/fans/")) return value;
-  return "/fans";
-}
-
-function compareContactAgeAsc(left: ContactRow, right: ContactRow): number {
-  return getActionTime(left.created_at) - getActionTime(right.created_at);
-}
-
-function uniqueActionPlatforms(contacts: ContactRow[]): PlatformValue[] {
-  return Array.from(
-    new Set(
-      contacts
-        .filter(
-          (contact) => contact.status?.trim().toLowerCase() !== "archived",
-        )
-        .map((contact) => normalizePlatform(contact.source_platform)),
-    ),
-  ).sort();
-}
-
-function formatActionPlatformList(platforms: PlatformValue[]): string {
-  return platforms.length
-    ? platforms.map(formatPlatformLabel).join(", ")
-    : "keine Kanäle";
-}
-
-function getActionTime(value: string | null): number {
-  return value ? new Date(value).getTime() : 0;
+  return sanitizeFanReturnTo(value).split(/[?#]/u)[0];
 }
 
 function sanitizeFanReturnTo(value: string): string {
@@ -996,7 +902,8 @@ function parseTags(value: string): string[] {
     .split(",")
     .map((tag) => tag.trim())
     .filter(Boolean)
-    .slice(0, 12);
+    // Merged fans can carry more tags than a new one; an edit must keep them.
+    .slice(0, 50);
 }
 
 async function getCurrentWorkspaceOrThrow() {

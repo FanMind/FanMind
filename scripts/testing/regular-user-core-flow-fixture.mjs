@@ -39,6 +39,8 @@ const READ_METHODS = new Set(["GET", "HEAD"]);
 const MUTATION_CODES = Object.freeze({
   contactCreated: "contacts:POST",
   contactArchived: "contacts:PATCH:archived",
+  contactRestored: "contacts:PATCH:active",
+  contactEdited: "contacts:PATCH:edited",
   memoryCreated: "memories:POST",
   followupCreated: "followups:POST",
   inboundSeen: "conversation_messages:PATCH:seen_at",
@@ -970,6 +972,52 @@ async function handleArchivePatch(request, response, url, state, table) {
   mutationResponse(request, response, url, 200, matches[0], selected);
 }
 
+// Editing and bringing back a fan run with the server key.
+async function handleContactServerPatch(request, response, url, state, table) {
+  const body = await readJsonBody(request);
+  const columns = TABLE_COLUMNS[table];
+  const selected = parseSelect(url, columns);
+  const filters = parseFilters(url, columns, new Set(["select"]));
+  const matches = filterRows(state.tables[table], filters);
+  const scope = filterMap(filters);
+  if (scope.get("workspace_id") !== `eq.${FIXTURE_IDS.workspace}`) {
+    sendError(request, response, 400, "mutation_scope_invalid");
+    return;
+  }
+  if (table === "conversations") {
+    // The fans archived here have no conversations to reopen.
+    if (matches.length || !scope.has("contact_id")) {
+      sendError(request, response, 400, "mutation_scope_invalid");
+      return;
+    }
+    sendEmpty(request, response, 204);
+    return;
+  }
+  const restores = hasExactKeys(body, ["status"]) && body.status === "active";
+  const edits = hasExactKeys(body, [
+    "display_name",
+    "handle",
+    "source_platform",
+    "language",
+    "status",
+    "tags",
+    "summary",
+  ]);
+  if (
+    matches.length !== 1 ||
+    !(restores || edits) ||
+    (restores && matches[0].status !== "archived")
+  ) {
+    sendError(request, response, 400, "contact_patch_invalid");
+    return;
+  }
+  Object.assign(matches[0], body);
+  state.mutationCodes.push(
+    restores ? MUTATION_CODES.contactRestored : MUTATION_CODES.contactEdited,
+  );
+  mutationResponse(request, response, url, 200, matches[0], selected);
+}
+
 function filterMap(filters) {
   return new Map(
     filters.map((filter) => [
@@ -1118,6 +1166,14 @@ async function handlePostgrest(request, response, url, state) {
       (table === "followups" &&
         !url.searchParams.has("id") &&
         bearerToken(request) === FIXTURE_ACCESS_TOKEN));
+  if (
+    request.method === "PATCH" &&
+    (table === "contacts" || table === "conversations") &&
+    bearerToken(request) === FIXTURE_SERVICE_ROLE_KEY
+  ) {
+    await handleContactServerPatch(request, response, url, state, table);
+    return;
+  }
   if (closesOpenWork) {
     if (bearerToken(request) !== FIXTURE_ACCESS_TOKEN) {
       sendError(request, response, 403, "fixture_write_role_invalid");

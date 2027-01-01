@@ -3,6 +3,7 @@ import { transferWhatsAppPhoneOnMerge } from "@/lib/whatsappContactPhonePolicy.m
 import {
   loadWorkspaceContactLinks,
   mergedChannelEntryNote,
+  mergedIntoId,
   planContactDeletion,
   type ContactDeletionPlan,
 } from "@/lib/contactDeletionScope.mjs";
@@ -3236,6 +3237,93 @@ export async function getWorkspaceContacts(
   };
 }
 
+/** Archived entries that can be brought back; merged ones live on in their target. */
+export async function getArchivedWorkspaceContacts(
+  workspaceId: string,
+): Promise<ContactsResult> {
+  const accessToken = await getAccessToken();
+
+  if (!accessToken) {
+    return contactsError(
+      "Keine aktive Supabase-Session gefunden. Bitte melde dich erneut an.",
+    );
+  }
+
+  const result = await postgrestSelect<ContactRow[]>(
+    "contacts",
+    accessToken,
+    CONTACT_COLUMNS,
+    [
+      ["workspace_id", workspaceId],
+      ["status", "archived"],
+    ],
+    undefined,
+    false,
+    "updated_at.desc",
+  );
+
+  if (result.error) {
+    return contactsError(
+      `Kontakte konnten nicht geladen werden: ${result.error.message}`,
+    );
+  }
+
+  return {
+    contacts: (result.data ?? []).filter((contact) => !mergedIntoId(contact)),
+    error: null,
+  };
+}
+
+/** Undoes an archiving. Follow-ups that were closed with it stay closed. */
+export async function restoreWorkspaceContactServer(input: {
+  workspaceId: string;
+  contactId: string;
+}): Promise<ContactUpdateResult> {
+  const workspaceError = assertContactWorkspaceInput(input.workspaceId);
+  if (workspaceError) return contactUpdateError(workspaceError.message);
+
+  const accessToken = getContactServiceAccessToken();
+  if (!accessToken) {
+    return contactUpdateError(missingContactServiceRoleError().message);
+  }
+
+  // The status filter keeps a second click from changing a fan edited since.
+  const result = await postgrestUpdate<ContactRow>(
+    "contacts",
+    { status: "active" },
+    accessToken,
+    [
+      ["workspace_id", input.workspaceId],
+      ["id", input.contactId],
+      ["status", "archived"],
+    ],
+    { select: CONTACT_COLUMNS, single: true },
+  );
+  if (result.error) return contactUpdateError(result.error.message);
+  if (!result.data) return contactUpdateError("Kontakt wurde nicht gefunden.");
+
+  const conversations = await postgrestUpdate<ConversationRow[]>(
+    "conversations",
+    {
+      status: "open",
+      next_step: null,
+      updated_at: new Date().toISOString(),
+    },
+    accessToken,
+    [
+      ["workspace_id", input.workspaceId],
+      ["contact_id", input.contactId],
+      ["status", "archived"],
+      ["next_step", ARCHIVED_NEXT_STEP],
+    ],
+  );
+  if (conversations.error) {
+    return contactUpdateError(conversations.error.message);
+  }
+
+  return { contact: result.data, error: null };
+}
+
 function getContactServiceAccessToken(): string | undefined {
   return getServiceAccessToken();
 }
@@ -3565,6 +3653,9 @@ export async function updateWorkspaceContactServer(
   return { contact: contactResult.data, error: null };
 }
 
+/** Marks conversations that were closed by archiving their contact. */
+const ARCHIVED_NEXT_STEP = "Kontakt archiviert";
+
 async function archiveContactActiveWorkItems(input: {
   workspaceId: string;
   contactId: string;
@@ -3578,7 +3669,7 @@ async function archiveContactActiveWorkItems(input: {
       "conversations",
       {
         status: "archived",
-        next_step: "Kontakt archiviert",
+        next_step: ARCHIVED_NEXT_STEP,
         updated_at: now,
       },
       input.accessToken,

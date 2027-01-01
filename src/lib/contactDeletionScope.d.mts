@@ -27,6 +27,7 @@ export type ContactDeletionPlan = {
 
 export function channelEntryNote(parentContactId: string): string;
 export function mergedChannelEntryNote(targetContactId: string): string;
+export function mergedIntoId(contact: { status?: string | null; internal_notes?: string | null }): string | null;
 export function pickPrimaryContact<T extends { internal_notes?: string | null }>(contacts: T[]): T;
 export function loadWorkspaceContactLinks(input: {
   fetchImpl: typeof fetch;

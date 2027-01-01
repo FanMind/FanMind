@@ -25,7 +25,8 @@ function isArchived(contact) {
   return String(contact?.status ?? "").trim().toLowerCase() === "archived";
 }
 
-function mergedIntoId(contact) {
+/** The contact that an archived entry was merged into, else null. */
+export function mergedIntoId(contact) {
   if (!isArchived(contact)) return null;
   const last = noteLines(contact).filter((line) => line.startsWith("[Archiviert]")).at(-1);
   return last?.match(MERGED_INTO)?.[1] ?? null;

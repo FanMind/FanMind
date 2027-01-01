@@ -71,7 +71,6 @@ import { AiReplySuggestions, type ReplyMode } from "./AiReplySuggestions";
 import { NewestMessageStart } from "./NewestMessageStart";
 import { FanContextPanel } from "./FanContextPanel";
 import { showUnfinished } from "@/lib/unfinishedFeatures";
-import { FanActionMenu } from "./FanActionMenu";
 import { ManualSaveForm } from "./ManualSaveForm";
 import { WhatsAppReplyBox } from "./WhatsAppReplyBox";
 import { MetaReplyBox } from "./MetaReplyBox";
@@ -525,12 +524,17 @@ function FanDetailContent({
                 locale={locale}
                 returnTo={localizedWorkspaceHref(`/fans/${contact.id}`, locale)}
               />
-              {showUnfinished.contactActionMenu ? (
-                <FanActionMenu
-                  locale={locale}
-                  fanName={contact.display_name || contact.handle || "Fan"}
-                />
-              ) : null}
+              {isArchivedContact(contact) ? null : (
+                <Link
+                  className={dashboardStyles.secondaryButton}
+                  href={localizedWorkspaceHref(
+                    `/fans?edit=${contact.id}#fans-list`,
+                    locale,
+                  )}
+                >
+                  {wt(locale, "Fan bearbeiten")}
+                </Link>
+              )}
             </div>
           )}
         </div>

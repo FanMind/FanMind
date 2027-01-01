@@ -940,3 +940,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: each Facebook and Instagram conversation fetch writes one server log entry `Meta conversation sync counts` with channel, conversations returned, skipped by the time limit, checked and imported, messages imported and without fan sender id, whether a further page waits and whether the run completed. No names, ids, texts or tokens.
 - Boundary: import behaviour unchanged. Late-accepted old conversations are still skipped: importing them needs a deletion block first, otherwise old conversations of deleted fans would return; separate item with a controlled database change. The channel view is unchanged, the server action returns no result to it. Source only; no deployment.
 - Recovery: revert the commit.
+
+## FM-CR-FAN-EDIT-MERGE-20270101 — Edit, merge, archive and bring back fans
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner asks to close the gaps in roadmap points 1 and 2 before the launch. The form to edit, merge and archive a fan existed but nothing led to it, and similar fans were not pointed out.
+- Risk: R2 (user interface, existing contact writes of the Workspace owner, one additional read and one status write under the existing Workspace scope); no migration, permission, send or channel change.
+- Scope: the fan list and the contact page link to the edit form; merging and archiving ask first; fans with the same name or readable handle are listed as possible duplicates and nothing is merged without the user; archived fans have their own view and can be brought back; archiving covers all channels of the fan. Editing now changes exactly the entries the list shows as one fan, keeps the sender ids that incoming messages are matched by and the note of each channel entry. The in-app help no longer swallows taps beside its button.
+- Boundary: source only; no deployment. Follow-ups closed by archiving stay closed. Merging cannot be undone.
+- Recovery: revert the merge commit.
