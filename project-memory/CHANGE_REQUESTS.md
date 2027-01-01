@@ -1084,6 +1084,7 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Preconditions to open: Meta advanced access and published app, data processing agreement, privacy text, Owner approval.
 - Boundary: source only; no workflow run, deployment, provider or database change. In Production (also without a runtime name) a missing variable now admits no workspace; Staging, test and development are unchanged.
 - Recovery: before rolling back to a release that does not support `all`, run `limit-instagram-to-one-workspace` first. Otherwise `limit-instagram-to-one-workspace` or `disable-instagram`; to revert the code, first run one of them so that `all` is no longer stored, then revert the merge commit and deploy.
+
 ## FM-CR-PUBLIC-ROADMAP-CONTACT-DATA-20270101 — Describe clean contact data as it is online
 - Date: 2027-01-01
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
