@@ -12,6 +12,8 @@ const enabled = process.env.FANMIND_CREATOR_PG17_REQUIRED === "true";
 const controlled = (name) => readFileSync(`supabase/controlled/${name}.sql`, "utf8");
 const FIX = "20261231160000_merge_workspace_contacts";
 const BINDING = "20261230140000_contact_reference_workspace_binding";
+// Byte copy of the previously published script, installed on the test database.
+const PREVIOUS = readFileSync("tests/fixtures/merge_workspace_contacts_6d193583.sql", "utf8");
 
 const args = (db) => ["exec", "-i", container, "psql", "-X", "-U", "postgres", "-d", db, "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose", "-qAt"];
 function run(db, query) {
@@ -75,11 +77,13 @@ alter default privileges in schema public grant all on tables to anon, authentic
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;`;
 
 
-function build(db, {binding}) {
+// chat=false: a target without the website-chat migrations, so without
+// website_chat_message_receipts.
+function build(db, {binding, chat}) {
   run("postgres", `create database ${db};`);
   run(db, BASE);
   run(db, readFileSync("docs/database/fanmind_mvp_schema.sql", "utf8"));
-  for (const file of readdirSync("supabase/migrations").filter((name) => name.endsWith(".sql")).sort()) {
+  for (const file of readdirSync("supabase/migrations").filter((name) => name.endsWith(".sql") && (chat || !name.includes("website_chat"))).sort()) {
     run(db, readFileSync(`supabase/migrations/${file}`, "utf8"));
     if (file.startsWith("20260609120000")) run(db, readFileSync("docs/database/fanmind_memory_followups_schema.sql", "utf8"));
   }
@@ -127,12 +131,56 @@ function monthlyProof(db) {
   return check.accept(run(db, `begin isolation level repeatable read read only; set local row_security=off; set local search_path=pg_catalog,public; ${check.query} rollback;`));
 }
 
+// One merge and one repeat after a late row, as rows without ids and times.
+// Runs inside a rolled-back transaction, so two function versions see the same rows.
+const outcome = (db, definition, target, source) => run(db, `begin;
+  ${definition}
+  set local role service_role; set local request.jwt.claim.role='service_role';
+  ${call(target, [source])}
+  insert into public.followups(workspace_id,contact_id,reason,status) values('${WS_A}','${source}','spaet','open');
+  ${call(target, [source])}
+  ${call(target, [source])}
+  ${[...TABLES, "website_chat_message_receipts"].map((t) => `select '${t}', x from (select (to_jsonb(t)-'id'-'created_at'-'updated_at')::text as x from public.${t} t) y order by x collate "C";`).join("\n")}
+  rollback;`);
+const definitionOf = (script) => /create or replace function [\s\S]*?\n\$function\$;/u.exec(script)[0];
+
+test("native PG17 contact merge upgrade from the previous version", {skip: !enabled}, async () => {
+  const db = "fanmind_contact_merge_upgrade_ci";
+  try {
+    build(db, {binding: false, chat: true});
+    const [source, target] = [seed(db, 1, {platform: "facebook"}), seed(db, 2)];
+    run(db, `insert into public.website_chat_installations(id,workspace_id,public_installation_id,label,consent_version,enabled) values('${id(700)}','${WS_A}','${id(700)}','w','v1',true);
+      insert into public.website_chat_allowed_origins(installation_id,workspace_id,origin,verified_at) values('${id(700)}','${WS_A}','https://shop.example',now());
+      insert into public.website_chat_visitor_sessions(id,installation_id,workspace_id,origin,visitor_subject_hash,consent_version,consent_granted_at,expires_at) values('${id(702)}','${id(700)}','${WS_A}','https://shop.example','${"a".repeat(64)}','v1',now(),now()+interval '1 hour');
+      insert into public.website_chat_message_receipts(session_id,installation_id,workspace_id,client_message_id,contact_id,conversation_id,message_id)
+        select '${id(702)}','${id(700)}',workspace_id,'${id(711)}',contact_id,conversation_id,id from public.conversation_messages where contact_id='${source}';`);
+    run(db, PREVIOUS);
+    assert.equal(monthlyProof(db), false, "the previous version is not admissible evidence");
+    const before = outcome(db, "", target, source);
+    assert.match(before, /already_merged/u);
+    assert.match(before, /website_chat_message_receipts\|/u);
+    assert.equal(outcome(db, definitionOf(controlled(FIX)), target, source), before, "same result with the table");
+    run(db, controlled(FIX));
+    run(db, controlled(FIX));
+    assert.equal(monthlyProof(db), true);
+    assert.equal(outcome(db, "", target, source), before);
+    // The new rollback also removes the previous version.
+    run(db, controlled(`${FIX}_rollback`));
+    run(db, PREVIOUS);
+    run(db, controlled(`${FIX}_rollback`));
+    assert.equal(run(db, "select count(*) from pg_proc where proname='merge_workspace_contacts';"), "0");
+  } finally {
+    run("postgres", `drop database if exists ${db} with (force);`);
+  }
+});
+
 test("native PG17 atomic contact merge", {skip: !enabled}, async (t) => {
-  for (const binding of [false, true]) {
-    const db = `fanmind_contact_merge_${binding ? "bound" : "plain"}_ci`;
-    await t.test(binding ? "with contact reference binding" : "without contact reference binding", async () => {
+  for (const {binding, chat} of [false, true].flatMap((binding) => [true, false].map((chat) => ({binding, chat})))) {
+    const db = `fanmind_contact_merge_${binding ? "bound" : "plain"}_${chat ? "chat" : "nochat"}_ci`;
+    await t.test(`${binding ? "with" : "without"} contact reference binding, ${chat ? "with" : "without"} website chat`, async () => {
       try {
-        build(db, {binding});
+        build(db, {binding, chat});
+        assert.equal(run(db, "select to_regclass('public.website_chat_message_receipts') is not null;"), chat ? "t" : "f");
         assert.equal(monthlyProof(db), false);
         run(db, controlled(FIX));
         run(db, controlled(FIX));
@@ -324,20 +372,22 @@ test("native PG17 atomic contact merge", {skip: !enabled}, async (t) => {
         assert.equal(run(db, "select count(*) from pg_trigger t join pg_proc p on p.oid=t.tgfoid where p.proname ~ 'merge' and not t.tgisinternal;"), "0");
 
         // Website-chat receipts move with the history, with and without binding.
-        const [installation, visitor] = [id(700), id(702)];
-        const origin = "https://shop.example";
-        run(db, `insert into public.website_chat_installations(id,workspace_id,public_installation_id,label,consent_version,enabled) values('${installation}','${WS_A}','${installation}','w','v1',true);
-          insert into public.website_chat_allowed_origins(installation_id,workspace_id,origin,verified_at) values('${installation}','${WS_A}','${origin}',now());
-          insert into public.website_chat_visitor_sessions(id,installation_id,workspace_id,origin,visitor_subject_hash,consent_version,consent_granted_at,expires_at) values('${visitor}','${installation}','${WS_A}','${origin}','${"a".repeat(64)}','v1',now(),now()+interval '1 hour');`);
-        const chat = (n) => run(db, asService(`select accepted from public.ingest_website_chat_message('${installation}','${origin}','${"a".repeat(64)}','${id(n)}','Text ${n}');`));
-        chat(711);
-        const webContact = run(db, "select contact_id from public.website_chat_message_receipts limit 1;");
-        const x = seed(db, 27, {rich: false});
-        assert.equal(merge(db, x, [webContact]), "merged");
-        assert.equal(run(db, `select count(*) from public.website_chat_message_receipts where contact_id='${x}';`), "1");
-        chat(712);
-        assert.equal(run(db, `select count(*) from public.website_chat_message_receipts where contact_id='${x}';`), "2");
-        assert.equal(run(db, `select count(*) from public.conversation_messages where content like 'Text 7%' and contact_id='${x}';`), "2");
+        if (chat) {
+          const [installation, visitor] = [id(700), id(702)];
+          const origin = "https://shop.example";
+          run(db, `insert into public.website_chat_installations(id,workspace_id,public_installation_id,label,consent_version,enabled) values('${installation}','${WS_A}','${installation}','w','v1',true);
+            insert into public.website_chat_allowed_origins(installation_id,workspace_id,origin,verified_at) values('${installation}','${WS_A}','${origin}',now());
+            insert into public.website_chat_visitor_sessions(id,installation_id,workspace_id,origin,visitor_subject_hash,consent_version,consent_granted_at,expires_at) values('${visitor}','${installation}','${WS_A}','${origin}','${"a".repeat(64)}','v1',now(),now()+interval '1 hour');`);
+          const chat = (n) => run(db, asService(`select accepted from public.ingest_website_chat_message('${installation}','${origin}','${"a".repeat(64)}','${id(n)}','Text ${n}');`));
+          chat(711);
+          const webContact = run(db, "select contact_id from public.website_chat_message_receipts limit 1;");
+          const x = seed(db, 27, {rich: false});
+          assert.equal(merge(db, x, [webContact]), "merged");
+          assert.equal(run(db, `select count(*) from public.website_chat_message_receipts where contact_id='${x}';`), "1");
+          chat(712);
+          assert.equal(run(db, `select count(*) from public.website_chat_message_receipts where contact_id='${x}';`), "2");
+          assert.equal(run(db, `select count(*) from public.conversation_messages where content like 'Text 7%' and contact_id='${x}';`), "2");
+        }
 
         // The Top-Fan mark of the source is taken over and noted, never removed.
         const [y, z] = [seed(db, 28, {rich: false}), seed(db, 29, {rich: false})];

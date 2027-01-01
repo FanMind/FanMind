@@ -1013,3 +1013,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: a name alone no longer joins two contacts. Entries belong together through the stored channel link, whatever their handles are and also over several entries, or through the same name with the same handle. Namesakes are suggested under "Mögliche Doppelte". Editing the internal notes of a channel entry keeps its link. The merge form shows the status that stays and asks when the two differ; without a valid choice nothing is merged. The status of the source is written to the target after the merge, a failure of this step is reported, and sending the form again completes it. A source archived meanwhile counts with its status before.
 - Boundary: the merge SQL is unchanged, so merge and status are two steps. Older channel entries without handle and without a stored link are listed on their own and suggested as possible duplicates. No stored data is changed by this release.
 - Recovery: revert the commit.
+
+## FM-CR-CONTACT-MERGE-WITHOUT-WEBSITE-CHAT-20270101 — Install the merge function without website chat
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: a read-only check of Production found no `website_chat_message_receipts` (migration `20260808234500` not applied), so the script would have stopped with `contact_merge_function_table_missing`.
+- Risk: R4 source (customer data); nothing applied.
+- Scope: `20261231160000_merge_workspace_contacts.sql` no longer requires the table and uses it only when it exists. Same file, because it was never applied to Production. Forward and rollback accept the previous body `6d19358332af793df41b4e9185f9ea72` and the new `9c328366288d93c4b9ab1b52d58cea79`; script checksums and the evidence adapter follow. PostgreSQL 17 proof covers with and without the table and the upgrade.
+- Boundary: no Staging or Production SQL, workflow run or deployment. Replacing the installed test version needs a separate approval.
+- Recovery: revert the commit; where the new body was installed, run the new rollback script first.
