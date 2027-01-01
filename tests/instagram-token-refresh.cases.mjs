@@ -4,11 +4,11 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import {
-  createInstagramTokenRefreshGate,
-  INSTAGRAM_TOKEN_REFRESH_INTERVAL_MS,
+  instagramReconnectNotice,
   instagramTokenRefreshRange,
   isInstagramTokenRefreshDue,
   refreshDueInstagramTokens,
+  scheduleInstagramTokenRefresh,
 } from "../src/lib/instagramTokenRefreshPolicy.mjs";
 
 const DAY = 24 * 60 * 60 * 1_000;
@@ -52,6 +52,7 @@ test("Instagram token renewal stores the new token and one failure stops nobody 
       { ...connection, id: "reconnected", page_access_token_encrypted: "enc:raced" },
       connection,
     ],
+    mayProcess: async () => true,
     decrypt: (row) => row.page_access_token_encrypted.slice(4),
     refresh: async (token) => {
       if (token === "refused") throw new Error("provider");
@@ -64,19 +65,111 @@ test("Instagram token renewal stores the new token and one failure stops nobody 
       return true;
     },
   });
-  assert.deepEqual(counts, { due: 3, refreshed: 1, failed: 2 });
+  assert.deepEqual(counts, { due: 3, skipped: 0, refreshed: 1, failed: 2 });
   assert.deepEqual(saved, [
     ["c1", { encrypted: "enc:old-token-new1", lastFour: "new1", expiresAt: at(60) }],
   ]);
 });
 
-test("Instagram token renewal starts once per interval", () => {
-  let clock = now;
-  const mayStart = createInstagramTokenRefreshGate({ now: () => clock });
-  assert.equal(mayStart(), true);
-  assert.equal(mayStart(), false);
-  clock += INSTAGRAM_TOKEN_REFRESH_INTERVAL_MS;
-  assert.equal(mayStart(), true);
+test("Instagram token renewal needs the entitlement and a longer validity", async () => {
+  const touched = [];
+  const counts = await refreshDueInstagramTokens({
+    now: () => now,
+    loadDue: async () => ["archived", "unreadable", "shorter", "same"].map((id) => ({ ...connection, id })),
+    mayProcess: async ({ id }) => {
+      if (id === "unreadable") throw new Error("lookup");
+      return id !== "archived";
+    },
+    decrypt: ({ id }) => { touched.push(id); return id; },
+    refresh: async (id) => ({ accessToken: "new", expiresIn: (id === "same" ? 18 : 1) * 24 * 60 * 60 }),
+    encrypt: (token) => token,
+    save: async () => assert.fail("must not be saved"),
+  });
+  assert.deepEqual(touched, ["shorter", "same"]);
+  assert.deepEqual(counts, { due: 4, skipped: 1, refreshed: 0, failed: 3 });
+});
+
+test("the reconnect notice comes before and after the expiry", () => {
+  for (const [expiresAt, notice] of [[at(15), null], [at(14), "soon"], [at(1), "soon"], [at(0), "expired"], [at(-90), "expired"], [null, null]]) {
+    assert.equal(instagramReconnectNotice(expiresAt, now), notice);
+  }
+});
+
+test("the server process checks the renewal itself, but not while building", async () => {
+  const started = [];
+  const timer = (run, ms) => ({ unref: () => started.push(ms) });
+  scheduleInstagramTokenRefresh(() => {}, { setTimeout: timer, setInterval: timer });
+  assert.deepEqual(started, [5 * 60 * 1_000, 12 * 60 * 60 * 1_000]);
+
+  const source = ts.transpileModule(readFileSync("src/instrumentation.ts", "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  for (const [env, expected] of [
+    [{ NEXT_RUNTIME: "nodejs" }, 1],
+    [{ NEXT_RUNTIME: "edge" }, 0],
+    [{ NEXT_RUNTIME: "nodejs", NEXT_PHASE: "phase-production-build" }, 0],
+  ]) {
+    const exports = {};
+    let scheduled = 0;
+    let runs = 0;
+    const modules = {
+      "./lib/instagramTokenRefreshPolicy.mjs": { scheduleInstagramTokenRefresh: async (run) => { scheduled += 1; await run(); } },
+      "./lib/instagramTokenRefresh": { runInstagramTokenRefresh: async () => { runs += 1; } },
+    };
+    runInNewContext(source, { exports, require: (name) => modules[name], process: { env } });
+    await exports.register();
+    await new Promise(setImmediate);
+    assert.deepEqual([scheduled, runs], [expected, expected]);
+  }
+});
+
+/** Runs the three real database functions against recorded requests. */
+function loadStore(answer) {
+  const server = readFileSync("src/lib/supabase/server.ts", "utf8");
+  const code = server.slice(
+    server.indexOf("export async function getInstagramTokenExpiry"),
+    server.indexOf("export async function enqueueMetaConversationCatchup"),
+  );
+  const exports = {};
+  runInNewContext(
+    ts.transpileModule(code, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,
+    {
+      exports,
+      instagramTokenRefreshRange,
+      SOCIAL_CONNECTION_SECRET_COLUMNS: "*",
+      getServiceAccessToken: () => "service",
+      postgrestSelect: async (...args) => answer(args),
+      postgrestUpdate: async (...args) => answer(args),
+    },
+  );
+  return exports;
+}
+
+test("all due Instagram accounts are loaded, within the allowed workspace only", async () => {
+  const ids = Array.from({ length: 101 }, (_, index) => `id-${String(index).padStart(3, "0")}`);
+  const calls = [];
+  const store = loadStore((args) => {
+    calls.push(args);
+    const last = /id\.gt\."([^"]+)"/u.exec(args[7])?.[1] ?? "";
+    return { data: ids.filter((id) => id > last).slice(0, args[4]).map((id) => ({ id })), error: null };
+  });
+  const due = await store.listInstagramConnectionsDueForTokenRefresh(now, "w1");
+  assert.deepEqual(Array.from(due, ({ id }) => id), ids);
+  assert.equal(calls.length, 2);
+  for (const args of calls) assert.ok(args[3].some(([column, value]) => column === "workspace_id" && value === "w1"));
+  calls.length = 0;
+  await store.listInstagramConnectionsDueForTokenRefresh(now);
+  assert.ok(!calls[0][3].some(([column]) => column === "workspace_id"));
+});
+
+test("a renewed Instagram token never overwrites a newer connection and stays out of the address", async () => {
+  let filters;
+  const store = loadStore((args) => { filters = args[3]; return { data: { id: "c1" }, error: null }; });
+  assert.equal(await store.saveRefreshedInstagramToken(connection, { encrypted: "e", lastFour: "1234", expiresAt: at(60) }), true);
+  assert.deepEqual(Object.fromEntries(filters), {
+    id: "c1", workspace_id: "w1", platform: "instagram", status: "connected",
+    connected_at: connection.connected_at, token_expires_at: connection.token_expires_at,
+  });
 });
 
 function loadIntegration(fetchImpl, logs) {
@@ -119,26 +212,4 @@ test("Instagram token renewal calls the documented address and refuses anything 
     await assert.rejects(bad.refreshInstagramLongLivedToken("synthetic"));
   }
   assert.doesNotMatch(logs.join(), /synthetic|renewed/u);
-});
-
-test("a renewed Instagram token never overwrites a newer connection", () => {
-  const server = readFileSync("src/lib/supabase/server.ts", "utf8");
-  const save = server.slice(
-    server.indexOf("export async function saveRefreshedInstagramToken"),
-    server.indexOf("export async function enqueueMetaConversationCatchup"),
-  );
-  assert.match(save, /\["page_access_token_encrypted", connection\.page_access_token_encrypted\]/u);
-  assert.match(save, /\["status", "connected"\]/u);
-  const route = readFileSync("src/app/api/webhooks/meta/route.ts", "utf8");
-  assert.ok(route.indexOf("after(runInstagramTokenRefresh)") > route.indexOf("if (!signatureValid)"));
-});
-
-test("the customer channel indexes equal the foundation migration and change nothing else", () => {
-  const plain = (text) => text.replace(/^--.*$/gmu, "").replace(/\s+/gu, " ");
-  const foundation = plain(readFileSync("supabase/migrations/20260803120000_meta_content_intelligence_foundation.sql", "utf8"));
-  const controlled = plain(readFileSync("supabase/controlled/20270101230000_meta_customer_channel_indexes.sql", "utf8"));
-  const indexes = controlled.match(/create unique index [^;]+;/gu);
-  assert.equal(indexes.length, 3);
-  for (const index of indexes) assert.ok(foundation.includes(index), index);
-  assert.doesNotMatch(controlled, /\b(?:insert|update|delete|drop|alter|grant|revoke|policy)\b/iu);
 });

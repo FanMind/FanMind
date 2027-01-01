@@ -6,8 +6,17 @@
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 export const INSTAGRAM_TOKEN_REFRESH_WINDOW_MS = 30 * DAY_MS;
-export const INSTAGRAM_TOKEN_REFRESH_BATCH = 10;
-export const INSTAGRAM_TOKEN_REFRESH_INTERVAL_MS = 6 * 60 * 60 * 1_000;
+// Two weeks of failed renewals have passed before the creator is asked to act.
+const RECONNECT_NOTICE_MS = 14 * DAY_MS;
+export const INSTAGRAM_TOKEN_REFRESH_START_DELAY_MS = 5 * 60 * 1_000;
+export const INSTAGRAM_TOKEN_REFRESH_INTERVAL_MS = 12 * 60 * 60 * 1_000;
+
+/** What the channel page tells the creator about the expiry of the connection. */
+export function instagramReconnectNotice(tokenExpiresAt, now) {
+  const expiresAt = Date.parse(tokenExpiresAt ?? "");
+  if (Number.isNaN(expiresAt) || expiresAt > now + RECONNECT_NOTICE_MS) return null;
+  return expiresAt > now ? "soon" : "expired";
+}
 
 /** PostgREST range for connections that expire within the window, not before now. */
 export function instagramTokenRefreshRange(now) {
@@ -43,21 +52,30 @@ export function isInstagramTokenRefreshDue(connection, now) {
  */
 export async function refreshDueInstagramTokens(deps) {
   const now = deps.now ? deps.now() : Date.now();
-  const counts = { due: 0, refreshed: 0, failed: 0 };
+  const counts = { due: 0, skipped: 0, refreshed: 0, failed: 0 };
   for (const connection of await deps.loadDue(now)) {
     if (!isInstagramTokenRefreshDue(connection, now)) continue;
     counts.due += 1;
     try {
+      // Before the token is read. An unreadable entitlement counts as a failure.
+      if (!(await deps.mayProcess(connection))) {
+        counts.skipped += 1;
+        continue;
+      }
       const token = deps.decrypt(connection);
       if (!token) throw new Error("instagram_token_unreadable");
       const renewed = await deps.refresh(token);
+      const expiresAt = now + renewed.expiresIn * 1_000;
+      if (!(expiresAt > Date.parse(connection.token_expires_at))) {
+        throw new Error("instagram_token_not_extended");
+      }
       const encrypted = deps.encrypt(renewed.accessToken);
       if (!encrypted) throw new Error("instagram_token_encryption");
       // Saved only if nobody reconnected or disconnected in the meantime.
       const saved = await deps.save(connection, {
         encrypted,
         lastFour: renewed.accessToken.slice(-4),
-        expiresAt: new Date(now + renewed.expiresIn * 1_000).toISOString(),
+        expiresAt: new Date(expiresAt).toISOString(),
       });
       if (!saved) throw new Error("instagram_token_save");
       counts.refreshed += 1;
@@ -68,14 +86,11 @@ export async function refreshDueInstagramTokens(deps) {
   return counts;
 }
 
-/** At most one run per interval and server process, never two at once. */
-export function createInstagramTokenRefreshGate({
-  now = () => Date.now(),
-  state = { lastStartedAt: -Infinity },
-} = {}) {
-  return () => {
-    if (now() - state.lastStartedAt < INSTAGRAM_TOKEN_REFRESH_INTERVAL_MS) return false;
-    state.lastStartedAt = now();
-    return true;
-  };
+/**
+ * Runs soon after the server start and then twice a day, without any visitor or
+ * webhook. The timers never keep the process alive.
+ */
+export function scheduleInstagramTokenRefresh(run, timers = { setTimeout, setInterval }) {
+  timers.setTimeout(run, INSTAGRAM_TOKEN_REFRESH_START_DELAY_MS).unref();
+  timers.setInterval(run, INSTAGRAM_TOKEN_REFRESH_INTERVAL_MS).unref();
 }

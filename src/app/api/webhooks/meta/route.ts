@@ -1,6 +1,3 @@
-import { after } from "next/server";
-
-import { runInstagramTokenRefresh } from "@/lib/instagramTokenRefresh";
 import { processMetaWebhookPayload } from "@/lib/metaWebhook";
 import {
   normalizeWebhookErrorCode,
@@ -97,9 +94,6 @@ export async function POST(request: Request) {
       { status: 403 },
     );
   }
-
-  // Runs after the answer to Meta and only for a correctly signed event.
-  if (payload.object === "instagram") after(runInstagramTokenRefresh);
 
   let result;
   try { result = await processMetaWebhookPayload(payload); }

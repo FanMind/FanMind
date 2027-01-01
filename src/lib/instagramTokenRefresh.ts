@@ -1,46 +1,37 @@
 import "server-only";
 
 import {
+  isInstagramWorkspaceAllowed,
   isMetaChannelEnabled,
-  isMetaChannelEnabledForWorkspace,
 } from "@/lib/channelAvailability.mjs";
 import { decryptToken, encryptToken } from "@/lib/facebookIntegration";
 import { refreshInstagramLongLivedToken } from "@/lib/instagramIntegration";
-import {
-  createInstagramTokenRefreshGate,
-  refreshDueInstagramTokens,
-} from "@/lib/instagramTokenRefreshPolicy.mjs";
+import { refreshDueInstagramTokens } from "@/lib/instagramTokenRefreshPolicy.mjs";
 import { instagramUnifiedEnabled } from "@/lib/instagramUnifiedPolicy.mjs";
 import {
+  getWorkspaceProcessingEntitlement,
   listInstagramConnectionsDueForTokenRefresh,
   saveRefreshedInstagramToken,
 } from "@/lib/supabase/server";
 
-const mayStart = createInstagramTokenRefreshGate();
-
-/**
- * Runs after any Instagram webhook and after opening the channel page. It covers
- * all connected accounts, so a quiet account is renewed by the traffic of others.
- */
+/** Started by the timer in src/instrumentation.ts, covers all connected accounts. */
 export async function runInstagramTokenRefresh(): Promise<void> {
+  const onlyWorkspaceId = process.env.FANMIND_INSTAGRAM_WORKSPACE_ID?.trim().toLowerCase();
   if (
     !isMetaChannelEnabled(process.env, "instagram") ||
     instagramUnifiedEnabled(process.env) ||
-    !mayStart()
+    !isInstagramWorkspaceAllowed(process.env, onlyWorkspaceId)
   ) {
     return;
   }
   try {
     const counts = await refreshDueInstagramTokens({
-      loadDue: async (now) =>
-        (await listInstagramConnectionsDueForTokenRefresh(now)).filter(
-          (connection) =>
-            isMetaChannelEnabledForWorkspace(
-              process.env,
-              "instagram",
-              connection.workspace_id,
-            ),
-        ),
+      loadDue: (now) => listInstagramConnectionsDueForTokenRefresh(now, onlyWorkspaceId),
+      mayProcess: async (connection) => {
+        const entitlement = await getWorkspaceProcessingEntitlement(connection.workspace_id);
+        if (entitlement.error) throw entitlement.error;
+        return entitlement.allowed;
+      },
       decrypt: (connection) =>
         decryptToken(connection.page_access_token_encrypted ?? ""),
       refresh: refreshInstagramLongLivedToken,

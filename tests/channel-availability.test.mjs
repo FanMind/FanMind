@@ -128,7 +128,6 @@ async function pageProps() {
   const empty = async () => ({ connections: [], contacts: [], events: [], messages: [], error: null });
   const page = await load("src/app/channels/page.tsx", {
     "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "fragment" },
-    "next/server": { after() {} },
     "@/lib/channelAvailability.mjs": { isInstagramCommentsOffered, isMetaChannelEnabled, isMetaChannelEnabledForWorkspace },
     "@/lib/whatsappCloudSendPolicy.mjs": { isWhatsAppEnabledForWorkspace },
     "@/lib/socialProviderPolicy.mjs": { isSocialPilotEnabled },

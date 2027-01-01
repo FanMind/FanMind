@@ -1065,11 +1065,11 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: older unlinked entries whose handles are spelled differently are listed on their own and suggested as possible duplicates when the name is the same. Incoming messages and the import find a contact by the exact sender id and do not use this comparison. No stored data is changed by this release.
 - Recovery: revert the commit.
 
-## FM-CR-INSTAGRAM-CUSTOMER-ACCESS-20270101 — Instagram token renewal and customer channel indexes
+## FM-CR-INSTAGRAM-CUSTOMER-ACCESS-20270101 — Instagram token renewal
 - Date: 2027-01-01
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
 - Source: Bernd wants Instagram reception for all customers, not only the own account.
-- Risk: R3 (stored provider tokens, controlled SQL); no permission, switch or sending change.
-- Scope: renew Instagram Login tokens within 30 days of expiry; controlled SQL with three unique indexes that Production lacks and the reply log needs.
-- Boundary: source only; no SQL applied, no deployment, no Meta setting changed, App Review not submitted. Renewal is not tested against Meta.
+- Risk: R3 (stored provider tokens); no permission, switch or sending change.
+- Scope: renew Instagram Login tokens within 30 days of expiry, checked twice a day by the server process; expiry date and reconnect notice on the channel page. The indexes Production lacks are in `20270101120000_production_instagram_receive.sql`, a separate change.
+- Boundary: source only; no SQL, no deployment, no Meta setting changed, App Review not submitted. Renewal is not tested against Meta.
 - Recovery: revert the merge commit; renewed tokens stay valid.

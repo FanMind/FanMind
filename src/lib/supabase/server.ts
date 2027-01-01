@@ -10,10 +10,7 @@ import {
   statusBeforeArchive,
   type ContactDeletionPlan,
 } from "@/lib/contactDeletionScope.mjs";
-import {
-  INSTAGRAM_TOKEN_REFRESH_BATCH,
-  instagramTokenRefreshRange,
-} from "@/lib/instagramTokenRefreshPolicy.mjs";
+import { instagramTokenRefreshRange } from "@/lib/instagramTokenRefreshPolicy.mjs";
 import type { FirstStepSignals } from "@/lib/firstSteps";
 import { isWhatsAppEnabledForWorkspace } from "@/lib/whatsappCloudSendPolicy.mjs";
 import {
@@ -1602,38 +1599,81 @@ export async function getWorkspaceSocialConnectionsServer(
   return { connections: result.data ?? [], error: null };
 }
 
-/** Connected Instagram accounts of all workspaces whose token runs out soon. */
+/**
+ * Expiry of the connected Instagram login. Read with the service role, because
+ * the user role may not read this column everywhere. The caller must have
+ * authorized the user for the workspace.
+ */
+export async function getInstagramTokenExpiry(
+  workspaceId: string,
+  connectionId: string,
+): Promise<string | null> {
+  const serviceAccessToken = getServiceAccessToken();
+  if (!serviceAccessToken) return null;
+  const result = await postgrestSelect<{ token_expires_at: string | null }>(
+    "social_connections",
+    serviceAccessToken,
+    "token_expires_at",
+    [
+      ["id", connectionId],
+      ["workspace_id", workspaceId],
+      ["oauth_login_type", "instagram_login"],
+    ],
+    1,
+    true,
+  );
+  return result.data?.token_expires_at ?? null;
+}
+
+/**
+ * All connected Instagram accounts whose token runs out soon, page by page, so
+ * that accounts Meta keeps refusing never crowd out the others.
+ */
 export async function listInstagramConnectionsDueForTokenRefresh(
   now: number,
+  onlyWorkspaceId?: string,
 ): Promise<SocialConnectionRow[]> {
   const serviceAccessToken = getServiceAccessToken();
   if (!serviceAccessToken) throw new Error("service_access_missing");
   const { from, to } = instagramTokenRefreshRange(now);
-  const result = await postgrestSelect<SocialConnectionRow[]>(
-    "social_connections",
-    serviceAccessToken,
-    SOCIAL_CONNECTION_SECRET_COLUMNS,
-    [
-      ["platform", "instagram"],
-      ["status", "connected"],
-      ["oauth_login_type", "instagram_login"],
-    ],
-    INSTAGRAM_TOKEN_REFRESH_BATCH,
-    false,
-    "token_expires_at.asc",
-    `(and(token_expires_at.gt."${from}",token_expires_at.lte."${to}"))`,
-  );
-  if (result.error) throw result.error;
-  return result.data ?? [];
+  const pageSize = 100;
+  const due: SocialConnectionRow[] = [];
+  for (;;) {
+    const after = due.length ? `,id.gt."${due[due.length - 1].id}"` : "";
+    const result = await postgrestSelect<SocialConnectionRow[]>(
+      "social_connections",
+      serviceAccessToken,
+      SOCIAL_CONNECTION_SECRET_COLUMNS,
+      [
+        ["platform", "instagram"],
+        ["status", "connected"],
+        ["oauth_login_type", "instagram_login"],
+        ...(onlyWorkspaceId
+          ? [["workspace_id", onlyWorkspaceId] as [string, string]]
+          : []),
+      ],
+      pageSize,
+      false,
+      "id.asc",
+      `(and(token_expires_at.gt."${from}",token_expires_at.lte."${to}"${after}))`,
+    );
+    if (result.error) throw result.error;
+    const page = result.data ?? [];
+    due.push(...page);
+    if (page.length < pageSize) return due;
+  }
 }
 
-/** Writes only while the connection still holds the token that was renewed. */
+/**
+ * Writes only while the connection is still the one that was renewed. Every new
+ * login and every renewal changes connected_at or token_expires_at.
+ */
 export async function saveRefreshedInstagramToken(
   connection: SocialConnectionRow,
   value: { encrypted: string; lastFour: string; expiresAt: string },
 ): Promise<boolean> {
   const serviceAccessToken = getServiceAccessToken();
-  if (!serviceAccessToken || !connection.page_access_token_encrypted) return false;
+  if (!serviceAccessToken) return false;
   const result = await postgrestUpdate<{ id: string }>(
     "social_connections",
     {
@@ -1647,7 +1687,8 @@ export async function saveRefreshedInstagramToken(
       ["workspace_id", connection.workspace_id],
       ["platform", "instagram"],
       ["status", "connected"],
-      ["page_access_token_encrypted", connection.page_access_token_encrypted],
+      ["connected_at", connection.connected_at],
+      ["token_expires_at", connection.token_expires_at],
     ],
     { select: "id", single: true },
   );
