@@ -75,9 +75,9 @@ export function CreatorFanReview({ contactId, locale }: { contactId: string; loc
   return <details className={styles.profileCard}>
     <summary>{t("Creator-Fanwissen und bestätigte Käufe", "Creator fan knowledge and confirmed purchases")}</summary>
     <p>{t("Unbekannte Werte bleiben leer. Einschätzungen brauchen eine Quelle; ein kopierter Entwurf oder geöffneter Kanal ist kein Versand- oder Kaufbeleg.", "Leave unknown values empty. Assessments need a source; copying a draft or opening a channel is not proof of sending or purchasing.")}</p>
-    {summary && hasSummary ? <section aria-label={t("Käufe im Überblick", "Purchases at a glance")}>
+    {summary && hasSummary ? <section aria-label={t("Käufe im Überblick", "Purchases at a glance")} style={{ margin: "12px 0" }}>
       <strong>{t("Käufe im Überblick", "Purchases at a glance")}</strong>
-      <ul>
+      <ul style={{ margin: "6px 0", paddingLeft: 20 }}>
         {summary.purchases.map((total) => <li key={total.currency}>{total.purchases === 1 ? t("1 Kauf", "1 purchase") : t(`${total.purchases} Käufe`, `${total.purchases} purchases`)} · {t("zusammen", "total")} {money(total.totalMinor, total.currency)} · {t("im Schnitt", "average")} {money(total.averageMinor, total.currency)}</li>)}
         {summary.lastPurchaseAt ? <li>{t("Letzter Kauf", "Last purchase")}: {day(summary.lastPurchaseAt)}</li> : null}
         {summary.lastOfferAt ? <li>{t("Letztes Angebot", "Last offer")}: {day(summary.lastOfferAt)}</li> : null}
