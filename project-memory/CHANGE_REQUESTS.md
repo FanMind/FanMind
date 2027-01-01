@@ -1037,7 +1037,7 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
 - Source: editing, archiving and merging fans went live on fanmind.ch on 2027-01-01 (release 76217621).
 - Risk: R1 (public text); no status, price, channel or behaviour change.
-- Scope: the public roadmap says in German and English that possible duplicates are pointed out and merged by the user, and that contacts can be edited, archived and restored. The internal roadmap names the same item as done. All other entries keep their status.
+- Scope: the public roadmap says in German and English that possible duplicates are pointed out and merged by the user, and that contacts can be edited, archived and restored. All entries keep their status; the internal roadmap is unchanged.
 - Recovery: revert the commit.
 
 ## FM-CR-ARCHIVED-FAN-FOLLOWUPS-20270101 — Hide the follow-ups of an archived fan instead of closing them
