@@ -328,6 +328,7 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
       STAGING_BILLING_CAPTURE_WORKFLOW,
       "staging-disk-report.yml",
       "staging-meta-runtime.yml",
+      "staging-meta-sync-report.yml",
       "staging-private-database-backup.yml",
       STAGING_PUSH_RUNTIME_WORKFLOW,
       "staging-recovery-cleanup.yml",
