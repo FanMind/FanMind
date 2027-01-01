@@ -1,11 +1,12 @@
-## FM-CR-INSTAGRAM-CUSTOMER-ACCESS-20270101 — Instagram token renewal and customer channel indexes
+## FM-CR-DATA-EXPORT-SOCIAL-CONNECTIONS-20270101 — Own X, TikTok and Threads connections in the data export
 - Date: 2027-01-01
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
-- Source: Bernd wants Instagram reception for all customers, not only the own account.
-- Risk: R3 (stored provider tokens, controlled SQL); no permission, switch or sending change.
-- Scope: renew Instagram Login tokens within 30 days of expiry; controlled SQL with three unique indexes that Production lacks and the reply log needs.
-- Boundary: source only; no SQL applied, no deployment, no Meta setting changed, App Review not submitted. Renewal is not tested against Meta.
-- Recovery: revert the merge commit; renewed tokens stay valid.
+- Source: the PDF data export omitted `social_provider_connections`; the existing metadata reader was never called.
+- Risk: R3 (personal data export, service-role read).
+- Scope: the private disclosure collector calls the existing reader for the authorized Workspace only; provider, account id, display name, status `connected`, connection and expiry time. No token or encrypted column is selected. A missing table is stated in the PDF; any other failure blocks the export.
+- Follow-up after the permission and privacy review: plain-language section titles and missing-table notice; the connection expiry is labelled as access key expiry; the owner's own started sign-ins (`social_provider_oauth_attempts`: provider, creation, expiry, consumption) are disclosed by a separate reader with the same failure behaviour, never state hash or verifier.
+- Boundary: no database, permission, grant, flag or `package.json` change; `socialConnectionDisclosure.ts` unchanged here (Threads support comes from PR 1708, merged first); no deployment.
+- Recovery: revert the merge commit.
 
 ## FM-CR-CONTACT-DELETE-ALL-ENTRIES-20261231 — "Delete contact and data" removes every linked entry of a fan
 - Date: 2026-12-31
@@ -1063,3 +1064,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: letters of every script count when names are compared. Handles are the same only when they differ in nothing but a leading @ and upper or lower case, so "anna.b" and "anna_b" are two fans. An edit form whose handle was changed in another window saves nothing and says so. Tags that differ only in upper and lower case keep their spelling when they were not changed.
 - Boundary: older unlinked entries whose handles are spelled differently are listed on their own and suggested as possible duplicates when the name is the same. Incoming messages and the import find a contact by the exact sender id and do not use this comparison. No stored data is changed by this release.
 - Recovery: revert the commit.
+
+## FM-CR-INSTAGRAM-CUSTOMER-ACCESS-20270101 — Instagram token renewal and customer channel indexes
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Bernd wants Instagram reception for all customers, not only the own account.
+- Risk: R3 (stored provider tokens, controlled SQL); no permission, switch or sending change.
+- Scope: renew Instagram Login tokens within 30 days of expiry; controlled SQL with three unique indexes that Production lacks and the reply log needs.
+- Boundary: source only; no SQL applied, no deployment, no Meta setting changed, App Review not submitted. Renewal is not tested against Meta.
+- Recovery: revert the merge commit; renewed tokens stay valid.
