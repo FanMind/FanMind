@@ -79,20 +79,36 @@ function harness(overrides = {}) {
 test("the local follow-up reminder is switched off", async () => {
   assert.equal(LOCAL_FOLLOWUP_REMINDERS_ENABLED, false);
 
-  const touched = () => assert.fail("a switched off reminder must not touch anything");
+  // Counted, not thrown: the scheduler swallows errors of native calls.
+  let calls = 0;
+  const counted = async () => {
+    calls += 1;
+    return [];
+  };
   const scheduler = createFollowupReminderScheduler({
     enabled: false,
-    storage: { getItem: touched, setItem: touched, removeItem: touched },
-    notifications: new Proxy({}, { get: () => touched }),
-    loadFollowups: touched,
+    storage: { getItem: counted, setItem: counted, removeItem: counted },
+    notifications: new Proxy({}, { get: () => counted }),
+    loadFollowups: counted,
   });
+  const untouched = async (step) => {
+    await settle();
+    assert.equal(calls, 0, `${step} touched the phone`);
+  };
+
   scheduler.setOwner("user-a");
   await scheduler.sync("user-a", "workspace");
+  await untouched("sync");
   assert.equal(await scheduler.isOptedIn("user-a"), false);
+  await untouched("isOptedIn");
   assert.equal((await scheduler.enable("user-a", "workspace")).ok, false);
+  await untouched("enable");
   await scheduler.disable("user-a");
+  await untouched("disable");
   scheduler.setOwner(null);
+  await untouched("setOwner");
   await scheduler.stop();
+  await untouched("stop");
 
   const [layout, settings] = await Promise.all([
     readFile("apps/mobile/app/_layout.tsx", "utf8"),
@@ -276,6 +292,36 @@ test("a plan that was loading during sign-out adds nothing", async () => {
   await running;
   await h.scheduler.sync("user-a", "workspace");
   assert.deepEqual(h.own(), []);
+});
+
+test("an outdated plan that waited for its turn removes nothing", async () => {
+  const write = deferred();
+  const first = `${REMINDER_IDENTIFIER_PREFIX}2027-01-06`;
+  let scheduled;
+  const h = harness({
+    notifications: {
+      schedule: async (reminder) => {
+        await write.promise;
+        scheduled.add(reminder.identifier);
+      },
+    },
+  });
+  scheduled = h.scheduled;
+  h.stored.set(reminderStorageKey("user-a"), "on");
+  h.state.permission = true;
+  h.scheduler.setOwner("user-a");
+
+  const writing = h.scheduler.sync("user-a", "workspace");
+  await settle();
+  const waiting = h.scheduler.sync("user-a", "workspace");
+  await settle();
+  // A newer one that cannot load replaces nothing.
+  h.state.followups = null;
+  await h.scheduler.sync("user-a", "workspace");
+  write.resolve();
+  await Promise.all([writing, waiting]);
+
+  assert.deepEqual(h.own(), [first]);
 });
 
 test("sign-out during a native write removes it and is not held up by it", async () => {

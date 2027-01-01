@@ -117,11 +117,11 @@ export function createFollowupReminderScheduler({
 
     /** Null means signed out. Call it once the session is known. */
     setOwner(userId) {
-      if (!enabled || userId === owner) return;
+      if (userId === owner) return;
       const previous = owner;
       owner = userId;
       epoch += 1;
-      if (userId === null || previous) void removeAll();
+      if (enabled && (userId === null || previous)) void removeAll();
     },
 
     async enable(userId, workspaceId) {
