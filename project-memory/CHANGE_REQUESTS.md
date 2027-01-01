@@ -967,3 +967,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: the stored Instagram sync error gets a suffix with the step (Gesprächsliste, Nachrichten or FanMind), HTTP status and only Meta's numeric code and error_subcode, or a fixed word for timeout and connection error. The channel view shows it in German and English next to the general sentence. No provider text, type, trace id, ids, URLs, names or tokens.
 - Boundary: Facebook fetch unchanged. Older stored errors have no suffix and show as before. Source only; no deployment.
 - Recovery: revert the commit.
+
+## FM-CR-BACKUP-RECIPIENT-COMPARE-20270101 — Read-only comparison of the Production backup recipient
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: the owner approved on 2027-01-01 to compare the installed public age recipient with the one he confirmed, read-only and without printing it.
+- Risk: R2 (backup configuration diagnostics); no database, permission, host change or application behaviour change.
+- Scope: manual workflow `production-backup-recipient-compare.yml` (main, owner actor, first attempt, exact commit, confirmation, Production environment, no checkout, no sudo). It reads `/etc/fanmind-backup/recipient.txt` only and prints one of `RESULT=match`, `RESULT=different`, `RESULT=invalid_format`, `RESULT=not_readable`. Green only for `match`.
+- Boundary: the repository holds only a digest of the beginning and end of the confirmed recipient, so `match` confirms those parts and the key format, not every character. `not_readable` also covers a failed or timed-out check. Source only; the workflow was not run.
+- Recovery: revert the commit.
