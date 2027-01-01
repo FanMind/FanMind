@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { socialConfig, socialTarget, providerPolicy, randomSecret, stateDigest, sealSocialSecret, openSocialSecret, socialAuthorizeUrl, socialErrorCode, SocialProviderError } from "./socialProviderPolicy.mjs";
 import * as providerClient from "./socialProviderClient.mjs";
+import { handleThreadsRemoval, THREADS_REMOVAL_ACTIONS } from "./socialThreadsRemoval.mjs";
 
 const headers = { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" };
 const json = (value, status = 200) => Response.json(value, { status, headers });
@@ -14,6 +15,7 @@ function assertRow(row, workspaceId, provider) {
 }
 const binding = (workspaceId, provider, id) => `social:${workspaceId}:${provider}:${id}`;
 export async function handleSocialRequest({ request, provider, action, authorize, store, env = process.env, client = providerClient }) {
+  if (provider === "threads" && THREADS_REMOVAL_ACTIONS.includes(action)) return handleThreadsRemoval({ request, action, store, env });
   let origin;
   try {
     providerPolicy(provider);

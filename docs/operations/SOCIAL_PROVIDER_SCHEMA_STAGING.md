@@ -73,3 +73,20 @@ Der bestehende Normal-Deploy spielt dieses SQL nicht ein. Pilot, technische
 FanMind-Provider-App, Creator-Zustimmung, genehmigtes X-Budget und echte positive/
 negative Provider-Abnahme bleiben gesonderte Voraussetzungen. Ein erfolgreicher
 Schema-Lauf belegt weder die Einbindung echter Kanäle noch Produktionsreife.
+
+## Erweiterung für Threads
+
+`supabase/controlled/social_provider_threads.sql` erlaubt zusätzlich den Anbieter
+Threads und hat eine eigene Prüfsumme. Stand 1. Januar 2027: noch nicht eingespielt.
+Derselbe Workflow und dieselben Zielprüfungen gelten, mit eigenen Worten:
+
+| `action` | `confirmation` | Wirkung |
+|---|---|---|
+| `verify-threads` | `verify-social-threads-schema` | Nur lesend. Meldet `base_verified` oder nach der Erweiterung `verified`. |
+| `apply-threads` | `apply-social-threads-schema` | Erweitert nur ein Grundschema, das seiner eigenen Datei exakt entspricht. |
+
+Die Erweiterung läuft in einer Transaktion und wird vor dem Commit gegen die
+erwartete Gesamtstruktur verglichen. Bestehende Verbindungen bleiben erhalten.
+Danach gilt ausschließlich `verify-threads`; das alte `verify` meldet dann
+erwartungsgemäß eine Abweichung. Ein zweites Apply ändert nichts. Bei
+`apply_indeterminate_verify_before_retry` zuerst `verify-threads` ausführen.

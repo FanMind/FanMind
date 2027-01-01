@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import test from "node:test";
 import { isSocialPilotEnabled, openSocialSecret, randomSecret, sealSocialSecret, socialAuthorizeUrl, socialConfig, stateDigest } from "../src/lib/socialProviderPolicy.mjs";
 import * as client from "../src/lib/socialProviderClient.mjs";
 import { handleSocialRequest } from "../src/lib/socialProviderFlow.mjs";
+import { socialProviderStore } from "../src/lib/socialProviderStore.mjs";
 
 const workspace = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const env = { FANMIND_APP_URL: "https://staging.fanmind.ch", NEXT_PUBLIC_SUPABASE_URL: "https://vshyhvgcmrlagvfnvomc.supabase.co",
@@ -136,4 +138,58 @@ test("a token is renewed in time and saved before reading; an expired one needs 
 test("disconnect removes the local token and never claims a revocation at Meta", async () => {
   const response = await run("disconnect", { store: { rpc: async () => [rowFor(token)] } });
   assert.deepEqual(await response.json(), { disconnected: true, providerRevoked: false });
+});
+
+const issuedAt = 1798800000;
+function signedRequest(payload, secret = "synthetic-secret") {
+  const body = Buffer.from(typeof payload === "string" ? payload : JSON.stringify(payload)).toString("base64url");
+  return `${createHmac("sha256", secret).update(body).digest("base64url")}.${body}`;
+}
+const genuine = { algorithm: "HMAC-SHA256", issued_at: issuedAt, user_id: "123" };
+const removal = (action, signed, args = {}) => handleSocialRequest({ provider: "threads", action, env,
+  request: new Request(`${config.origin}/api/integrations/social/threads/${action}`, { method: "POST", body: new URLSearchParams({ signed_request: signed }) }),
+  authorize: async () => assert.fail("Meta has no FanMind login"), store: { removeAccount: async () => assert.fail("no deletion expected") }, ...args });
+
+test("only a request signed by Meta removes a Threads account, and nothing else is accepted", async () => {
+  const body = signedRequest(genuine).split(".")[1];
+  for (const signed of ["", "a.b", signedRequest(genuine, "other-secret"), `${signedRequest({ ...genuine, user_id: "9" }).split(".")[0]}.${body}`, signedRequest("not json"),
+    signedRequest({ ...genuine, algorithm: "none" }), signedRequest({ ...genuine, user_id: "1&provider=eq.x" }), signedRequest({ ...genuine, user_id: undefined }), signedRequest({ ...genuine, issued_at: undefined })])
+    for (const action of ["deauthorize", "data-deletion"]) assert.equal((await removal(action, signed)).status, 400, signed);
+  assert.equal((await removal("deauthorize", "x".repeat(9000))).status, 400);
+  // Other providers and a Production target never reach this path.
+  assert.equal((await handleSocialRequest({ request: new Request(config.origin, { method: "POST" }), provider: "x", action: "deauthorize", env })).status, 404);
+  for (const change of [{ FANMIND_RUNTIME_ENVIRONMENT: "production" }, { FANMIND_THREADS_CLIENT_SECRET: "" }])
+    assert.equal((await removal("deauthorize", signedRequest(genuine), { env: { ...env, ...change } })).status, 503);
+});
+
+test("removal works with the pilot switched off and keeps the exact digits of a long account ID", async () => {
+  const calls = []; const store = { removeAccount: async (...args) => { calls.push(args); return true; } };
+  const off = { ...env, FANMIND_SOCIAL_PILOT_ENABLED: "false", FANMIND_THREADS_PILOT_APPROVED: undefined };
+  const response = await removal("deauthorize", signedRequest(`{"algorithm":"HMAC-SHA256","user_id":98765432109876543211,"issued_at":${issuedAt}}`), { env: off, store });
+  assert.equal(response.status, 200);
+  assert.deepEqual(calls, [["threads", "98765432109876543211", new Date(issuedAt * 1000).toISOString()]]);
+});
+
+test("a data deletion is confirmed only after it happened, with a status page that reveals no account", async () => {
+  const failed = await removal("data-deletion", signedRequest(genuine), { store: { removeAccount: async () => { throw new Error("PRIVATE"); } } });
+  assert.equal(failed.status, 503); assert.doesNotMatch(await failed.text(), /PRIVATE|confirmation/u);
+  // Nothing stored any more is a completed deletion too.
+  const receipt = await (await removal("data-deletion", signedRequest(genuine), { store: { removeAccount: async () => false } })).json();
+  assert.match(receipt.confirmation_code, /^[a-f0-9]{40}$/u);
+  assert.equal(receipt.url, `https://staging.fanmind.ch/api/integrations/social/threads/data-deletion?code=${receipt.confirmation_code}`);
+  const page = (url) => handleSocialRequest({ request: new Request(url), provider: "threads", action: "data-deletion", env, store: {} });
+  const shown = await page(receipt.url);
+  assert.equal(shown.status, 200); assert.match(shown.headers.get("content-type"), /^text\/plain/u); assert.match(await shown.text(), /gelöscht[\s\S]*deleted/u);
+  assert.equal((await page(receipt.url.replace(/.$/u, (last) => last === "0" ? "1" : "0"))).status, 404);
+  assert.equal((await page(receipt.url.split("?")[0])).status, 404);
+});
+
+test("the deletion is limited to one provider account and to connections older than the request", async () => {
+  const calls = [];
+  const store = (rows) => socialProviderStore({ ...env, SUPABASE_SERVICE_ROLE_KEY: "synthetic-key" }, async (url, options) => { calls.push([new URL(url), options]); return Response.json(rows); });
+  assert.equal(await store([{ provider: "threads" }]).removeAccount("threads", "123", "2027-01-01T00:00:00.000Z"), true);
+  assert.equal(await store([]).removeAccount("threads", "123", "2027-01-01T00:00:00.000Z"), false);
+  const [url, options] = calls[0];
+  assert.equal(options.method, "DELETE"); assert.equal(options.headers.Prefer, "return=representation");
+  assert.deepEqual(Object.fromEntries(url.searchParams), { provider: "eq.threads", external_account_id: "eq.123", connected_at: "lte.2027-01-01T00:00:00.000Z", select: "provider" });
 });

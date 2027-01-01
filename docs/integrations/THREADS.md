@@ -44,15 +44,16 @@ Abweichungen von X/TikTok:
 ## Einschalten auf der Testseite (noch nicht erfolgt)
 
 1. In der Meta-App den Anwendungsfall Threads einrichten, das eigene Konto als
-   Threads-Tester eintragen und die Rückkehradresse
-   `https://staging.fanmind.ch/api/integrations/social/threads/callback` hinterlegen.
-   Meta verlangt dort auch Adressen für Deautorisierung und Datenlöschung; diese
-   Endpunkte sind für Threads noch nicht gebaut.
-2. `supabase/controlled/social_provider_threads.sql` auf Staging einspielen. Ein
-   geschützter Ablauf dafür fehlt noch. Das Grundschema aus
-   `social_provider_connections.sql` muss vorhanden sein. Danach meldet dessen
-   Verify-Ablauf erwartungsgemäß eine Abweichung und muss zuerst um diese
-   Erweiterung ergänzt werden.
+   Threads-Tester eintragen und in dessen Einstellungen hinterlegen:
+
+   | Feld bei Meta | Adresse |
+   |---|---|
+   | Redirect Callback URL | `https://staging.fanmind.ch/api/integrations/social/threads/callback` |
+   | Deauthorize callback URL | `https://staging.fanmind.ch/api/integrations/social/threads/deauthorize` |
+   | Data Deletion Requests URL | `https://staging.fanmind.ch/api/integrations/social/threads/data-deletion` |
+2. `supabase/controlled/social_provider_threads.sql` über den geschützten Ablauf
+   einspielen: erst `verify-threads`, dann `apply-threads`, siehe
+   [SOCIAL_PROVIDER_SCHEMA_STAGING.md](../operations/SOCIAL_PROVIDER_SCHEMA_STAGING.md).
 3. Serverwerte setzen: `FANMIND_THREADS_CLIENT_ID`, `FANMIND_THREADS_CLIENT_SECRET`
    (eigene Threads-App-ID, nicht die Facebook-App-ID) und
    `FANMIND_THREADS_PILOT_APPROVED=true`, zusätzlich die gemeinsamen
@@ -62,11 +63,28 @@ Ohne alle diese Werte bleibt die Threads-Karte unsichtbar und jede Aktion wird
 abgelehnt. Production ist strukturell gesperrt. Zurücknehmen: Schalter aus,
 Verbindung trennen, Merge zurücknehmen.
 
+## Abmeldung und Datenlöschung durch Meta
+
+Meta ruft beide Adressen selbst auf, ohne FanMind-Anmeldung. Gültig ist nur eine
+mit dem Threads-App-Secret signierte Anfrage (`signed_request`, HMAC-SHA256).
+FanMind löscht dann die Verbindung dieses Threads-Kontos samt Schlüssel, sofern
+sie nicht erst nach der Anfrage entstanden ist. Weitere Threads-Daten speichert
+FanMind nicht. Bei der Datenlöschung bekommt Meta erst nach bestätigter Löschung
+einen Code und die Adresse einer Statusseite; beides enthält keine Kontodaten und
+wird nicht gespeichert. Ein neues App-Secret macht alte Codes ungültig.
+
+Beide Adressen arbeiten auch bei ausgeschaltetem Pilot, brauchen aber das
+App-Secret und die geprüfte Testumgebung. Solange Schritt 3 fehlt, antworten sie
+mit 503. Ob Metas Kontonummer in der Anfrage der gespeicherten entspricht, zeigt
+erst der echte Test: nach dem Entfernen von FanMind bei Threads muss die
+Verbindung in FanMind verschwunden sein.
+
 Danach offen: echter Test mit eigenem Konto, dauerhafte Übernahme der Antworten in
 Fans und Posteingang samt KI-Vorschlag, Antworten aus FanMind, Datenschutztext.
 
 ## Quellen
 
+- [Datenlöschung](https://developers.facebook.com/documentation/development/create-an-app/app-dashboard/data-deletion-callback.md) und [Einrichtung in der Meta-App](https://developers.facebook.com/documentation/development/create-an-app/threads-use-case)
 - [Webhooks](https://developers.facebook.com/documentation/threads/webhooks)
 - [Antworten lesen](https://developers.facebook.com/documentation/threads/retrieve-and-manage-replies/replies-and-conversations)
 - [Antworten erstellen](https://developers.facebook.com/documentation/threads/retrieve-and-manage-replies/create-replies)

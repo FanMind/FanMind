@@ -89,7 +89,9 @@ function functionChecks(sql) {
  }).join("\n");
 }
 export function buildSocialVerification(sql) {
- checkSocialArtifact(sql);
+ return verificationFor(checkSocialArtifact(sql));
+}
+function verificationFor(sql) {
  const reference=referenceSql(sql);
  const body=`${SOCIAL_PREFLIGHT_BODY}
 do $verify$
@@ -148,5 +150,47 @@ ${reference}
 ${body}
 commit;
 select 'SOCIAL_PROVIDER_SCHEMA_APPLY=COMMITTED';
+`;
+}
+
+// Threads extension: the expected result is the pinned base with exactly the
+// two provider lists and the one function body taken from the pinned extension.
+export const SOCIAL_THREADS_SCHEMA_SHA256 = "ebf2667e86d1d227281b4b6fd87055b970d716185d051a2cabd37fab4985375f";
+const BASE_PROVIDERS="check (provider in ('tiktok','x'))";
+const THREADS_PROVIDERS="check (provider in ('tiktok','x','threads'))";
+const CLAIM_READ=/create (?:or replace )?function (public\.fanmind_social_claim_read\([\s\S]*?end \$\$;)/u;
+export function checkSocialThreadsArtifact(sql) {
+  if (typeof sql !== "string" || createHash("sha256").update(sql).digest("hex") !== SOCIAL_THREADS_SCHEMA_SHA256) throw new Error("SOCIAL_PROVIDER_SCHEMA_ERROR=threads_artifact_checksum");
+  return sql;
+}
+function extendedSql(sql,threads) {
+ checkSocialArtifact(sql); checkSocialThreadsArtifact(threads);
+ const claim=threads.match(CLAIM_READ);
+ if(!claim || !CLAIM_READ.test(sql) || sql.split(BASE_PROVIDERS).length!==3 || threads.split(THREADS_PROVIDERS).length!==3) throw new Error("SOCIAL_PROVIDER_SCHEMA_ERROR=threads_contract");
+ return sql.replaceAll(BASE_PROVIDERS,THREADS_PROVIDERS).replace(CLAIM_READ,()=>`create function ${claim[1]}`);
+}
+// Chooses which exact verification applies; it proves nothing by itself.
+export const SOCIAL_THREADS_STATE_SQL = `
+select 'SOCIAL_THREADS_SCHEMA_STATE=' || case when count(*)=2 and bool_and(pg_get_constraintdef(oid) like '%''threads''%') then 'extended'
+ when count(*)=2 and not bool_or(pg_get_constraintdef(oid) like '%''threads''%') then 'base' else 'partial' end
+ from pg_constraint where contype='c' and conname in ('social_provider_connections_provider_check','social_provider_oauth_attempts_provider_check')
+ and conrelid in (to_regclass('public.social_provider_connections'),to_regclass('public.social_provider_oauth_attempts'));
+`;
+export function buildSocialThreadsVerification(sql,threads) {
+ return verificationFor(extendedSql(sql,threads));
+}
+export function buildSocialThreadsApply(sql,threads) {
+ const {reference,body}=buildSocialThreadsVerification(sql,threads);
+ const artifact=threads.replace(/^begin;$/mu,"").replace(/commit;\s*$/u,"");
+ return `\\set ON_ERROR_STOP on
+begin;
+set local lock_timeout='5s';
+set local statement_timeout='60s';
+select pg_advisory_xact_lock(617041729114::bigint);
+${artifact}
+${reference}
+${body}
+commit;
+select 'SOCIAL_THREADS_SCHEMA_APPLY=COMMITTED';
 `;
 }
