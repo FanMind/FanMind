@@ -304,6 +304,16 @@ test("the tab bar and every screen leave room for the Android navigation buttons
   assert.match(layout, /height: TAB_BAR_HEIGHT \+ bottom/u);
   assert.match(layout, /paddingBottom: 10 \+ bottom/u);
   assert.match(ui, /paddingBottom: TAB_BAR_HEIGHT \+ 36 \+ \(tabBar \? bottom : 0\)/u);
+  // A translucent bar lets the scrolled text shine through its labels.
+  assert.match(layout, /backgroundColor: "rgb\(5, 20, 43\)"/u);
+});
+
+test("the reminder card only offers what the server can confirm", async () => {
+  const settings = await readFile(new URL("../apps/mobile/app/(app)/settings.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(settings, /Unbekannt/u);
+  assert.match(settings, /\) : pushStatus \? \(\s*<PrimaryButton/u);
+  assert.match(settings, /!pushStatus && pushUnavailable/u);
+  assert.match(settings, /Das Vormerken ist gerade nicht verfügbar\./u);
 });
 
 test("the mobile app does not show developer wording", () => {

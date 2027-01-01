@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { Linking, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useRouter } from "expo-router";
 
@@ -38,6 +38,7 @@ export default function SettingsScreen() {
   const [pushError, setPushError] = useState<string | null>(null);
   const [pushStatus, setPushStatus] =
     useState<MobilePushRegistrationStatus | null>(null);
+  const [pushUnavailable, setPushUnavailable] = useState(false);
 
   const userId = session?.user.id;
   const accessToken = session?.access_token;
@@ -74,11 +75,14 @@ export default function SettingsScreen() {
     const result = await getMobilePushRegistrationStatus(accessToken);
     // Opening the tab is not a push request, so a failed check stays quiet.
     if (result.status) setPushStatus(result.status);
+    setPushUnavailable(!result.status);
   }, [session?.access_token]);
 
-  useEffect(() => {
-    void loadPushStatus();
-  }, [loadPushStatus]);
+  useFocusEffect(
+    useCallback(() => {
+      void loadPushStatus();
+    }, [loadPushStatus]),
+  );
 
   async function enablePush() {
     const accessToken = session?.access_token;
@@ -142,15 +146,26 @@ export default function SettingsScreen() {
       <Card>
         <View style={mobileStyles.rowBetween}>
           <SectionTitle eyebrow="Kommt später">Erinnerungen</SectionTitle>
-          <StatusPill tone={pushStatus?.enabled ? "good" : "neutral"}>
-            {pushStatus ? (pushStatus.enabled ? "Vorgemerkt" : "Aus") : "Unbekannt"}
-          </StatusPill>
+          {pushStatus ? (
+            <StatusPill tone={pushStatus.enabled ? "good" : "neutral"}>
+              {pushStatus.enabled ? "Vorgemerkt" : "Aus"}
+            </StatusPill>
+          ) : null}
         </View>
         <Text style={mobileStyles.body}>
           FanMind kann dich später auf diesem Handy an fällige Follow-ups erinnern.
-          Du kannst es schon jetzt dafür vormerken. FanMind speichert dann eine
-          verschlüsselte Kennung deines Handys zu deinem Konto.
         </Text>
+        {pushStatus ? (
+          <Text style={mobileStyles.body}>
+            Du kannst es schon jetzt dafür vormerken. FanMind speichert dann eine
+            verschlüsselte Kennung deines Handys zu deinem Konto.
+          </Text>
+        ) : null}
+        {!pushStatus && pushUnavailable ? (
+          <Text style={mobileStyles.body}>
+            Das Vormerken ist gerade nicht verfügbar.
+          </Text>
+        ) : null}
         <Text style={mobileStyles.muted}>
           Im Moment werden noch keine Erinnerungen verschickt. Deine Kontakte
           bekommen davon nie eine Nachricht.
@@ -163,14 +178,14 @@ export default function SettingsScreen() {
           >
             Erinnerungen ausschalten
           </SecondaryButton>
-        ) : (
+        ) : pushStatus ? (
           <PrimaryButton
             busy={pushBusy}
             onPress={() => void enablePush()}
           >
             Handy für Erinnerungen vormerken
           </PrimaryButton>
-        )}
+        ) : null}
       </Card>
 
       <Card>
