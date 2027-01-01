@@ -1074,3 +1074,13 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: letters of every script count when names are compared. Handles are the same only when they differ in nothing but a leading @ and upper or lower case, so "anna.b" and "anna_b" are two fans. An edit form whose handle was changed in another window saves nothing and says so. Tags that differ only in upper and lower case keep their spelling when they were not changed.
 - Boundary: older unlinked entries whose handles are spelled differently are listed on their own and suggested as possible duplicates when the name is the same. Incoming messages and the import find a contact by the exact sender id and do not use this comparison. No stored data is changed by this release.
 - Recovery: revert the commit.
+
+## FM-CR-INSTAGRAM-OPEN-FOR-ALL-20270101 — Open Instagram for every customer later without a rebuild
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner goal: after Meta's approval Instagram on fanmind.ch shall be opened for all customers without code changes. Nothing is opened by this change.
+- Risk: R4 (channel access for all customers, Production controller).
+- Scope: explicit value `all` for `FANMIND_INSTAGRAM_WORKSPACE_ID`; controller actions `open-instagram-for-all` and `limit-instagram-to-one-workspace`; the settings check accepts one workspace ID or `all` and shows which; the comment login is refused outside test systems also by address; the contact page offers no Instagram refresh while Instagram is blocked.
+- Preconditions to open: Meta advanced access and published app, data processing agreement, privacy text, Owner approval.
+- Boundary: source only; no workflow run, deployment, provider or database change. In Production (also without a runtime name) a missing variable now admits no workspace; Staging, test and development are unchanged.
+- Recovery: before rolling back to a release that does not support `all`, run `limit-instagram-to-one-workspace` first. Otherwise `limit-instagram-to-one-workspace` or `disable-instagram`; to revert the code, first run one of them so that `all` is no longer stored, then revert the merge commit and deploy.

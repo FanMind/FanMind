@@ -9,7 +9,7 @@ on:
     inputs:
       action:
         type: choice
-        options: [inspect, configure, subscribe-webhook, subscribe-instagram-webhook, subscribe-whatsapp-webhook, configure-instagram-login, remove-instagram-login, configure-whatsapp, disable-whatsapp, enable-instagram, disable-instagram]
+        options: [inspect, configure, subscribe-webhook, subscribe-instagram-webhook, subscribe-whatsapp-webhook, configure-instagram-login, remove-instagram-login, configure-whatsapp, disable-whatsapp, enable-instagram, disable-instagram, open-instagram-for-all, limit-instagram-to-one-workspace]
         required: true
       reviewed_commit:
         description: Exact reviewed current main source
@@ -65,7 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$REVIEWED_COMMIT" == "$GITHUB_SHA" && "$LIVE_COMMIT" =~ ^[a-f0-9]{40}$ ]]
-          case "$ACTION" in inspect|configure|subscribe-webhook|subscribe-instagram-webhook|subscribe-whatsapp-webhook|configure-instagram-login|remove-instagram-login|configure-whatsapp|disable-whatsapp|enable-instagram|disable-instagram) ;; *) exit 1 ;; esac
+          case "$ACTION" in inspect|configure|subscribe-webhook|subscribe-instagram-webhook|subscribe-whatsapp-webhook|configure-instagram-login|remove-instagram-login|configure-whatsapp|disable-whatsapp|enable-instagram|disable-instagram|open-instagram-for-all|limit-instagram-to-one-workspace) ;; *) exit 1 ;; esac
           cd /var/www/fanmind
           case "$(git remote get-url origin)" in
             git@github.com:FanMind/FanMind.git|https://github.com/FanMind/FanMind.git|git@github.com:Bernds-tech/FanMind.git|https://github.com/Bernds-tech/FanMind.git) ;;

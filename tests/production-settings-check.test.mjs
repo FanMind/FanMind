@@ -108,7 +108,10 @@ test("Instagram may be on only together with one valid workspace ID", async () =
   for (const lines of [
     "",
     "FANMIND_INSTAGRAM_WORKSPACE_ID=",
-    "FANMIND_INSTAGRAM_WORKSPACE_ID=all",
+    "FANMIND_INSTAGRAM_WORKSPACE_ID=All",
+    'FANMIND_INSTAGRAM_WORKSPACE_ID=" all "',
+    `FANMIND_INSTAGRAM_WORKSPACE_ID=all,${id}`,
+    "FANMIND_INSTAGRAM_WORKSPACE_ID=all\nFANMIND_INSTAGRAM_WORKSPACE_ID=all",
     `FANMIND_INSTAGRAM_WORKSPACE_ID=${id},${id}`,
     `#${limit}`,
     `${limit}\n${limit}`,
@@ -118,6 +121,16 @@ test("Instagram may be on only together with one valid workspace ID", async () =
     const result = await run(`${SAFE}\n${on}\n${lines}\n`);
     assert.equal(result.status, 1, lines);
     assert.ok(result.output.includes("PRODUCTION_SETTINGS_BLOCKING=FANMIND_INSTAGRAM_ENABLED|true"), lines);
+  }
+  assert.match(allowed.output, /^PRODUCTION_SETTINGS_INSTAGRAM=one_workspace$/mu);
+  for (const line of ['FANMIND_INSTAGRAM_WORKSPACE_ID="all"', "FANMIND_INSTAGRAM_WORKSPACE_ID=all"]) {
+    const open = await run(`${SAFE}\n${on}\n${line}\n`);
+    assert.equal(open.status, 0, open.output);
+    assert.match(open.output, /^PRODUCTION_SETTINGS_INSTAGRAM=all_workspaces$/mu);
+    // "all" releases nothing else either.
+    assert.equal((await run(`${SAFE}\n${on}\n${line}\nFANMIND_FACEBOOK_ENABLED=true\n`)).status, 1);
+    // A switched off channel reports no scope.
+    assert.doesNotMatch((await run(`${SAFE}\n${line}\n`)).output, /PRODUCTION_SETTINGS_INSTAGRAM=/u);
   }
   // The ID releases nothing else.
   for (const name of BLOCKING_SWITCHES.filter((entry) => entry !== "FANMIND_INSTAGRAM_ENABLED")) {

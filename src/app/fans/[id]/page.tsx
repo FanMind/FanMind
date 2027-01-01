@@ -81,6 +81,7 @@ import {
   evaluateMetaReplyWindow,
   selectMetaReplyBoxes,
 } from "@/lib/metaReplyPolicy.mjs";
+import { isMetaChannelEnabledForWorkspace } from "@/lib/channelAvailability.mjs";
 import { commentPostIds, loadFacebookPostTexts } from "@/lib/facebookPostTextPolicy.mjs";
 import { decryptToken } from "@/lib/facebookIntegration";
 import { WhatsAppPhoneBox } from "./WhatsAppPhoneBox";
@@ -149,6 +150,7 @@ type FanDetailWorkspaceProps = {
   activeSource: string;
   facebookMessengerLastSyncedAt?: string | null;
   instagramMessengerLastSyncedAt?: string | null;
+  instagramAvailable: boolean;
   facebookReplyTarget: ContactReplyTargetRow | null;
   facebookReplyTargetError?: string;
   facebookDirectLinkDiagnosis: FacebookDirectLinkSourceDiagnosis | null;
@@ -228,6 +230,7 @@ function FanDetailWorkspace({
   dueFollowupCount,
   notice,
   instagramPausedUntil,
+  instagramAvailable,
   syncCounts,
   fanAnalysisReport,
   fanAnalysisReportError,
@@ -263,7 +266,9 @@ function FanDetailWorkspace({
     userDisplayName || workspace.name || (locale === "en" ? "User" : "Nutzer");
   const title = contact?.display_name ?? wt(locale, "Fan-Detail");
   const noticeText =
-    notice === "instagram_sync_failed" && instagramPausedUntil
+    notice === "instagram_sync_failed" && !instagramAvailable
+      ? instagramUnavailableText(locale)
+      : notice === "instagram_sync_failed" && instagramPausedUntil
       ? formatMetaThrottleNotice(instagramPausedUntil, locale, "Europe/Vienna")
       : notice
         ? formatNotice(notice, locale, syncCounts)
@@ -342,6 +347,7 @@ function FanDetailWorkspace({
             activeSource={activeSource}
             facebookMessengerLastSyncedAt={facebookMessengerLastSyncedAt}
             instagramMessengerLastSyncedAt={instagramMessengerLastSyncedAt}
+            instagramAvailable={instagramAvailable}
             facebookReplyTarget={facebookReplyTarget}
             facebookReplyTargetError={facebookReplyTargetError}
             facebookDirectLinkDiagnosis={facebookDirectLinkDiagnosis}
@@ -382,6 +388,7 @@ function FanDetailContent({
   activeSource,
   facebookMessengerLastSyncedAt,
   instagramMessengerLastSyncedAt,
+  instagramAvailable,
   facebookReplyTarget,
   facebookReplyTargetError,
   facebookDirectLinkDiagnosis,
@@ -415,6 +422,7 @@ function FanDetailContent({
   activeSource: string;
   facebookMessengerLastSyncedAt?: string | null;
   instagramMessengerLastSyncedAt?: string | null;
+  instagramAvailable: boolean;
   facebookReplyTarget: ContactReplyTargetRow | null;
   facebookReplyTargetError?: string;
   facebookDirectLinkDiagnosis: FacebookDirectLinkSourceDiagnosis | null;
@@ -846,14 +854,18 @@ function FanDetailContent({
                       "· Erstabgleich bis zu 150, danach nur neue Nachrichten.",
                     )}
                   </p>
-                  <form
-                    action={syncInstagramChatForContact.bind(null, contact.id)}
-                  >
-                    <button
-                      className={dashboardStyles.secondaryButton}
-                      type="submit"
-                    >{wt(locale, "Instagram-Chat aktualisieren")}</button>
-                  </form>
+                  {instagramAvailable ? (
+                    <form
+                      action={syncInstagramChatForContact.bind(null, contact.id)}
+                    >
+                      <button
+                        className={dashboardStyles.secondaryButton}
+                        type="submit"
+                      >{wt(locale, "Instagram-Chat aktualisieren")}</button>
+                    </form>
+                  ) : (
+                    <p className={styles.syncHint}>{instagramUnavailableText(locale)}</p>
+                  )}
                 </div>
               ) : null}
               {showFacebookHelpers ? (
@@ -1991,6 +2003,12 @@ function normalizeParam(value: string | string[] | undefined): string {
   return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
 }
 
+function instagramUnavailableText(locale: FanMindLanguage): string {
+  return locale === "en"
+    ? "Instagram is not available yet."
+    : "Instagram ist noch nicht verfügbar.";
+}
+
 function formatNotice(
   value: string,
   locale: FanMindLanguage = "de",
@@ -2482,6 +2500,11 @@ export default async function FanDetailPage({
         )}
         notice={normalizeParam(pageSearchParams?.notice)}
         instagramPausedUntil={instagramRateLimiter.workspacePausedUntil(
+          workspace.id,
+        )}
+        instagramAvailable={isMetaChannelEnabledForWorkspace(
+          process.env,
+          "instagram",
           workspace.id,
         )}
         syncCounts={{
