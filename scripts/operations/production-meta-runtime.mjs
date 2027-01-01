@@ -176,6 +176,13 @@ export function assertProductionInstagramOpenState(readReleaseFile) {
   try{text=readReleaseFile('src/lib/channelAvailability.mjs');}catch{fail('instagram_open_state_missing_in_release');}
   if(typeof text!=='string'||!text.includes('export const INSTAGRAM_ALL_WORKSPACES = "all";'))fail('instagram_open_state_missing_in_release');
 }
+// A release without the review access ignores its settings, so allowing it
+// there would only look as if the reviewer had access.
+export function assertProductionInstagramReview(readReleaseFile) {
+  let text;
+  try{text=readReleaseFile('src/lib/channelAvailability.mjs');}catch{fail('instagram_review_missing_in_release');}
+  if(typeof text!=='string'||!text.includes('export const INSTAGRAM_REVIEW_MAX_DAYS = 60;'))fail('instagram_review_missing_in_release');
+}
 export async function productionMetaTransaction({before,after,saveSnapshot,...operations}) {
   await saveSnapshot(before);
   await changeStagingRuntime({before,after,...operations});
@@ -224,6 +231,10 @@ export async function runProductionMeta(action,control=process.env) {
   if(action==='open-instagram-for-all'){
     assertProductionInstagramOpenState(path=>readFileSync(CURRENT+'/'+path,'utf8'));
     if(!nginxMetaLogBoundary(nginxConfiguration(),'fanmind.ch'))fail('nginx_log_boundary_missing');
+  }
+  if(action==='allow-instagram-review-workspace'){
+    assertProductionInstagramLimit(path=>readFileSync(CURRENT+'/'+path,'utf8'));
+    assertProductionInstagramReview(path=>readFileSync(CURRENT+'/'+path,'utf8'));
   }
   let after, managedNames=FIELDS;
   if(channel){
@@ -280,7 +291,7 @@ function lstatExists(p){try{return Boolean(lstatSync(p));}catch{return false;}}
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
   try{await runProductionMeta(process.argv[2]);}catch(error){
     const allowed=['control_binding','target_binding','app_origin_mismatch','database_target_mismatch','environment_target_mismatch','process_environment_mismatch','process_release_mismatch','startup_environment_conflict','startup_release_conflict','app_conflict','private_file_invalid','private_file_changed','release_link_mismatch','unmanaged_env_override','environment_link_mismatch','pm2_missing','process_contract','inherited_configuration_conflict','live_release_mismatch','secret_alias_conflict','token_inventory_invalid','input_invalid','existing_tokens_require_key_recovery','configuration_incomplete','subscription_conflict','provider_request_failed','host_command_failed','unrelated_process_drift','support_drift','health_failed','app_secret_identity_invalid',
-      'instagram_unified_active','instagram_login_incomplete','instagram_limit_missing_in_release','instagram_open_state_missing_in_release','instagram_not_limited_to_one_workspace','instagram_not_enabled','instagram_open_reply_not_limited','instagram_channel_configuration_conflict','channel_action_invalid','encryption_key_missing','service_key_missing','channel_input_invalid','instagram_existing_configuration_conflict','facebook_app_secret_missing','whatsapp_existing_configuration_conflict','ambiguous_configuration','override_conflict','nginx_log_boundary_missing',
+      'instagram_unified_active','instagram_login_incomplete','instagram_limit_missing_in_release','instagram_open_state_missing_in_release','instagram_not_limited_to_one_workspace','instagram_not_enabled','instagram_open_reply_not_limited','instagram_review_missing_in_release','instagram_review_workspace_is_own','instagram_review_until_invalid','instagram_review_configuration_conflict','instagram_channel_configuration_conflict','channel_action_invalid','encryption_key_missing','service_key_missing','channel_input_invalid','instagram_existing_configuration_conflict','facebook_app_secret_missing','whatsapp_existing_configuration_conflict','ambiguous_configuration','override_conflict','nginx_log_boundary_missing',
       'subscription_identity_invalid','whatsapp_readiness_incomplete','whatsapp_identity_invalid','subscription_inventory_invalid','subscription_snapshot_required','subscription_unconfirmed','subscription_readback_failed','response_too_large'];
     console.error('PRODUCTION_META_CONFIGURATION=FAIL');console.error('PRODUCTION_META_CODE='+ (allowed.includes(error.message)?error.message:'operation_failed'));process.exitCode=1;
   }

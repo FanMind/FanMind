@@ -1064,3 +1064,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Preconditions to open: Meta advanced access and published app, data processing agreement, privacy text, Owner approval.
 - Boundary: source only; no workflow run, deployment, provider or database change. In Production (also without a runtime name) a missing variable now admits no workspace; Staging, test and development are unchanged.
 - Recovery: before rolling back to a release that does not support `all`, run `limit-instagram-to-one-workspace` first. Otherwise `limit-instagram-to-one-workspace` or `disable-instagram`; to revert the code, first run one of them so that `all` is no longer stored, then revert the merge commit and deploy.
+
+## FM-CR-INSTAGRAM-REVIEW-WORKSPACE-20270101 — One extra workspace while Meta reviews the app
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner goal: during Meta's app review exactly one further workspace (the reviewer account) may use Instagram next to the own one.
+- Risk: R4 (channel access for a second workspace, Production controller).
+- Scope: `FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID` with `FANMIND_INSTAGRAM_REVIEW_UNTIL` (at most 60 days), effective only beside a limit to one other workspace; controller actions `allow-instagram-review-workspace` and `remove-instagram-review-workspace`; scope changes clear the entry; the settings check shows active, expired or none. Replying is unchanged.
+- Boundary: source only; no workflow run, deployment, provider or database change. No reviewer ID exists yet.
+- Recovery: `remove-instagram-review-workspace`, then revert the merge commit and deploy.

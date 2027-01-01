@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
-import { channelPlan, renderChannelConfiguration, instagramReadiness, whatsappReadiness, nginxWhatsappLogBoundary, nginxMetaLogBoundary, instagramChannelReadiness, CHANNEL_ACTIONS, INSTAGRAM_SWITCH_ACTIONS } from '../scripts/operations/channel-runtime-policy.mjs';
+import { channelPlan, renderChannelConfiguration, instagramReadiness, whatsappReadiness, nginxWhatsappLogBoundary, nginxMetaLogBoundary, instagramChannelReadiness, instagramReviewState, CHANNEL_ACTIONS, INSTAGRAM_SWITCH_ACTIONS } from '../scripts/operations/channel-runtime-policy.mjs';
 import { assertProductionManagedPreserved, productionAppSubscription, subscribeProductionInstagramWebhook, APP } from '../scripts/operations/production-meta-runtime.mjs';
 
 const origin='https://fanmind.ch';
@@ -161,4 +161,36 @@ test('Instagram opens for all only from one workspace, and the way back only nar
  assert.throws(()=>plan('limit-instagram-to-one-workspace',{...one,FANMIND_INSTAGRAM_WORKSPACE_ID:'11111111-1111-4111-8111-111111111111'},input_),/instagram_channel_configuration_conflict/);
  assert.throws(()=>plan('enable-instagram',{...one,FANMIND_INSTAGRAM_WORKSPACE_ID:'all'},input_),/instagram_channel_configuration_conflict/);
  assert.equal(renderChannelConfiguration(open,[],plan('disable-instagram',{})),'KEEP=1\n');
+});
+
+test('one review workspace is allowed for a bounded time and cleared by every scope change',()=>{
+ const own='00000000-0000-4000-8000-000000000000', extra='11111111-1111-4111-8111-111111111111';
+ const now=Date.parse('2027-01-10T15:00:00Z');
+ const one={...base,...instagramValues,FANMIND_INSTAGRAM_ENABLED:'true',FANMIND_INSTAGRAM_WORKSPACE_ID:own};
+ const allow=(values=one,id=extra,until='2027-02-10')=>plan('allow-instagram-review-workspace',values,{instagramReviewWorkspaceId:id,instagramReviewUntil:until},{now});
+ const after=renderChannelConfiguration('KEEP=1\n',[],allow());
+ const stored={...one,...parseEnv(after)};
+ assert.equal(instagramReviewState(stored,now),'active');
+ assert.equal(stored.FANMIND_INSTAGRAM_WORKSPACE_ID,own);
+ assert.deepEqual(Object.keys(allow()),['FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID','FANMIND_INSTAGRAM_REVIEW_UNTIL']);
+ assert.doesNotThrow(()=>allow(stored,extra,'2027-02-20'));
+ for(const until of ['2027-01-10','2027-03-11'])assert.doesNotThrow(()=>allow(one,extra,until),until);
+ for(const until of ['',undefined,'2027-01-09','2027-03-12','2027-02-30','10.02.2027','2027-02-10T00:00:00Z'])assert.throws(()=>allow(one,extra,until===undefined?null:until),/instagram_review_until_invalid/,String(until));
+ for(const id of ['','all',extra+','+own])assert.throws(()=>allow(one,id),/channel_input_invalid/);
+ assert.throws(()=>allow(one,own),/instagram_review_workspace_is_own/);
+ assert.throws(()=>allow(stored,'22222222-2222-4222-8222-222222222222'),/instagram_review_configuration_conflict/);
+ for(const patch of [{FANMIND_INSTAGRAM_ENABLED:'false'},{FANMIND_INSTAGRAM_WORKSPACE_ID:'all'},{FANMIND_INSTAGRAM_WORKSPACE_ID:undefined}])assert.throws(()=>allow({...one,...patch}),/instagram_not_limited_to_one_workspace/);
+ assert.throws(()=>allow({...one,INSTAGRAM_APP_ID:''}),/instagram_login_incomplete/);
+ // Removing only touches the review names; the own access stays.
+ assert.equal(renderChannelConfiguration(after,[],plan('remove-instagram-review-workspace',{})),'KEEP=1\n');
+ const input_={instagramWorkspaceId:own};
+ for(const action of ['disable-instagram','open-instagram-for-all','limit-instagram-to-one-workspace']){
+  const values=parseEnv(renderChannelConfiguration(after,[],plan(action,stored,input_)));
+  assert.equal(values.FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID,undefined,action);
+  assert.equal(values.FANMIND_INSTAGRAM_REVIEW_UNTIL,undefined,action);
+ }
+ // Switching on drops a left-over entry, a repeated enable keeps a running one.
+ const leftover={...stored,FANMIND_INSTAGRAM_ENABLED:undefined};
+ assert.ok('FANMIND_INSTAGRAM_REVIEW_UNTIL' in plan('enable-instagram',leftover,input_));
+ assert.ok(!('FANMIND_INSTAGRAM_REVIEW_UNTIL' in plan('enable-instagram',stored,input_)));
 });
