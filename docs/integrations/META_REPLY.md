@@ -39,7 +39,9 @@ Ohne Tabelle wird nichts gesendet (`storage_unavailable`).
 ## Testseite (staging.fanmind.ch)
 
 Beide Läufe starten nur von `main`, mit dem exakten Main-Commit als
-`reviewed_commit`.
+`reviewed_commit`. Sie teilen die Sperrgruppe `fanmind-staging-deploy` mit der
+Auslieferung und laufen daher nie gleichzeitig mit ihr. GitHub hält je Gruppe nur
+einen wartenden Lauf; ein neuerer verdrängt ihn.
 
 Einschalten:
 
@@ -50,7 +52,8 @@ Einschalten:
 2. Denselben Commit auf der Testseite bereitstellen.
 3. Repository- oder Environment-Variable
    `FANMIND_STAGING_META_REPLY_WORKSPACE_ID` setzen (eigener Arbeitsbereich).
-   Fehlt sie, gilt `FANMIND_STAGING_WHATSAPP_WORKSPACE_ID`.
+   Nur diese Variable zählt; ohne sie bricht `enable-meta-reply` ohne Änderung
+   ab (`STAGING_META_CONFIGURATION=FAIL`).
 4. „FanMind Staging Meta Runtime“: `enable-meta-reply`
    (`staging-meta-enable-meta-reply`, `app_id` wie bisher). Ohne lesbare
    Tabelle bricht der Lauf ohne Änderung ab

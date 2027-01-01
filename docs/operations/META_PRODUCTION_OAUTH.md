@@ -302,7 +302,10 @@ approval:
    usable (`instagram_not_limited_to_one_workspace`,
    `instagram_login_incomplete`, `instagram_limit_missing_in_release`,
    `instagram_review_missing_in_release`, `instagram_review_workspace_is_own`,
-   `instagram_review_until_invalid`). Running it again for the same workspace
+   `instagram_review_until_invalid`). It also stops while
+   `FANMIND_META_REPLY_ENABLED=true` has no valid
+   `FANMIND_META_REPLY_WORKSPACE_ID` (`instagram_review_reply_not_limited`).
+   Running it again for the same workspace
    changes the date; another workspace needs the removal first
    (`instagram_review_configuration_conflict`).
 5. The settings check shows `review_workspace|active`.

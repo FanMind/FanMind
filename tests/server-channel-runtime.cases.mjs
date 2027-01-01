@@ -231,6 +231,12 @@ test('one review workspace is allowed for a bounded time and cleared by every sc
  assert.throws(()=>allow(stored,'22222222-2222-4222-8222-222222222222'),/instagram_review_configuration_conflict/);
  for(const patch of [{FANMIND_INSTAGRAM_ENABLED:'false'},{FANMIND_INSTAGRAM_WORKSPACE_ID:'all'},{FANMIND_INSTAGRAM_WORKSPACE_ID:undefined}])assert.throws(()=>allow({...one,...patch}),/instagram_not_limited_to_one_workspace/);
  assert.throws(()=>allow({...one,INSTAGRAM_APP_ID:''}),/instagram_login_incomplete/);
+ // Replying must not reach the review workspace through a missing limit.
+ for(const id of [undefined,'','all',own+','+extra])assert.throws(()=>allow({...one,FANMIND_META_REPLY_ENABLED:'true',FANMIND_META_REPLY_WORKSPACE_ID:id}),/instagram_review_reply_not_limited/,String(id));
+ for(const reply of [{FANMIND_META_REPLY_ENABLED:'false'},{FANMIND_META_REPLY_ENABLED:'true',FANMIND_META_REPLY_WORKSPACE_ID:own},{FANMIND_META_REPLY_ENABLED:'true',FANMIND_META_REPLY_WORKSPACE_ID:extra}]){
+  assert.doesNotThrow(()=>allow({...one,...reply}));
+ }
+ assert.ok(readFileSync('scripts/operations/production-meta-runtime.mjs','utf8').includes("'instagram_review_reply_not_limited',"));
  // Removing only touches the review names; the own access stays.
  assert.equal(renderChannelConfiguration(after,[],plan('remove-instagram-review-workspace',{})),'KEEP=1\n');
  const input_={instagramWorkspaceId:own};
@@ -281,4 +287,9 @@ test('reply actions exist on Staging only and the controller checks the table be
  const controller=readFileSync('scripts/operations/staging-meta-runtime.mjs','utf8');
  const check=controller.indexOf('await assertMetaReplyStorage(effective)');
  assert.ok(check>0&&check<controller.indexOf('const snapshot = ENV'));
+});
+test('the Staging reply switch takes its workspace from its own variable only',()=>{
+ const workflow=readFileSync('.github/workflows/staging-meta-runtime.yml','utf8');
+ assert.ok(workflow.includes('CHANNEL_META_REPLY_WORKSPACE_ID: ${{ vars.FANMIND_STAGING_META_REPLY_WORKSPACE_ID }}'));
+ assert.doesNotMatch(workflow,/CHANNEL_META_REPLY_WORKSPACE_ID:[^\n]*WHATSAPP/u);
 });

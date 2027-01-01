@@ -447,7 +447,7 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
   const replySchema = hostedWorkflows.find(workflow => workflow.file === 'meta-reply-schema-staging.yml');
   assert.deepEqual(replySchema?.checkoutShas, [HOSTED_CHECKOUT_V7_0_1_SHA]);
   for (const boundary of ["environment: staging", "persist-credentials: false", "github.ref == 'refs/heads/main'",
-    "inputs.reviewed_commit == github.sha", "PGSSLMODE: verify-full"]) {
+    "inputs.reviewed_commit == github.sha", "PGSSLMODE: verify-full", "group: fanmind-staging-deploy"]) {
     assert.ok(replySchema.source.includes(boundary), boundary);
   }
   assert.doesNotMatch(replySchema.source, /SERVICE_ROLE|PRODUCTION_DB|permissions:\s*write-all|pull_request:|schedule:/u);

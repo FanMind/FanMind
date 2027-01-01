@@ -19,7 +19,7 @@ on:
         type: string
 
 concurrency:
-  group: fanmind-meta-reply-schema-staging-write
+  group: fanmind-staging-deploy
   cancel-in-progress: false
 
 permissions:
