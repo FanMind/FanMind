@@ -147,10 +147,11 @@ check this by itself.
 `FANMIND_INSTAGRAM_WORKSPACE_ID` limits Instagram to one workspace: login start,
 Meta callback, fetch/synchronise (including the internal catch-up worker and the
 first import), reply and incoming messages. Other workspaces see the channel as
-not available yet. Without the variable nothing changes, so a switched-on
-channel is then open to every workspace; the settings check is red in that state.
-The explicit value `all` (exactly so) opens it to every workspace. Every other
-unusable value, also an empty one, `All` or a list, lets nobody pass. Incoming Instagram events for a
+not available yet. **In Production a missing variable admits nobody**, even with
+`FANMIND_INSTAGRAM_ENABLED=true`; the settings check is red in that state. Staging
+and development stay open to every workspace without it. Only the explicit value
+`all` (exactly so) opens Production to every workspace. Every other unusable
+value, also an empty one, `All` or a list, lets nobody pass. Incoming Instagram events for a
 switched-off channel or another workspace are answered with 200 and not stored.
 Disconnecting stays possible.
 
@@ -261,9 +262,11 @@ and a live release with the limit; it never switches the channel on.
 Connections that other workspaces made in the meantime stay stored, but they are
 no longer synchronised or answered and their incoming messages are not stored.
 
-A release with the limit but without `all` reads `all` as unusable and admits
-nobody. Before going back to a release without the limit, run
-`disable-instagram` first, as above.
+**Rolling back while `all` is stored:** a release with the limit but without
+support for `all` reads it as unusable and admits nobody, so Instagram would be
+down for everyone. Run `limit-instagram-to-one-workspace` first, then roll back.
+Before going back to a release without the limit, run `disable-instagram` first,
+as above.
 
 ## Webhook log boundary on Production
 

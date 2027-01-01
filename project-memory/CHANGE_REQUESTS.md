@@ -1061,5 +1061,5 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Risk: R4 (channel access for all customers, Production controller).
 - Scope: explicit value `all` for `FANMIND_INSTAGRAM_WORKSPACE_ID`; controller actions `open-instagram-for-all` and `limit-instagram-to-one-workspace`; the settings check accepts one workspace ID or `all` and shows which; the comment login is refused outside test systems also by address; the contact page offers no Instagram refresh while Instagram is blocked.
 - Preconditions to open: Meta advanced access and published app, data processing agreement, privacy text, Owner approval.
-- Boundary: source only; no workflow run, deployment, provider or database change. A missing variable still admits every workspace of a switched-on channel, as before.
-- Recovery: `limit-instagram-to-one-workspace` or `disable-instagram`; to revert the code, first run one of them so that `all` is no longer stored, then revert the merge commit and deploy.
+- Boundary: source only; no workflow run, deployment, provider or database change. In Production (also without a runtime name) a missing variable now admits no workspace; Staging, test and development are unchanged.
+- Recovery: before rolling back to a release that does not support `all`, run `limit-instagram-to-one-workspace` first. Otherwise `limit-instagram-to-one-workspace` or `disable-instagram`; to revert the code, first run one of them so that `all` is no longer stored, then revert the merge commit and deploy.

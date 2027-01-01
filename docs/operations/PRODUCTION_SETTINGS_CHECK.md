@@ -42,7 +42,8 @@ The run is red (`PRODUCTION_SETTINGS_BLOCKING=<name>|<reason>`) when:
   `FANMIND_INSTAGRAM_WORKSPACE_ID` is set exactly once to one workspace ID or
   exactly to `all` (see `META_PRODUCTION_OAUTH.md`). The run then shows
   `PRODUCTION_SETTINGS_INSTAGRAM=one_workspace` or `all_workspaces`. The ID is
-  not printed;
+  not printed. Without the variable the app admits nobody in Production, and the
+  run is red because the switch is on without a stated scope;
 - a listed name uses a `$` reference, in any quoting, which the check does not
   evaluate.
 
