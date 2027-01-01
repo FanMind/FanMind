@@ -142,6 +142,15 @@ test("every notice of the contact list has its exact German and English wording"
     fan_created: ["Fan wurde angelegt.", "Fan was created."],
     fan_updated: ["Fan wurde aktualisiert.", "Fan was updated."],
     contact_archived: ["Kontakt wurde archiviert.", "Contact was archived."],
+    contact_archive_failed: [
+      "Der Fan konnte nicht vollständig archiviert werden. Bitte die Seite neu laden und prüfen.",
+      "The fan could not be archived completely. Please reload the page and check.",
+    ],
+    fan_restored: ["Fan ist wieder in der Liste.", "Fan is back in the list."],
+    fan_restore_failed: [
+      "Der Fan konnte nicht zurückgeholt werden. Bitte erneut versuchen.",
+      "The fan could not be brought back. Please try again.",
+    ],
     contacts_merged: ["Fans wurden zusammengeführt.", "Fans were merged."],
     contact_deleted: ["Kontakt wurde gelöscht.", "Contact was deleted."],
     contact_deleted_others_remain: [
