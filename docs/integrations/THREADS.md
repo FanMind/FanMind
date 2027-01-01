@@ -63,15 +63,34 @@ Ohne alle diese Werte bleibt die Threads-Karte unsichtbar und jede Aktion wird
 abgelehnt. Production ist strukturell gesperrt. Zurücknehmen: Schalter aus,
 Verbindung trennen, Merge zurücknehmen.
 
+### Rückweg für die Datenbank
+
+Die Erweiterung bleibt dauerhaft und wird nur vorwärts korrigiert; es gibt bewusst
+kein Rücknahme-SQL. Sie erlaubt nur einen weiteren Anbieternamen und ändert keine
+vorhandenen Zeilen und Rechte. Ohne Schalter kann niemand sie nutzen, und der alte
+Programmstand läuft damit weiter. Zurücknehmen heißt daher: Schalter aus,
+Threads-Verbindungen trennen, Merge zurücknehmen, Schema belassen. Ein Fehler im
+Schema bekommt eine neue geprüfte Datei mit eigener Prüfsumme.
+
 ## Abmeldung und Datenlöschung durch Meta
 
 Meta ruft beide Adressen selbst auf, ohne FanMind-Anmeldung. Gültig ist nur eine
 mit dem Threads-App-Secret signierte Anfrage (`signed_request`, HMAC-SHA256).
 FanMind löscht dann die Verbindung dieses Threads-Kontos samt Schlüssel, sofern
 sie nicht erst nach der Anfrage entstanden ist. Weitere Threads-Daten speichert
-FanMind nicht. Bei der Datenlöschung bekommt Meta erst nach bestätigter Löschung
-einen Code und die Adresse einer Statusseite; beides enthält keine Kontodaten und
-wird nicht gespeichert. Ein neues App-Secret macht alte Codes ungültig.
+FanMind nicht. Es gibt drei Ergebnisse:
+
+| Ergebnis | Datenlöschung | Abmeldung |
+|---|---|---|
+| gelöscht | Code, Statusseite bestätigt die Löschung | `removed: true` |
+| nichts vorhanden | Code, Statusseite sagt, dass nichts gespeichert war | `removed: false` |
+| neuere Verbindung | 409, kein Code und keine Bestätigung | `removed: false` |
+
+Das Ergebnis ist im Code mitsigniert. Code und Statusseite enthalten keine
+Kontodaten und werden nicht gespeichert. Ein neues App-Secret macht alte Codes
+ungültig. Die Statusseite bittet darum, FanMind auch bei Threads zu entfernen.
+Das Serverprotokoll enthält je Anfrage nur `THREADS_REMOVAL action=… result=…`
+mit festen Werten, auch bei Fehlern (503), nie Kontonummer oder Anfrage.
 
 Beide Adressen arbeiten auch bei ausgeschaltetem Pilot, brauchen aber das
 App-Secret und die geprüfte Testumgebung. Solange Schritt 3 fehlt, antworten sie

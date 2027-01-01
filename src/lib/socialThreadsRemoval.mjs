@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { readBoundedFormDataRequest } from "./httpMutationPolicy.mjs";
-import { socialTarget, SocialProviderError } from "./socialProviderPolicy.mjs";
+import { socialClientSecret, socialErrorCode, socialTarget, SocialProviderError } from "./socialProviderPolicy.mjs";
 
 // Meta calls these two addresses itself, without a FanMind login: one when a
 // person removes FanMind in Threads, one when they ask for data deletion. Only
@@ -28,45 +28,65 @@ export function readThreadsSignedRequest(value, secret) {
   } catch { return null; }
 }
 
-// The code proves only when a deletion finished. It holds no account data, and
-// FanMind stores nothing about the request.
-const receiptMark = (secret, time) => hmac(secret, `threads-deletion:${time}`).toString("hex").slice(0, 32);
-export function threadsDeletionCode(secret, now = Date.now()) {
-  const time = Math.floor(now / 1000).toString(16).padStart(8, "0");
-  return time + receiptMark(secret, time);
-}
-export function threadsDeletionTime(code, secret) {
-  if (typeof code !== "string" || !/^[a-f0-9]{40}$/u.test(code) || !secret) return null;
-  const time = code.slice(0, 8);
-  return same(Buffer.from(receiptMark(secret, time)), Buffer.from(code.slice(8))) ? new Date(Number.parseInt(time, 16) * 1000) : null;
+// Fixed codes only: never the account, the request or a secret.
+function log(action, result) {
+  const line = `THREADS_REMOVAL action=${action} result=${result}`;
+  if (["deleted", "none"].includes(result)) console.info(line); else console.warn(line);
 }
 
+// The code proves when a request finished and with which result. It holds no
+// account data, and FanMind stores nothing about the request.
+const RESULT_MARKS = Object.freeze({ deleted: "d", none: "0" });
+const receiptMark = (secret, head) => hmac(secret, `threads-deletion:${head}`).toString("hex").slice(0, 32);
+export function threadsDeletionCode(secret, result, now = Date.now()) {
+  if (!Object.hasOwn(RESULT_MARKS, result)) throw new SocialProviderError("storage_unavailable");
+  const head = Math.floor(now / 1000).toString(16).padStart(8, "0") + RESULT_MARKS[result];
+  return head + receiptMark(secret, head);
+}
+export function readThreadsDeletionCode(code, secret) {
+  if (typeof code !== "string" || !/^[a-f0-9]{8}[d0][a-f0-9]{32}$/u.test(code) || !secret) return null;
+  const head = code.slice(0, 9);
+  if (!same(Buffer.from(receiptMark(secret, head)), Buffer.from(code.slice(9)))) return null;
+  return { day: new Date(Number.parseInt(head.slice(0, 8), 16) * 1000).toISOString().slice(0, 10), result: head[8] === "d" ? "deleted" : "none" };
+}
+
+const statusText = {
+  deleted: (day) => [`Deine Threads-Verbindung und der gespeicherte Zugang wurden am ${day} aus FanMind gelöscht.`,
+    `Your Threads connection and its stored access were deleted from FanMind on ${day}.`],
+  none: (day) => [`Am ${day} war in FanMind keine Verbindung zu dem Threads-Konto gespeichert, das Meta genannt hat. Es wurde nichts gelöscht. Siehst du in FanMind unter Kanäle noch eine Threads-Verbindung, trenne sie dort oder schreib an fanmind@fanmind.ch.`,
+    `On ${day}, FanMind had no stored connection for the Threads account named by Meta. Nothing was deleted. If FanMind still shows a Threads connection under Channels, disconnect it there or write to fanmind@fanmind.ch.`],
+  removeAccess: ["Entferne FanMind bitte auch bei Threads: Kontoeinstellungen, Website-Berechtigungen.", "Please also remove FanMind in Threads: Account settings, Website permissions."],
+  unknown: ["Zu diesem Code gibt es keine Auskunft. Hilfe: fanmind@fanmind.ch", "There is no information for this code. Help: fanmind@fanmind.ch"],
+};
 function statusPage(code, secret) {
-  const time = threadsDeletionTime(code, secret);
-  const day = time?.toISOString().slice(0, 10);
-  const text = time
-    ? `Deine Threads-Verbindung und der gespeicherte Zugang wurden am ${day} aus FanMind gelöscht.\n\nYour Threads connection and its stored access were deleted from FanMind on ${day}.\n`
-    : "Zu diesem Code gibt es keine Löschbestätigung. Hilfe: fanmind@fanmind.ch\n\nThere is no deletion confirmation for this code. Help: fanmind@fanmind.ch\n";
-  return new Response(text, { status: time ? 200 : 404, headers: { ...headers, "Content-Type": "text/plain; charset=utf-8" } });
+  const receipt = readThreadsDeletionCode(code, secret);
+  const parts = receipt ? [statusText[receipt.result](receipt.day), statusText.removeAccess] : [statusText.unknown];
+  const text = [0, 1].map((language) => parts.map((part) => part[language]).join("\n")).join("\n\n");
+  return new Response(`${text}\n`, { status: receipt ? 200 : 404, headers: { ...headers, "Content-Type": "text/plain; charset=utf-8" } });
 }
 
 export async function handleThreadsRemoval({ request, action, store, env = process.env }) {
   try {
     const origin = socialTarget(env);
-    const secret = env.FANMIND_THREADS_CLIENT_SECRET;
+    const secret = socialClientSecret("threads", env);
     if (!secret) throw new SocialProviderError("pilot_unavailable");
     if (action === "data-deletion" && request.method === "GET") return statusPage(new URL(request.url).searchParams.get("code"), secret);
     if (request.method !== "POST") return json({ error: "method_not_allowed" }, 405);
     const form = await readBoundedFormDataRequest(request, MAX_BYTES);
     const signed = form.ok ? readThreadsSignedRequest(form.value.get("signed_request"), secret) : null;
-    if (!signed) return json({ error: "signature_invalid" }, 400);
+    if (!signed) { log(action, "signature_invalid"); return json({ error: "signature_invalid" }, 400); }
     // A repeated old request must not remove a connection made after it.
-    await store.removeAccount("threads", signed.accountId, signed.issuedAt);
-    if (action === "deauthorize") return json({ removed: true });
-    const code = threadsDeletionCode(secret);
+    const result = await store.removeAccount("threads", signed.accountId, signed.issuedAt);
+    if (!["deleted", "none", "newer"].includes(result)) throw new SocialProviderError("storage_unavailable");
+    log(action, result);
+    if (action === "deauthorize") return json({ removed: result === "deleted" });
+    // Data is still stored, so there is nothing to confirm.
+    if (result === "newer") return json({ error: "connection_newer" }, 409);
+    const code = threadsDeletionCode(secret, result);
     return json({ url: `${origin}/api/integrations/social/threads/data-deletion?code=${code}`, confirmation_code: code });
-  } catch {
-    // No success without a confirmed deletion, and no internal detail.
+  } catch (error) {
+    // No success without a confirmed result, and no internal detail.
+    log(action, socialErrorCode(error));
     return json({ error: "temporarily_unavailable" }, 503);
   }
 }

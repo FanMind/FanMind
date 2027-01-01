@@ -34,16 +34,22 @@ export function socialTarget(env = process.env) {
     || target.username || target.password || target.pathname !== "/" || target.search || target.hash) throw new SocialProviderError("pilot_unavailable");
   return origin.origin;
 }
+/** Blank, padded or very short secrets would make signatures guessable. */
+export function socialClientSecret(provider, env = process.env) {
+  const secret = env[`FANMIND_${provider.toUpperCase()}_CLIENT_SECRET`];
+  return typeof secret === "string" && /^[\x21-\x7e]{16,512}$/u.test(secret) ? secret : null;
+}
 export function socialConfig(provider, workspaceId, env = process.env) {
   providerPolicy(provider);
   const origin = socialTarget(env);
   const prefix = `FANMIND_${provider.toUpperCase()}`;
+  const clientSecret = socialClientSecret(provider, env);
   const workspaceIds = (env.FANMIND_SOCIAL_PILOT_WORKSPACE_IDS ?? "").split(",").map(v => v.trim()).filter(Boolean);
   if (env.FANMIND_SOCIAL_PILOT_ENABLED !== "true" || !workspaceIds.includes(workspaceId)
-    || !env[`${prefix}_CLIENT_ID`] || !env[`${prefix}_CLIENT_SECRET`]
+    || !env[`${prefix}_CLIENT_ID`] || !clientSecret
     || !/^[a-f0-9]{64}$/i.test(env.FANMIND_SOCIAL_TOKEN_KEY ?? "")
     || env[`${prefix}_PILOT_APPROVED`] !== "true") throw new SocialProviderError("pilot_unavailable");
-  return { provider, origin, clientId: env[`${prefix}_CLIENT_ID`], clientSecret: env[`${prefix}_CLIENT_SECRET`],
+  return { provider, origin, clientId: env[`${prefix}_CLIENT_ID`], clientSecret,
     key: env.FANMIND_SOCIAL_TOKEN_KEY, redirectUri: `${origin}/api/integrations/social/${provider}/callback` };
 }
 // Display gate only: every action repeats the full check on the server.

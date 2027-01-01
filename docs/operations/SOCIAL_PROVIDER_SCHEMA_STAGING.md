@@ -90,3 +90,5 @@ erwartete Gesamtstruktur verglichen. Bestehende Verbindungen bleiben erhalten.
 Danach gilt ausschließlich `verify-threads`; das alte `verify` meldet dann
 erwartungsgemäß eine Abweichung. Ein zweites Apply ändert nichts. Bei
 `apply_indeterminate_verify_before_retry` zuerst `verify-threads` ausführen.
+Ein Rücknahme-SQL gibt es bewusst nicht, siehe „Rückweg für die Datenbank“ in
+[THREADS.md](../integrations/THREADS.md).

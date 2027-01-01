@@ -23,12 +23,19 @@ export function socialProviderStore(env = process.env, fetcher = fetch) {
       if (!Array.isArray(rows) || rows.length > 1) throw new SocialProviderError("storage_unavailable");
       return rows[0] ?? null;
     },
-    /** Only for a request signed by the provider itself. Returns no credentials. */
+    /**
+     * Only for a request signed by the provider itself. Returns no credentials:
+     * "deleted", "none" (account unknown) or "newer" (connected after the request).
+     */
     async removeAccount(provider, accountId, connectedUntil) {
-      const query = new URLSearchParams({ provider: `eq.${provider}`, external_account_id: `eq.${accountId}`, connected_at: `lte.${connectedUntil}`, select: "provider" });
-      const rows = await request(`social_provider_connections?${query}`, undefined, "DELETE", { Prefer: "return=representation" });
-      if (!Array.isArray(rows) || rows.length > 1) throw new SocialProviderError("storage_unavailable");
-      return rows.length === 1;
+      const account = { provider: `eq.${provider}`, external_account_id: `eq.${accountId}`, select: "provider" };
+      const run = async (filter, ...options) => {
+        const rows = await request(`social_provider_connections?${new URLSearchParams(filter)}`, ...options);
+        if (!Array.isArray(rows) || rows.length > 1) throw new SocialProviderError("storage_unavailable");
+        return rows.length === 1;
+      };
+      if (await run({ ...account, connected_at: `lte.${connectedUntil}` }, undefined, "DELETE", { Prefer: "return=representation" })) return "deleted";
+      return await run(account) ? "newer" : "none";
     },
   };
 }

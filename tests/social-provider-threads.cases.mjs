@@ -158,38 +158,68 @@ test("only a request signed by Meta removes a Threads account, and nothing else 
   assert.equal((await removal("deauthorize", "x".repeat(9000))).status, 400);
   // Other providers and a Production target never reach this path.
   assert.equal((await handleSocialRequest({ request: new Request(config.origin, { method: "POST" }), provider: "x", action: "deauthorize", env })).status, 404);
-  for (const change of [{ FANMIND_RUNTIME_ENVIRONMENT: "production" }, { FANMIND_THREADS_CLIENT_SECRET: "" }])
+  for (const change of [{ FANMIND_RUNTIME_ENVIRONMENT: "production" }, ...["", " ".repeat(32), "short", "synthetic secret with spaces"].map((secret) => ({ FANMIND_THREADS_CLIENT_SECRET: secret }))])
     assert.equal((await removal("deauthorize", signedRequest(genuine), { env: { ...env, ...change } })).status, 503);
 });
 
 test("removal works with the pilot switched off and keeps the exact digits of a long account ID", async () => {
-  const calls = []; const store = { removeAccount: async (...args) => { calls.push(args); return true; } };
+  const calls = []; const store = { removeAccount: async (...args) => { calls.push(args); return "deleted"; } };
   const off = { ...env, FANMIND_SOCIAL_PILOT_ENABLED: "false", FANMIND_THREADS_PILOT_APPROVED: undefined };
   const response = await removal("deauthorize", signedRequest(`{"algorithm":"HMAC-SHA256","user_id":98765432109876543211,"issued_at":${issuedAt}}`), { env: off, store });
   assert.equal(response.status, 200);
   assert.deepEqual(calls, [["threads", "98765432109876543211", new Date(issuedAt * 1000).toISOString()]]);
 });
 
-test("a data deletion is confirmed only after it happened, with a status page that reveals no account", async () => {
-  const failed = await removal("data-deletion", signedRequest(genuine), { store: { removeAccount: async () => { throw new Error("PRIVATE"); } } });
-  assert.equal(failed.status, 503); assert.doesNotMatch(await failed.text(), /PRIVATE|confirmation/u);
-  // Nothing stored any more is a completed deletion too.
-  const receipt = await (await removal("data-deletion", signedRequest(genuine), { store: { removeAccount: async () => false } })).json();
-  assert.match(receipt.confirmation_code, /^[a-f0-9]{40}$/u);
-  assert.equal(receipt.url, `https://staging.fanmind.ch/api/integrations/social/threads/data-deletion?code=${receipt.confirmation_code}`);
-  const page = (url) => handleSocialRequest({ request: new Request(url), provider: "threads", action: "data-deletion", env, store: {} });
-  const shown = await page(receipt.url);
-  assert.equal(shown.status, 200); assert.match(shown.headers.get("content-type"), /^text\/plain/u); assert.match(await shown.text(), /gelöscht[\s\S]*deleted/u);
-  assert.equal((await page(receipt.url.replace(/.$/u, (last) => last === "0" ? "1" : "0"))).status, 404);
-  assert.equal((await page(receipt.url.split("?")[0])).status, 404);
+const page = (url) => handleSocialRequest({ request: new Request(url), provider: "threads", action: "data-deletion", env, store: {} });
+async function logged(t, work) {
+  const lines = []; for (const level of ["info", "warn", "error", "log"]) t.mock.method(console, level, (...args) => lines.push(args.join(" ")));
+  const response = await work(); t.mock.restoreAll(); return { response, lines };
+}
+
+test("each deletion result is told apart: deleted, nothing stored, newer connection, failure", async (t) => {
+  for (const [result, german, english] of [["deleted", /wurden am \d{4}-\d{2}-\d{2} aus FanMind gelöscht/u, /were deleted/u], ["none", /keine Verbindung[\s\S]*nichts gelöscht/u, /Nothing was deleted/u]]) {
+    const { response, lines } = await logged(t, () => removal("data-deletion", signedRequest(genuine), { store: { removeAccount: async () => result } }));
+    assert.deepEqual(lines, [`THREADS_REMOVAL action=data-deletion result=${result}`]);
+    const receipt = await response.json();
+    assert.match(receipt.confirmation_code, /^[a-z0-9]{41}$/u);
+    assert.equal(receipt.url, `https://staging.fanmind.ch/api/integrations/social/threads/data-deletion?code=${receipt.confirmation_code}`);
+    const shown = await page(receipt.url); const text = await shown.text();
+    assert.equal(shown.status, 200); assert.match(shown.headers.get("content-type"), /^text\/plain/u);
+    assert.match(text, german); assert.match(text, english); assert.match(text, /auch bei Threads[\s\S]*also remove FanMind in Threads/u);
+    if (result === "none") assert.doesNotMatch(text, /wurden am|were deleted/u);
+    // Neither the result nor the signature can be changed afterwards.
+    const code = receipt.confirmation_code; const flipped = code.slice(0, 8) + (code[8] === "d" ? "0" : "d") + code.slice(9);
+    for (const forged of [flipped, code.slice(0, -1) + (code.endsWith("0") ? "1" : "0"), ""]) assert.equal((await page(receipt.url.replace(code, forged))).status, 404);
+  }
+  const newer = await logged(t, () => removal("data-deletion", signedRequest(genuine), { store: { removeAccount: async () => "newer" } }));
+  assert.equal(newer.response.status, 409); assert.deepEqual(await newer.response.json(), { error: "connection_newer" });
+  assert.deepEqual(newer.lines, ["THREADS_REMOVAL action=data-deletion result=newer"]);
+  for (const [removeAccount, code] of [[async () => { throw new Error("PRIVATE 123"); }, "connection_failed"], [async () => true, "storage_unavailable"]]) {
+    const failed = await logged(t, () => removal("data-deletion", signedRequest(genuine), { store: { removeAccount } }));
+    assert.equal(failed.response.status, 503); assert.deepEqual(await failed.response.json(), { error: "temporarily_unavailable" });
+    assert.deepEqual(failed.lines, [`THREADS_REMOVAL action=data-deletion result=${code}`]);
+  }
+});
+
+test("a removal in Threads reports only a real deletion, and logs never hold request data", async (t) => {
+  for (const [result, removed] of [["deleted", true], ["none", false], ["newer", false]]) {
+    const { response, lines } = await logged(t, () => removal("deauthorize", signedRequest(genuine), { store: { removeAccount: async () => result } }));
+    assert.equal(response.status, 200); assert.deepEqual(await response.json(), { removed });
+    assert.deepEqual(lines, [`THREADS_REMOVAL action=deauthorize result=${result}`]);
+  }
+  const forged = await logged(t, () => removal("deauthorize", signedRequest(genuine, "other-secret")));
+  assert.deepEqual(forged.lines, ["THREADS_REMOVAL action=deauthorize result=signature_invalid"]);
 });
 
 test("the deletion is limited to one provider account and to connections older than the request", async () => {
-  const calls = [];
-  const store = (rows) => socialProviderStore({ ...env, SUPABASE_SERVICE_ROLE_KEY: "synthetic-key" }, async (url, options) => { calls.push([new URL(url), options]); return Response.json(rows); });
-  assert.equal(await store([{ provider: "threads" }]).removeAccount("threads", "123", "2027-01-01T00:00:00.000Z"), true);
-  assert.equal(await store([]).removeAccount("threads", "123", "2027-01-01T00:00:00.000Z"), false);
-  const [url, options] = calls[0];
-  assert.equal(options.method, "DELETE"); assert.equal(options.headers.Prefer, "return=representation");
-  assert.deepEqual(Object.fromEntries(url.searchParams), { provider: "eq.threads", external_account_id: "eq.123", connected_at: "lte.2027-01-01T00:00:00.000Z", select: "provider" });
+  for (const [replies, expected] of [[[[{ provider: "threads" }]], "deleted"], [[[], []], "none"], [[[], [{ provider: "threads" }]], "newer"]]) {
+    const calls = [];
+    const store = socialProviderStore({ ...env, SUPABASE_SERVICE_ROLE_KEY: "synthetic-key" }, async (url, options) => { calls.push([new URL(url), options]); return Response.json(replies[calls.length - 1]); });
+    assert.equal(await store.removeAccount("threads", "123", "2027-01-01T00:00:00.000Z"), expected);
+    assert.equal(calls.length, replies.length);
+    const account = { provider: "eq.threads", external_account_id: "eq.123", select: "provider" };
+    assert.equal(calls[0][1].method, "DELETE"); assert.equal(calls[0][1].headers.Prefer, "return=representation");
+    assert.deepEqual(Object.fromEntries(calls[0][0].searchParams), { ...account, connected_at: "lte.2027-01-01T00:00:00.000Z" });
+    if (calls[1]) { assert.equal(calls[1][1].method, "GET"); assert.deepEqual(Object.fromEntries(calls[1][0].searchParams), account); }
+  }
 });
