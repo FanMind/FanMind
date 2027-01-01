@@ -9,7 +9,6 @@
  *   edit?: string,
  *   mergeWith?: string,
  *   archive?: boolean,
- *   list?: string,
  * }} FansListHrefOptions
  * @typedef {{ key: string, name: string | null | undefined, handles: string[] }} FanLookalike
  */
@@ -68,7 +67,6 @@ export function getFansListHref({
   edit = "",
   mergeWith = "",
   archive = false,
-  list = "",
 } = {}) {
   const params = new URLSearchParams();
   if (channel !== "all") {
@@ -80,7 +78,6 @@ export function getFansListHref({
   if (tag.trim()) {
     params.set("tag", tag.trim());
   }
-  if (list) params.set("list", list);
   if (locale === "en") {
     params.set("lang", locale);
   }

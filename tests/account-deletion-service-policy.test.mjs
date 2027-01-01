@@ -761,7 +761,7 @@ test("merging is offered only where the database function answers", async () => 
 });
 
 // The real list actions on rows in memory.
-async function fanActions(rows, { listsOn = true, failTagsOf = "" } = {}) {
+async function fanActions(rows) {
   const redirects = [];
   const writes = [];
   const patch = (input, change) => {
@@ -776,8 +776,6 @@ async function fanActions(rows, { listsOn = true, failTagsOf = "" } = {}) {
     "next/navigation": { redirect: (address) => { redirects.push(address); } },
     "@/lib/freshAddress": freshAddress,
     "./filtering.mjs": await import("../src/app/fans/filtering.mjs"),
-    "./fanLists.mjs": await import("../src/app/fans/fanLists.mjs"),
-    "@/lib/unfinishedFeatures": { showUnfinished: { fanLists: listsOn } },
     "@/lib/workspaceAuthorization": { requireContactInActiveAuthorizedWorkspace: async () => ({ workspace: { id: "workspace-1" } }), requireActiveAuthorizedWorkspace: async () => ({ workspace: { id: "workspace-1" } }) },
     "@/lib/contactPlatform": { normalizePlatform: (value) => (value === "website" ? "manual" : value), formatPlatformLabel: (value) => value },
     "@/lib/contactDeletionScope.mjs": contactDeletionScope,
@@ -788,10 +786,6 @@ async function fanActions(rows, { listsOn = true, failTagsOf = "" } = {}) {
       getArchivedWorkspaceContacts: async () => ({ contacts: rows.filter(({ status }) => status === "archived"), error: null }),
       archiveWorkspaceContact: archive,
       archiveWorkspaceContactServer: archive,
-      updateWorkspaceContactTags: async (input) =>
-        input.contactId === failTagsOf
-          ? { contact: null, error: { message: "failed" } }
-          : patch(input, { tags: [...input.tags] }),
       restoreWorkspaceContactServer: async (input) => patch(input, { status: "active" }),
       updateWorkspaceContactServer: async (input) => patch(input, {
         display_name: input.displayName, handle: input.handle, summary: input.summary,
@@ -965,39 +959,4 @@ test("the delete form sends the confirmed entries and refuses without them", asy
   assert.equal(missing.calls[0][0], "alert");
   assert.match(missing.calls[0][1], /Es wurde nichts gelöscht/u);
   assert.ok(missing.prevented);
-});
-
-test("several fans get or lose one tag, other tags and unselected fans stay", async () => {
-  const fans = () => [
-    contact("a", { display_name: "Anna", handle: "@anna", tags: ["VIP"] }),
-    contact("a2", { display_name: "Anna", handle: "@anna", source_platform: "facebook", tags: ["konzert"] }),
-    contact("b", { display_name: "Bert", handle: "@bert", tags: null }),
-    contact("c", { display_name: "Cleo", handle: "@cleo", tags: ["Konzert"] }),
-    contact("old", { display_name: "Alt", handle: "@alt", status: "archived", tags: [] }),
-  ];
-  const tags = (rows) => rows.map((row) => [...(row.tags ?? [])]);
-  const form = (intent, ids, tag = " Konzert ") => [
-    ["return_to", "/fans?list=new#fans-list"], ["tag", tag], ["intent", intent], ...ids.map((id) => ["contact_id", id]),
-  ];
-
-  let rows = fans();
-  let actions = await fanActions(rows);
-  assert.match(await actions.send("tagFans", form("add", ["a", "b"])), /^\/fans\?list=new&notice=fan_list_added/u);
-  // Anna is on the list already, through her other channel.
-  assert.deepEqual(tags(rows), [["VIP"], ["konzert"], ["Konzert"], ["Konzert"], []]);
-
-  rows = fans();
-  actions = await fanActions(rows);
-  assert.match(await actions.send("tagFans", form("remove", ["a", "b"])), /notice=fan_list_removed/u);
-  assert.deepEqual(tags(rows), [["VIP"], [], [], ["Konzert"], []]);
-
-  // An archived or foreign entry is never written and the message says that something is missing.
-  rows = fans();
-  actions = await fanActions(rows);
-  assert.match(await actions.send("tagFans", form("add", ["old", "foreign", "b"])), /notice=fan_list_failed/u);
-  assert.deepEqual(actions.writes.map(([id]) => id), ["b"]);
-
-  rows = fans();
-  actions = await fanActions(rows, { failTagsOf: "b" });
-  assert.match(await actions.send("tagFans", form("add", ["b"])), /notice=fan_list_failed/u);
 });

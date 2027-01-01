@@ -16,8 +16,7 @@ export const showUnfinished: Record<
   | "referralProgram"
   | "insightsPermissions"
   | "telegramSend"
-  | "ownAnalytics"
-  | "fanLists",
+  | "ownAnalytics",
   boolean
 > = {
   /** KPI card "Aktive Fans": fixed 0, nothing counts activity yet. */
@@ -50,6 +49,4 @@ export const showUnfinished: Record<
   telegramSend: false,
   /** Page /reach with figures from the own fan data and its menu entry. Goes live after the launch; platform admins can look already. */
   ownAnalytics: false,
-  /** Ready-made lists on /fans and tagging several fans at once. Goes live after the launch. */
-  fanLists: false,
 };

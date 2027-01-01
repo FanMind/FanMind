@@ -17,8 +17,7 @@ function loadPage(bindings) {
     if (name === "react/jsx-runtime") return require(name);
     if (name.endsWith(".css")) return { default: {} };
     if (name === "./filtering.mjs") return require("../src/app/fans/filtering.mjs");
-    if (name === "./fanLists.mjs") return require("../src/app/fans/fanLists.mjs");
-    return bindings[name] ?? (name === "@/lib/unfinishedFeatures" ? { showUnfinished: {} } : {});
+    return bindings[name] ?? {};
   } });
   return exports.default;
 }
@@ -125,63 +124,4 @@ test("the Fans list opens the entry with the data after a merge, not the newer c
   const view = root.props.children;
   const table = [...elements(view.type(view.props).props.children)].find((child) => child.type?.name === "FansTable");
   assert.equal(table.props.fanGroups[0].primaryContact.id, "target");
-});
-
-async function loadLists({ role = "owner", list, showUnfinished = { fanLists: true } }) {
-  const now = Date.now();
-  const contact = (id, days) => ({
-    id, display_name: id, handle: null, status: "active", tags: [], source_platform: "facebook",
-    created_at: new Date(now - days * 86_400_000).toISOString(),
-  });
-  const page = loadPage({
-    "@/lib/unfinishedFeatures": { showUnfinished },
-    "@/lib/workspaceAuthorization": { getUserAuthorizedWorkspaceDashboard: async () => ({ workspace: { id: "allowed", role, name: "Demo" } }) },
-    "@/lib/supabase/server": {
-      getSupabaseServerUser: async () => ({ data: { user: { id: "u", email: "u@example.test" } } }),
-      getWorkspaceContacts: async () => ({ contacts: [contact("Anna", 90), contact("Bert", 1)] }),
-      getWorkspaceOpenFollowups: async () => ({}), isContactMergeAvailable: async () => false,
-      getWorkspaceConversationMessages: async () => ({}), getWorkspaceUnseenInboundMessages: async () => ({}),
-    },
-    "@/lib/workspaceLocale": { resolveWorkspaceLocale: async () => "de" },
-    "@/components/FirstSteps": { FirstStepsCard: () => null },
-    "@/lib/firstSteps": { mayShowFirstSteps: () => false },
-    "@/lib/preActivation": { getPreActivationRedirect: () => null },
-    "@/lib/workspaceNavigation": { getWorkspaceNavigationForUser: () => ({}) },
-    "@/lib/workspaceCopy": { wt: (_, label) => label },
-    "@/lib/workspaceKpiStats": { getWorkspaceKpiStatsFromContacts: () => ({}), getWorkspaceFollowupKpis: async () => ({}) },
-    "@/lib/fanIdentity": { getFanGroupKey: ({ id }) => id },
-    "@/lib/contactDeletionScope.mjs": { pickPrimaryContact: (contacts) => contacts[0] },
-    "@/lib/contactPlatform": { PLATFORM_OPTIONS: [], normalizePlatform: (v) => v, formatPlatformLabel: (v) => v },
-    "./FanListForm": { FanListForm: function FanListForm() {} },
-  });
-  const view = (await page({ searchParams: Promise.resolve({ list }) })).props.children;
-  const shell = view.type(view.props);
-  const find = (name) => [...elements(shell)].find((child) => child.type?.name === name);
-  return { shell, find, fans: Array.from(find("FansTable").props.fanGroups, ({ key }) => key) };
-}
-
-test("a ready-made list filters the table and stays in every filter link", async () => {
-  const { shell, find, fans } = await loadLists({ list: "quiet" });
-  assert.deepEqual(fans, ["Anna"]);
-  assert.equal(shell.props.header.hiddenSearchParams.list, "quiet");
-  const links = [...elements(find("FanLists").type(find("FanLists").props))].filter(({ props }) => props.href);
-  assert.deepEqual(links.map(({ props }) => [props.href, props.children.at(-2)]), [
-    ["/fans?list=waiting#fans-list", 0], ["/fans?list=due#fans-list", 0], ["/fans?list=new#fans-list", 1],
-    ["/fans#fans-list", 1], ["/fans?list=top#fans-list", 0],
-  ]);
-  const tagForm = [...elements(find("TagFilter").type(find("TagFilter").props))];
-  assert.equal(tagForm.find(({ props }) => props.name === "list").props.value, "quiet");
-  assert.equal(find("FanListForm").props.returnTo, "/fans?list=quiet#fans-list");
-});
-
-test("lists are switched off for now, and team members never get the form that writes", async () => {
-  const off = await loadLists({ list: "quiet", showUnfinished: { fanLists: false } });
-  assert.deepEqual(off.fans, ["Anna", "Bert"]);
-  assert.equal(off.find("FanLists"), undefined);
-  assert.equal(off.find("FanListForm"), undefined);
-  assert.match(readFileSync("src/lib/unfinishedFeatures.ts", "utf8"), /fanLists: false,/u);
-  const member = await loadLists({ role: "member", list: "unknown" });
-  assert.deepEqual(member.fans, ["Anna", "Bert"]);
-  assert.ok(member.find("FanLists"));
-  assert.equal(member.find("FanListForm"), undefined);
 });

@@ -177,16 +177,6 @@ test("every notice of the contact list has its exact German and English wording"
       "Kanäle konnten nicht aktualisiert werden. Bitte erneut versuchen oder Admin prüfen.",
       "Channels could not be updated. Please try again or ask an admin to check.",
     ],
-    fan_list_added: ["Die Fans stehen auf deiner Liste.", "The fans are on your list."],
-    fan_list_removed: ["Die Fans wurden von der Liste genommen.", "The fans were taken off the list."],
-    fan_list_input_failed: [
-      "Bitte mindestens einen Fan auswählen und einen Namen mit höchstens 40 Zeichen ohne Komma eingeben.",
-      "Please select at least one fan and enter a name of up to 40 characters without a comma.",
-    ],
-    fan_list_failed: [
-      "Die Liste konnte nicht für alle Fans gespeichert werden. Bitte prüfen und erneut versuchen.",
-      "The list could not be saved for every fan. Please check it and try again.",
-    ],
     top_fan_marked: [
       "Kontakt wurde als Top-Fan markiert.",
       "Contact was marked as a top fan.",
