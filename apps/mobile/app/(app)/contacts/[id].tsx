@@ -42,6 +42,7 @@ import {
 } from "@/lib/contactMessageChannelPolicy.mjs";
 import { addLocalDaysDate } from "@/lib/localDate";
 import { normalizeManualFollowupDraft } from "@/lib/manualFollowupPolicy.mjs";
+import { replyLabels } from "@/lib/replyLabels.mjs";
 import { createReplyShareContent } from "@/lib/replySharePolicy.mjs";
 import { useAuth } from "@/providers/AuthProvider";
 import { useWorkspace } from "@/providers/WorkspaceProvider";
@@ -1052,26 +1053,29 @@ export default function ContactDetailScreen() {
         <>
           <Card>
             <SectionTitle eyebrow="KI Standard">Antwortvorschläge</SectionTitle>
-            {suggestions.reply_options.map((option, index) => (
-              <View key={`${option.label}-${index}`} style={styles.replyCard}>
-                <View style={mobileStyles.rowBetween}>
-                  <Text style={styles.replyLabel}>{option.label}</Text>
-                  <StatusPill>{option.tone}</StatusPill>
+            {suggestions.reply_options.map((option, index) => {
+              const labels = replyLabels(option);
+              return (
+                <View key={`${option.label}-${index}`} style={styles.replyCard}>
+                  <View style={mobileStyles.rowBetween}>
+                    <Text style={styles.replyLabel}>{labels.label}</Text>
+                    {labels.tone ? <StatusPill>{labels.tone}</StatusPill> : null}
+                  </View>
+                  <Text style={mobileStyles.body}>{option.text}</Text>
+                  <View style={styles.replyActions}>
+                    <SecondaryButton onPress={() => void copy(option.text)}>
+                      Antwort kopieren
+                    </SecondaryButton>
+                    <SecondaryButton
+                      disabled={sharingReplyIndex !== null}
+                      onPress={() => void shareReply(option.text, index)}
+                    >
+                      {sharingReplyIndex === index ? "Teilen…" : "Teilen"}
+                    </SecondaryButton>
+                  </View>
                 </View>
-                <Text style={mobileStyles.body}>{option.text}</Text>
-                <View style={styles.replyActions}>
-                  <SecondaryButton onPress={() => void copy(option.text)}>
-                    Antwort kopieren
-                  </SecondaryButton>
-                  <SecondaryButton
-                    disabled={sharingReplyIndex !== null}
-                    onPress={() => void shareReply(option.text, index)}
-                  >
-                    {sharingReplyIndex === index ? "Teilen…" : "Teilen"}
-                  </SecondaryButton>
-                </View>
-              </View>
-            ))}
+              );
+            })}
           </Card>
 
           {workspace.role === "owner" && suggestions.suggested_memory.content ? (

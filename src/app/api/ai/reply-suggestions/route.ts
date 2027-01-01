@@ -555,6 +555,7 @@ function buildSystemPrompt(hasCreator = false): string {
       "2. Warm & persönlich: zwei bis vier Sätze, greift einen belegten Kontextpunkt auf.",
       "3. Nächster Schritt: hilfreich und handlungsorientiert, aber ohne Druck; bei fehlender Information lieber eine konkrete Rückfrage.",
     ]),
+    "label und tone sind Bezeichnungen für den Nutzer und immer kurz auf Deutsch, auch wenn der Antworttext in einer anderen Sprache ist (tone zum Beispiel: freundlich, herzlich, hilfreich).",
     "Die drei Varianten dürfen nicht mit demselben Satz beginnen und sollen keine bloßen Umformulierungen sein.",
     "Erfinde niemals Termine, Preise, Rabatte, Verfügbarkeiten, Zusagen, Beziehungen oder Ereignisse. Nutze solche Angaben nur, wenn sie ausdrücklich im gelieferten Kontext stehen.",
     "Wenn die gewünschte Antwort ohne fehlende Information nicht sicher möglich ist, formuliere transparent oder stelle eine kurze Rückfrage.",
