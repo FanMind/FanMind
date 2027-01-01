@@ -70,3 +70,96 @@ export function readMetaSyncFailureDetail(stored, locale) {
   if (status) parts.push(`HTTP ${status}`);
   return parts.join(", ");
 }
+
+// Throttling of the provider (app, user, page, custom and business use case).
+const META_THROTTLE_CODES = new Set([4, 17, 32, 613, 80002, 80006]);
+const META_THROTTLE_DEFAULT_MS = 60 * 60 * 1_000;
+const META_THROTTLE_MAX_MS = 24 * 60 * 60 * 1_000;
+// Fixed words and one bounded number (epoch minute) of a stored sync error.
+const META_THROTTLE_STORED_PATTERN = / \(Sperre bis Minute (\d{8})\)/u;
+
+export function isMetaThrottleFailure(failure) {
+  return failure?.status === 429 || META_THROTTLE_CODES.has(failure?.code);
+}
+
+const shortNumber = (value) =>
+  typeof value === "string" && /^\d{1,6}$/u.test(value.trim())
+    ? Number(value.trim())
+    : null;
+
+/** Wait hints of a throttled response as bounded numbers, never header texts. */
+export function readMetaRetryHints(headers) {
+  const retryAfterSeconds = shortNumber(headers?.get?.("retry-after"));
+  let regainAccessMinutes = null;
+  const usage = headers?.get?.("x-business-use-case-usage");
+  if (typeof usage === "string" && usage.length <= 8_192) {
+    try {
+      for (const entry of Object.values(JSON.parse(usage)).flat()) {
+        const minutes = boundedInteger(
+          entry?.estimated_time_to_regain_access,
+          1,
+          999_999,
+        );
+        if (minutes !== null) {
+          regainAccessMinutes = Math.max(regainAccessMinutes ?? 0, minutes);
+        }
+      }
+    } catch {
+      // A malformed usage header carries no hint.
+    }
+  }
+  return { retryAfterSeconds, regainAccessMinutes };
+}
+
+/** End of the pause after a throttled call, rounded up to a full minute. */
+export function resolveMetaThrottleUntil(failure, now = Date.now()) {
+  const hint = Math.max(
+    (failure?.retryAfterSeconds ?? 0) * 1_000,
+    (failure?.regainAccessMinutes ?? 0) * 60_000,
+  );
+  const duration = Math.min(
+    hint > 0 ? hint : META_THROTTLE_DEFAULT_MS,
+    META_THROTTLE_MAX_MS,
+  );
+  return Math.ceil((now + duration) / 60_000) * 60_000;
+}
+
+export function formatMetaThrottleMarker(until) {
+  return `(Sperre bis Minute ${Math.ceil(until / 60_000)})`;
+}
+
+/** Still running pause of a stored sync error, or null. */
+export function readMetaThrottleUntil(stored, now = Date.now()) {
+  const match =
+    typeof stored === "string" ? META_THROTTLE_STORED_PATTERN.exec(stored) : null;
+  if (!match) return null;
+  const until = Number(match[1]) * 60_000;
+  return until > now && until - now <= META_THROTTLE_MAX_MS + 60_000
+    ? until
+    : null;
+}
+
+/** Without a time zone the zone of the running browser or server is used. */
+export function formatMetaThrottleNotice(until, locale, timeZone, now = Date.now()) {
+  const language = locale === "en" ? "en-US" : "de-CH";
+  const format = (options, value) =>
+    new Intl.DateTimeFormat(language, { ...options, timeZone }).format(
+      new Date(value),
+    );
+  const day = (value) =>
+    format({ year: "numeric", month: "2-digit", day: "2-digit" }, value);
+  const clock = format({ timeStyle: "short" }, until);
+  // A pause that ends on another day names the date as well.
+  const time =
+    day(until) === day(now)
+      ? clock
+      : `${format(
+          locale === "en"
+            ? { month: "short", day: "numeric" }
+            : { day: "2-digit", month: "2-digit" },
+          until,
+        )}, ${clock}`;
+  return locale === "en"
+    ? `Meta is currently throttling the requests. Please try again from ${time}.`
+    : `Meta bremst gerade die Abfragen. Bitte ab ${time} Uhr erneut versuchen.`;
+}

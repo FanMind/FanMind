@@ -995,3 +995,21 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: `sudo -n` only for the file type (`stat`) and at most 4097 bytes (`dd`, no link following) of `/etc/fanmind-backup/recipient.txt`, piped into node without sudo. Results add `RESULT=missing` and `RESULT=sudo_denied`; messages of sudo and stat are never printed.
 - Boundary: no sudoers change, nothing written by the workflow, no other file. Source only; the changed workflow was not run.
 - Recovery: revert the commit.
+
+## FM-CR-INSTAGRAM-SYNC-THROTTLE-20270101 — Fewer Instagram calls and a pause after throttling
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: on Staging the conversation list arrived, the message fetch ended once in a timeout and once in Meta error 4/1349210 (HTTP 403) although the app quota showed 0 %.
+- Risk: R2 (provider requests and stored status text); no database, permission or environment change.
+- Scope: Instagram only. One call per conversation for at most 20 messages, no paging (Meta gives details only for the newest 20). At least 600 ms between the calls of one account. On throttle codes 4, 17, 32, 613, 80002, 80006 or HTTP 429 the fetch stops without retry, keeps time and cursor and pauses the connection for 60 minutes (or a short Meta wait hint, at most 24 hours); channel view, fan view, single fan fetch and catch-up respect it. The pause end is stored as a fixed marker in the existing sync error and kept in the server process; `updated_at` is not used because every row change moves it. A refused single conversation no longer stops the others; time and cursor stay unchanged then.
+- Boundary: Facebook unchanged. A pause from a single fan or catch-up fetch lives only in the server process and ends with a restart. During a pause the internal catch-up route answers `retry` with the remaining seconds and the worker sets them plus 30 s (at most 86400) as the retry time, so a job uses one attempt per pause. The queue SQL is unchanged and still dead-letters at the fifth attempt: a pause met there, or a new throttle after every pause, ends the job. This needs the new worker file on the host; an older installed worker ignores the field. A pause end on another day names the date. Messages older than the newest 20 of a conversation are not imported. Source only; no deployment.
+- Recovery: revert the commit.
+
+## FM-CR-FAN-NAMESAKES-MERGE-STATUS-20270101 — Keep namesakes apart and choose the status of a merge
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: the acceptance of the contact merge on Staging showed two fans of the same name without handle as one fan, and a merge that lost the status of the source without a word.
+- Risk: R2 (grouping of contacts in list, dashboard, inbox and the edit, archive, restore and merge actions); no database, permission or environment change.
+- Scope: a name alone no longer joins two contacts. Without a handle only the stored channel link does, also over several entries; the same name with the same handle stays one fan. Namesakes are suggested under "Mögliche Doppelte". Editing the internal notes of a channel entry keeps its link. The merge form shows the status that stays and asks when the two differ; without a valid choice nothing is merged. The status of the source is written to the target after the merge, and a failure of this step is reported.
+- Boundary: the merge SQL is unchanged, so merge and status are two steps. Older channel entries without handle and without a stored link are listed on their own and suggested as possible duplicates. No stored data is changed by this release.
+- Recovery: revert the commit.

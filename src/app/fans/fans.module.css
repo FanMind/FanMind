@@ -1262,6 +1262,7 @@
 .mergePanel {
   border-top: 1px solid rgba(103, 232, 249, 0.2);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.85rem;
   margin-top: 1rem;
   padding-top: 1rem;
@@ -1275,6 +1276,7 @@
 
 .mergeForm {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.65rem;
 }
 
@@ -1285,6 +1287,8 @@
 }
 
 .mergeForm select {
+  width: 100%;
+  text-overflow: ellipsis;
   background: rgba(15, 23, 42, 0.84);
   border: 1px solid rgba(148, 163, 184, 0.24);
   border-radius: 12px;
@@ -1573,4 +1577,37 @@
   margin: 0;
   color: #ffffff;
   font-size: 18px;
+}
+
+.mergeStatus {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+  border: 1px solid rgba(103, 232, 249, 0.4);
+  border-radius: 12px;
+  margin: 0;
+  padding: 10px 12px;
+}
+
+.mergeStatus legend {
+  padding: 0 4px;
+  color: #f8fafc;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.mergeStatus label {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 10px;
+  color: #dbeafe;
+  font-size: 13px;
+}
+
+.mergeStatus input {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  accent-color: #06b6d4;
 }

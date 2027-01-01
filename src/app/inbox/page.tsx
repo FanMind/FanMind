@@ -10,7 +10,7 @@ import {
   type FollowupRow,
   type WorkspaceDashboardRow,
 } from "@/lib/supabase/server";
-import { getFanGroupKey } from "@/lib/fanIdentity";
+import { getFanGroupKey, indexContacts } from "@/lib/fanIdentity";
 import { getPlatformLogoLabel, PlatformLogo } from "@/components/PlatformLogo";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import {
@@ -736,7 +736,7 @@ function buildConversationInboxQueue(
 
       return {
         key: conversation.id,
-        dedupeKey: getFanGroupKey(contact),
+        dedupeKey: getFanGroupKey(contact, contactsById),
         conversationId: conversation.id,
         assignedUserId: conversation.assigned_user_id ?? undefined,
         assignmentSupported: conversation.assignment_supported === true,
@@ -818,11 +818,12 @@ function buildInboxQueue(
   }
 
   const itemsByFan = new Map<string, InboxQueueItem>();
+  const known = indexContacts(contacts);
 
   for (const contact of contacts) {
     const contactFollowups = followupsByContact.get(contact.id) ?? [];
     if (!contactFollowups.length) continue;
-    const item = createQueueItem(contact, contactFollowups, locale);
+    const item = createQueueItem(contact, contactFollowups, locale, getFanGroupKey(contact, known));
     const existing = itemsByFan.get(item.key);
 
     if (
@@ -844,6 +845,7 @@ function createQueueItem(
   contact: ContactRow,
   followups: FollowupRow[],
   locale: FanMindLanguage,
+  fanKey: string,
 ): InboxQueueItem {
   const tags = contact.tags ?? [];
   const latestFollowup = followups[0];
@@ -860,8 +862,8 @@ function createQueueItem(
   const sourcePlatformLabel = getChannelLabel(contact.source_platform);
 
   return {
-    key: getFanGroupKey(contact),
-    dedupeKey: getFanGroupKey(contact),
+    key: fanKey,
+    dedupeKey: fanKey,
     contactId: contact.id,
     fanName: contact.display_name || contact.handle || inboxText(locale, "Unbenannter Fan"),
     handle: contact.handle || inboxText(locale, "Kein Handle hinterlegt"),

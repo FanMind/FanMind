@@ -25,6 +25,8 @@ export type ContactDeletionPlan = {
   lookalikeCount: number;
 };
 
+export function channelParentId(contact: { internal_notes?: string | null }): string | null;
+export function keepChannelLink(contact: { internal_notes?: string | null }, notes: string): string;
 export function channelEntryNote(parentContactId: string): string;
 type NotedContact = { status?: string | null; internal_notes?: string | null };
 export function archiveNoteLine(reason: string | null | undefined, status: string | null | undefined): string;
