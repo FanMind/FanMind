@@ -1105,3 +1105,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: follow-ups of an archived fan are not open in the list, today's list, the counters and the fan page; they stay stored and return with the fan. Archived fans are not counted as contacts and do not block the duplicate check. The fan page shows German status labels and a note for archived fans, without edit and follow-up actions. A Mobile CI step checks the query addresses.
 - Boundary: only reading and display; no stored data is changed. Server push delivery and the website are unchanged. Not built or tested on a device; the filters were not run against a real database.
 - Recovery: revert the commit.
+
+## FM-CR-OWN-ANALYTICS-20270101 — Figures from the own fan data, switched off
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: owner request to prepare roadmap work that goes live only after the launch.
+- Risk: R2 (read-only page); no database, permission, provider or AI change.
+- Scope: `/reach` shows received messages and comments, fans who wrote, new fans and stored replies for 7, 30 or 90 days with the previous period, a trend and a table per channel. It replaces the invented demo figures. Rows are read with the session of the user (RLS), without message texts; above 20,000 rows the page says that the figures are incomplete, and an error is never shown as zero.
+- Boundary: `showUnfinished.ownAnalytics` is false: customers see no menu entry and no figures, only platform admins can open the page. Views and reach of posts are not available and are named as missing.
+- Recovery: keep the switch off or revert the merge commit.

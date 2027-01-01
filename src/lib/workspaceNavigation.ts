@@ -134,6 +134,16 @@ export function getWorkspaceNavigation(
             icon: "topFans",
             active: activeRoute === "top-fans",
           },
+          ...(showUnfinished.ownAnalytics
+            ? [
+                {
+                  label: wt(locale, "Auswertungen"),
+                  href: localizedWorkspaceHref("/reach", locale),
+                  icon: "analytics" as const,
+                  active: activeRoute === "reach",
+                },
+              ]
+            : []),
           ...(showUnfinished.reactivationNavigation
             ? [
                 {
