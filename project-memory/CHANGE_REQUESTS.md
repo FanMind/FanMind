@@ -1,3 +1,13 @@
+## FM-CR-DEPLOY-INSTAGRAM-LIMIT-GATE-20270101 — Deploy refuses a release without the Instagram workspace limit
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: PR #1723 limits Instagram on fanmind.ch to one Workspace. Reverting and deploying it while Instagram is on would open Instagram to every Workspace.
+- Risk: R4 (deployment, Production).
+- Scope: `deploy-isolated-release.sh` aborts before the switch when the runtime setting has Instagram on and the new release lacks the markers of `assertProductionInstagramLimit` in both enforcing files. Fixed codes `INSTAGRAM_LIMIT_GATE=instagram_limit_missing_in_release` / `instagram_limit_check_failed`; no setting value is printed. Instagram off or unset: unchanged. The automatic rollback never runs the check.
+- Boundary: merged on its own so that it survives a revert of #1723. No setting, workflow, package, database or Staging change; no deployment.
+- Known gaps: the workflow runs the script of the target commit, so a target from before this change is not checked; a manual switch of the release link is not checked; switching Instagram on is not covered here.
+- Recovery: revert the merge commit (removes the check only).
+
 ## FM-CR-CONTACT-DELETE-ALL-ENTRIES-20261231 — "Delete contact and data" removes every linked entry of a fan
 - Date: 2026-12-31
 - Status: SOURCE_COMPLETE_PENDING_PR_CI

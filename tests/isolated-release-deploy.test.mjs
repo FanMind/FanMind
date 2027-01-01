@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   chmod,
+  mkdir,
   mkdtemp,
   readFile,
   readlink,
@@ -587,3 +588,127 @@ test('Production config reads use one checked descriptor and reject links, modes
   await symlink(path, join(root, 'link'));
   assert.throws(() => readProductionFile(join(root, 'link'), owners, [0o600], 100));
 });
+
+// Instagram workspace limit gate: never switch to a release that would open
+// Instagram to every workspace.
+const limitFiles = {
+  "src/lib/channelAvailability.mjs": "export function isInstagramWorkspaceAllowed(",
+  "src/app/channels/instagramWebhookActions.ts": 'isMetaChannelEnabledForWorkspace(process.env, "instagram", ',
+};
+const gateWorkspace = "11111111-2222-4333-8444-555555555555";
+const instagramOn = `FANMIND_SUPPORT_CENTRE_ENABLED=true\nFANMIND_INSTAGRAM_ENABLED=true\nFANMIND_INSTAGRAM_WORKSPACE_ID=${gateWorkspace}\n`;
+const switching = /^(delete|start|reload|save)$/m;
+
+async function commitRelease(seed, files, message) {
+  for (const [path, body] of Object.entries(files)) {
+    await mkdir(join(seed, path, ".."), { recursive: true });
+    await writeFile(join(seed, path), `${body}\n`);
+  }
+  runChecked("git", ["add", "."], { cwd: seed });
+  runChecked("git", ["commit", "-m", message], { cwd: seed });
+  runChecked("git", ["push", "origin", "main"], { cwd: seed });
+  return runChecked("git", ["rev-parse", "HEAD"], { cwd: seed }).stdout.trim();
+}
+
+function assertBlocked(result, code = "instagram_limit_missing_in_release") {
+  assert.notEqual(result.status, 0);
+  assert.ok(result.stderr.includes(`[fanmind-release] ERROR: INSTAGRAM_LIMIT_GATE=${code}\n`), result.stderr);
+  assert.ok(!(result.stdout + result.stderr).includes(gateWorkspace));
+  assert.doesNotMatch(result.stdout, /release switch availability|rollback/u);
+}
+
+test("the Instagram limit gate runs before the switch and never inside rollback", async () => {
+  const script = await readFile(scriptPath, "utf8");
+  const call = position(script, 'verify_instagram_limit "$RELEASE_DIR"');
+  assert.ok(call < position(script, "\nstart_availability_probe\n"));
+  assert.ok(call < position(script, 'if ! switch_current_link "$RELEASE_DIR"'));
+  assert.equal(script.split("verify_instagram_limit").length, 3);
+  const rollbackBody = script.slice(position(script, "\nrollback() {"), position(script, "\ncleanup() {"));
+  assert.doesNotMatch(rollbackBody, /instagram/iu);
+  for (const [path, marker] of Object.entries(limitFiles)) {
+    assert.ok(script.includes(`'${path}' '${marker}'`), path);
+  }
+});
+
+// Active as soon as the controller with the limit is part of this checkout.
+test("the gate uses the same markers as the Production Meta controller", async () => {
+  const controller = await import("../scripts/operations/production-meta-runtime.mjs");
+  if (controller.INSTAGRAM_LIMIT_MARKERS) {
+    assert.deepEqual({ ...controller.INSTAGRAM_LIMIT_MARKERS }, limitFiles);
+  }
+});
+
+test("Instagram on blocks a release without the workspace limit, without any switch", async (t) => withIsolatedReleaseHarness(t, async ({ seed, source, currentLink, pm2State, pm2Actions, deployScript, oldRelease, baseEnv, firstCommit }) => {
+  const environment = join(source, ".env.production");
+  const deploy = (commit) => spawnSync("bash", [deployScript, commit], { env: baseEnv, encoding: "utf8" });
+  const assertUntouched = async () => {
+    assert.equal(await readlink(currentLink), oldRelease);
+    assert.doesNotMatch(await readFile(pm2Actions, "utf8"), switching);
+  };
+
+  // Every spelling the runtime reads as "on".
+  for (const setting of [
+    instagramOn,
+    'export FANMIND_INSTAGRAM_ENABLED = "true " # later\n',
+    "FANMIND_INSTAGRAM_ENABLED='true'\r\n",
+    "FANMIND_INSTAGRAM_ENABLED: true\n",
+    "FANMIND_INSTAGRAM_ENABLED=$OTHER\n",
+  ]) {
+    await writeFile(environment, setting);
+    assertBlocked(deploy(firstCommit));
+    await assertUntouched();
+  }
+
+  // Off in the file, but still carried by the running process.
+  await writeFile(environment, "FANMIND_SUPPORT_CENTRE_ENABLED=true\n");
+  const originalState = await readFile(pm2State, "utf8");
+  const carried = JSON.parse(originalState);
+  carried.processes[0].pm2_env.FANMIND_INSTAGRAM_ENABLED = "true";
+  await writeFile(pm2State, JSON.stringify(carried));
+  assertBlocked(deploy(firstCommit));
+  await assertUntouched();
+  await writeFile(pm2State, originalState);
+
+  // One of the two enforcing files is not enough.
+  await writeFile(environment, instagramOn);
+  const [first, second] = Object.entries(limitFiles);
+  const partial = await commitRelease(seed, Object.fromEntries([first]), "partial limit");
+  assertBlocked(deploy(partial));
+  await assertUntouched();
+
+  const limited = await commitRelease(seed, Object.fromEntries([second]), "complete limit");
+  const passed = deploy(limited);
+  assert.equal(passed.status, 0, passed.stdout + passed.stderr);
+  assert.notEqual(await readlink(currentLink), oldRelease);
+}));
+
+test("Instagram off or unset changes nothing for a release without the limit", async (t) => withIsolatedReleaseHarness(t, async ({ source, releaseRoot, currentLink, deployScript, baseEnv, firstCommit }) => {
+  for (const setting of [
+    "",
+    "FANMIND_INSTAGRAM_ENABLED=false\n",
+    "FANMIND_INSTAGRAM_ENABLED=\n",
+    'FANMIND_INSTAGRAM_ENABLED="false" # true\n',
+    "# FANMIND_INSTAGRAM_ENABLED=true\n",
+    `FANMIND_INSTAGRAM_WORKSPACE_ID=${gateWorkspace}\n`,
+  ]) {
+    await writeFile(join(source, ".env.production"), `FANMIND_SUPPORT_CENTRE_ENABLED=true\n${setting}`);
+    const result = runChecked("bash", [deployScript, firstCommit], { env: baseEnv });
+    assert.doesNotMatch(result.stdout + result.stderr, /INSTAGRAM_LIMIT_GATE/u);
+    assert.equal(await readlink(currentLink), join(releaseRoot, firstCommit));
+  }
+}));
+
+test("with Instagram on the automatic rollback still returns to a release without the limit", async (t) => withIsolatedReleaseHarness(t, async ({ root, seed, source, releaseRoot, currentLink, deployScript, baseEnv, firstCommit }) => {
+  runChecked("bash", [deployScript, firstCommit], { env: baseEnv });
+  const limited = await commitRelease(seed, limitFiles, "limit");
+  await writeFile(join(source, ".env.production"), instagramOn);
+
+  const failed = spawnSync("bash", [deployScript, limited], {
+    encoding: "utf8",
+    env: { ...baseEnv, FAKE_LIVE_COMMIT: firstCommit, FAKE_PM2_FAIL_RELOAD_ONCE: join(root, "fail-once") },
+  });
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stdout, /rolling rollback completed to previous release/u);
+  assert.doesNotMatch(failed.stderr, /INSTAGRAM_LIMIT_GATE/u);
+  assert.equal(await readlink(currentLink), join(releaseRoot, firstCommit));
+}));
