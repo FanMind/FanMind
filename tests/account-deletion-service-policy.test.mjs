@@ -618,10 +618,10 @@ test("a switched-off channel entry follows the rest of its fan into a merge", as
 });
 
 // The real server module with a recording fetch.
-async function contactServer(fetchImpl, globals = {}) {
+async function contactServer(fetchImpl, globals = {}, cookie = undefined) {
   return loadTypeScript("src/lib/supabase/server.ts", {
     "node:crypto": await import("node:crypto"),
-    "next/headers": { cookies: async () => ({ get: () => undefined, getAll: () => [] }) },
+    "next/headers": { cookies: async () => ({ get: () => cookie, getAll: () => [] }) },
     "@/lib/contactDeletionScope.mjs": contactDeletionScope,
     "@/lib/whatsappContactPhonePolicy.mjs": await import("../src/lib/whatsappContactPhonePolicy.mjs"),
     "@/lib/whatsappCloudSendPolicy.mjs": { isWhatsAppEnabledForWorkspace: () => false },
@@ -757,6 +757,16 @@ test("archiving takes every channel of the fan out of the list and bringing back
   const missing = await fanActions(rows);
   assert.match(await missing.send("restoreFan", [["contact_id", "other"]]), /notice=fan_restore_failed/u);
   assert.deepEqual(missing.writes, []);
+});
+
+test("a chat longer than the row cap of the server shows its newest messages, oldest first", async () => {
+  const stored = Array.from({ length: 5 }, (_, index) => ({ id: `m${index + 1}`, created_at: `2027-01-0${index + 1}T00:00:00Z` }));
+  const server = await contactServer(async (url) => {
+    const rows = new URL(url).searchParams.get("order") === "created_at.desc" ? stored.toReversed() : stored;
+    return Response.json(rows.slice(0, 3));
+  }, {}, { value: "synthetic-token" });
+  const { messages } = await server.getContactConversationMessages("workspace-1", "a");
+  assert.deepEqual(Array.from(messages, ({ id }) => id), ["m3", "m4", "m5"]);
 });
 
 test("the contact page gives up loading the entries after its time limit", async () => {

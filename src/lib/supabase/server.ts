@@ -4646,7 +4646,8 @@ export async function getContactConversationMessages(
     ],
     undefined,
     false,
-    "created_at.asc",
+    // The server caps the number of rows: a long chat keeps its newest messages.
+    "created_at.desc",
   );
 
   if (result.error) {
@@ -4655,7 +4656,7 @@ export async function getContactConversationMessages(
     );
   }
 
-  return { messages: result.data ?? [], error: null };
+  return { messages: [...(result.data ?? [])].reverse(), error: null };
 }
 
 export async function getRecentContactConversationMessages(
