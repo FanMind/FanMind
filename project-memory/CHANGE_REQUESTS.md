@@ -1031,3 +1031,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: letters of every script count when names are compared. Handles are the same only when they differ in nothing but a leading @ and upper or lower case, so "anna.b" and "anna_b" are two fans. An edit form whose handle was changed in another window saves nothing and says so. Tags that differ only in upper and lower case keep their spelling when they were not changed.
 - Boundary: older unlinked entries whose handles are spelled differently are listed on their own and suggested as possible duplicates when the name is the same. Incoming messages and the import find a contact by the exact sender id and do not use this comparison. No stored data is changed by this release.
 - Recovery: revert the commit.
+
+## FM-CR-MOBILE-ARCHIVED-FANS-20270101 — The app leaves archived fans and their follow-ups out
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: reading the app after fanmind.ch got edit, archive and merge for fans.
+- Risk: R2 (reading and display in the mobile app); no database, permission or environment change.
+- Scope: follow-ups of an archived fan are not open in the list, today's list, the counters and the fan page; they stay stored and return with the fan. Archived fans are not counted as contacts and do not block the duplicate check. The fan page shows German status labels and a note for archived fans, without edit and follow-up actions.
+- Boundary: only reading and display; no stored data is changed. Server push delivery and the website are unchanged. Not built or tested on a device; the filters were not run against a real database.
+- Recovery: revert the commit.

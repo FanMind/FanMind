@@ -15,6 +15,11 @@ import {
   normalizeContactDraft,
 } from "../apps/mobile/src/lib/contactDraftPolicy.mjs";
 import {
+  ACTIVE_CONTACT_FILTER,
+  contactStatusLabel,
+  isArchivedContactStatus,
+} from "../apps/mobile/src/lib/contactStatusPolicy.mjs";
+import {
   ALL_MESSAGE_CHANNELS,
   buildMessageChannelOptions,
   filterMessagesByChannel,
@@ -372,7 +377,7 @@ test("Mobile contact detail loads a bounded RLS-protected message history", asyn
   assert.match(data, /export async function listTodaysFollowups/u);
   assert.match(
     data,
-    /listTodaysFollowups[\s\S]*\.select\("id", \{ count: "exact", head: true \}\)[\s\S]*\.eq\("workspace_id", workspaceId\)[\s\S]*\.eq\("due_date", dueDate\)[\s\S]*\.or\(OPEN_FOLLOWUP_FILTER\)/u,
+    /listTodaysFollowups[\s\S]*\.select\(`id,\$\{FOLLOWUP_CONTACT_EMBED\}`, \{ count: "exact", head: true \}\)[\s\S]*\.eq\("workspace_id", workspaceId\)[\s\S]*\.eq\("due_date", dueDate\)[\s\S]*\.or\(OPEN_FOLLOWUP_FILTER\)/u,
   );
   assert.match(data, /maximumLoadedRows = 1_000/u);
   assert.match(
@@ -542,4 +547,56 @@ test("Mobile routes expose reset, create and edit flows with no automatic sendin
   assert.match(settings, /Beim Abmelden löscht FanMind deine Anmeldung und die gespeicherte Kontaktübersicht/u);
   assert.match(detail, /Keine automatische Sendefunktion/u);
   assert.doesNotMatch(ui, /brandIcon|brandNode|brandLine/u);
+});
+
+test("Mobile shows archived fans neither as contacts nor with open follow-ups", async () => {
+  assert.equal(ACTIVE_CONTACT_FILTER, "status.is.null,status.not.ilike.archived");
+  assert.equal(isArchivedContactStatus("Archived"), true);
+  assert.equal(isArchivedContactStatus("new"), false);
+  assert.equal(isArchivedContactStatus(null), false);
+  assert.equal(contactStatusLabel("new"), "Neu");
+  assert.equal(contactStatusLabel("ARCHIVED"), "Archiviert");
+  assert.equal(contactStatusLabel("do_not_push"), "Nicht drängen");
+  assert.equal(contactStatusLabel(null), "Neu");
+  assert.equal(contactStatusLabel("Sonderfall"), "Sonderfall");
+  assert.equal(contactStatusLabel("toString"), "toString");
+
+  const [data, detail, web] = await Promise.all([
+    read("apps/mobile/src/lib/data.ts"),
+    read("apps/mobile/app/(app)/contacts/[id].tsx"),
+    read("src/app/fans/filtering.mjs"),
+  ]);
+  for (const [, key, label] of web
+    .match(/FAN_STATUS_LABELS = \{([\s\S]*?)\};/u)[1]
+    .matchAll(/(\w+): "([^"]+)"/gu)) {
+    assert.equal(contactStatusLabel(key), label);
+  }
+
+  const section = (name) => {
+    const start = data.indexOf(`function ${name}(`);
+    assert.notEqual(start, -1, name);
+    const end = data.indexOf("\nexport ", start);
+    return data.slice(start, end === -1 ? undefined : end);
+  };
+  const followupFilter =
+    /\.or\(ACTIVE_CONTACT_FILTER, \{ referencedTable: "contact" \}\)/gu;
+
+  // Every read of open follow-ups over several fans: the inner join plus the filter.
+  assert.match(data, /contact:contacts!inner\(id,display_name,handle\)/u);
+  assert.doesNotMatch(data, /contact:contacts\(/u);
+  assert.equal(section("listFollowups").match(followupFilter)?.length, 1);
+  assert.equal(section("listTodaysFollowups").match(followupFilter)?.length, 2);
+  assert.equal(section("loadDashboardCounts").match(followupFilter)?.length, 1);
+  assert.match(
+    section("loadDashboardCounts"),
+    /\.from\("contacts"\)[\s\S]*\.or\(ACTIVE_CONTACT_FILTER\),/u,
+  );
+  assert.match(section("duplicateContactExists"), /\.or\(ACTIVE_CONTACT_FILTER\)/u);
+
+  assert.match(detail, /contactStatusLabel\(contact\.status\)/u);
+  assert.match(detail, /Dieser Fan ist archiviert\. Du verwaltest ihn auf fanmind\.ch\./u);
+  assert.match(detail, /activeSection === "followups" && !archived/u);
+  assert.match(detail, /!archived && suggestions\.suggested_followup\.recommended/u);
+  assert.match(detail, /workspace\.role === "owner" && !archived/u);
+  assert.doesNotMatch(detail, /zusammengeführt/u);
 });
