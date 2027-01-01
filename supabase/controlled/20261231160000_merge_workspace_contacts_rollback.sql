@@ -14,7 +14,8 @@ begin
     select 1 from pg_proc
      where pronamespace = 'public'::regnamespace
        and proname = 'merge_workspace_contacts'
-       and md5(replace(prosrc, E'\r', '')) <> '6d19358332af793df41b4e9185f9ea72'
+       and md5(replace(prosrc, E'\r', '')) not in (
+         '6d19358332af793df41b4e9185f9ea72', '9c328366288d93c4b9ab1b52d58cea79')
   ) then
     raise exception 'contact_merge_function_unexpected_function';
   end if;

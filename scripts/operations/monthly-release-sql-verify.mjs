@@ -246,7 +246,7 @@ function contactMergeFunctionStateSql() {
    AND p.prolang=(SELECT oid FROM pg_language WHERE lanname='plpgsql')
    AND p.proconfig=ARRAY['search_path=public, pg_temp']
    AND p.proargnames=ARRAY['p_workspace_id','p_target_contact_id','p_source_contact_ids','p_block_creator','p_require_whatsapp']
-   AND md5(replace(p.prosrc,chr(13),''))='6d19358332af793df41b4e9185f9ea72'
+   AND md5(replace(p.prosrc,chr(13),''))='9c328366288d93c4b9ab1b52d58cea79'
    AND has_function_privilege('service_role',p.oid,'EXECUTE')
    AND NOT has_function_privilege('anon',p.oid,'EXECUTE')
    AND NOT has_function_privilege('authenticated',p.oid,'EXECUTE')
