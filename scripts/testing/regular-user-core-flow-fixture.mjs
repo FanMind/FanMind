@@ -1114,7 +1114,10 @@ async function handlePostgrest(request, response, url, state) {
     request.method === "PATCH" &&
     (table === "contacts" ||
       table === "conversations" ||
-      (table === "followups" && bearerToken(request) === FIXTURE_ACCESS_TOKEN));
+      // Archiving closes the follow-ups of a contact, never one entry by its id.
+      (table === "followups" &&
+        !url.searchParams.has("id") &&
+        bearerToken(request) === FIXTURE_ACCESS_TOKEN));
   if (closesOpenWork) {
     if (bearerToken(request) !== FIXTURE_ACCESS_TOKEN) {
       sendError(request, response, 403, "fixture_write_role_invalid");
@@ -1211,19 +1214,6 @@ function createRequestHandler(state) {
         sendJson(request, response, 200, redactedState(state));
         return;
       }
-      // A payment fails while somebody is signed in.
-      if (url.pathname === "/__payment-failed") {
-        if (request.method !== "POST") {
-          methodNotAllowed(request, response, new Set(["POST"]));
-          return;
-        }
-        if (!requireFixtureToken(request, response, new Set([FIXTURE_SERVICE_ROLE_KEY]))) {
-          return;
-        }
-        state.tables.workspaces[0].billing_status = "past_due";
-        sendJson(request, response, 200, { ok: true });
-        return;
-      }
       if (url.pathname === "/__reset") {
         if (request.method !== "POST") {
           methodNotAllowed(request, response, new Set(["POST"]));
@@ -1236,6 +1226,12 @@ function createRequestHandler(state) {
             new Set([FIXTURE_SERVICE_ROLE_KEY]),
           )
         ) {
+          return;
+        }
+        // A payment fails while somebody is signed in: the stored rows stay.
+        if (url.searchParams.get("scenario") === "payment-failed") {
+          state.tables.workspaces[0].billing_status = "past_due";
+          sendJson(request, response, 200, { ok: true });
           return;
         }
         resetFixtureState(state);

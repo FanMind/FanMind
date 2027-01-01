@@ -155,3 +155,28 @@ test("channel codes: every code FanMind sends is known, any other is dropped", a
   assert.match(await read("src/app/channels/SocialProviderConnection.tsx"), /if \(isKnownSocialResult\(code\)\) setNotice\(/u);
   assert.match(await read("src/app/channels/facebook/select/page.tsx"), /\[params\.error\]\.flat\(\)\[0\] === "invalid"/u);
 });
+
+// Redirects of the fan actions with a hash (src/lib/freshAddress.ts).
+const loadFreshAddress = async () => run(await read("src/lib/freshAddress.ts")).freshAddress;
+
+test("an address with a hash differs on every redirect and keeps filters and anchor", async () => {
+  const freshAddress = await loadFreshAddress();
+  const href = "/fans?channel=instagram&q=Anna%20A&tag=VIP&lang=en&notice=fan_created#fans-list";
+  const first = freshAddress(href);
+  assert.match(first, /^\/fans\?channel=instagram&q=Anna%20A&tag=VIP&lang=en&notice=fan_created&r=[0-9a-f]{8}#fans-list$/u);
+  assert.notEqual(freshAddress(href), first);
+  assert.match(freshAddress("/fans/c1#followups"), /^\/fans\/c1\?r=[0-9a-f]{8}#followups$/u);
+});
+
+test("an address without a hash stays as it is, the browser loads it anyway", async () => {
+  const freshAddress = await loadFreshAddress();
+  assert.equal(freshAddress("/fans?notice=contact_deleted"), "/fans?notice=contact_deleted");
+});
+
+test("no fan redirect of a Server Action keeps a fixed address with a hash", async () => {
+  for (const path of ["src/app/fans/actions.ts", "src/app/fans/[id]/contextActions.ts"]) {
+    const source = await read(path);
+    assert.doesNotMatch(source, /redirect\(\s*[`"]\/[^`"]*#/u, path);
+    assert.doesNotMatch(source, /redirect\(\s*`\$\{returnTo\}[^`]*#/u, path);
+  }
+});

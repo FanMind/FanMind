@@ -196,7 +196,7 @@ test("top fan changes return to an internal page with a notice the server can re
             throw new Redirect(target);
           },
           revalidatePath() {},
-          // The marker on the address is covered by tests/fresh-address.test.mjs.
+          // The marker on the address is covered by tests/address-notices.test.mjs.
           freshAddress: (href) => href,
           requireContactInActiveAuthorizedWorkspace: async () => ({
             workspace: { id: "w" },

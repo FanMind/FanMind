@@ -143,10 +143,7 @@ test("after signing out through /logout, going back shows no fan data", async ({
 
   // The payment fails: the next click inside the app (a next/link) ends on the page that
   // offers the sign-out link, without the test loading a page itself.
-  const failed = await request.post(`${FIXTURE_ORIGIN}/__payment-failed`, {
-    headers: FIXTURE_CONTROL_HEADERS,
-  });
-  expect(failed.ok()).toBe(true);
+  await reset(request, "payment-failed");
   await fanList(page).getByRole("link", { name: NAMES[0] }).first().click();
   await page.waitForURL(/\/billing\//u);
   await page.locator('a[href="/logout"]').click();
