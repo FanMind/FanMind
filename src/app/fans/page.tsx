@@ -1327,6 +1327,10 @@ function formatNotice(
       locale === "en"
         ? "Contact was deleted, but we could not confirm that all learning data was removed. Please do not delete it again; contact support instead."
         : "Kontakt gelöscht. Ob alle Lerndaten entfernt wurden, konnten wir nicht bestätigen. Bitte nicht erneut löschen, sondern den Support kontaktieren.",
+    fan_form_outdated_failed:
+      locale === "en"
+        ? "Nothing was changed: the handle was changed in another window meanwhile. Please open the fan again."
+        : "Nichts wurde geändert: Das Handle wurde inzwischen in einem anderen Fenster geändert. Bitte den Fan neu öffnen.",
     fan_update_failed:
       locale === "en"
         ? "Channels could not be updated. Please try again or ask an admin to check."

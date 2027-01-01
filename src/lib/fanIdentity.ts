@@ -7,8 +7,14 @@ export function normalizeFanIdentity(value: string | null | undefined): string {
     .toLowerCase()
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
-    .replace(/[^a-z0-9]+/g, " ")
+    // Letters of every script count, or different names would look the same.
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim();
+}
+
+/** Only a leading @ and upper or lower case do not matter: "anna.b" and "anna_b" are two people. */
+export function normalizeFanHandle(value: string | null | undefined): string {
+  return (value ?? "").normalize("NFC").trim().replace(/^@+/u, "").trim().toLowerCase();
 }
 
 export function getContactGroupIdentity(contact: ContactRow): string | null {
@@ -22,7 +28,7 @@ export function getContactGroupIdentity(contact: ContactRow): string | null {
 function sharedIdentity(contact: ContactRow): string | null {
   const groupIdentity = getContactGroupIdentity(contact);
   if (groupIdentity) return groupIdentity;
-  const handleKey = normalizeFanIdentity(contact.handle);
+  const handleKey = normalizeFanHandle(contact.handle);
   if (!handleKey) return null;
   const nameKey = normalizeFanIdentity(contact.display_name);
   return nameKey ? `name-handle:${nameKey}:${handleKey}` : `handle:${handleKey}`;

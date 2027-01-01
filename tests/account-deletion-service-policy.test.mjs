@@ -1031,6 +1031,49 @@ test("editing one value leaves the other values of linked channels alone", async
   assert.deepEqual((await edit({ status: "paused", tags: "Musik" })).map((row) => row.slice(3)), [["paused", ["Musik"]], ["paused", ["Musik"]]]);
 });
 
+test("names and handles in other scripts are told apart", () => {
+  const people = [
+    contact("a", { handle: "@安娜" }), contact("b", { handle: "@李娜" }),
+    contact("c", { handle: "@anna安" }), contact("d", { handle: "@anna李" }),
+    contact("e", { display_name: "Ольга", handle: "@team" }), contact("f", { display_name: "Ирина", handle: "@team" }),
+    contact("g", { handle: "@anna.b" }), contact("h", { handle: "@anna_b" }), contact("i", { handle: "@annab" }),
+    contact("j", { handle: "@könig" }), contact("k", { handle: "@konig" }),
+  ];
+  assert.equal(fanIdentity.countUniqueFans(people), people.length);
+  // Only the leading @ and upper or lower case do not matter.
+  for (const [handle, same] of [["@安娜", "安娜 "], ["@Anna.B", "anna.b"], ["@Ko\u0308nig", "@könig"]]) {
+    assert.equal(fanIdentity.countUniqueFans([contact("x", { handle }), contact("y", { handle: same })]), 1, handle);
+  }
+  // Sender ids of a channel are always stored the same way.
+  const sender = { handle: "178414000000000001" };
+  assert.equal(fanIdentity.countUniqueFans([contact("x", sender), contact("y", { ...sender, source_platform: "facebook" })]), 1);
+});
+
+test("an outdated form saves nothing, and unchanged tags keep their spelling", async () => {
+  const start = () => [
+    contact("t", { handle: "@安娜", tags: ["VIP"] }),
+    channelEntry("t-fb", "t", { handle: "@李娜", tags: ["vip", "Reise"] }),
+  ];
+  const edit = async (change) => {
+    const rows = start();
+    const run = await fanActions(rows);
+    const address = await run.send("updateFan", [
+      ["primary_contact_id", "t"], ["source_platforms", "instagram"], ["source_platforms", "facebook"],
+      ...Object.entries({ display_name: "Anna Neu", shown_handle: "@安娜", handle: "@安娜", language: "de", status: "new", tags: "VIP, Reise", ...change }),
+    ]);
+    return { address, rows, writes: run.writes };
+  };
+  const renamed = await edit({});
+  assert.deepEqual(renamed.rows.map(({ tags }) => [...tags]), [["VIP"], ["vip", "Reise"]]);
+  const changed = await edit({ handle: "@neu" });
+  assert.deepEqual(changed.rows.map(({ handle }) => handle), ["@neu", "@李娜"]);
+  for (const shown_handle of ["@alt", ""]) {
+    const outdated = await edit({ shown_handle, handle: "@neu" });
+    assert.match(outdated.address, /notice=fan_form_outdated_failed/u);
+    assert.deepEqual(outdated.writes, []);
+  }
+});
+
 test("archiving takes every channel of the fan out of the list and bringing back returns them", async () => {
   const rows = [
     contact("a", { handle: "@anna", source_platform: "instagram" }),
