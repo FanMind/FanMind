@@ -17,6 +17,7 @@ import {
 import { canManageMetaConnections } from "@/lib/metaIntegrationPolicy.mjs";
 import {
   assertMetaConversationSyncBudget,
+  createMetaConversationSyncCounts,
   META_CONVERSATION_SYNC_EXECUTION_BUDGET_MS,
   resolveMetaConversationSyncCheckpoint,
 } from "@/lib/metaConversationPaginationPolicy.mjs";
@@ -115,6 +116,8 @@ async function syncInstagramMessengerHistoryForConnection(
     return syncError(syncedAt, message);
   }
 
+  const syncCounts = createMetaConversationSyncCounts("instagram");
+
   try {
     const token = unwrapInstagramCredential(storedToken,connection.page_id);
     const continuation = shouldPersistConnectionStatus
@@ -151,6 +154,8 @@ async function syncInstagramMessengerHistoryForConnection(
       executionDeadlineMs,
     );
     const conversations = conversationPage.conversations;
+    syncCounts.conversationsReturned = conversations.length;
+    syncCounts.nextPagePending = Boolean(conversationPage.nextAfter);
     const checkpoint = shouldPersistConnectionStatus
       ? resolveMetaConversationSyncCheckpoint({
           runStartedAt: syncedAt,
@@ -177,8 +182,12 @@ async function syncInstagramMessengerHistoryForConnection(
         Date.parse(conversation.updatedTime) <=
           Date.parse(connection.last_messenger_sync_at) - 5 * 60 * 1_000
       ) {
+        syncCounts.conversationsSkippedByTime += 1;
         continue;
       }
+
+      syncCounts.conversationsChecked += 1;
+      const importedBefore = syncCounts.messagesImported;
 
       const messages = await fetchInstagramConversationMessages(
         conversation.id,
@@ -203,7 +212,10 @@ async function syncInstagramMessengerHistoryForConnection(
             ? message.to.find((actor) => actor.id !== connection.page_id) ?? null
             : message.from;
         const fanSenderId = fanActor?.id?.trim() || null;
-        if (!fanSenderId) continue;
+        if (!fanSenderId) {
+          syncCounts.messagesWithoutSenderId += 1;
+          continue;
+        }
         if (targetFanSenderId && fanSenderId !== targetFanSenderId) continue;
 
         conversationMatched = true;
@@ -234,6 +246,9 @@ async function syncInstagramMessengerHistoryForConnection(
         });
         if (result.error) throw result.error;
         if (result.conversation) {
+          if (syncCounts.messagesImported === importedBefore)
+            syncCounts.conversationsImported += 1;
+          syncCounts.messagesImported += 1;
           if (direction === "outbound") {
             importedOutbound += 1;
             lastOutboundAt = message.createdTime ?? syncedAt;
@@ -286,6 +301,7 @@ async function syncInstagramMessengerHistoryForConnection(
       if (input.contactId) revalidatePath(`/fans/${input.contactId}`);
     }
 
+    syncCounts.completed = true;
     return {
       ok: true,
       syncedAt,
@@ -314,6 +330,8 @@ async function syncInstagramMessengerHistoryForConnection(
     }
     if (input.revalidate) revalidatePath("/channels");
     return syncError(syncedAt, message);
+  } finally {
+    console.info("Meta conversation sync counts", syncCounts);
   }
 }
 

@@ -66,6 +66,7 @@ import {
 import { shouldPersistMetaConnectionSyncStatus } from "@/lib/metaSyncScopePolicy.mjs";
 import {
   assertMetaConversationSyncBudget,
+  createMetaConversationSyncCounts,
   META_CONVERSATION_SYNC_EXECUTION_BUDGET_MS,
   resolveMetaConversationSyncCheckpoint,
 } from "@/lib/metaConversationPaginationPolicy.mjs";
@@ -800,6 +801,8 @@ async function syncFacebookMessengerHistoryForConnection(
     return syncError(syncedAt, message);
   }
 
+  const syncCounts = createMetaConversationSyncCounts("facebook");
+
   try {
     const continuation = shouldPersistConnectionStatus
       ? await getMetaMessengerSyncContinuation(connection.id, "facebook")
@@ -835,6 +838,8 @@ async function syncFacebookMessengerHistoryForConnection(
       executionDeadlineMs,
     );
     const conversations = conversationPage.conversations;
+    syncCounts.conversationsReturned = conversations.length;
+    syncCounts.nextPagePending = Boolean(conversationPage.nextAfter);
     const checkpoint = shouldPersistConnectionStatus
       ? resolveMetaConversationSyncCheckpoint({
           runStartedAt: syncedAt,
@@ -866,9 +871,12 @@ async function syncFacebookMessengerHistoryForConnection(
         Date.parse(conversation.updatedTime) <=
           Date.parse(connection.last_messenger_sync_at) - 5 * 60 * 1_000
       ) {
+        syncCounts.conversationsSkippedByTime += 1;
         continue;
       }
       conversationsChecked += 1;
+      syncCounts.conversationsChecked += 1;
+      const importedBefore = syncCounts.messagesImported;
 
       const messages = await fetchFacebookMessengerConversationMessages(
         conversation.id,
@@ -893,6 +901,7 @@ async function syncFacebookMessengerHistoryForConnection(
             ? (fanParticipant?.id ?? targetFanSenderId)
             : senderId;
         const normalizedFanSenderId = fanSenderId?.trim() || null;
+        if (!normalizedFanSenderId) syncCounts.messagesWithoutSenderId += 1;
         const externalThreadId =
           conversation.id ||
           (connection.page_id && normalizedFanSenderId
@@ -949,6 +958,9 @@ async function syncFacebookMessengerHistoryForConnection(
         });
         if (result.error) throw result.error;
         if (result.conversation) {
+          if (syncCounts.messagesImported === importedBefore)
+            syncCounts.conversationsImported += 1;
+          syncCounts.messagesImported += 1;
           if (direction === "outbound") {
             importedOutbound += 1;
             lastOutboundAt = message.createdTime ?? syncedAt;
@@ -999,6 +1011,7 @@ async function syncFacebookMessengerHistoryForConnection(
       revalidatePath("/inbox");
       if (input.contactId) revalidatePath(`/fans/${input.contactId}`);
     }
+    syncCounts.completed = true;
     return {
       ok: true,
       syncedAt,
@@ -1035,6 +1048,8 @@ async function syncFacebookMessengerHistoryForConnection(
     }
     if (input.revalidate) revalidatePath("/channels");
     return syncError(syncedAt, message);
+  } finally {
+    console.info("Meta conversation sync counts", syncCounts);
   }
 }
 
