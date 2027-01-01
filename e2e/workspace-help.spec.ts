@@ -29,6 +29,9 @@ test('dashboard Help uses real shell CSS, fits viewport, scrolls and retries dis
  await page.getByRole('textbox',{name:'Deine Frage'}).fill('Neutrale Testfrage');
  await page.getByRole('button',{name:'Senden',exact:true}).click();
  await expect(page.getByText('Synthetische gespeicherte Antwort')).toBeAttached();
+ await page.getByText('Wie lege ich einen Fan an?').click();
+ await expect(page.getByText('Ein Name reicht.',{exact:false})).toBeVisible();
+ await expect(page.getByText('Verbindungsprüfung nicht aktiviert.')).toHaveCount(0);
  await page.getByText('Kanäle und Verbindungsstatus',{exact:true}).click();
  await expect(page.getByText('Die Verbindungsprüfung ist für diese Umgebung noch nicht aktiviert.',{exact:false})).toBeVisible();
  await page.getByRole('button',{name:'Kontoprüfung erneut versuchen'}).click();

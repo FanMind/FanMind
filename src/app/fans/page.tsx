@@ -1,10 +1,13 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { FirstStepsCard } from "@/components/FirstSteps";
+import { mayShowFirstSteps, type FirstStepSignals } from "@/lib/firstSteps";
 import { getPreActivationRedirect } from "@/lib/preActivation";
 import {
   getSupabaseServerUser,
   getWorkspaceContacts,
   getWorkspaceConversationMessages,
+  getWorkspaceFirstStepSignals,
   getWorkspaceOpenFollowups,
   getWorkspaceUnseenInboundMessages,
   signOutSupabaseServerSession,
@@ -69,6 +72,7 @@ type FansWorkspaceProps = {
   archivedChannelsNotice?: string;
   locale: FanMindLanguage;
   userEmail: string | null | undefined;
+  firstStepSignals: FirstStepSignals | null;
 };
 
 type FansPageProps = {
@@ -145,6 +149,7 @@ function FansWorkspace({
   archivedChannelsNotice,
   locale,
   userEmail,
+  firstStepSignals,
 }: FansWorkspaceProps) {
   const memberReadOnly = workspace.role.trim().toLowerCase() !== "owner";
   const dueFollowupCount = countDueOrOverdueOpenFollowups(followups);
@@ -250,6 +255,9 @@ function FansWorkspace({
               <strong>{wt(locale, "Neue Nachrichten konnten nicht geladen werden.")}</strong>
               {locale === "en" ? null : <span>{unseenMessagesError}</span>}
             </p>
+          ) : null}
+          {firstStepSignals ? (
+            <FirstStepsCard contacts={contacts} locale={locale} signals={firstStepSignals} />
           ) : null}
           {fanGroups.length ? (
             <>
@@ -969,7 +977,7 @@ function FansEmptyState({
             )
           : wt(
               locale,
-              "Lege den ersten Fan manuell an. FanMind behauptet hier keine aktive Instagram-, TikTok- oder Plattform-Synchronisation.",
+              "Lege deinen ersten Fan an. Ein Name reicht, zum Ausprobieren gern ein erfundener.",
             )}
       </p>
       {readOnly ? null : (
@@ -1478,6 +1486,13 @@ export default async function FansPage({ searchParams }: FansPageProps) {
   const unseenMessagesResult = workspace
     ? await getWorkspaceUnseenInboundMessages(workspace.id)
     : null;
+  // Without any fan the empty list already offers the first step.
+  const firstStepSignals =
+    workspace &&
+    contactsResult?.contacts.length &&
+    mayShowFirstSteps(workspace.role, contactsResult.contacts.length)
+      ? await getWorkspaceFirstStepSignals(workspace.id)
+      : null;
 
   return (
     <main className={dashboardStyles.page}>
@@ -1506,6 +1521,7 @@ export default async function FansPage({ searchParams }: FansPageProps) {
           archivedChannelsNotice={archivedNoticeParam}
           locale={locale}
           userEmail={data.user.email}
+          firstStepSignals={firstStepSignals}
         />
       ) : (
         <section
