@@ -1054,3 +1054,13 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: letters of every script count when names are compared. Handles are the same only when they differ in nothing but a leading @ and upper or lower case, so "anna.b" and "anna_b" are two fans. An edit form whose handle was changed in another window saves nothing and says so. Tags that differ only in upper and lower case keep their spelling when they were not changed.
 - Boundary: older unlinked entries whose handles are spelled differently are listed on their own and suggested as possible duplicates when the name is the same. Incoming messages and the import find a contact by the exact sender id and do not use this comparison. No stored data is changed by this release.
 - Recovery: revert the commit.
+
+## FM-CR-PRODUCTION-INSTAGRAM-RECEIVE-SCHEMA-20270101 — Database addition for the Instagram receipt
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: the Production schema is older than the Staging schema the automatic Instagram receipt was tested on.
+- Risk: R4 source (customer data, access tokens); nothing applied.
+- Scope: `20270101120000_production_instagram_receive.sql` with rollback: two paging columns, unique external message and comment ids, one active binding per external account, and the two `(id, workspace_id)` keys the reply send log needs. It replaces the separate index file of draft PR 1733. Operator guide with backup contract in `docs/operations/PRODUCTION_INSTAGRAM_RECEIVE_SCHEMA.md`.
+- Boundary: source only; no Production or Staging SQL, workflow run, deployment or channel switch. No catch-up queue, reply, WhatsApp, Threads or sales state.
+- Evidence: `tests/production-instagram-schema-pg17.cases.mjs` on a rebuild of the older schema (before, target check, aborts, twice, reply send log afterwards, rollback). Not part of a CI job yet.
+- Recovery: switch Instagram off, then run the rollback file; revert the commit.
