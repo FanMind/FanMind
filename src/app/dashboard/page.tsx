@@ -289,7 +289,7 @@ function getWorkInboxItems(
       continue;
     }
 
-    const key = contact ? getFanGroupKey(contact) : `contact:${followup.contact_id}`;
+    const key = contact ? getFanGroupKey(contact, contactsById) : `contact:${followup.contact_id}`;
     const existingItem = itemsByFan.get(key);
     const candidate: WorkInboxItem = {
       key,

@@ -345,6 +345,7 @@ async function saveActionsFixture() {
     "@/lib/freshAddress": loadModule(await source("src/lib/freshAddress.ts"), {}),
     "next/cache": { refresh() {}, revalidatePath() {} },
     "@/lib/manualEntry.mjs": manualEntry,
+    "@/lib/contactDeletionScope.mjs": await import("../src/lib/contactDeletionScope.mjs"),
     "@/lib/workspaceAuthorization": {
       requireActiveAuthorizedWorkspace: authorize,
       requireContactInActiveAuthorizedWorkspace: async (id) => ({

@@ -761,7 +761,10 @@ test("merging is offered only where the database function answers", async () => 
 });
 
 // The real list actions on rows in memory.
-async function fanActions(rows) {
+const fanIdentity = await loadTypeScript("src/lib/fanIdentity.ts", { "@/lib/contactDeletionScope.mjs": contactDeletionScope });
+async function fanActions(rows, { failStatus = false } = {}) {
+  // What was read does not change with a later write.
+  const copy = (row) => row && { ...row };
   const redirects = [];
   const writes = [];
   const patch = (input, change) => {
@@ -779,13 +782,25 @@ async function fanActions(rows) {
     "@/lib/workspaceAuthorization": { requireContactInActiveAuthorizedWorkspace: async () => ({ workspace: { id: "workspace-1" } }), requireActiveAuthorizedWorkspace: async () => ({ workspace: { id: "workspace-1" } }) },
     "@/lib/contactPlatform": { normalizePlatform: (value) => (value === "website" ? "manual" : value), formatPlatformLabel: (value) => value },
     "@/lib/contactDeletionScope.mjs": contactDeletionScope,
-    "@/lib/fanIdentity": await loadTypeScript("src/lib/fanIdentity.ts", {}),
+    "@/lib/fanIdentity": fanIdentity,
+    "@/lib/contactMergePolicy.mjs": await import("../src/lib/contactMergePolicy.mjs"),
     "@/lib/supabase/server": {
-      getWorkspaceContact: async (_, id) => ({ contact: rows.find((row) => row.id === id) ?? null, error: null }),
-      getWorkspaceContacts: async () => ({ contacts: rows.filter(({ status }) => status !== "archived"), error: null }),
-      getArchivedWorkspaceContacts: async () => ({ contacts: rows.filter(({ status }) => status === "archived"), error: null }),
+      getWorkspaceContact: async (_, id) => ({ contact: copy(rows.find((row) => row.id === id)) ?? null, error: null }),
+      getWorkspaceContacts: async () => ({ contacts: rows.filter(({ status }) => status !== "archived").map(copy), error: null }),
+      getArchivedWorkspaceContacts: async () => ({ contacts: rows.filter(({ status }) => status === "archived").map(copy), error: null }),
       archiveWorkspaceContact: archive,
       archiveWorkspaceContactServer: archive,
+      mergeWorkspaceContactsAtomic: async ({ targetContactId, sourceContactIds }) => {
+        for (const id of sourceContactIds) {
+          const row = rows.find((entry) => entry.id === id);
+          Object.assign(row, { status: "archived", internal_notes: mergedSource(id, targetContactId).internal_notes });
+          writes.push([id, "merged"]);
+        }
+        return { error: null };
+      },
+      updateWorkspaceContactStatusServer: async (input) =>
+        failStatus ? { contact: null, error: { message: "x" } } : patch(input, { status: input.status }),
+      updateContactInternalNotesServer: async (input) => patch(input, { internal_notes: input.internalNotes }),
       restoreWorkspaceContactServer: async (input) => patch(input, { status: "active" }),
       updateWorkspaceContactServer: async (input) => patch(input, {
         display_name: input.displayName, handle: input.handle, summary: input.summary,
@@ -863,6 +878,75 @@ test("selecting a channel again brings its entry back instead of adding an empty
   ]);
   assert.equal(rows.length, 3);
   assert.deepEqual([rows[1].status, rows[1].display_name, rows[2].status], ["active", "Anna Neu", "archived"]);
+});
+
+test("fans with the same name and no handle stay apart, only a stored link joins entries", () => {
+  const { getFanGroupKey, indexContacts, countUniqueFans } = fanIdentity;
+  const rows = [
+    contact("a", { handle: null }),
+    contact("b", { handle: " " }),
+    channelEntry("a-facebook", "a", { handle: null }),
+    // Merged into a channel entry: the link leads over two entries.
+    channelEntry("a-tiktok", "a-facebook", { handle: null, source_platform: "tiktok" }),
+    contact("c"), contact("d", { source_platform: "facebook" }),
+  ];
+  const known = indexContacts(rows);
+  const keys = rows.map((row) => getFanGroupKey(row, known));
+  assert.deepEqual([keys[2], keys[3]], [keys[0], keys[0]]);
+  assert.notEqual(keys[0], keys[1]);
+  // The same name with the same handle is still one fan.
+  assert.equal(keys[4], keys[5]);
+  assert.equal(countUniqueFans(rows), 3);
+  // A single entry without the others still finds the fan, and a loop ends.
+  assert.equal(getFanGroupKey(rows[2]), keys[0]);
+  const loop = [channelEntry("x", "y", { handle: null }), channelEntry("y", "x", { handle: null })];
+  assert.ok(loop.every((row) => getFanGroupKey(row, indexContacts(loop))));
+});
+
+test("editing, a new channel and notes of a fan without handle leave a namesake alone", async () => {
+  const rows = [contact("a", { handle: null }), contact("b", { handle: null }), channelEntry("a-facebook", "a", { handle: null })];
+  await (await fanActions(rows)).send("updateFan", [
+    ["primary_contact_id", "a-facebook"], ["display_name", "Anna Neu"],
+    ["source_platforms", "instagram"], ["source_platforms", "facebook"], ["source_platforms", "tiktok"],
+  ]);
+  assert.deepEqual(rows.map(({ display_name }) => display_name), ["Anna Neu", "Anna", "Anna Neu", "Anna Neu"]);
+  assert.equal(rows[3].internal_notes, contactDeletionScope.channelEntryNote("a"));
+
+  await (await fanActions(rows)).send("archiveFan", [["contact_id", "a"]]);
+  assert.deepEqual(rows.map(({ status }) => status === "archived"), [true, false, true, true]);
+
+  assert.equal(contactDeletionScope.keepChannelLink(rows[3], "Mag Musik"), `${contactDeletionScope.channelEntryNote("a")}\nMag Musik`);
+  assert.equal(contactDeletionScope.keepChannelLink(rows[3], rows[3].internal_notes), rows[3].internal_notes);
+  assert.equal(contactDeletionScope.keepChannelLink(rows[1], "Mag Musik"), "Mag Musik");
+});
+
+test("a merge of fans with different status keeps the chosen one and asks without a choice", async () => {
+  const start = () => [
+    contact("vip", { handle: null, status: "vip" }),
+    contact("target", { handle: null, status: "new" }),
+    channelEntry("target-facebook", "target", { handle: null, status: "new" }),
+  ];
+  const merge = async (rows, status, options) => {
+    const run = await fanActions(rows, options);
+    const address = await run.send("mergeFanContacts", [
+      ["source_contact_id", "vip"], ["target_contact_id", "target"], ...(status ? [["merge_status", status]] : []),
+    ]);
+    return { address, writes: run.writes };
+  };
+  for (const status of [null, "active", "archived"]) {
+    const refused = await merge(start(), status);
+    assert.match(refused.address, /notice=contacts_merge_status_choice_failed/u);
+    assert.deepEqual(refused.writes, []);
+  }
+  const vip = await merge(start(), "vip");
+  assert.match(vip.address, /notice=contacts_merged&/u);
+  assert.deepEqual(vip.writes, [["vip", "merged"], ["target", "vip"], ["target-facebook", "vip"]]);
+  const kept = await merge(start(), "new");
+  assert.match(kept.address, /notice=contacts_merged&/u);
+  assert.deepEqual(kept.writes, [["vip", "merged"]]);
+  const failed = await merge(start(), "vip", { failStatus: true });
+  assert.match(failed.address, /notice=contacts_merged_status_failed/u);
+  assert.deepEqual(failed.writes, [["vip", "merged"]]);
 });
 
 test("archiving takes every channel of the fan out of the list and bringing back returns them", async () => {

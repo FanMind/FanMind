@@ -114,8 +114,17 @@ function sharedNameKey(contact) {
   return PLACEHOLDER_NAME.test(name) ? "" : name;
 }
 
-function channelParentId(contact) {
+/** The contact that a further channel entry was created for, else null. */
+export function channelParentId(contact) {
   return noteLines(contact)[0].match(CHANNEL_OF)?.[1] ?? null;
+}
+
+/** Edited notes keep the channel link, or the entry would be listed as a fan of its own. */
+export function keepChannelLink(contact, notes) {
+  const parent = channelParentId(contact);
+  return !parent || channelParentId({ internal_notes: notes }) === parent
+    ? notes
+    : `${noteLines(contact)[0]}\n${notes}`;
 }
 
 /**

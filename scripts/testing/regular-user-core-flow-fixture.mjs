@@ -997,8 +997,12 @@ async function handleContactServerPatch(request, response, url, state, table) {
     sendEmpty(request, response, 204);
     return;
   }
-  const restores = hasExactKeys(body, ["status"]) && body.status !== "archived";
-  const edits = hasExactKeys(body, [
+  const restores =
+    hasExactKeys(body, ["status"]) &&
+    body.status !== "archived" &&
+    matches[0]?.status === "archived";
+  // A merge may hand over the status of the other fan.
+  const edits = (hasExactKeys(body, ["status"]) && matches[0]?.status !== "archived") || hasExactKeys(body, [
     "display_name",
     "handle",
     "source_platform",
@@ -1010,7 +1014,7 @@ async function handleContactServerPatch(request, response, url, state, table) {
   if (
     matches.length !== 1 ||
     !(restores || edits) ||
-    (restores && matches[0].status !== "archived")
+    body.status === "archived"
   ) {
     sendError(request, response, 400, "contact_patch_invalid");
     return;
