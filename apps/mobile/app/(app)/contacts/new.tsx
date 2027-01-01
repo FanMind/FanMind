@@ -55,7 +55,7 @@ export default function NewContactScreen() {
           title="Noch kein Workspace"
           description={
             workspaceError ??
-            "Schließe zuerst das FanMind-Onboarding ab, bevor du Kontakte anlegst."
+            "Melde dich einmal auf fanmind.ch an und lege dort deinen Workspace an. Danach geht es hier weiter."
           }
         />
       </Screen>

@@ -429,7 +429,7 @@ export function WorkspaceShell({
           {children}
         </div>
       </div>
-      {process.env.NEXT_PUBLIC_FANMIND_INAPP_HELP_ENABLED === "true" ? <WorkspaceHelpLauncher locale={locale} /> : null}
+      {process.env.NEXT_PUBLIC_FANMIND_INAPP_HELP_ENABLED === "true" ? <WorkspaceHelpLauncher locale={locale} showFirstSteps={mainNavigation?.some((item) => item.href === "/onboarding")} /> : null}
     </div>
     </>
   );

@@ -2,6 +2,12 @@ import { CapacityPackageSelection } from "@/components/CapacityPackageSelection"
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { BillingCheckoutButton } from "@/components/BillingCheckoutButton";
+import { FirstStepsList } from "@/components/FirstSteps";
+import {
+  getFirstSteps,
+  NO_FIRST_STEP_SIGNALS,
+  type FirstStepSignals,
+} from "@/lib/firstSteps";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { getWorkspaceNavigationForUser } from "@/lib/workspaceNavigation";
 import {
@@ -13,6 +19,7 @@ import {
   getSupabaseServerUser,
   getUserWorkspaceDashboard,
   getWorkspaceContacts,
+  getWorkspaceFirstStepSignals,
   signOutSupabaseServerSession,
   type ContactRow,
   type WorkspaceDashboardRow,
@@ -27,19 +34,6 @@ import { st } from "@/lib/settingsCopy";
 
 export { generateAccountMetadata as generateMetadata } from "../settings/accountMetadata";
 
-type OnboardingAction = {
-  label: string;
-  href: string;
-};
-
-type OnboardingStep = {
-  title: string;
-  description: string;
-  status: "done" | "next" | "recommended";
-  statusLabel: string;
-  actions?: OnboardingAction[];
-};
-
 type OnboardingWorkspaceProps = {
   workspace: WorkspaceDashboardRow;
   contacts: ContactRow[];
@@ -48,6 +42,7 @@ type OnboardingWorkspaceProps = {
   followupCompletionRate: FollowupCompletionRate | null;
   userDisplayName: string;
   userEmail: string | null | undefined;
+  signals: FirstStepSignals | null;
   locale: FanMindLanguage;
 };
 
@@ -82,83 +77,6 @@ function getUserDisplayName(
   );
 }
 
-function getOnboardingSteps({
-  workspace,
-  contacts,
-  locale,
-}: {
-  workspace: WorkspaceDashboardRow;
-  contacts: ContactRow[];
-  locale: FanMindLanguage;
-}): OnboardingStep[] {
-  const t = (text: string) => wt(locale, text);
-  const workspaceDone = Boolean(workspace.id);
-  const packageDone = Boolean(workspace.plan_id || workspace.commercial_option);
-  const hasContact = contacts.length > 0;
-  return [
-    {
-      title: t("Workspace eingerichtet"),
-      description:
-        t("Dein geschützter FanMind-Workspace ist eingerichtet und kann genutzt werden."),
-      status: workspaceDone ? "done" : "next",
-      statusLabel: workspaceDone ? t("Erledigt") : t("Nächster Schritt"),
-    },
-    {
-      title: t("Paket bestätigt"),
-      description:
-        t("Dein bestätigtes Paket legt den Rahmen für die Einrichtung fest."),
-      status: packageDone ? "done" : "next",
-      statusLabel: packageDone ? t("Erledigt") : t("Nächster Schritt"),
-      actions: packageDone ? [] : [{ label: t("Pakete ansehen"), href: "#onboarding-pakete" }],
-    },
-    {
-      title: t("Ersten Fan anlegen"),
-      description:
-        t("Lege mindestens einen Kontakt an, damit Fanliste und Kontaktdetails mit Workspace-Daten arbeiten. Im Test nur erfundene Angaben."),
-      status: hasContact ? "done" : "next",
-      statusLabel: hasContact ? t("Erledigt") : t("Nächster Schritt"),
-      actions: [
-        { label: (locale === "en" ? "Go to fan list" : "Zur Fanliste"), href: "/fans#fans-list" },
-        { label: t("Neuen Fan anlegen"), href: "/fans#new-fan-modal" },
-      ],
-    },
-    {
-      title: t("Chatverlauf manuell einfügen"),
-      description:
-        t("Trage auf der Kontaktseite eine Nachricht ein. Im Test nur erfundene Nachrichten. Von Hand eingetragene Nachrichten werden nicht mit externen Plattformen abgeglichen."),
-      status: hasContact ? "next" : "recommended",
-      statusLabel: hasContact ? t("Nächster Schritt") : t("Nach erstem Fan"),
-      actions: [
-        {
-          label: hasContact ? t("Fan öffnen") : (locale === "en" ? "Go to fan list" : "Zur Fanliste"),
-          href: hasContact ? `/fans/${contacts[0].id}` : "/fans#fans-list",
-        },
-      ],
-    },
-    {
-      title: t("KI-Vorschläge testen"),
-      description:
-        t("FanMind erzeugt Antwortvorschläge. Der Mensch prüft und sendet final selbst."),
-      status: "recommended",
-      statusLabel: hasContact ? t("Empfohlen") : t("Nach erstem Fan"),
-      actions: [
-        {
-          label: hasContact ? t("KI im Fan testen") : (locale === "en" ? "Go to fan list" : "Zur Fanliste"),
-          href: hasContact ? `/fans/${contacts[0].id}` : "/fans#fans-list",
-        },
-      ],
-    },
-    {
-      title: t("Dashboard prüfen"),
-      description:
-        t("Das Dashboard zeigt die Daten deines Workspace und offene Follow-ups."),
-      status: "recommended",
-      statusLabel: t("Empfohlen"),
-      actions: [{ label: t("Zum Dashboard"), href: "/dashboard" }],
-    },
-  ];
-}
-
 function OnboardingWorkspace({
   workspace,
   contacts,
@@ -167,6 +85,7 @@ function OnboardingWorkspace({
   followupCompletionRate,
   userDisplayName,
   userEmail,
+  signals,
   locale,
 }: OnboardingWorkspaceProps) {
   const t = (text: string) => wt(locale, text);
@@ -181,13 +100,10 @@ function OnboardingWorkspace({
   const planLabel = getWorkspacePlanLabel(workspace);
   const planStatus = getWorkspacePlanStatus(workspace);
   const optionLabel = getCustomerOptionLabel(workspace.commercial_option);
-  const steps = getOnboardingSteps({ workspace, contacts, locale });
-  const completedCount = steps.filter((step) => step.status === "done").length;
-
-  const nextStep = steps.find((step) => step.status === "next");
-  const nextAction = nextStep?.actions?.find((action) => action.href === "/fans#new-fan-modal")
-    ?? nextStep?.actions?.[0];
-  const allDone = steps.length > 0 && completedCount === steps.length;
+  const packageDone = Boolean(workspace.plan_id || workspace.commercial_option);
+  const steps = getFirstSteps(contacts, signals ?? NO_FIRST_STEP_SIGNALS);
+  const completedCount = steps.filter((step) => step.done).length;
+  const allDone = packageDone && completedCount === steps.length;
 
   return (
     <WorkspaceShell
@@ -200,10 +116,10 @@ function OnboardingWorkspace({
       settingsNavigation={settingsNavigation}
       savedViews={savedViews}
       header={{
-        title: t("Onboarding"),
-        subtitle: t("Richte deinen FanMind-Workspace Schritt für Schritt ein."),
+        title: t("Erste Schritte"),
+        subtitle: t("In drei Schritten zur ersten Antwort."),
         searchPlaceholder:
-          t("Onboarding-Schritte, Fans oder Workspace suchen ..."),
+          t("Suche nach Name, Tag, Kanal, Sprache ..."),
         primaryActionLabel: t("Zum Dashboard"),
         primaryActionHref: "/dashboard",
       }}
@@ -218,38 +134,37 @@ function OnboardingWorkspace({
         aria-labelledby="onboarding-title"
       >
         <div>
-          <p className={styles.eyebrow}>{t("Begleitete Einrichtung")}</p>
+          <p className={styles.eyebrow}>{t("Erste Schritte")}</p>
           <h2 id="onboarding-title">
-            {allDone ? t("Onboarding abgeschlossen") : t("Dein Onboarding")}
+            {t(allDone ? "Alles ausprobiert" : "So funktioniert FanMind")}
           </h2>
           <p>
             {allDone
-              ? t("Alle Schritte sind erledigt.")
-              : t("Die Checkliste zeigt den Fortschritt deines Workspaces.")}
+              ? t("Du kennst jetzt die wichtigsten Handgriffe.")
+              : t("Fan anlegen, Nachricht eintragen, Antwort vorschlagen lassen: mehr ist es nicht.")}
           </p>
         </div>
         <div
           className={styles.onboardingProgress}
-          aria-label={t("Onboarding Fortschritt")}
+          aria-label={t("Dein Fortschritt")}
         >
           <strong>
             {completedCount}/{steps.length}
           </strong>
-          <span>{t("aus Workspace-Daten erledigt")}</span>
+          <span>{t("Erledigt")}</span>
         </div>
       </section>
 
       <section
         className={styles.onboardingGrid}
-        aria-label={t("Onboarding Checkliste")}
+        aria-label={t("Erste Schritte")}
       >
         <article className={styles.moduleCard}>
           <div className={styles.moduleHeader}>
             <div>
-              <p className={styles.eyebrow}>{t("Checkliste")}</p>
-              <h2>{t("Produkt-Schritte")}</h2>
+              <p className={styles.eyebrow}>{t("Schritt für Schritt")}</p>
+              <h2>{t("Probier es aus")}</h2>
             </div>
-            <span>{contacts.length ? t("Kontakt vorhanden") : t("Kontakt fehlt")}</span>
           </div>
           {contactsError ? (
             <p className={styles.error}>
@@ -257,45 +172,22 @@ function OnboardingWorkspace({
               <span>{wtError(locale, contactsError, "Kontakte konnten nicht geladen werden.")}</span>
             </p>
           ) : null}
-          <ol className={styles.onboardingChecklist}>
-            {steps.map((step, index) => (
-              <li
-                key={step.title}
-                aria-current={step === nextStep ? "step" : undefined}
-                className={styles[`onboarding-${step.status === "next" && step !== nextStep ? "recommended" : step.status}`]}
-              >
-                <div className={styles.onboardingStepIndex}>{index + 1}</div>
-                <div>
-                  <div className={styles.onboardingStepHeader}>
-                    <h3>{step.title}</h3>
-                    <span>{step.status === "next" && step !== nextStep ? t("Offen") : step.statusLabel}</span>
-                  </div>
-                  <p>{step.description}</p>
-                  {!allDone && step.statusLabel !== t("Nach erstem Fan") && step.actions?.length ? (
-                    <div className={styles.emptyActions}>
-                      {step === nextStep && nextAction?.href === "/fans#new-fan-modal" ? (
-                        <a className={styles.primaryButton} href={nextAction.href}>
-                          {nextAction.label}
-                        </a>
-                      ) : step.actions.map((action) => {
-                        // The fan form opens through :target, which next/link does not trigger.
-                        const ActionLink = action.href === "/fans#new-fan-modal" ? "a" : Link;
-                        return (
-                          <ActionLink
-                            className={action === nextAction ? styles.primaryButton : styles.secondaryButton}
-                            href={action.href}
-                            key={action.label}
-                          >
-                            {action.label}
-                          </ActionLink>
-                        );
-                      })}
-                    </div>
-                  ) : null}
-                </div>
-              </li>
-            ))}
-          </ol>
+          {signals ? null : (
+            <p className={styles.error}>
+              <strong>{t("Dein Fortschritt konnte nicht geladen werden.")}</strong>
+            </p>
+          )}
+          {packageDone ? null : (
+            <div className={styles.emptyState}>
+              <strong>{t("Zuerst: Paket auswählen")}</strong>
+              <div className={styles.emptyActions}>
+                <a className={styles.primaryButton} href="#onboarding-pakete">
+                  {t("Pakete ansehen")}
+                </a>
+              </div>
+            </div>
+          )}
+          <FirstStepsList blocked={!packageDone} locale={locale} steps={steps} />
         </article>
 
         <aside className={styles.moduleCard} aria-label={t("Workspace Status")}>
@@ -334,9 +226,11 @@ function OnboardingWorkspace({
               <Link className={styles.secondaryButton} href="/billing/start">{t("Paket & Zahlung ansehen")}</Link>
             </div>
           ) : null}
-          <div id="onboarding-pakete">
-            <CapacityPackageSelection language={locale} />
-          </div>
+          {packageDone ? null : (
+            <div id="onboarding-pakete">
+              <CapacityPackageSelection language={locale} />
+            </div>
+          )}
           <div className={styles.emptyActions}>
             <Link className={styles.primaryButton} href="/fans#fans-list">
               {(locale === "en" ? "Go to fan list" : "Zur Fanliste")}
@@ -380,6 +274,9 @@ export default async function OnboardingPage({
   const contactsResult = workspace
     ? await getWorkspaceContacts(workspace.id)
     : null;
+  const signals = workspace
+    ? await getWorkspaceFirstStepSignals(workspace.id)
+    : null;
   const followupKpis = workspace
     ? await getWorkspaceFollowupKpis(workspace.id)
     : null;
@@ -398,6 +295,7 @@ export default async function OnboardingPage({
             workspace.name,
           )}
           userEmail={data.user.email}
+          signals={signals}
           locale={locale}
         />
       ) : (

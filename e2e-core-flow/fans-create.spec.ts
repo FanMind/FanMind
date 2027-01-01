@@ -80,6 +80,12 @@ for (const viewport of [
     await reset(request, "no-fans");
     await signIn(context, page);
 
+    // The dashboard shows the first step and its button opens the form.
+    await expect(page.getByRole("heading", { name: "So funktioniert FanMind" })).toBeVisible();
+    await expect(page.getByText("0 von 3 erledigt")).toBeVisible();
+    await page.getByRole("link", { name: "Neuen Fan anlegen" }).click();
+    await expect(nameField(page)).toBeVisible();
+
     // Onboarding leads to the open form.
     await page.goto("/onboarding");
     await page.locator('a[href="/fans#new-fan-modal"]').first().click();
@@ -111,6 +117,8 @@ for (const viewport of [
       await expect(fanList(page).getByText(name, { exact: true })).toHaveCount(0);
       await expect(totalFans(page)).toHaveText(String(NAMES.length - index - 1));
     }
+    // The next step follows right on the fan list.
+    await expect(page.getByText("1 von 3 erledigt")).toBeVisible();
     expect(errors).toEqual([]);
   });
 }

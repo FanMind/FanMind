@@ -2,6 +2,23 @@
 import {useEffect,useRef,useState} from "react";
 import styles from "./PublicSupportAssistant.module.css";
 type Turn={role:"user"|"assistant";text:string};
+// Fixed answers: readable without consent and without an AI request.
+const QUICK_ANSWERS={
+ de:[
+  {q:"Was macht FanMind?",a:"FanMind sammelt deine Fans, ihre Nachrichten und deine Notizen an einem Ort. Zu einer Nachricht schlägt dir die KI Antworten vor. Du suchst eine aus und verschickst sie selbst.",href:"#produkt-showcase",link:"Funktionen ansehen"},
+  {q:"Wie fange ich an?",a:"Konto anlegen, E-Mail bestätigen und anmelden. Danach führt dich FanMind in drei Schritten zur ersten Antwort.",href:"/register",link:"Konto anlegen"},
+  {q:"Was kostet es?",a:"Die Anmeldung ist kostenlos und startet kein Abo. Die aktuellen Preise stehen auf dieser Seite.",href:"#preise",link:"Preise ansehen"},
+  {q:"Kann ich Facebook und Instagram verbinden?",a:"Beides ist vorgesehen, aber noch nicht für alle freigeschaltet. Fans und Nachrichten kannst du von Hand eintragen.",href:"",link:""},
+  {q:"Ich kann mich nicht anmelden",a:"Setz zuerst dein Passwort zurück. Klappt es dann noch nicht, schreib uns an fanmind@fanmind.ch.",href:"/forgot-password",link:"Passwort zurücksetzen"},
+ ],
+ en:[
+  {q:"What does FanMind do?",a:"FanMind keeps your fans, their messages and your notes in one place. The AI suggests replies to a message. You pick one and send it yourself.",href:"#produkt-showcase",link:"See features"},
+  {q:"How do I start?",a:"Create an account, confirm your email and log in. FanMind then takes you to your first reply in three steps.",href:"/register?lang=en",link:"Create account"},
+  {q:"What does it cost?",a:"Signing up is free and starts no subscription. Current prices are on this page.",href:"#preise",link:"See prices"},
+  {q:"Can I connect Facebook and Instagram?",a:"Both are planned but not released for everyone yet. You can add fans and messages by hand.",href:"",link:""},
+  {q:"I can’t log in",a:"Reset your password first. If that does not help, write to fanmind@fanmind.ch.",href:"/forgot-password?lang=en",link:"Reset password"},
+ ],
+};
 export function PublicSupportAssistant({language}:{language:"de"|"en"}){
  const en=language==="en", [open,setOpen]=useState(false),[large,setLarge]=useState(false),[text,setText]=useState(""),[consent,setConsent]=useState(false),[turns,setTurns]=useState<Turn[]>([]),[busy,setBusy]=useState(false),[error,setError]=useState("");
  const input=useRef<HTMLTextAreaElement>(null),launcher=useRef<HTMLButtonElement>(null),log=useRef<HTMLDivElement>(null),request=useRef<AbortController|null>(null),generation=useRef(0);
@@ -51,7 +68,8 @@ export function PublicSupportAssistant({language}:{language:"de"|"en"}){
     <button type="button" onClick={close} aria-label={en?"Minimize chat":"Chat minimieren"} title={en?"Minimize chat":"Chat minimieren"}>−</button>
    </header>
    <div className={styles.conversation} ref={log} role="log" aria-live="polite" aria-label={en?"Chat history":"Gesprächsverlauf"}>
-    <p className={styles.assistant}>{en?"Hi! I’m the FanMind AI assistant. What would you like to know about features, getting started or using FanMind?":"Hallo! Ich bin der KI-Assistent von FanMind. Was möchtest du über Funktionen, den Einstieg oder die Nutzung wissen?"}</p>
+    <p className={styles.assistant}>{en?"Hi! Tap a question or ask your own below. The FanMind AI answers there.":"Hallo! Tippe auf eine Frage oder stell unten deine eigene. Dort antwortet die KI von FanMind."}</p>
+    {!turns.length&&!busy&&<div className={styles.quick}>{QUICK_ANSWERS[language].map(item=><details key={item.q}><summary>{item.q}</summary><p>{item.a}</p>{item.link&&<a href={item.href} onClick={()=>{if(item.href.startsWith("#"))setOpen(false);}}>{item.link}</a>}</details>)}</div>}
     {turns.map((turn,i)=><p key={i} className={turn.role==="user"?styles.visitor:styles.assistant}><span className={styles.speaker}>{turn.role==="user"?(en?"You":"Du"):"FanMind KI"}</span><span>{turn.text}</span></p>)}
     {busy&&<p className={styles.assistant} role="status">{en?"Thinking …":"Antwort wird vorbereitet …"}</p>}
    </div>

@@ -114,7 +114,7 @@ export async function loadWorkspace(userId: string): Promise<{
   if (!membershipResult.data?.length) {
     return {
       workspace: null,
-      error: "Kein FanMind-Workspace gefunden. Bitte schließe zuerst das Onboarding im Web ab.",
+      error: "Melde dich einmal auf fanmind.ch an und lege dort deinen Workspace an. Danach geht es hier weiter.",
       offlineEligible: false,
     };
   }
@@ -763,6 +763,37 @@ export async function completeFollowup(
     .eq("workspace_id", workspaceId)
     .eq("id", followupId);
   return result.error ? "Follow-up konnte nicht abgeschlossen werden." : null;
+}
+
+/** With more contacts than this the workspace is in use and needs no introduction. */
+const FIRST_STEPS_MAX_CONTACTS = 5;
+
+/** Null once a reply was prepared, with many contacts, or when that is unknown. */
+export async function loadFirstSteps(
+  workspaceId: string,
+): Promise<{ contactId: string | null } | null> {
+  const [contactsResult, repliesResult] = await Promise.all([
+    supabase
+      .from("contacts")
+      .select("id,status")
+      .eq("workspace_id", workspaceId)
+      .order("created_at", { ascending: false })
+      .limit(FIRST_STEPS_MAX_CONTACTS + 1),
+    supabase
+      .from("ai_usage_events")
+      .select("id")
+      .eq("workspace_id", workspaceId)
+      .eq("feature", "reply_suggestions")
+      .eq("status", "ok")
+      .limit(1),
+  ]);
+  if (contactsResult.error || repliesResult.error) return null;
+  const contacts = contactsResult.data ?? [];
+  if (repliesResult.data?.length || contacts.length > FIRST_STEPS_MAX_CONTACTS) return null;
+  const active = contacts.find(
+    (contact) => String(contact.status ?? "").toLowerCase() !== "archived",
+  );
+  return { contactId: active?.id ?? null };
 }
 
 export async function loadDashboardCounts(workspaceId: string): Promise<{

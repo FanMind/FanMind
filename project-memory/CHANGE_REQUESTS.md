@@ -931,3 +931,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: views are named All, Direct messages, Comments and show the number of entries under the active channel, filter and search; comments are listed newest first; a message is shown once when preview and excerpt are the same; rows wrap instead of overlapping where the table does not fit (desktop and phone); in the comment view the row action is "Suggest AI reply" and opens the same fan page as before.
 - Boundary: source only; no deployment. The AI request still needs the own click on the fan page.
 - Recovery: revert the merge commit.
+
+## FM-CR-FIRST-STEPS-20270101 — Simple start and plain help for new users
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner asks that new users, above all private testers, find their way without help, and that the help on the landing page and after login is reviewed separately.
+- Risk: R2 (user interface and wording, two additional read-only queries under the existing row security); no database, permission, send, channel or price change.
+- Scope: three first steps (add a fan, add a message, get a suggested reply) on the dashboard and fan list of Workspace owners with at most five contact entries, derived from saved data, gone when done or unknown; `/onboarding` shows the same steps; in-app help starts with short answers and moves connection diagnostics into one collapsed entry; the landing help shows fixed answers before the AI chat; the mobile start screen shows the same three steps and plain texts for accounts without a Workspace.
+- Boundary: source only; no deployment, no app build. The steps name no channel because channels are switched off in Production.
+- Recovery: revert the merge commit.
