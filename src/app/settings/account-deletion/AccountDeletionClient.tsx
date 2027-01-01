@@ -47,11 +47,13 @@ function statusLabel(status: string) {
 export function AccountDeletionClient({
   accountEmail,
   workspaceName,
+  threadsConnected = false,
   locale = "de",
 }: {
   locale?: FanMindLanguage;
   accountEmail: string;
   workspaceName: string | null;
+  threadsConnected?: boolean;
 }) {
   const t = (text: string) => st(locale, text);
   // The API accepts only the German phrases, English users type the translation.
@@ -293,6 +295,13 @@ export function AccountDeletionClient({
           </form>
         </section>
       )}
+
+      {threadsConnected ? (
+        <section className={styles.card} aria-labelledby="threads-removal-title">
+          <h2 id="threads-removal-title">{t("FanMind auch bei Threads entfernen")}</h2>
+          <p>{t("FanMind kann die Freigabe bei Threads nicht selbst aufheben. Entferne FanMind deshalb zusätzlich bei Threads: Kontoeinstellungen, Website-Berechtigungen.")}</p>
+        </section>
+      ) : null}
 
       <section className={styles.card} aria-labelledby="scope-title">
         <h2 id="scope-title">{t("Sichere Grenzen")}</h2>

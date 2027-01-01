@@ -929,6 +929,7 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Source: Owner request of 2027-01-01 to add Threads next to Instagram.
 - Risk: R3 (provider login, encrypted tokens, controlled schema file); nothing applied or activated.
 - Scope: third provider in the existing TikTok/X connection path: official login, 60-day token with renewal, disconnect, and an ephemeral preview of replies below the five latest own posts plus mentions. Meta-signed deauthorize and data-deletion callbacks remove the stored connection. The protected Social schema workflow gains separate `verify-threads`/`apply-threads` actions. The card appears only while the switch is on or an account is connected. Contract: `docs/integrations/THREADS.md`.
+- Follow-up (separate PR): hint to remove FanMind in Threads during account deletion, German date on the status page, bounded log lines for unsigned calls, and the app-secret rule in the TikTok/X contract.
 - Boundary: no send scope, no direct messages (not offered by Meta's Threads API), no CRM records, no AI processing, no Meta app change, no App Review, no SQL applied, Production structurally blocked.
 - Evidence: source tests with synthetic provider replies; no request to Meta was made.
 - Open: Meta app setup, running the protected `apply-threads` action on Staging, server values, a real test with the Owner's account, then durable import into fans and inbox.
