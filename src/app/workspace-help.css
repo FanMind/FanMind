@@ -30,6 +30,8 @@
 .fm-help :is(button, a, textarea, summary, [tabindex]):focus-visible, .fm-support-conversation :is(button, a, textarea, summary, [tabindex]):focus-visible { outline: 2px solid var(--fanmind-shell-accent, #67e8f9); outline-offset: 3px; }
 .fm-help .fm-help-launcher, .fm-help .fm-help-primary, .fm-support-conversation .fm-help-primary { background: var(--fanmind-shell-accent, #67e8f9); color: #07111f; font-weight: 700; }
 .fm-help .fm-help-launcher { display: block; margin-left: auto; box-shadow: 0 6px 24px #0005; border-radius: 28px; padding: 12px 22px; }
+.fm-help-guides { display: grid; gap: 8px; }
+.fm-help-guides details > :not(summary) { display: block; margin: 8px 12px; }
 .fm-help-diagnostics { margin-bottom: 14px; }
 .fm-help-diagnostics > :not(summary) { margin-top: 10px; }
 .fm-help-diagnostics ul { padding-left: 20px; }
