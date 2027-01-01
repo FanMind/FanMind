@@ -958,3 +958,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: the fan list and the contact page link to the edit form; merging and archiving ask first; fans with the same name or readable handle are listed as possible duplicates and nothing is merged without the user; archived fans have their own view and can be brought back; archiving covers all channels of the fan. Editing now changes exactly the entries the list shows as one fan, keeps the sender ids that incoming messages are matched by and the note of each channel entry. The in-app help no longer swallows taps beside its button. A chat longer than the row cap of the server shows its newest messages instead of its oldest.
 - Boundary: source only; no deployment. Follow-ups closed by archiving stay closed. Merging cannot be undone.
 - Recovery: revert the merge commit.
+
+## FM-CR-STAGING-META-SYNC-REPORT-20270101 — Read-only Staging report of Meta fetch errors
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: the Instagram fetch on Staging reports an error; the Meta error code is only in the server journal.
+- Risk: R2 (server diagnostics); no database, permission, host change or application behaviour change.
+- Scope: manual workflow `staging-meta-sync-report.yml` (main, owner actor, first attempt, exact commit, confirmation, Staging environment, 1/3/24 hours). It prints time, the counts of `Meta conversation sync counts` and, for a fixed list of fetch error titles, numeric code and the type from a fixed list (otherwise `other` or `none`). Entries that are not exactly the logged shape are reported as unparsed. Everything else in the journal is discarded; at most 100 entries.
+- Boundary: source only; the workflow was not run. Errors thrown without a log entry (network, time budget, database) appear only through the counts.
+- Recovery: revert the commit.
