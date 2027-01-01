@@ -145,3 +145,19 @@ export function findPossibleDuplicates(fans) {
     return true;
   });
 }
+
+/**
+ * @type {Record<string, string>}
+ * The status values that FanMind offers, with their German label.
+ */
+export const FAN_STATUS_LABELS = {
+  new: "Neu",
+  warm: "Warm",
+  vip: "VIP",
+  buyer: "Käufer",
+  inactive: "Inaktiv",
+  do_not_push: "Nicht drängen",
+  active: "Aktiv",
+  follow_up: "Follow-up",
+  paused: "Pausiert",
+};

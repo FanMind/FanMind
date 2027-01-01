@@ -93,6 +93,8 @@ test("top fan, chat link and merge notices exist in German and English", async (
     "contacts_merge_failed",
     "contacts_merge_not_allowed",
     "contacts_merge_retry_failed",
+    "contacts_merge_status_choice_failed",
+    "contacts_merged_status_failed",
   ];
   const list = await read("src/app/fans/page.tsx");
   for (const code of listCodes) {
@@ -197,6 +199,14 @@ test("every notice of the contact list has its exact German and English wording"
     contacts_merge_not_allowed: [
       "Nichts wurde geändert: Einer der Kontakte ist archiviert oder wurde bereits zusammengeführt. Bitte die Seite neu laden.",
       "Nothing was changed: one of the contacts is archived or has already been merged. Please reload the page.",
+    ],
+    contacts_merge_status_choice_failed: [
+      "Nichts wurde geändert: Bitte auswählen, welcher Status bleiben soll.",
+      "Nothing was changed: please choose which status stays.",
+    ],
+    contacts_merged_status_failed: [
+      "Fans wurden zusammengeführt, aber der gewählte Status konnte nicht gespeichert werden. Bitte unter „Bearbeiten“ einstellen.",
+      "Fans were merged, but the chosen status could not be saved. Please set it under “Edit”.",
     ],
     contacts_merge_retry_failed: [
       "Nichts wurde geändert: Die Kontakte werden gerade bearbeitet. Bitte das Zusammenführen wiederholen.",

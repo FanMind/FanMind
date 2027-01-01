@@ -54,7 +54,7 @@ import { resolveWorkspaceLocale } from "@/lib/workspaceLocale";
 import { wt, wtSourceLabel } from "@/lib/workspaceCopy";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
 import { getWorkspaceKpiStatsFromContacts } from "@/lib/workspaceKpiStats";
-import { getFanGroupKey } from "@/lib/fanIdentity";
+import { getFanGroupKey, indexContacts } from "@/lib/fanIdentity";
 import type { ContactDeletionPlan } from "@/lib/contactDeletionScope.mjs";
 import dashboardStyles from "../../dashboard/dashboard.module.css";
 import { formatPlatformLabel } from "@/lib/contactPlatform";
@@ -1172,9 +1172,10 @@ function getActiveRelatedFanContacts(
   contact: ContactRow,
   allContacts: ContactRow[],
 ): ContactRow[] {
-  const baseKey = getFanGroupKey(contact);
+  const known = indexContacts([...allContacts, contact]);
+  const baseKey = getFanGroupKey(contact, known);
   const relatedContacts = allContacts.filter(
-    (entry) => getFanGroupKey(entry) === baseKey && !isArchivedContact(entry),
+    (entry) => getFanGroupKey(entry, known) === baseKey && !isArchivedContact(entry),
   );
 
   if (relatedContacts.some((entry) => entry.id === contact.id)) {
@@ -2124,6 +2125,14 @@ function formatNotice(
     return locale === "en"
       ? "Nothing was changed: one of the contacts is archived or has already been merged. Please reload the page."
       : "Nichts wurde geändert: Einer der Kontakte ist archiviert oder wurde bereits zusammengeführt. Bitte die Seite neu laden.";
+  if (value === "contacts_merge_status_choice_failed")
+    return locale === "en"
+      ? "Nothing was changed: please choose which status stays."
+      : "Nichts wurde geändert: Bitte auswählen, welcher Status bleiben soll.";
+  if (value === "contacts_merged_status_failed")
+    return locale === "en"
+      ? "Fans were merged, but the chosen status could not be saved. Please set it under “Edit”."
+      : "Fans wurden zusammengeführt, aber der gewählte Status konnte nicht gespeichert werden. Bitte unter „Bearbeiten“ einstellen.";
   if (value === "contacts_merge_retry_failed")
     return locale === "en"
       ? "Nothing was changed: the contacts are being updated right now. Please repeat the merge."
@@ -2516,9 +2525,10 @@ function getRelatedFanContactIds(
   contact: ContactRow,
   contacts: ContactRow[],
 ): string[] {
-  const baseKey = getFanGroupKey(contact);
+  const known = indexContacts([...contacts, contact]);
+  const baseKey = getFanGroupKey(contact, known);
   return contacts
-    .filter((entry) => getFanGroupKey(entry) === baseKey)
+    .filter((entry) => getFanGroupKey(entry, known) === baseKey)
     .map((entry) => entry.id);
 }
 
