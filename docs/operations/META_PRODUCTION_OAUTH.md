@@ -141,8 +141,10 @@ limit. `enable-instagram` checks the two enforcing files of the live release and
 stops with `instagram_limit_missing_in_release` before any change. **Before
 going back to a release without the limit, run `disable-instagram` first:** such
 code ignores the workspace ID but obeys `FANMIND_INSTAGRAM_ENABLED=true`, so
-Instagram would be open to every workspace. A deployment or rollback does not
-check this by itself.
+Instagram would be open to every workspace. With the deployment gate (PR 1731,
+see `ISOLATED_RELEASE_DEPLOY.md`) in the deployed release, a deployment checks
+this while Instagram is on. The automatic rollback and target releases older than
+the gate are not checked.
 
 `FANMIND_INSTAGRAM_WORKSPACE_ID` limits Instagram to one workspace: login start,
 Meta callback, fetch/synchronise (including the internal catch-up worker and the
@@ -236,6 +238,11 @@ Not open today. Opening needs all of these first:
   app is published;
 - the data processing agreement covers Instagram messages;
 - the privacy text describes the Instagram processing;
+- the unique index `social_connections_active_external_account_unique_idx`
+  exists in the Production database (migration
+  `20260803120000_meta_content_intelligence_foundation.sql`), so one account can
+  be connected in one workspace only; checking it is a read-only query with its
+  own approval;
 - the Owner's explicit yes.
 
 Steps, each with its own Owner approval and the confirmation
@@ -247,8 +254,10 @@ Steps, each with its own Owner approval and the confirmation
 4. `open-instagram-for-all`. It changes only `FANMIND_INSTAGRAM_WORKSPACE_ID` to
    `all`. It stops unless Instagram is on with exactly one workspace ID, the
    Instagram login is complete, the live release has the limit and knows `all`,
-   and the webhook log boundary is active
-   (`instagram_not_limited_to_one_workspace`, `instagram_login_incomplete`,
+   and the webhook log boundary is active. It also stops while
+   `FANMIND_META_REPLY_ENABLED=true` has no valid
+   `FANMIND_META_REPLY_WORKSPACE_ID`, because replying would open along with it
+   (`instagram_open_reply_not_limited`, `instagram_not_limited_to_one_workspace`, `instagram_login_incomplete`,
    `instagram_limit_missing_in_release`,
    `instagram_open_state_missing_in_release`, `nginx_log_boundary_missing`).
 5. `inspect` shows `PRODUCTION_INSTAGRAM_CHANNEL` with `allWorkspaces: true` and

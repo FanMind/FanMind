@@ -199,5 +199,5 @@ test('opening for all needs a live release that knows the state, checked before 
   "assertProductionInstagramOpenState(path=>readFileSync(CURRENT+'/'+path,'utf8'));",
   "if(!nginxMetaLogBoundary(nginxConfiguration(),'fanmind.ch'))fail('nginx_log_boundary_missing');\n  }",
  ]){const at=controller.indexOf(line);assert.ok(at>0&&at<write,line);}
- for(const code of ['instagram_open_state_missing_in_release','instagram_not_limited_to_one_workspace','instagram_not_enabled'])assert.ok(controller.includes(`'${code}',`),code);
+ for(const code of ['instagram_open_state_missing_in_release','instagram_not_limited_to_one_workspace','instagram_not_enabled','instagram_open_reply_not_limited'])assert.ok(controller.includes(`'${code}',`),code);
 });

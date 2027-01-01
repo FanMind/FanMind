@@ -145,6 +145,13 @@ test('Instagram opens for all only from one workspace, and the way back only nar
  assert.throws(()=>plan('open-instagram-for-all',{...one,INSTAGRAM_APP_ID:''},input_),/instagram_login_incomplete/);
  assert.throws(()=>plan('open-instagram-for-all',{...one,INSTAGRAM_LOGIN_MODE:'unified'},input_),/instagram_unified_active/);
  assert.throws(()=>plan('open-instagram-for-all',one,input_,{encryptionValid:false}),/encryption_key_missing/);
+ // Replying must not open along with receiving.
+ for(const reply of [{FANMIND_META_REPLY_ENABLED:'true'},{FANMIND_META_REPLY_ENABLED:' true '},{FANMIND_META_REPLY_ENABLED:'true',FANMIND_META_REPLY_WORKSPACE_ID:''},{FANMIND_META_REPLY_ENABLED:'true',FANMIND_META_REPLY_WORKSPACE_ID:'all'},{FANMIND_META_REPLY_ENABLED:'true',FANMIND_META_REPLY_WORKSPACE_ID:workspace+','+workspace}]){
+  assert.throws(()=>plan('open-instagram-for-all',{...one,...reply},input_),/instagram_open_reply_not_limited/);
+ }
+ for(const reply of [{FANMIND_META_REPLY_ENABLED:'false'},{FANMIND_META_REPLY_ENABLED:'true',FANMIND_META_REPLY_WORKSPACE_ID:workspace}]){
+  assert.deepEqual(plan('open-instagram-for-all',{...one,...reply},input_),{FANMIND_INSTAGRAM_ENABLED:'true',FANMIND_INSTAGRAM_WORKSPACE_ID:'all'});
+ }
  // Back: no key or login needed, the same result as before opening.
  const back=renderChannelConfiguration(open,[],plan('limit-instagram-to-one-workspace',parseEnv(open),input_,{encryptionValid:false}));
  assert.equal(parseEnv(back).FANMIND_INSTAGRAM_WORKSPACE_ID,workspace);

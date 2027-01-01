@@ -70,6 +70,10 @@ export function channelPlan(action, values, input, { origin, replaceUnified = fa
     if (!Object.values(instagramReadiness(values, origin)).every(Boolean)) fail('instagram_login_incomplete');
     // Only from the tested state: switched on for exactly one workspace.
     if (values.FANMIND_INSTAGRAM_ENABLED !== 'true' || !UUID.test(values.FANMIND_INSTAGRAM_WORKSPACE_ID ?? '')) fail('instagram_not_limited_to_one_workspace');
+    // Replying has its own switch. Without one workspace there it would reach
+    // every newly admitted customer as well (metaReplyPolicy.mjs).
+    if (String(values.FANMIND_META_REPLY_ENABLED ?? '').trim() === 'true' &&
+        !UUID.test(String(values.FANMIND_META_REPLY_WORKSPACE_ID ?? '').trim())) fail('instagram_open_reply_not_limited');
     desired = { FANMIND_INSTAGRAM_ENABLED: 'true', FANMIND_INSTAGRAM_WORKSPACE_ID: 'all' };
   } else if (action === 'configure-instagram-login') {
     if (!APP_ID.test(input.instagramAppId ?? '') || !SECRET.test(input.instagramAppSecret ?? '')) fail('channel_input_invalid');
