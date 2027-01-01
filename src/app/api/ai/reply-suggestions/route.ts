@@ -271,9 +271,19 @@ export async function POST(request: NextRequest) {
           403,
         );
       }
+
+      if (error.code === "workspace_inactive") {
+        return jsonError(
+          "KI-Antworten sind für deinen Zugang gerade nicht freigeschaltet.",
+          403,
+        );
+      }
     }
 
-    return jsonError("Kontakt konnte nicht autorisiert geladen werden.", 404);
+    return jsonError(
+      "Der Kontakt konnte gerade nicht geladen werden. Bitte versuche es noch einmal.",
+      404,
+    );
   }
 
   const { contact, workspace, user } = authorizationContext;
@@ -545,6 +555,7 @@ function buildSystemPrompt(hasCreator = false): string {
       "2. Warm & persönlich: zwei bis vier Sätze, greift einen belegten Kontextpunkt auf.",
       "3. Nächster Schritt: hilfreich und handlungsorientiert, aber ohne Druck; bei fehlender Information lieber eine konkrete Rückfrage.",
     ]),
+    "label und tone sind Bezeichnungen für den Nutzer und immer kurz auf Deutsch, auch wenn der Antworttext in einer anderen Sprache ist (tone zum Beispiel: freundlich, herzlich, hilfreich).",
     "Die drei Varianten dürfen nicht mit demselben Satz beginnen und sollen keine bloßen Umformulierungen sein.",
     "Erfinde niemals Termine, Preise, Rabatte, Verfügbarkeiten, Zusagen, Beziehungen oder Ereignisse. Nutze solche Angaben nur, wenn sie ausdrücklich im gelieferten Kontext stehen.",
     "Wenn die gewünschte Antwort ohne fehlende Information nicht sicher möglich ist, formuliere transparent oder stelle eine kurze Rückfrage.",

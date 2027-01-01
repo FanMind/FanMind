@@ -107,12 +107,15 @@ export async function POST(request: NextRequest) {
         error.code === "workspace_inactive"
       ) {
         return jsonError(
-          "Fan-Analyse ist für diesen Workspace-Zugang nicht freigegeben.",
+          "Die Fan-Analyse ist für deinen Zugang gerade nicht freigeschaltet.",
           403,
         );
       }
     }
-    return jsonError("Kontakt konnte nicht autorisiert geladen werden.", 404);
+    return jsonError(
+      "Der Kontakt konnte gerade nicht geladen werden. Bitte versuche es noch einmal.",
+      404,
+    );
   }
 
   if (!state.ok) return jsonError(state.message, failureStatus(state.failure_reason));

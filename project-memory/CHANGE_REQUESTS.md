@@ -894,3 +894,22 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Open: with the same mismatch an action that only calls `refresh()` on the contact page reloads it, so unsaved drafts in its other tabs are lost (`contact-context-tabs` fails on such a build, also on main).
 - Boundary: source only; no deployment, no server setting read or changed.
 - Recovery: revert the commits.
+
+## FM-CR-MOBILE-DEVICE-TEST-FINDINGS-20270101 — Understandable AI access message and reminder status after the first device test
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner device test of Android 1.0.1; PR #1703.
+- Risk: R2 (wording, mobile user interface); authorization checks unchanged.
+- Scope: `/api/ai/reply-suggestions` names a paused or archived Workspace as "not enabled" (403) instead of the generic contact error (404); `/api/ai/fan-analysis` uses matching plain wording; English copy added. Mobile: opaque tab bar; the reminder card no longer shows "Unbekannt", and `pushReminderStore.mjs` keeps late status replies and a previous account from overwriting the current state.
+- Boundary: no access granted, no database, billing, consent or legal text change, no new app version, no build, no deployment. The mobile part reaches devices only with the next app version.
+- Evidence: tests run the real routes and the store; independent review passed. Not checked on a device yet.
+- Recovery: revert the merge commit.
+
+## FM-CR-GERMAN-REPLY-LABELS-20270101 — German labels on reply suggestions
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner device test of Android 1.0.1 (badges "friendly", "warm", "helpful").
+- Risk: R2 (wording); no change to reply text rules, permissions, data sent or schema.
+- Scope: the reply prompt asks for German `label` and `tone`; the mobile app translates known English labels, including the three Creator labels, and hides a badge that repeats the headline.
+- Boundary: the API labels of Creator replies stay unchanged; the website still shows them in English. No app build, no deployment.
+- Recovery: revert the merge commit.

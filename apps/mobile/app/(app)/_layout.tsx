@@ -44,7 +44,7 @@ export default function AppLayout() {
           height: TAB_BAR_HEIGHT + bottom,
           paddingTop: 8,
           paddingBottom: 10 + bottom,
-          backgroundColor: "rgba(5, 20, 43, 0.98)",
+          backgroundColor: "rgb(5, 20, 43)",
           borderTopColor: colors.border,
         },
         tabBarLabelStyle: {

@@ -1,3 +1,5 @@
+import { replyLabels } from "../apps/mobile/src/lib/replyLabels.mjs";
+import { createPushReminderStore, EMPTY_PUSH_REMINDER_STATE } from "../apps/mobile/src/lib/pushReminderStore.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRequire } from "node:module";
@@ -304,6 +306,104 @@ test("the tab bar and every screen leave room for the Android navigation buttons
   assert.match(layout, /height: TAB_BAR_HEIGHT \+ bottom/u);
   assert.match(layout, /paddingBottom: 10 \+ bottom/u);
   assert.match(ui, /paddingBottom: TAB_BAR_HEIGHT \+ 36 \+ \(tabBar \? bottom : 0\)/u);
+  // A translucent bar lets the scrolled text shine through its labels.
+  assert.match(layout, /backgroundColor: "rgb\(5, 20, 43\)"/u);
+});
+
+test("the reminder card only offers what the server can confirm", async () => {
+  const settings = await readFile(new URL("../apps/mobile/app/(app)/settings.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(settings, /Unbekannt/u);
+  // The privacy sentence and the button to opt in depend on the same status.
+  assert.match(settings, /\{push\.status \? \(\s*<Text[^>]*>\s*Du kannst es schon jetzt dafür vormerken\.[\s\S]{0,160}verschlüsselte Kennung/u);
+  assert.match(settings, /\) : push\.status \? \(\s*<PrimaryButton/u);
+  assert.match(settings, /\) : push\.unavailable \? \(\s*<SecondaryButton/u);
+});
+
+function reminderHarness() {
+  const pending = { load: [], enable: [], disable: [] };
+  const call = (name) => (accessToken) =>
+    new Promise((resolve) => pending[name].push({ accessToken, resolve }));
+  let state = EMPTY_PUSH_REMINDER_STATE;
+  const store = createPushReminderStore({
+    load: call("load"),
+    enable: call("enable"),
+    disable: call("disable"),
+    onChange: (next) => { state = next; },
+  });
+  return { store, pending, state: () => state };
+}
+const reminder = (enabled) => ({
+  status: { enabled, platform: "android", expiresAt: null, deliveryEnabled: false },
+  error: null,
+});
+const reminderFailure = (error) => ({ status: null, error });
+
+test("a late status reply never overwrites switching reminders on or off", async () => {
+  for (const [action, before, after] of [["disable", true, false], ["enable", false, true]]) {
+    const { store, pending, state } = reminderHarness();
+    const first = store.refresh("user-a", "token");
+    pending.load[0].resolve(reminder(before));
+    await first;
+    const late = store.refresh("user-a", "token");
+    const run = store[action]("user-a", "token");
+    assert.equal(state().busy, true);
+    // Focusing the tab while the action runs must not start a competing check.
+    await store.refresh("user-a", "token");
+    assert.equal(pending.load.length, 2);
+    pending[action][0].resolve(reminder(after));
+    await run;
+    pending.load[1].resolve(reminder(before));
+    await late;
+    assert.equal(state().status.enabled, after);
+    assert.equal(state().busy, false);
+  }
+});
+
+test("a reminder check keeps the error and the last confirmed status", async () => {
+  const { store, pending, state } = reminderHarness();
+  const first = store.refresh("user-a", "token");
+  pending.load[0].resolve(reminder(true));
+  await first;
+  const run = store.disable("user-a", "token");
+  pending.disable[0].resolve(reminderFailure("Nicht erreichbar."));
+  await run;
+  const second = store.refresh("user-a", "token-2");
+  pending.load[1].resolve(reminderFailure("Nicht erreichbar."));
+  await second;
+  assert.equal(state().error, "Nicht erreichbar.");
+  assert.equal(state().status.enabled, true);
+});
+
+test("a failed first reminder check can be repeated", async () => {
+  const { store, pending, state } = reminderHarness();
+  const first = store.refresh("user-a", "token");
+  pending.load[0].resolve(reminderFailure("Nicht erreichbar."));
+  await first;
+  assert.equal(state().unavailable, true);
+  assert.equal(state().status, null);
+  const second = store.refresh("user-a", "token");
+  pending.load[1].resolve(reminder(true));
+  await second;
+  assert.equal(state().unavailable, false);
+  assert.equal(state().status.enabled, true);
+});
+
+test("switching the account drops the reminder state and late replies", async () => {
+  const { store, pending, state } = reminderHarness();
+  const first = store.refresh("user-a", "token-a");
+  pending.load[0].resolve(reminder(true));
+  await first;
+  const oldAction = store.disable("user-a", "token-a");
+  const next = store.refresh("user-b", "token-b");
+  assert.equal(state().status, null);
+  assert.equal(state().busy, false);
+  pending.disable[0].resolve(reminder(false));
+  await oldAction;
+  assert.equal(state().status, null);
+  pending.load[1].resolve(reminderFailure("Nicht erreichbar."));
+  await next;
+  assert.equal(state().status, null);
+  assert.equal(state().unavailable, true);
 });
 
 test("the mobile app does not show developer wording", () => {
@@ -314,4 +414,17 @@ test("the mobile app does not show developer wording", () => {
       file,
     );
   }
+});
+
+test("reply suggestions carry German labels in the mobile app", async () => {
+  assert.deepEqual(replyLabels({ label: "Kurz & direkt", tone: "friendly" }), { label: "Kurz & direkt", tone: "freundlich" });
+  assert.deepEqual(replyLabels({ label: "Nächster Schritt", tone: " Helpful " }), { label: "Nächster Schritt", tone: "hilfreich" });
+  for (const [label, german] of [["Recommended", "Empfohlen"], ["Softer", "Sanfter"], ["Stronger", "Direkter"]]) {
+    assert.deepEqual(replyLabels({ label, tone: label.toLowerCase() }), { label: german, tone: null });
+  }
+  assert.deepEqual(replyLabels({ label: "", tone: "charmant" }), { label: "Vorschlag", tone: "charmant" });
+  const contact = await readFile(new URL("../apps/mobile/app/(app)/contacts/[id].tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(contact, /<StatusPill>\{option\.tone\}/u);
+  const route = await readFile(new URL("../src/app/api/ai/reply-suggestions/route.ts", import.meta.url), "utf8");
+  assert.match(route, /label und tone sind Bezeichnungen für den Nutzer und immer kurz auf Deutsch/u);
 });
