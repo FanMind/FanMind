@@ -1031,3 +1031,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: letters of every script count when names are compared. Handles are the same only when they differ in nothing but a leading @ and upper or lower case, so "anna.b" and "anna_b" are two fans. An edit form whose handle was changed in another window saves nothing and says so. Tags that differ only in upper and lower case keep their spelling when they were not changed.
 - Boundary: older unlinked entries whose handles are spelled differently are listed on their own and suggested as possible duplicates when the name is the same. Incoming messages and the import find a contact by the exact sender id and do not use this comparison. No stored data is changed by this release.
 - Recovery: revert the commit.
+
+## FM-CR-OWN-ANALYTICS-20270101 — Figures from the own fan data, switched off
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: owner request to prepare roadmap work that goes live only after the launch.
+- Risk: R2 (read-only page); no database, permission, provider or AI change.
+- Scope: `/reach` shows received messages and comments, fans who wrote, new fans and stored replies for 7, 30 or 90 days with the previous period, a trend and a table per channel. It replaces the invented demo figures. Rows are read with the session of the user (RLS), without message texts; above 20,000 rows the page says that the figures are incomplete, and an error is never shown as zero.
+- Boundary: `showUnfinished.ownAnalytics` is false: customers see no menu entry and no figures, only platform admins can open the page. Views and reach of posts are not available and are named as missing.
+- Recovery: keep the switch off or revert the merge commit.
