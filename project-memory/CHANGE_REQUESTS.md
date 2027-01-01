@@ -1044,6 +1044,6 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Date: 2027-01-01
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
 - Risk: R2 (reads and archiving of fans); no SQL, no permission, provider or AI change, no change of stored rows.
-- Scope: open follow-ups of an archived fan no longer appear in any list, badge or count of the web app. Archiving no longer sets them to "done", so they are back when the fan is brought back. Follow-ups closed by an earlier archiving stay closed. The list of completed follow-ups names an archived fan as such instead of showing an id.
-- Dependency: the mobile app reads the table itself and needs the same filter.
+- Scope: open follow-ups of an archived fan no longer appear in any list, badge or count of the web app. Archiving no longer sets them to "done", so they are back when the fan is brought back. Follow-ups closed by an earlier archiving stay closed. The list of completed follow-ups names an archived fan as such instead of showing an id. A completed follow-up of an archived fan cannot be reopened, and the fan form says that the follow-ups of a deselected channel are hidden.
+- Dependency: the mobile app reads the table itself and needs the same filter. Push reminders are switched off; before they are activated, their target check must leave out archived fans as well.
 - Recovery: revert the commit; follow-ups of fans archived meanwhile would then show as open.

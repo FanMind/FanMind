@@ -343,7 +343,7 @@ const workspaceTranslations: Record<string, string> = {
   "Kanal wählen": "Choose channel",
   "Neue ungesehene Nachricht": "New unseen message",
   "Manuell / Sonstiges": "Manual / other",
-  "Jeder Kanal wird derzeit als eigener Kontakteintrag des Fans gespeichert. Abgewählte Kanäle werden archiviert, Nachrichten und Antwortziele bleiben erhalten.": "Each channel is currently stored as its own contact entry for the fan. Deselected channels are archived; messages and reply targets are kept.",
+  "Jeder Kanal wird derzeit als eigener Kontakteintrag des Fans gespeichert. Abgewählte Kanäle werden archiviert, Nachrichten und Antwortziele bleiben erhalten. Ihre offenen Follow-ups sind ausgeblendet, bis du den Kanal wieder auswählst.": "Each channel is currently stored as its own contact entry for the fan. Deselected channels are archived; messages and reply targets are kept. Their open follow-ups are hidden until you select the channel again.",
   "Quelle": "Source",
   "keine": "none",
   "Aktive Kanaleinträge": "Active channel entries",

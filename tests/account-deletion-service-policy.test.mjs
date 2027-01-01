@@ -736,6 +736,37 @@ test("open follow-ups of an archived fan are hidden, kept and back with the fan"
   }
 });
 
+test("a follow-up of an archived fan cannot be reopened", async () => {
+  const followup = { id: "f", workspace_id: "workspace-1", contact_id: "a", status: "completed" };
+  const fan = contact("a");
+  const action = await loadTypeScript("src/app/fans/[id]/contextActions.ts", {
+    "next/cache": { revalidatePath: () => {} },
+    "next/navigation": { redirect: (target) => { throw Object.assign(new Error("redirect"), { target }); } },
+    "@/lib/freshAddress": { freshAddress: (path) => path },
+    "@/lib/supabase/config": {
+      getSupabaseHeaders: () => ({}),
+      getSupabaseRestUrl: (path) => `https://synthetic.invalid/rest/v1/${path}`,
+    },
+    "@/lib/workspaceAuthorization": {
+      requireContactInActiveAuthorizedWorkspace: async () => ({ workspace: { id: "workspace-1" }, contact: fan }),
+    },
+    "@/lib/contactDeletionScope.mjs": contactDeletionScope,
+  }, { AbortSignal, fetch: memoryRest({ followups: [followup] }).fetchImpl, process: { env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic-service-key" } } });
+  const change = async (next, returnTo) => {
+    const formData = new FormData();
+    for (const [key, value] of Object.entries({ contact_id: "a", followup_id: "f", next_status: next, return_to: returnTo })) formData.set(key, value);
+    return (await action.updateManualFollowupStatus(formData).catch((error) => error)).target;
+  };
+  fan.status = "archived";
+  for (const returnTo of ["followups", "contact"]) {
+    assert.equal(await change("open", returnTo), "/followups?notice=followup_fan_archived_failed&status=done");
+    assert.equal(followup.status, "completed");
+  }
+  fan.status = "vip";
+  assert.equal(await change("open", "followups"), "/followups?notice=followup_reopened&status=open");
+  assert.equal(followup.status, "open");
+});
+
 test("an archived or merged contact is not archived again and a merged one not brought back", async () => {
   const rows = [mergedSource("a", "z"), contact("b", { status: "archived", internal_notes: "[Archiviert] Alt." })];
   const notes = rows.map((row) => row.internal_notes);

@@ -2081,6 +2081,10 @@ function formatNotice(
     return locale === "en"
       ? "Follow-up could not be changed. It may have already been deleted or belongs to another workspace."
       : "Follow-up konnte nicht geändert werden. Es wurde möglicherweise bereits gelöscht oder gehört zu einem anderen Workspace.";
+  if (value === "followup_fan_archived_failed")
+    return locale === "en"
+      ? "The fan is archived. Bring the fan back first, then reopen the follow-up."
+      : "Der Fan ist archiviert. Hol ihn zuerst zurück, dann kannst du das Follow-up wieder öffnen.";
   if (value === "followup_status_invalid")
     return locale === "en"
       ? "Follow-up could not be identified."
