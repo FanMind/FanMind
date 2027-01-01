@@ -40,7 +40,7 @@ import {
   normalizePlatform,
   type PlatformValue,
 } from "@/lib/contactPlatform";
-import { getFanGroupKey, indexContacts, normalizeFanIdentity } from "@/lib/fanIdentity";
+import { getFanGroupKey, indexContacts, normalizeFanHandle } from "@/lib/fanIdentity";
 import {
   allowsManualMessages,
   manualMessageContentError,
@@ -48,7 +48,7 @@ import {
 } from "@/lib/manualEntry.mjs";
 import { freshAddress } from "@/lib/freshAddress";
 import { isAllowedManualFacebookThreadUrl } from "@/lib/sourceContext";
-import { FAN_STATUS_LABELS, isProviderHandle } from "./filtering.mjs";
+import { FAN_STATUS_LABELS, isProviderHandle, normalizeFanTag } from "./filtering.mjs";
 import { runManualSave, type ManualSaveState } from "./manualSave";
 
 type SuggestedSaveResult = {
@@ -523,6 +523,7 @@ export async function updateFan(formData: FormData) {
   }
 
   let successRedirect = "/fans?notice=fan_updated#fans-list";
+  let outdated = false;
 
   try {
     const group = await loadFanGroup(workspace.id, primaryContactId);
@@ -534,21 +535,32 @@ export async function updateFan(formData: FormData) {
     const archivedPlatforms = new Set<PlatformValue>();
     // The form shows one value for the whole fan. What the user left as it was
     // must not replace a different value of another channel.
-    const sameTags = (left: string[], right: string[]) =>
-      left.length === right.length && left.every((tag) => right.includes(tag));
+    // The form shows a tag once, whatever its upper and lower case is.
+    const tagKeys = (tags: string[]) => [...new Set(tags.map(normalizeFanTag))].sort().join(",");
     const kept = {
       displayName: baseContact.displayName === primaryContact.display_name?.trim(),
       language: baseContact.language === (primaryContact.language ?? "de"),
       status: baseContact.status === statusOf(primaryContact),
-      tags: sameTags(baseContact.tags, [
-        ...new Set(group.flatMap(({ tags }) => parseTags((tags ?? []).join(",")))),
-      ]),
+      tags:
+        tagKeys(baseContact.tags) ===
+        tagKeys(group.flatMap(({ tags }) => parseTags((tags ?? []).join(",")))),
     };
     const shownHandle = formData.has("shown_handle")
       ? formValue(formData, "shown_handle")
       : primaryContact.handle;
+    const sameHandle = (left?: string | null, right?: string | null) =>
+      normalizeFanHandle(left) === normalizeFanHandle(right);
     const handleChanged =
       formData.has("handle") && baseContact.handle !== (shownHandle ?? "").trim();
+    // The handle was changed in another window meanwhile: save nothing and say so.
+    outdated =
+      handleChanged &&
+      formData.has("shown_handle") &&
+      !group.some(({ handle }) => sameHandle(handle, baseContact.handle)) &&
+      (shownHandle
+        ? !group.some(({ handle }) => sameHandle(handle, shownHandle))
+        : group.some(({ handle }) => handle?.trim()));
+    if (outdated) throw new Error("contact_form_outdated");
     // Every entry keeps its own note, its exact channel and its sender id, which
     // incoming messages use to find the contact.
     const updateEntry = async (contact: ContactRow, returning = false) => {
@@ -566,7 +578,7 @@ export async function updateFan(formData: FormData) {
         // Only the handle that the form showed is replaced, not that of another channel.
         handle:
           handleChanged &&
-          normalizeFanIdentity(contact.handle) === normalizeFanIdentity(shownHandle) &&
+          sameHandle(contact.handle, shownHandle) &&
           !isProviderHandle(contact.handle, normalizePlatform(contact.source_platform))
             ? baseContact.handle
             : contact.handle,
@@ -640,6 +652,7 @@ export async function updateFan(formData: FormData) {
     }
     successRedirect = `/fans?notice=fan_updated&active=${encodeURIComponent([...selectedPlatforms].sort().join(","))}&archived=${archivedPlatforms.size}#fans-list`;
   } catch {
+    if (outdated) redirect(freshAddress("/fans?notice=fan_form_outdated_failed#fans-list"));
     redirectFanUpdateFailed();
   }
 
