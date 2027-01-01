@@ -149,7 +149,7 @@ async function loadLists({ role = "owner", list, showUnfinished = { fanLists: tr
     "@/lib/workspaceNavigation": { getWorkspaceNavigationForUser: () => ({}) },
     "@/lib/workspaceCopy": { wt: (_, label) => label },
     "@/lib/workspaceKpiStats": { getWorkspaceKpiStatsFromContacts: () => ({}), getWorkspaceFollowupKpis: async () => ({}) },
-    "@/lib/fanIdentity": { getFanGroupKey: ({ id }) => id },
+    "@/lib/fanIdentity": { getFanGroupKey: ({ id }) => id, indexContacts: () => new Map() },
     "@/lib/contactDeletionScope.mjs": { pickPrimaryContact: (contacts) => contacts[0] },
     "@/lib/contactPlatform": { PLATFORM_OPTIONS: [], normalizePlatform: (v) => v, formatPlatformLabel: (v) => v },
     "./FanListForm": { FanListForm: function FanListForm() {} },

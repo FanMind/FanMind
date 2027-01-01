@@ -100,7 +100,7 @@ async function loadData(fetch) {
   const imports = {
     "next/headers": { cookies: async () => ({ get: () => ({ value: "user-token" }) }) },
     "@/lib/contactPlatform": { normalizePlatform: (value) => value },
-    "@/lib/fanIdentity": { getFanGroupKey: (row) => row.id },
+    "@/lib/fanIdentity": { getFanGroupKey: (row) => row.id, indexContacts: () => new Map() },
     "@/lib/ownAnalytics.mjs": own,
     "@/lib/supabase/config": {
       getSupabaseHeaders: (token) => ({ Authorization: `Bearer ${token}` }),
