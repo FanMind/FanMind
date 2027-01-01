@@ -42,7 +42,11 @@ import {
   isTokenEncryptionConfigured,
 } from "@/lib/facebookIntegration";
 import { isWhatsAppEnabledForWorkspace } from "@/lib/whatsappCloudSendPolicy.mjs";
-import { isMetaChannelEnabled } from "@/lib/channelAvailability.mjs";
+import {
+  isInstagramCommentsOffered,
+  isMetaChannelEnabled,
+  isMetaChannelEnabledForWorkspace,
+} from "@/lib/channelAvailability.mjs";
 import type { WhatsAppConnection } from "./WhatsAppConnectionBox";
 
 export { generateAccountMetadata as generateMetadata } from "../settings/accountMetadata";
@@ -92,6 +96,7 @@ type ChannelsWorkspaceProps = {
   instagramError?: string | null;
   instagramOAuthConfigured: boolean;
   metaChannelsEnabled: { facebook: boolean; instagram: boolean };
+  instagramCommentsOffered: boolean;
   metaWebhookEvents: MetaWebhookEventRow[];
   metaWebhookError?: string | null;
   metaWebhookStorageHealth: {
@@ -134,6 +139,7 @@ function ChannelsWorkspace({
   instagramError,
   instagramOAuthConfigured,
   metaChannelsEnabled,
+  instagramCommentsOffered,
   metaWebhookEvents,
   metaWebhookError,
   metaWebhookStorageHealth,
@@ -198,6 +204,7 @@ function ChannelsWorkspace({
         instagramError={instagramError}
         instagramOAuthConfigured={instagramOAuthConfigured}
         metaChannelsEnabled={metaChannelsEnabled}
+        instagramCommentsOffered={instagramCommentsOffered}
         metaWebhookEvents={metaWebhookEvents}
         metaWebhookError={metaWebhookError}
         metaWebhookStorageHealth={metaWebhookStorageHealth}
@@ -310,6 +317,13 @@ export default async function ChannelsPage({
             : "Der erste Nachrichtenimport ist noch nicht vollständig. Prüfe den Importstatus im Kanal und setze den Abgleich bei Bedarf manuell fort."}
         </p>
       ) : null}
+      {instagramConnection && singleSearchParam(params.instagram_webhook) === "failed" ? (
+        <p role="status">
+          {locale === "en"
+            ? "Instagram is connected, but automatic receiving could not be switched on. Please connect Instagram again."
+            : "Instagram ist verbunden, aber der automatische Empfang konnte nicht eingeschaltet werden. Bitte verbinde Instagram noch einmal."}
+        </p>
+      ) : null}
       {workspace ? (
         <ChannelsWorkspace
           workspace={workspace}
@@ -357,9 +371,10 @@ export default async function ChannelsPage({
           } : null}
           instagramError={knownChannelError("instagram", singleSearchParam(params.instagram_error))}
           instagramOAuthConfigured={isInstagramOAuthConfigured() && isTokenEncryptionConfigured()}
+          instagramCommentsOffered={isInstagramCommentsOffered(process.env)}
           metaChannelsEnabled={{
             facebook: isMetaChannelEnabled(process.env, "facebook"),
-            instagram: isMetaChannelEnabled(process.env, "instagram"),
+            instagram: isMetaChannelEnabledForWorkspace(process.env, "instagram", workspace.id),
           }}
           metaWebhookEvents={metaWebhookEventsResult?.events ?? []}
           metaWebhookError={metaWebhookEventsResult?.error?.message ?? null}

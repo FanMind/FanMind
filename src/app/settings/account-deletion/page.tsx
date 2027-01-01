@@ -4,7 +4,9 @@ import {
   getSupabaseServerUser,
   getUserWorkspaceDashboard,
 } from "@/lib/supabase/server";
+import { getConnectedSocialChannels } from "@/app/channels/connectedSocialChannels";
 import { DocumentLanguage } from "@/components/DocumentLanguage";
+import { areDemoConnectionsDisabled } from "@/lib/demoMode";
 import { st } from "@/lib/settingsCopy";
 import { resolveWorkspaceLocale } from "@/lib/workspaceLocale";
 import { AccountDeletionClient } from "./AccountDeletionClient";
@@ -36,6 +38,11 @@ export default async function SettingsAccountDeletionPage({ searchParams }: Acco
 
   const locale = await resolveWorkspaceLocale({ user: data.user, lang: (await searchParams)?.lang });
   const workspaceResult = await getUserWorkspaceDashboard(data.user);
+  const workspace = workspaceResult.workspace;
+  // Only a hint: the deletion itself never depends on this lookup.
+  const connectedChannels = workspace
+    ? await getConnectedSocialChannels(data.user, workspace, areDemoConnectionsDisabled(data.user, workspace)).catch(() => [])
+    : [];
 
   return (
     <main className={styles.page}>
@@ -43,7 +50,8 @@ export default async function SettingsAccountDeletionPage({ searchParams }: Acco
       <AccountDeletionClient
         locale={locale}
         accountEmail={data.user.email}
-        workspaceName={workspaceResult.workspace?.name ?? null}
+        workspaceName={workspace?.name ?? null}
+        threadsConnected={connectedChannels.includes("threads")}
       />
     </main>
   );

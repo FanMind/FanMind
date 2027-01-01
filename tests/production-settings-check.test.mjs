@@ -97,6 +97,34 @@ test("every channel, reply, creator and payment switch turns the run red when tr
   }
 });
 
+test("Instagram may be on only together with one valid workspace ID", async () => {
+  const on = "FANMIND_INSTAGRAM_ENABLED=true";
+  const id = "0f8b7c1e-1111-4222-8333-123456789abc";
+  const limit = `FANMIND_INSTAGRAM_WORKSPACE_ID="${id}"`;
+  const allowed = await run(`${SAFE}\nFANMIND_INSTAGRAM_ENABLED="true"\n${limit}\n`);
+  assert.equal(allowed.status, 0, allowed.output);
+  assert.equal(allowed.states.FANMIND_INSTAGRAM_ENABLED, "true");
+  assert.equal(allowed.output.includes(id), false);
+  for (const lines of [
+    "",
+    "FANMIND_INSTAGRAM_WORKSPACE_ID=",
+    "FANMIND_INSTAGRAM_WORKSPACE_ID=all",
+    `FANMIND_INSTAGRAM_WORKSPACE_ID=${id},${id}`,
+    `#${limit}`,
+    `${limit}\n${limit}`,
+    `${limit}\nFANMIND_INSTAGRAM_WORKSPACE_ID=`,
+    `A=${id}\nFANMIND_INSTAGRAM_WORKSPACE_ID='$A'`,
+  ]) {
+    const result = await run(`${SAFE}\n${on}\n${lines}\n`);
+    assert.equal(result.status, 1, lines);
+    assert.ok(result.output.includes("PRODUCTION_SETTINGS_BLOCKING=FANMIND_INSTAGRAM_ENABLED|true"), lines);
+  }
+  // The ID releases nothing else.
+  for (const name of BLOCKING_SWITCHES.filter((entry) => entry !== "FANMIND_INSTAGRAM_ENABLED")) {
+    assert.equal((await run(`${SAFE}\n${on}\n${limit}\n${name}=true\n`)).status, 1, name);
+  }
+});
+
 test("information switches are shown but never turn the run red", async () => {
   for (const name of INFORMATION_SWITCHES) {
     const result = await run(`${SAFE}\n${name}=true\n`);

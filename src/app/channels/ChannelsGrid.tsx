@@ -712,6 +712,7 @@ export function ChannelsGrid({
   threadsEnabled = false,
   instagramOAuthConfigured,
   metaChannelsEnabled = { facebook: false, instagram: false },
+  instagramCommentsOffered = true,
   demoConnectionsDisabled = false,
   locale,
   whatsappEnabled = false,
@@ -731,6 +732,8 @@ export function ChannelsGrid({
   instagramOAuthConfigured: boolean;
   /** Which Meta channels take new connections. The server routes enforce it. */
   metaChannelsEnabled?: { facebook: boolean; instagram: boolean };
+  /** False where comments are not subscribed, as on Production. */
+  instagramCommentsOffered?: boolean;
   connectedSocialChannels?: string[];
   /** Switched on for this test account, or still connected. The server routes enforce it. */
   threadsEnabled?: boolean;
@@ -1172,7 +1175,7 @@ export function ChannelsGrid({
                         <ChannelConnectionSteps name="Instagram" locale={locale} />
                       ) : (
                         <p role="status">{instagramConnection
-                          ? wt(locale, "Neue Verbindungen und erneute Freigaben sind derzeit nicht verfügbar. Deine bestehende Verbindung kannst du weiter abgleichen und trennen.")
+                          ? wt(locale, "Deine Verbindung besteht weiter. Neue Verbindungen sind derzeit nicht möglich.")
                           : wt(locale, "Derzeit nicht verfügbar. Eine neue Verbindung ist noch nicht möglich.")}</p>
                       )}
                       {instagramError && instagramError !== "channel_unavailable" ? (
@@ -1207,12 +1210,13 @@ export function ChannelsGrid({
                           {instagramConnection.unified ? <StagingInstagramIngressControls locale={locale} /> : null}
                           <div className={styles.connectionCardActions}>
                             <form action={syncInstagramMessengerHistoryFromChannelPage}>
-                              <button type="submit" disabled={demoConnectionsDisabled}>{wt(locale, "Instagram-DMs jetzt synchronisieren")}</button>
+                              {/* The server refuses to fetch while Instagram is off for this workspace. */}
+                              <button type="submit" disabled={demoConnectionsDisabled || !metaChannelsEnabled.instagram}>{wt(locale, "Instagram-DMs jetzt synchronisieren")}</button>
                             </form>
                             {metaChannelsEnabled.instagram ? (
                               <>
                                 <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("instagram", "messages")}>{wt(locale, "DM-Zugriff prüfen")}</button>
-                                {instagramCommentsAuthorized ? null : (
+                                {instagramCommentsAuthorized || !instagramCommentsOffered ? null : (
                                   <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("instagram", "comments")}>{wt(locale, "Kommentare freigeben")}</button>
                                 )}
                               </>

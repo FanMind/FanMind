@@ -1,6 +1,9 @@
 import "server-only";
 
-import { isMetaChannelEnabled } from "@/lib/channelAvailability.mjs";
+import {
+  isMetaChannelEnabled,
+  isMetaChannelEnabledForWorkspace,
+} from "@/lib/channelAvailability.mjs";
 import { decryptToken, encryptToken } from "@/lib/facebookIntegration";
 import { refreshInstagramLongLivedToken } from "@/lib/instagramIntegration";
 import {
@@ -29,7 +32,15 @@ export async function runInstagramTokenRefresh(): Promise<void> {
   }
   try {
     const counts = await refreshDueInstagramTokens({
-      loadDue: listInstagramConnectionsDueForTokenRefresh,
+      loadDue: async (now) =>
+        (await listInstagramConnectionsDueForTokenRefresh(now)).filter(
+          (connection) =>
+            isMetaChannelEnabledForWorkspace(
+              process.env,
+              "instagram",
+              connection.workspace_id,
+            ),
+        ),
       decrypt: (connection) =>
         decryptToken(connection.page_access_token_encrypted ?? ""),
       refresh: refreshInstagramLongLivedToken,
