@@ -1013,3 +1013,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: `20261231160000_merge_workspace_contacts.sql` no longer requires the table and uses it only when it exists. Same file, because it was never applied to Production. Forward and rollback accept the previous body `6d19358332af793df41b4e9185f9ea72` and the new `9c328366288d93c4b9ab1b52d58cea79`; script checksums and the evidence adapter follow. PostgreSQL 17 proof covers with and without the table and the upgrade.
 - Boundary: no Staging or Production SQL, workflow run or deployment. Replacing the installed test version needs a separate approval.
 - Recovery: revert the commit; where the new body was installed, run the new rollback script first.
+
+## FM-CR-INSTAGRAM-SINGLE-WORKSPACE-20270101 — Instagram first for one own workspace
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner goal: Instagram on fanmind.ch shall later be switched on for exactly one own workspace first. Nothing is switched on by this change.
+- Risk: R4 (channel access, incoming personal messages, Production controller).
+- Scope: optional `FANMIND_INSTAGRAM_WORKSPACE_ID` (unusable value admits nobody) for start, callback, fetch/synchronise, reply, reply box, channel page and incoming events. Incoming Instagram events for a switched-off channel or another workspace are no longer stored. Production controller actions `enable-instagram`/`disable-instagram`; `subscribe-instagram-webhook` requires the nginx log boundary for `/api/webhooks/meta` first and asks for `messages` only. A failed account subscription after connecting is shown on the channel page.
+- Boundary: source only; no workflow run, deployment, provider or database change. Without the variable the channel behaves as before, except that a switched-off channel no longer stores incoming Instagram events.
+- Recovery: revert the merge commit.

@@ -133,6 +133,40 @@ Provider subscription changes also save a private durable prechange inventory.
 requires configured WhatsApp and the nginx log boundary; see
 `docs/integrations/WHATSAPP_CLOUD_INBOUND.md`.
 
+## Instagram for one own workspace first
+
+`FANMIND_INSTAGRAM_WORKSPACE_ID` limits Instagram to one workspace: login start,
+Meta callback, fetch/synchronise (including the internal catch-up worker and the
+first import), reply and incoming messages. Other workspaces see the channel as
+not available yet. Without the variable nothing changes. A set but unusable
+value, also an empty one, lets nobody pass. Incoming Instagram events for a
+switched-off channel or another workspace are answered with 200 and not stored.
+Disconnecting stays possible.
+
+Order on Production, each step with its own Owner approval and the confirmation
+`production-meta-<action>`:
+
+1. `configure-instagram-login` (App ID and secret).
+2. Apply the webhook log boundary (next section).
+3. Set the repository or environment variable
+   `FANMIND_PRODUCTION_INSTAGRAM_WORKSPACE_ID` to the own workspace ID and run
+   `enable-instagram`. It writes `FANMIND_INSTAGRAM_ENABLED=true` and the
+   workspace limit. It refuses without a complete login setup and never replaces
+   another stored workspace ID.
+4. `subscribe-instagram-webhook`. It stops before any request to Meta unless
+   every HTTPS server block of `fanmind.ch` keeps `/api/webhooks/meta` out of the
+   nginx logs. It asks for `messages` only. An existing `comments` field is
+   accepted while `messages` is active and is never added, removed or
+   overwritten.
+
+`disable-instagram` removes both values: Instagram is off again on Production.
+Login settings, stored connections and the Meta subscription stay; later
+incoming events are not stored. As before this limit, an existing connection can
+then still be synchronised by hand. `inspect` reports
+`PRODUCTION_INSTAGRAM_CHANNEL` as booleans.
+
+Comments are not subscribed on Production, so they do not arrive on their own.
+
 ## Webhook log boundary on Production
 
 Meta sends `hub.verify_token` in the query string. The manual workflow

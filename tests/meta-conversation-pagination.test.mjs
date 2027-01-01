@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import * as channelAvailability from "../src/lib/channelAvailability.mjs";
 import ts from "typescript";
 
 import {
@@ -256,7 +257,8 @@ function loadSyncAction(path, dependencies, logs) {
     URL,
     console: { info: (...entry) => logs.push(entry), log() {}, warn() {}, error() {} },
     process: { env: {} },
-    require: (name) => dependencies[name] ?? {},
+    require: (name) => dependencies[name] ??
+      (name === "@/lib/channelAvailability.mjs" ? channelAvailability : {}),
   });
   return exports;
 }

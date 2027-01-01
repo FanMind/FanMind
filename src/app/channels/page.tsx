@@ -39,7 +39,10 @@ import {
   isTokenEncryptionConfigured,
 } from "@/lib/facebookIntegration";
 import { isWhatsAppEnabledForWorkspace } from "@/lib/whatsappCloudSendPolicy.mjs";
-import { isMetaChannelEnabled } from "@/lib/channelAvailability.mjs";
+import {
+  isMetaChannelEnabled,
+  isMetaChannelEnabledForWorkspace,
+} from "@/lib/channelAvailability.mjs";
 import type { WhatsAppConnection } from "./WhatsAppConnectionBox";
 
 export { generateAccountMetadata as generateMetadata } from "../settings/accountMetadata";
@@ -303,6 +306,13 @@ export default async function ChannelsPage({
             : "Der erste Nachrichtenimport ist noch nicht vollständig. Prüfe den Importstatus im Kanal und setze den Abgleich bei Bedarf manuell fort."}
         </p>
       ) : null}
+      {instagramConnection && singleSearchParam(params.instagram_webhook) === "failed" ? (
+        <p role="status">
+          {locale === "en"
+            ? "Instagram is connected, but automatic receiving could not be switched on."
+            : "Instagram ist verbunden, aber der automatische Empfang konnte nicht eingeschaltet werden."}
+        </p>
+      ) : null}
       {workspace ? (
         <ChannelsWorkspace
           workspace={workspace}
@@ -352,7 +362,7 @@ export default async function ChannelsPage({
           instagramOAuthConfigured={isInstagramOAuthConfigured() && isTokenEncryptionConfigured()}
           metaChannelsEnabled={{
             facebook: isMetaChannelEnabled(process.env, "facebook"),
-            instagram: isMetaChannelEnabled(process.env, "instagram"),
+            instagram: isMetaChannelEnabledForWorkspace(process.env, "instagram", workspace.id),
           }}
           metaWebhookEvents={metaWebhookEventsResult?.events ?? []}
           metaWebhookError={metaWebhookEventsResult?.error?.message ?? null}

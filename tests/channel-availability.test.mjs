@@ -3,7 +3,11 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import ts from "typescript";
 
-import { isMetaChannelEnabled } from "../src/lib/channelAvailability.mjs";
+import {
+  isInstagramWorkspaceAllowed,
+  isMetaChannelEnabled,
+  isMetaChannelEnabledForWorkspace,
+} from "../src/lib/channelAvailability.mjs";
 import { selectMetaReplyBoxes } from "../src/lib/metaReplyPolicy.mjs";
 import { isWhatsAppEnabledForWorkspace } from "../src/lib/whatsappCloudSendPolicy.mjs";
 
@@ -47,7 +51,7 @@ test("every route that connects or sends checks the switch, receiving and removi
   for (const [path, channel] of guarded) {
     assert.ok((await source(path)).includes(`if (!isMetaChannelEnabled(process.env, "${channel}"))`), path);
   }
-  assert.match(await source("src/app/api/integrations/meta/send/route.ts"), /isChannelEnabled: \(platform\) => isMetaChannelEnabled\(process\.env, platform\)/u);
+  assert.match(await source("src/app/api/integrations/meta/send/route.ts"), /isChannelEnabled: \(platform\) =>\s+isMetaChannelEnabledForWorkspace\(process\.env, platform, workspace\.id\)/u);
   for (const path of [
     "src/app/api/webhooks/meta/route.ts",
     "src/app/api/integrations/facebook/disconnect/route.ts",
@@ -69,7 +73,7 @@ async function load(path, imports) {
 }
 
 async function withEnvironment(values, run) {
-  const names = ["FANMIND_RUNTIME_ENVIRONMENT", "FANMIND_WHATSAPP_ENABLED", "FANMIND_WHATSAPP_WORKSPACE_ID", ...Object.values(channels)];
+  const names = ["FANMIND_RUNTIME_ENVIRONMENT", "FANMIND_WHATSAPP_ENABLED", "FANMIND_WHATSAPP_WORKSPACE_ID", "FANMIND_INSTAGRAM_WORKSPACE_ID", ...Object.values(channels)];
   const before = names.map((name) => [name, process.env[name]]);
   for (const name of names) delete process.env[name];
   Object.assign(process.env, values);
@@ -122,7 +126,7 @@ async function pageProps() {
   const empty = async () => ({ connections: [], contacts: [], events: [], messages: [], error: null });
   const page = await load("src/app/channels/page.tsx", {
     "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "fragment" },
-    "@/lib/channelAvailability.mjs": { isMetaChannelEnabled },
+    "@/lib/channelAvailability.mjs": { isMetaChannelEnabled, isMetaChannelEnabledForWorkspace },
     "@/lib/whatsappCloudSendPolicy.mjs": { isWhatsAppEnabledForWorkspace },
     "@/lib/facebookStagingIngressPolicy.mjs": { stagingFacebookIngressEnabled: () => false },
     "@/lib/instagramUnifiedPolicy.mjs": { stagingInstagramIngressEnabled: () => false },
@@ -185,4 +189,211 @@ test("the contact page offers a reply box only for a switched on channel", async
   const contact = await source("src/app/fans/[id]/page.tsx");
   assert.match(contact, /\? selectMetaReplyBoxes\(process\.env, workspace\.id, messagesResult\?\.messages \?\? \[\]\)\s*: \[\];/u);
   assert.equal(contact.match(/metaReplies\.map\(|<MetaReplyBox\b/gu)?.length, 2, "boxes come only from this list");
+});
+
+const OWN = "11111111-1111-4111-8111-111111111111";
+const FOREIGN = "22222222-2222-4222-8222-222222222222";
+const ON = { FANMIND_RUNTIME_ENVIRONMENT: "production", FANMIND_INSTAGRAM_ENABLED: "true" };
+const LIMITED = { ...ON, FANMIND_INSTAGRAM_WORKSPACE_ID: OWN };
+const availability = { isInstagramWorkspaceAllowed, isMetaChannelEnabled, isMetaChannelEnabledForWorkspace };
+
+test("the Instagram workspace limit admits exactly one workspace and fails closed", () => {
+  for (const id of [OWN, FOREIGN]) {
+    assert.equal(isMetaChannelEnabledForWorkspace(ON, "instagram", id), true, "no limit, as before");
+    assert.equal(isInstagramWorkspaceAllowed({}, id), true);
+  }
+  assert.equal(isMetaChannelEnabledForWorkspace(LIMITED, "instagram", OWN), true);
+  assert.equal(isMetaChannelEnabledForWorkspace(LIMITED, "instagram", FOREIGN), false);
+  assert.equal(isMetaChannelEnabledForWorkspace(LIMITED, "instagram", undefined), false);
+  for (const value of ["", " ", "*", "all", "true", `${OWN},${FOREIGN}`, OWN.slice(1)]) {
+    for (const id of [OWN, FOREIGN, value, undefined]) {
+      assert.equal(isMetaChannelEnabledForWorkspace({ ...ON, FANMIND_INSTAGRAM_WORKSPACE_ID: value }, "instagram", id), false, value);
+    }
+  }
+  assert.equal(isMetaChannelEnabledForWorkspace({ ...LIMITED, FANMIND_INSTAGRAM_ENABLED: "false" }, "instagram", OWN), false);
+  assert.equal(isMetaChannelEnabledForWorkspace({ ...LIMITED, FANMIND_FACEBOOK_ENABLED: "true" }, "facebook", FOREIGN), true);
+});
+
+/** Runs the real Instagram start, callback or send route for one workspace. */
+async function instagramRoute(path, workspaceId, environment, subscribe = async () => true) {
+  const calls = [];
+  const note = (name, value) => async () => { calls.push(name); return value; };
+  const workspace = { id: workspaceId, role: "owner" };
+  const api = await load(path, {
+    "next/navigation": { redirect: (location) => { throw new Error(`redirect:${location}`); } },
+    "next/cache": { revalidatePath() {} },
+    "@/lib/channelAvailability.mjs": availability,
+    "@/lib/demoMode": { areDemoConnectionsDisabled: () => false },
+    "@/lib/metaIntegrationPolicy.mjs": { canManageMetaConnections: () => true },
+    "@/lib/supabase/server": {
+      getSupabaseServerUser: async () => ({ data: { user: { id: "user-1" } } }),
+      upsertInstagramSocialConnection: note("save", { connection: { id: "connection-1" }, error: null }),
+      updateInstagramWebhookSubscribed: note("status", { error: null }),
+      loadMetaReplyContext: note("load", null),
+    },
+    "@/lib/workspaceAuthorization": {
+      requireActiveAuthorizedWorkspace: async () => ({ user: { id: "user-1" }, workspace }),
+      requireActiveAuthorizedWorkspaceMember: async () => ({ user: { id: "user-1" }, workspace }),
+    },
+    "@/lib/instagramIntegration": {
+      verifyInstagramOAuthState: () => ({ userId: "user-1", workspaceId, connectionType: "instagram_messages" }),
+      createInstagramOAuthState: () => { calls.push("state"); return "state"; },
+      getInstagramOAuthScopes: () => [],
+      getInstagramOAuthUrl: () => "https://www.instagram.com/oauth/authorize",
+      exchangeInstagramCode: note("exchange", {}),
+      exchangeInstagramLongLivedToken: note("long", { accessToken: "synthetic", scopes: [], expiresIn: null }),
+      fetchInstagramProfile: note("profile", { userId: "17840000000000001", username: "synthetic" }),
+      instagramStoredToken: () => "synthetic",
+      subscribeInstagramAccount: subscribe,
+    },
+    "@/lib/facebookIntegration": { encryptToken: () => "encrypted", isTokenEncryptionConfigured: () => true, tokenLastFour: () => "test" },
+    "@/lib/metaInitialImport": { runMetaInitialImport: note("import", "complete") },
+    "@/lib/instagramUnifiedPolicy.mjs": { instagramUnifiedEnabled: () => false, stagingInstagramOAuthContinuation: () => null },
+    "@/lib/httpMutationPolicy.mjs": {
+      isTrustedFanMindMutationRequest: () => true,
+      readBoundedJsonRequest: async () => ({ ok: true, value: {} }),
+    },
+    "@/lib/metaReplyPolicy.mjs": {
+      isMetaReplyEnabledForWorkspace: () => true,
+      sendMetaReply: async (_input, deps) => (deps.isChannelEnabled("instagram")
+        ? { status: "accepted", errorCode: null } : { status: "failed", errorCode: "not_available" }),
+    },
+  });
+  const previous = process.env.NEXT_PUBLIC_APP_URL;
+  process.env.NEXT_PUBLIC_APP_URL = "https://fanmind.ch";
+  const consoleError = console.error;
+  console.error = () => {};
+  try {
+    return await withEnvironment(environment, async () => {
+      const handler = api.GET ?? api.POST;
+      try {
+        const response = await handler(new Request("https://fanmind.ch/api?code=code&state=state"));
+        return { calls, location: response.headers.get("location"), body: api.POST ? await response.json() : null };
+      } catch (error) {
+        return { calls, location: error.message.replace(/^redirect:/u, "") };
+      }
+    });
+  } finally {
+    console.error = consoleError;
+    if (previous === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
+    else process.env.NEXT_PUBLIC_APP_URL = previous;
+  }
+}
+const START = "src/app/api/integrations/instagram/start/route.ts";
+const CALLBACK = "src/app/api/integrations/instagram/callback/route.ts";
+
+test("start, callback and reply refuse a foreign workspace before anything happens", async () => {
+  const start = await instagramRoute(START, FOREIGN, LIMITED);
+  assert.deepEqual(start.calls, []);
+  assert.match(start.location, /instagram_error=channel_unavailable/u);
+  assert.match((await instagramRoute(START, OWN, LIMITED)).location, /instagram\.com/u);
+
+  const callback = await instagramRoute(CALLBACK, FOREIGN, LIMITED);
+  assert.deepEqual(callback.calls, []);
+  assert.match(callback.location, /instagram_error=channel_unavailable/u);
+  const own = await instagramRoute(CALLBACK, OWN, LIMITED);
+  assert.ok(own.calls.includes("save"));
+  assert.match(own.location, /connected=instagram_messages&meta_import=complete$/u);
+
+  const send = "src/app/api/integrations/meta/send/route.ts";
+  assert.equal((await instagramRoute(send, FOREIGN, LIMITED)).body.errorCode, "not_available");
+  assert.equal((await instagramRoute(send, OWN, LIMITED)).body.status, "accepted");
+});
+
+test("a failed subscription after connecting reaches the channel page", async () => {
+  for (const subscribe of [async () => false, async () => { throw new Error("synthetic"); }]) {
+    const result = await instagramRoute(CALLBACK, OWN, LIMITED, subscribe);
+    assert.match(result.location, /connected=instagram_messages&meta_import=complete&instagram_webhook=failed$/u);
+    assert.ok(result.calls.includes("status"));
+  }
+  assert.match(
+    await source("src/app/channels/page.tsx"),
+    /instagramConnection && singleSearchParam\(params\.instagram_webhook\) === "failed"[\s\S]{0,300}Instagram ist verbunden, aber der automatische Empfang konnte nicht eingeschaltet werden\./u,
+  );
+});
+
+test("the channels page shows a foreign workspace Instagram as not yet available", async () => {
+  for (const [environment, instagram] of [
+    [LIMITED, false],
+    [{ ...ON, FANMIND_INSTAGRAM_WORKSPACE_ID: "invalid" }, false],
+    [ON, true],
+  ]) {
+    await withEnvironment(environment, async () => {
+      assert.equal((await pageProps()).metaChannelsEnabled.instagram, instagram);
+    });
+  }
+});
+
+test("the reply box follows the Instagram workspace limit", () => {
+  const messages = [{ direction: "inbound", source_platform: "instagram", message_type: "dm", source_type: "instagram_messages", external_message_id: "m", conversation_id: "c" }];
+  const environment = { ...LIMITED, FANMIND_META_REPLY_ENABLED: "true" };
+  assert.equal(selectMetaReplyBoxes(environment, OWN, messages).length, 1);
+  assert.equal(selectMetaReplyBoxes(environment, FOREIGN, messages).length, 0);
+});
+
+test("incoming Instagram messages and comments are stored only for an enabled, permitted workspace", async () => {
+  const dm = { object: "instagram", entry: [{ id: "17840", messaging: [{ sender: { id: "900001" }, recipient: { id: "17840" }, timestamp: Date.now(), message: { mid: "mid-1", text: "synthetic private text" } }] }] };
+  const comment = { object: "instagram", entry: [{ id: "17840", changes: [{ field: "comments", value: { id: "77", text: "synthetic private comment", from: { id: "900001" }, media: { id: "55" } } }] }] };
+  const run = async (environment, workspaceId, payload) => {
+    const calls = { lookup: 0, writes: [] };
+    const write = (result) => async (input) => { calls.writes.push(input); return result; };
+    const webhook = await load("src/lib/metaWebhook.ts", {
+      "@/lib/channelAvailability.mjs": availability,
+      "@/lib/messageAttachments": { buildAttachmentFallbackText: () => null, getMessageKindFromAttachments: () => "text", normalizeMessageAttachments: () => null, normalizeAttachmentType: () => "file" },
+      "@/lib/supabase/server": {
+        findMetaSocialConnectionByPageId: async () => { calls.lookup += 1; return { connection: { id: "c", workspace_id: workspaceId }, error: null }; },
+        createMetaWebhookConversationMessage: write({ conversation: {}, message: {}, error: null }),
+        createMetaWebhookDebugEvent: write({ error: null }),
+        enqueueMetaConversationCatchup: write({ job: {}, error: null }),
+      },
+      "@/lib/webhookSecurityPolicy.mjs": { buildMetaWebhookDiagnosticPayload: () => ({}) },
+      "@/lib/metaDataHandlingPolicy.mjs": { evaluateMetaDataUse: () => ({ allowed: true }) },
+      "@/lib/metaCatchupQueuePolicy.mjs": { isMetaCatchupQueueEnabled: () => true },
+      "@/lib/instagramCommentTarget.mjs": { instagramCommentTarget: () => null, normalizeInstagramPostPermalink: () => null },
+    });
+    const result = await withEnvironment(environment, () => webhook.processMetaWebhookPayload(payload));
+    return { ...calls, result };
+  };
+  for (const payload of [dm, comment]) {
+    for (const environment of [{ FANMIND_RUNTIME_ENVIRONMENT: "production" }, { ...LIMITED, FANMIND_INSTAGRAM_ENABLED: "false" }]) {
+      const off = await run(environment, OWN, payload);
+      assert.deepEqual([off.lookup, off.writes.length, off.result.errorCode], [0, 0, undefined]);
+    }
+    const foreign = await run(LIMITED, FOREIGN, payload);
+    assert.deepEqual([foreign.writes.length, foreign.result.skipped, foreign.result.errorCode], [0, true, undefined]);
+    for (const environment of [LIMITED, ON, { FANMIND_RUNTIME_ENVIRONMENT: "staging" }]) {
+      assert.equal((await run(environment, OWN, payload)).result.saved, true);
+    }
+  }
+});
+
+test("fetching and synchronising Instagram refuses a foreign workspace", async () => {
+  const calls = [];
+  const note = (name, value) => async () => { calls.push(name); return value; };
+  const actions = await load("src/app/channels/instagramWebhookActions.ts", {
+    "@/lib/channelAvailability.mjs": availability,
+    "@/lib/demoMode": { areDemoConnectionsDisabled: () => false },
+    "@/lib/metaIntegrationPolicy.mjs": { canManageMetaConnections: () => true },
+    "@/lib/metaDataHandlingPolicy.mjs": { META_INITIAL_CHAT_BACKFILL_LIMIT: 20, META_INCREMENTAL_CHAT_FETCH_LIMIT: 10 },
+    "@/lib/socialSync": { createEmptySocialSyncResult: (value) => value },
+    "@/lib/facebookIntegration": { decryptToken: () => { calls.push("token"); return null; } },
+    "@/lib/metaSyncScopePolicy.mjs": { shouldPersistMetaConnectionSyncStatus: () => false },
+    "@/lib/supabase/server": {
+      getSupabaseServerUser: async () => ({ data: { user: { id: "user-1" } } }),
+      getUserWorkspaceDashboard: async () => ({ workspace: { id: FOREIGN, role: "owner" } }),
+      getWorkspaceProcessingEntitlement: note("entitlement", { allowed: true }),
+      getWorkspaceSocialConnectionsServer: note("connections", { connections: [] }),
+    },
+  });
+  await withEnvironment(LIMITED, async () => {
+    const page = await actions.syncInstagramMessengerHistory({ revalidate: false });
+    assert.equal(page.error, "Instagram ist noch nicht verfügbar.");
+    // The internal worker and the first import hand in the connection directly.
+    const worker = await actions.syncInstagramMessengerConversationForContact({
+      connection: { id: "c", workspace_id: FOREIGN, page_id: "17840", page_access_token_encrypted: "x" }, revalidate: false,
+    });
+    assert.equal(worker.ok, false);
+    assert.equal(worker.error, "Instagram ist noch nicht verfügbar.");
+  });
+  assert.deepEqual(calls, []);
 });
