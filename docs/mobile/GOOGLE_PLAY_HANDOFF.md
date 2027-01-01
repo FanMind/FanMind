@@ -11,8 +11,14 @@ Schweiz veröffentlicht. Die Tester werden über die E-Mail-Liste `FanMind Alpha
 Tester` verwaltet. Diese Veröffentlichung macht die App nur für zugelassene,
 beigetretene Tester verfügbar; sie ist keine öffentliche Production-
 Freigabe. Der Portalnachweis verlangt derzeit mindestens zwölf angemeldete
-Tester und eine Testdauer von mindestens 14 Tagen. Dieser Lauf beginnt erst,
-wenn FanMind übergabereif ist und die Tester tatsächlich beigetreten sind.
+Tester und eine Testdauer von mindestens 14 Tagen.
+
+Owner-Entscheidung vom 31. Dezember 2026: Der Tester-Start wird nicht länger
+aufgeschoben und beginnt jetzt. Der 14-Tage-Lauf zählt ab dem tatsächlichen
+Beitritt der Tester. Der Quellstand ist auf `1.0.1` vorbereitet
+(KI-Einwilligung vor der ersten KI-Anfrage). Ob dafür ein neues AAB gebaut
+wird, entscheidet der Owner ausdrücklich; bis dahin gilt die folgende Bindung
+an `1.0.0` unverändert.
 
 ## Unveränderliche Release-Bindung
 

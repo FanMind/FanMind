@@ -70,7 +70,7 @@ export default function NewContactScreen() {
       >
         <EmptyState
           title="Teamzugang · nur lesen"
-          description="Kontakte können mit einem Teamzugang derzeit sicher gelesen, aber nicht angelegt werden."
+          description="Kontakte können mit einem Teamzugang derzeit gelesen, aber nicht angelegt werden."
         />
       </Screen>
     );
@@ -79,7 +79,7 @@ export default function NewContactScreen() {
   return (
     <Screen
       title="Kontakt anlegen"
-      subtitle="Manuell, sicher und direkt in deinem Workspace"
+      subtitle="Von Hand in deinem Workspace anlegen"
       right={<SecondaryButton onPress={() => router.back()}>Abbrechen</SecondaryButton>}
     >
       <ContactForm

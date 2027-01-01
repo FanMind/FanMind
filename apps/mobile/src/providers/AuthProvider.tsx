@@ -293,7 +293,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
     clearRecoveryState();
     if (failed) {
       throw new Error(
-        "Die lokale Sitzung wurde beendet, aber die sichere Datenbereinigung konnte nicht vollständig bestätigt werden.",
+        "Du bist abgemeldet. Auf diesem Handy konnten aber vielleicht nicht alle Daten gelöscht werden. Bitte öffne die App noch einmal und melde dich erneut ab.",
       );
     }
   }, [clearRecoveryState, session?.access_token]);

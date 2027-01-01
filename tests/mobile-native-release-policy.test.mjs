@@ -263,8 +263,8 @@ test("EAS profiles bind every release class to an explicit environment", () => {
   assert.equal(easConfig.cli.version, "21.2.0");
   assert.equal(easConfig.cli.requireCommit, true);
   assert.equal(easConfig.cli.appVersionSource, "remote");
-  assert.equal(appConfig.expo.version, "1.0.0");
-  assert.equal(packageJson.version, "1.0.0");
+  assert.equal(appConfig.expo.version, "1.0.1");
+  assert.equal(packageJson.version, "1.0.1");
   assert.equal(development.developmentClient, true);
   assert.equal(development.distribution, "internal");
   assert.equal(development.credentialsSource, "remote");

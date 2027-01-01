@@ -471,7 +471,7 @@ test("mobile member projection and mutations are fail-closed and read-only", asy
   assert.match(memberLoad, /isMissingMemberSafeWorkspaceRpc/u);
   assert.match(
     memberLoad,
-    /role\)\.trim\(\)\.toLowerCase\(\) === "owner"[\s\S]*sicher abgelehnt/u,
+    /role\)\.trim\(\)\.toLowerCase\(\) === "owner"[\s\S]*Dein Zugang konnte nicht geprüft werden/u,
   );
   assert.match(
     memberLoad,

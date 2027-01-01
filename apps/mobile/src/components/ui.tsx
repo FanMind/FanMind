@@ -10,9 +10,11 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { colors, radius, spacing, typography } from "@/theme/tokens";
+
+export const TAB_BAR_HEIGHT = 74;
 
 export function BrandMark() {
   return (
@@ -29,15 +31,23 @@ export function Screen({
   title,
   subtitle,
   scroll = true,
+  tabBar = true,
   right,
 }: PropsWithChildren<{
   title?: string;
   subtitle?: string;
   scroll?: boolean;
+  tabBar?: boolean;
   right?: ReactNode;
 }>) {
+  const { bottom } = useSafeAreaInsets();
   const content = (
-    <View style={styles.screenContent}>
+    <View
+      style={[
+        styles.screenContent,
+        { paddingBottom: TAB_BAR_HEIGHT + 36 + (tabBar ? bottom : 0) },
+      ]}
+    >
       {title ? (
         <View style={styles.screenHeader}>
           <View style={styles.screenHeaderText}>
@@ -241,7 +251,6 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
-    paddingBottom: 110,
     gap: spacing.lg,
   },
   screenHeader: {
@@ -304,6 +313,7 @@ const styles = StyleSheet.create({
     color: colors.background,
     fontSize: typography.body,
     fontWeight: "900",
+    textAlign: "center",
   },
   secondaryButton: {
     minHeight: 46,
@@ -319,6 +329,7 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontSize: typography.small,
     fontWeight: "800",
+    textAlign: "center",
   },
   buttonPressed: { opacity: 0.72, transform: [{ scale: 0.99 }] },
   buttonDisabled: { opacity: 0.45 },

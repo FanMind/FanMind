@@ -11,6 +11,7 @@ import {
   View,
 } from "react-native";
 
+import { AiConsentDialog } from "@/components/AiConsentDialog";
 import {
   Card,
   EmptyState,
@@ -22,6 +23,7 @@ import {
   StatusPill,
   mobileStyles,
 } from "@/components/ui";
+import { grantAiConsent, hasAiConsent } from "@/lib/aiConsent";
 import { requestReplySuggestions } from "@/lib/api";
 import {
   createContactMemory,
@@ -244,6 +246,8 @@ export default function ContactDetailScreen() {
   const [suggestions, setSuggestions] = useState<ReplySuggestions | null>(null);
   const [loading, setLoading] = useState(true);
   const [aiBusy, setAiBusy] = useState(false);
+  const [aiConsentVisible, setAiConsentVisible] = useState(false);
+  const [aiConsentBusy, setAiConsentBusy] = useState(false);
   const [memoryBusy, setMemoryBusy] = useState(false);
   const [followupBusy, setFollowupBusy] = useState(false);
   const [manualFollowupBusy, setManualFollowupBusy] = useState(false);
@@ -405,11 +409,18 @@ export default function ContactDetailScreen() {
 
   async function generateSuggestions() {
     if (!session?.access_token || !contact) return;
+    if (!(await hasAiConsent(session.user.id, session.access_token))) {
+      setError(null);
+      setNotice(null);
+      setAiConsentVisible(true);
+      return;
+    }
     setAiBusy(true);
     setError(null);
     setNotice(null);
     const result = await requestReplySuggestions({
       accessToken: session.access_token,
+      userId: session.user.id,
       contact,
       incomingMessage,
       responseInstruction: instruction,
@@ -417,6 +428,21 @@ export default function ContactDetailScreen() {
     setSuggestions(result.data);
     setError(result.error);
     setAiBusy(false);
+  }
+
+  async function acceptAiConsent() {
+    setAiConsentBusy(true);
+    try {
+      await grantAiConsent(session?.user.id, session?.access_token);
+    } catch {
+      setError("Einwilligung konnte nicht gespeichert werden. Es wurde nichts an die KI gesendet.");
+      setAiConsentVisible(false);
+      return;
+    } finally {
+      setAiConsentBusy(false);
+    }
+    setAiConsentVisible(false);
+    await generateSuggestions();
   }
 
   async function copy(text: string) {
@@ -584,6 +610,12 @@ export default function ContactDetailScreen() {
 
   return (
     <Screen>
+      <AiConsentDialog
+        visible={aiConsentVisible}
+        busy={aiConsentBusy}
+        onAccept={() => void acceptAiConsent()}
+        onDecline={() => setAiConsentVisible(false)}
+      />
       <View style={styles.contactHeader}>
         <View style={styles.contactHeaderText}>
           <Text style={styles.contactName}>{contact.display_name}</Text>
@@ -964,7 +996,7 @@ export default function ContactDetailScreen() {
           <View style={styles.analysisPreparation}>
             <StatusPill tone="neutral">In Vorbereitung</StatusPill>
             <Text style={mobileStyles.muted}>
-              Neue Fan-Analysen werden erst freigeschaltet, wenn die Workspace-Datenschutz- und Aufbewahrungskontrollen technisch aktiviert und geprüft sind. Bis dahin bleibt diese Aktion verborgen.
+              Neue Fan-Analysen kannst du in der App noch nicht erstellen. Diese Funktion kommt später.
             </Text>
           </View>
         </Card>
@@ -986,8 +1018,8 @@ export default function ContactDetailScreen() {
               accessibilityLabel="Neue eingehende Nachricht"
             />
             <Text style={mobileStyles.muted}>
-              Der gespeicherte Gesprächsverlauf wird serverseitig automatisch und
-              passend zur freigegebenen KI-Stufe berücksichtigt.
+              FanMind berücksichtigt dabei auch passende Teile des gespeicherten
+              Gesprächsverlaufs.
             </Text>
             <TextInput
               value={instruction}
@@ -1009,9 +1041,8 @@ export default function ContactDetailScreen() {
           </>
         ) : (
           <Text style={mobileStyles.muted}>
-            Die KI-Verarbeitung ist für Teamzugänge bis zum atomaren
-            Datenbankvertrag deaktiviert. Vorhandene Kontaktinformationen
-            bleiben lesbar.
+            Antwortvorschläge kann im Moment nur der Inhaber des Workspace
+            erstellen. Die Kontaktinformationen kannst du weiter lesen.
           </Text>
         )}
       </Card>
@@ -1036,7 +1067,7 @@ export default function ContactDetailScreen() {
                     disabled={sharingReplyIndex !== null}
                     onPress={() => void shareReply(option.text, index)}
                   >
-                    {sharingReplyIndex === index ? "Teilen…" : "Nativ teilen"}
+                    {sharingReplyIndex === index ? "Teilen…" : "Teilen"}
                   </SecondaryButton>
                 </View>
               </View>

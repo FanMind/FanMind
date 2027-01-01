@@ -151,7 +151,7 @@ export default function AccountDeletionScreen() {
               } catch {
                 setBusy(false);
                 setError(
-                  "Die Löschanfrage wurde aufgenommen. Die lokale Datenbereinigung konnte jedoch nicht vollständig bestätigt werden; bitte öffne die App erneut und melde dich ab.",
+                  "Die Löschanfrage wurde aufgenommen. Auf diesem Handy konnten aber vielleicht nicht alle Daten gelöscht werden. Bitte öffne die App noch einmal und melde dich ab.",
                 );
                 return;
               }
@@ -245,8 +245,8 @@ export default function AccountDeletionScreen() {
             ) : null}
             {request.requiresSubscriptionResolution ? (
               <Text style={styles.warningText}>
-                Ein aktives oder noch laufendes Abo muss vor der destruktiven
-                Bearbeitung geklärt werden.
+                Ein laufendes Abo muss geklärt sein, bevor dein Konto
+                gelöscht werden kann.
               </Text>
             ) : null}
           </Card>

@@ -232,7 +232,7 @@ test("native reply sharing exposes only the selected text and remains user-contr
 
   assert.match(detail, /Share\.share\(createReplyShareContent\(text\)/u);
   assert.match(detail, /Du wählst und sendest final selbst/u);
-  assert.match(detail, /Nativ teilen/u);
+  assert.match(detail, /"Teilen…" : "Teilen"/u);
   assert.doesNotMatch(
     sharePolicy,
     /contact|workspace|handle|memory|note|token|url|title|subject/iu,
@@ -296,4 +296,22 @@ test("Web and Mobile have separate compiler and CI boundaries", () => {
   assert.match(mobileCi, /Verify Android and iOS native prebuild/);
   assert.match(mobileReadme, /keine umverpackte Website/i);
   assert.match(mobileReadme, /eigene Releases/i);
+});
+
+test("the tab bar and every screen leave room for the Android navigation buttons", async () => {
+  const layout = await readFile(new URL("../apps/mobile/app/(app)/_layout.tsx", import.meta.url), "utf8");
+  const ui = await readFile(new URL("../apps/mobile/src/components/ui.tsx", import.meta.url), "utf8");
+  assert.match(layout, /height: TAB_BAR_HEIGHT \+ bottom/u);
+  assert.match(layout, /paddingBottom: 10 \+ bottom/u);
+  assert.match(ui, /paddingBottom: TAB_BAR_HEIGHT \+ 36 \+ \(tabBar \? bottom : 0\)/u);
+});
+
+test("the mobile app does not show developer wording", () => {
+  for (const { file, content } of runtimeSource) {
+    assert.doesNotMatch(
+      content,
+      /Service-Role|OpenAI-Key|RLS-|aus SecureStore|Supabase-Sitzung|EAS-Projekt|signierter|Datenbankvertrag|Harte Grenzen|inkonsistente|noch nicht verifiziert|serverseitig|Datenbereinigung|destruktiv|Nativ teilen|Sitzungstokens/u,
+      file,
+    );
+  }
 });

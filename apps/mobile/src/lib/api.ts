@@ -1,10 +1,13 @@
+import { hasAiConsent } from "@/lib/aiConsent";
 import { getMobileEnvironment } from "@/lib/env";
 import type { Contact, FanAnalysisResponse, ReplySuggestions } from "@/types";
 
 const environment = getMobileEnvironment();
+const AI_CONSENT_REQUIRED = "Ohne deine KI-Einwilligung werden keine Daten an die KI gesendet.";
 
 export async function requestReplySuggestions(input: {
   accessToken: string;
+  userId: string;
   contact: Contact;
   incomingMessage: string;
   responseMode?: string;
@@ -13,6 +16,10 @@ export async function requestReplySuggestions(input: {
   const incomingMessage = input.incomingMessage.trim();
   if (!incomingMessage) {
     return { data: null, error: "Bitte füge zuerst eine eingehende Nachricht ein." };
+  }
+
+  if (!(await hasAiConsent(input.userId, input.accessToken))) {
+    return { data: null, error: AI_CONSENT_REQUIRED };
   }
 
   let response: Response;
@@ -58,10 +65,15 @@ export async function requestReplySuggestions(input: {
 
 export async function requestFanAnalysis(input: {
   accessToken: string;
+  userId: string;
   contactId: string;
   analysisMode: "short" | "standard" | "detailed";
   analysisInstruction?: string;
 }): Promise<{ data: FanAnalysisResponse | null; error: string | null }> {
+  if (!(await hasAiConsent(input.userId, input.accessToken))) {
+    return { data: null, error: AI_CONSENT_REQUIRED };
+  }
+
   let response: Response;
   try {
     response = await fetch(`${environment.apiUrl}/api/ai/fan-analysis`, {

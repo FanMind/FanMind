@@ -9,8 +9,8 @@ export default function IndexRoute() {
   const { pendingIntent } = useNotificationIntent();
   if (loading) {
     return (
-      <Screen scroll={false}>
-        <LoadingState label="Sichere FanMind-Sitzung wird geladen…" />
+      <Screen scroll={false} tabBar={false}>
+        <LoadingState label="FanMind wird geladen…" />
       </Screen>
     );
   }

@@ -296,7 +296,7 @@ test("mobile cache integration stays read-only and logout drains writes before p
   assert.match(contacts, /OFFLINE_READ_CACHE_MAX_AGE_MS/u);
   assert.match(contacts, /AppState\.addEventListener\("change"/u);
   assert.match(contacts, /Der gespeicherte Kontaktstand ist abgelaufen/u);
-  assert.match(settings, /Kontaktwissen,[\s\S]*KI-Inhalte[\s\S]*nicht offline gespeichert/u);
+  assert.match(settings, /Nachrichten,[\s\S]*Kontaktwissen, KI-Inhalte[\s\S]*nicht auf dem Handy gespeichert/u);
   assert.match(secureStorage, /createSerialOperationQueue/u);
 
   const disableIndex = auth.indexOf("await disableOfflineReadCacheWrites()");

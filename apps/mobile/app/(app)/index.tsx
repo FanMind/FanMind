@@ -6,6 +6,7 @@ import {
   Card,
   EmptyState,
   LoadingState,
+  PrimaryButton,
   Screen,
   SecondaryButton,
   SectionTitle,
@@ -82,6 +83,7 @@ export default function DashboardScreen() {
     useWorkspace();
   const [fans, setFans] = useState<DashboardUnreadFan[]>([]);
   const [openFollowups, setOpenFollowups] = useState(0);
+  const [hasNoContacts, setHasNoContacts] = useState(false);
   const [todayFollowups, setTodayFollowups] = useState<Followup[]>([]);
   const [todayFollowupCount, setTodayFollowupCount] = useState(0);
   const [todayFollowupsTruncated, setTodayFollowupsTruncated] = useState(false);
@@ -93,6 +95,7 @@ export default function DashboardScreen() {
     if (!workspace?.id) {
       setFans([]);
       setOpenFollowups(0);
+      setHasNoContacts(false);
       setTodayFollowups([]);
       setTodayFollowupCount(0);
       setTodayFollowupsTruncated(false);
@@ -109,6 +112,7 @@ export default function DashboardScreen() {
     ]);
     setFans(fansResult.fans);
     setOpenFollowups(countsResult.followups);
+    setHasNoContacts(!countsResult.error && countsResult.contacts === 0);
     setTodayFollowups(todayResult.followups);
     setTodayFollowupCount(todayResult.totalCount);
     setTodayFollowupsTruncated(todayResult.truncated);
@@ -138,7 +142,7 @@ export default function DashboardScreen() {
 
   if (!workspace) {
     return (
-      <Screen title="FanMind App" subtitle="Eigener mobiler Arbeitsbereich">
+      <Screen title="FanMind App" subtitle="Willkommen bei FanMind">
         <EmptyState
           title="Noch kein Workspace"
           description={error ?? "Schließe das FanMind-Onboarding zuerst im Web ab."}
@@ -183,6 +187,22 @@ export default function DashboardScreen() {
         <View style={styles.fanList}>
           {fans.map((fan) => <UnreadFanRow key={fan.id} fan={fan} />)}
         </View>
+      ) : hasNoContacts ? (
+        <>
+          <EmptyState
+            title="Noch keine Kontakte"
+            description={
+              workspace.role === "owner"
+                ? "Hier erscheinen später neue Nachrichten deiner Fans. Facebook und Instagram verbindest du nicht in der App, sondern auf fanmind.ch unter „Kanäle“, sobald die Verbindung dort freigeschaltet ist. Kontakte kannst du schon jetzt von Hand anlegen."
+                : "Hier erscheinen neue Nachrichten, sobald der Inhaber des Workspace Kontakte angelegt oder einen Kanal verbunden hat."
+            }
+          />
+          {workspace.role === "owner" ? (
+            <PrimaryButton onPress={() => router.push("/(app)/contacts/new")}>
+              Ersten Kontakt anlegen
+            </PrimaryButton>
+          ) : null}
+        </>
       ) : (
         <EmptyState
           title="Keine neuen Nachrichten"
@@ -225,7 +245,7 @@ export default function DashboardScreen() {
       )}
 
       <Text style={mobileStyles.muted}>
-        Sobald du einen Fan öffnest, gelten dessen eingehende Nachrichten für den Workspace-Owner als gesehen.
+        Sobald du einen Fan öffnest, gelten seine Nachrichten als gesehen.
       </Text>
     </Screen>
   );
