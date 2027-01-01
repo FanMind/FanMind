@@ -1039,3 +1039,11 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Risk: R1 (public text); no status, price, channel or behaviour change.
 - Scope: the public roadmap says in German and English that possible duplicates are pointed out and merged by the user, and that contacts can be edited, archived and restored. The internal roadmap names the same item as done. All other entries keep their status.
 - Recovery: revert the commit.
+
+## FM-CR-ARCHIVED-FAN-FOLLOWUPS-20270101 — Hide the follow-ups of an archived fan instead of closing them
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R2 (reads and archiving of fans); no SQL, no permission, provider or AI change, no change of stored rows.
+- Scope: open follow-ups of an archived fan no longer appear in any list, badge or count of the web app. Archiving no longer sets them to "done", so they are back when the fan is brought back. Follow-ups closed by an earlier archiving stay closed. The list of completed follow-ups names an archived fan as such instead of showing an id.
+- Dependency: the mobile app reads the table itself and needs the same filter.
+- Recovery: revert the commit; follow-ups of fans archived meanwhile would then show as open.

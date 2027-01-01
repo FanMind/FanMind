@@ -666,10 +666,18 @@ function memoryRest(tables, fail = () => false) {
       rows.push(row);
       return Response.json([row]);
     }
-    const found = rows.filter((row) => [...address.searchParams].every(([key, value]) =>
+    // followups?select=...,contacts!inner(id)&contacts.or=(status.is.null,status.neq.archived)
+    const activeOnly = address.searchParams.get("contacts.or") === "(status.is.null,status.neq.archived)";
+    if (activeOnly) assert.match(address.searchParams.get("select"), /,contacts!inner\(id\)$/u);
+    address.searchParams.delete("contacts.or");
+    const found = rows.filter((row) => !activeOnly ||
+      (tables.contacts ?? []).some(({ id, status }) => id === row.contact_id && status !== "archived",
+      )).filter((row) => [...address.searchParams].every(([key, value]) =>
       value.startsWith("eq.") ? String(row[key]) === value.slice(3) : value === "is.null" ? row[key] == null : true));
     if (method === "PATCH") for (const row of found) Object.assign(row, body);
-    return Response.json(found);
+    return method === "HEAD"
+      ? new Response(null, { headers: { "content-range": `*/${found.length}` } })
+      : Response.json(found);
   };
   return { fetchImpl, log };
 }
@@ -695,6 +703,37 @@ test("bringing back restores the status and finishes after an error", async () =
   }
   const old = contact("b", { status: "archived", internal_notes: "[Archiviert] Kontakt wurde über FanMind archiviert." });
   assert.equal(contactDeletionScope.statusBeforeArchive(old), "active");
+});
+
+test("open follow-ups of an archived fan are hidden, kept and back with the fan", async () => {
+  const followup = (id, contact_id, status) => ({ id, workspace_id: "workspace-1", contact_id, status });
+  const tables = {
+    contacts: [contact("a", { status: "vip" }), contact("b", { status: null })],
+    followups: [followup("1", "a", "open"), followup("2", "a", "completed"), followup("3", "b", "open")],
+  };
+  const stored = structuredClone(tables.followups);
+  const server = await contactServer(memoryRest(tables).fetchImpl, {}, { value: "synthetic-token" });
+  const shown = async () => {
+    const ids = async (result) => [...(await result).followups].map(({ id }) => id).join();
+    const counts = await server.getFollowupCompletionCounts("workspace-1");
+    return {
+      open: await ids(server.getWorkspaceOpenFollowups("workspace-1")),
+      list: await ids(server.getWorkspaceFollowups("workspace-1", "open")),
+      done: await ids(server.getWorkspaceFollowups("workspace-1", "completed")),
+      count: (await server.getOpenFollowupCount("workspace-1")).count,
+      kpi: [counts.open, counts.completed].join(),
+    };
+  };
+  const before = { open: "1,3", list: "1,3", done: "2", count: 2, kpi: "2,1" };
+  assert.deepEqual(await shown(), before);
+  for (const archive of [server.archiveWorkspaceContact, server.archiveWorkspaceContactServer]) {
+    const input = { workspaceId: "workspace-1", contactId: "a" };
+    assert.equal((await archive(input)).error, null);
+    assert.deepEqual(await shown(), { open: "3", list: "3", done: "2", count: 1, kpi: "1,1" });
+    assert.deepEqual(tables.followups, stored);
+    assert.equal((await server.restoreWorkspaceContactServer(input)).error, null);
+    assert.deepEqual(await shown(), before);
+  }
 });
 
 test("an archived or merged contact is not archived again and a merged one not brought back", async () => {

@@ -200,12 +200,12 @@ function FollowupsWorkspace({
                   const contact = contactsById.get(followup.contact_id);
                   return (
                     <tr key={followup.id}>
-                      <td>{contact?.display_name || contact?.handle || followup.contact_id}</td>
+                      <td>{contact ? contact.display_name || contact.handle : contactsError ? "—" : locale === "en" ? "Archived fan" : "Archivierter Fan"}</td>
                       <td>{followup.reason}</td>
                       <td>{followup.due_date ?? "—"}</td>
                       <td>{followup.priority ?? "normal"}</td>
                       <td>{followup.status ?? "open"}</td>
-                      <td><Link href={`/fans/${followup.contact_id}`}>{locale === "en" ? "Open fan" : "Fan öffnen"}</Link></td>
+                      <td>{contact || contactsError ? <Link href={`/fans/${followup.contact_id}`}>{locale === "en" ? "Open fan" : "Fan öffnen"}</Link> : "—"}</td>
                       <td>
                         {memberReadOnly ? (
                           <span>{locale === "en" ? "Read-only" : "Nur Lesen"}</span>

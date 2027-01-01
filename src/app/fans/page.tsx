@@ -984,7 +984,7 @@ function EditFanModal({
         </div> : null}
         <form className={styles.dangerForm} action={archiveFan}>
           <input name="contact_id" type="hidden" value={primaryContact.id} />
-          <p className={styles.fieldHint}>{wt(locale, "Nachrichten bleiben erhalten. Der Fan verschwindet aus der Liste, offene Follow-ups werden geschlossen. Unter „Archivierte Fans“ kannst du ihn zurückholen.")}</p>
+          <p className={styles.fieldHint}>{wt(locale, "Nachrichten bleiben erhalten. Der Fan verschwindet aus der Liste, seine offenen Follow-ups werden ausgeblendet. Unter „Archivierte Fans“ kannst du ihn zurückholen.")}</p>
           <ConfirmSubmitButton
             className={styles.dangerButton}
             question={wt(locale, "Diesen Fan mit allen Kanälen archivieren?")}

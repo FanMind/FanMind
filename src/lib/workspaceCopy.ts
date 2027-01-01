@@ -309,7 +309,7 @@ const workspaceTranslations: Record<string, string> = {
   "Zurückholen": "Bring back",
   "Diese beiden Fans jetzt zusammenführen? Das lässt sich nicht rückgängig machen.": "Merge these two fans now? This cannot be undone.",
   "Diesen Fan mit allen Kanälen archivieren?": "Archive this fan with all channels?",
-  "Nachrichten bleiben erhalten. Der Fan verschwindet aus der Liste, offene Follow-ups werden geschlossen. Unter „Archivierte Fans“ kannst du ihn zurückholen.": "Messages are kept. The fan disappears from the list and open follow-ups are closed. You can bring the fan back under “Archived fans”.",
+  "Nachrichten bleiben erhalten. Der Fan verschwindet aus der Liste, seine offenen Follow-ups werden ausgeblendet. Unter „Archivierte Fans“ kannst du ihn zurückholen.": "Messages are kept. The fan disappears from the list and the open follow-ups are hidden. You can bring the fan back under “Archived fans”.",
   "Plattformen/Kanäle": "Platforms/channels",
   "Änderungen speichern": "Save changes",
   "Duplikate": "Duplicates",
