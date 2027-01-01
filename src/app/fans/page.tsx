@@ -58,6 +58,7 @@ import {
   findPossibleDuplicates,
   getAvailableFanTags,
   getFansListHref,
+  FAN_STATUS_LABELS,
   isProviderHandle,
   normalizeFanTag,
 } from "./filtering.mjs";
@@ -126,18 +127,6 @@ type FanGroup = {
   nextFollowup: FollowupRow | null;
   hasUnseenMessages: boolean;
   isTopFan: boolean;
-};
-
-const statusLabels: Record<string, string> = {
-  new: "Neu",
-  warm: "Warm",
-  vip: "VIP",
-  buyer: "Käufer",
-  inactive: "Inaktiv",
-  do_not_push: "Nicht drängen",
-  active: "Aktiv",
-  follow_up: "Follow-up",
-  paused: "Pausiert",
 };
 
 const channelFilters = [
@@ -818,6 +807,7 @@ function EditFanModal({
   mergeTarget?: FanGroup;
 }) {
   const primaryContact = group.primaryContact;
+  const shownHandle = primaryContact.handle || group.handles[0] || "";
   const providerHandle = group.contacts.some((contact) =>
     isProviderHandle(contact.handle, contact.source_platform),
   );
@@ -874,10 +864,11 @@ function EditFanModal({
           {providerHandle ? null : (
             <div className={styles.field}>
               <label htmlFor={`${getEditModalId(group)}-handle`}>Handle</label>
+              <input name="shown_handle" type="hidden" value={shownHandle} />
               <input
                 id={`${getEditModalId(group)}-handle`}
                 name="handle"
-                defaultValue={group.handles[0] ?? ""}
+                defaultValue={shownHandle}
                 placeholder="@handle"
               />
             </div>
@@ -1598,7 +1589,7 @@ function statusChoice(contact: ContactRow, locale: FanMindLanguage) {
 }
 
 function formatStatus(value: string | null, locale: FanMindLanguage): string {
-  const label = statusLabels[value ?? "new"];
+  const label = FAN_STATUS_LABELS[value ?? "new"];
   return label ? wt(locale, label) : (value ?? "");
 }
 

@@ -40,7 +40,7 @@ import {
   normalizePlatform,
   type PlatformValue,
 } from "@/lib/contactPlatform";
-import { getFanGroupKey, indexContacts } from "@/lib/fanIdentity";
+import { getFanGroupKey, indexContacts, normalizeFanIdentity } from "@/lib/fanIdentity";
 import {
   allowsManualMessages,
   manualMessageContentError,
@@ -48,7 +48,7 @@ import {
 } from "@/lib/manualEntry.mjs";
 import { freshAddress } from "@/lib/freshAddress";
 import { isAllowedManualFacebookThreadUrl } from "@/lib/sourceContext";
-import { isProviderHandle } from "./filtering.mjs";
+import { FAN_STATUS_LABELS, isProviderHandle } from "./filtering.mjs";
 import { runManualSave, type ManualSaveState } from "./manualSave";
 
 type SuggestedSaveResult = {
@@ -532,19 +532,44 @@ export async function updateFan(formData: FormData) {
     const primaryContact = group.find(({ id }) => id === primaryContactId)!;
     const selectedPlatforms = new Set(platforms);
     const archivedPlatforms = new Set<PlatformValue>();
+    // The form shows one value for the whole fan. What the user left as it was
+    // must not replace a different value of another channel.
+    const sameTags = (left: string[], right: string[]) =>
+      left.length === right.length && left.every((tag) => right.includes(tag));
+    const kept = {
+      displayName: baseContact.displayName === primaryContact.display_name?.trim(),
+      language: baseContact.language === (primaryContact.language ?? "de"),
+      status: baseContact.status === statusOf(primaryContact),
+      tags: sameTags(baseContact.tags, [
+        ...new Set(group.flatMap(({ tags }) => parseTags((tags ?? []).join(",")))),
+      ]),
+    };
+    const shownHandle = formData.has("shown_handle")
+      ? formValue(formData, "shown_handle")
+      : primaryContact.handle;
+    const handleChanged =
+      formData.has("handle") && baseContact.handle !== (shownHandle ?? "").trim();
     // Every entry keeps its own note, its exact channel and its sender id, which
     // incoming messages use to find the contact.
-    const updateEntry = async (contact: ContactRow) => {
+    const updateEntry = async (contact: ContactRow, returning = false) => {
       const updated = await updateWorkspaceContactServer({
-        ...baseContact,
+        displayName:
+          kept.displayName && !returning && contact.display_name
+            ? contact.display_name
+            : baseContact.displayName,
+        language: kept.language && !returning ? contact.language : baseContact.language,
+        status: kept.status && !returning ? contact.status : baseContact.status,
+        tags: kept.tags && !returning ? (contact.tags ?? []) : baseContact.tags,
         workspaceId: workspace.id,
         contactId: contact.id,
         sourcePlatform: contact.source_platform,
+        // Only the handle that the form showed is replaced, not that of another channel.
         handle:
-          !formData.has("handle") ||
-          isProviderHandle(contact.handle, normalizePlatform(contact.source_platform))
-            ? contact.handle
-            : baseContact.handle,
+          handleChanged &&
+          normalizeFanIdentity(contact.handle) === normalizeFanIdentity(shownHandle) &&
+          !isProviderHandle(contact.handle, normalizePlatform(contact.source_platform))
+            ? baseContact.handle
+            : contact.handle,
         summary:
           contact.id === primaryContactId
             ? baseContact.summary
@@ -588,7 +613,7 @@ export async function updateFan(formData: FormData) {
           contactId: entry.id,
         });
         assertUpdatedContact(restored, "contact_channel_restore_failed");
-        await updateEntry(restored.contact);
+        await updateEntry(restored.contact, true);
       }
       if (returning.length) continue;
       const created = await createWorkspaceContactServer({
@@ -729,7 +754,10 @@ export async function mergeFanContacts(formData: FormData) {
       outcome = contactMergeOutcome(error);
       // A repeated request also completes a status that was saved only in part.
       if (outcome === "merged" && status && (mergedInto || status !== targetStatus)) {
-        statusSaved = await saveMergedStatus(workspace.id, targetContactId, status);
+        // A merged source no longer shows its status, so only known values are taken.
+        statusSaved =
+          (!mergedInto || Object.hasOwn(FAN_STATUS_LABELS, status)) &&
+          (await saveMergedStatus(workspace.id, targetContactId, status));
       }
     }
   } catch {

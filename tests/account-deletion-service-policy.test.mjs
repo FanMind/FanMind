@@ -809,6 +809,9 @@ async function fanActions(rows, { failStatus = false } = {}) {
       updateWorkspaceContactServer: async (input) => patch(input, {
         display_name: input.displayName, handle: input.handle, summary: input.summary,
         source_platform: input.sourcePlatform,
+        // Left out by the older cases, which look at other columns.
+        ...(input.status ? { status: input.status } : {}),
+        language: input.language, tags: input.tags,
       }),
       createWorkspaceContactServer: async (input) => {
         const row = contact(`new-${rows.length}`, {
@@ -995,9 +998,37 @@ test("a chosen status is never lost silently", async () => {
   const again = [mergedSource("s", "t"), contact("t", { handle: null, status: "vip" }), channelEntry("t-fb", "t", { handle: null })];
   const failed = await fanActions(again, { failStatus: true });
   assert.match(await failed.send("mergeFanContacts", fields("vip")), /notice=contacts_merged_status_failed/u);
+  // A value that FanMind does not know is not stored, and the notice says so.
+  const unknown = await fanActions(again);
+  assert.match(await unknown.send("mergeFanContacts", fields("quatsch")), /notice=contacts_merged_status_failed/u);
+  assert.deepEqual(unknown.writes, []);
   const repeated = await fanActions(again);
   assert.match(await repeated.send("mergeFanContacts", fields("vip")), /notice=contacts_merged&/u);
   assert.deepEqual(repeated.writes, [["t-fb", "vip"]]);
+});
+
+test("editing one value leaves the other values of linked channels alone", async () => {
+  const start = () => [
+    contact("t", { handle: "@insta", language: "de", tags: ["Musik"] }),
+    channelEntry("t-fb", "t", { handle: "@fb", language: "en", tags: ["Reise"], status: "vip", display_name: "Anna FB" }),
+  ];
+  const edit = async (change = {}) => {
+    const rows = start();
+    const form = { display_name: "Anna", shown_handle: "@insta", handle: "@insta", language: "de", status: "new", tags: "Reise, Musik", ...change };
+    const address = await (await fanActions(rows)).send("updateFan", [
+      ["primary_contact_id", "t"], ["source_platforms", "instagram"], ["source_platforms", "facebook"], ...Object.entries(form),
+    ]);
+    assert.match(address, /notice=fan_updated/u);
+    return JSON.parse(JSON.stringify(rows.map(({ display_name, handle, language, status, tags }) => [display_name, handle, language, status, tags])));
+  };
+  const own = ["Anna", "@insta", "de", "new", ["Musik"]];
+  const linked = ["Anna FB", "@fb", "en", "vip", ["Reise"]];
+  assert.deepEqual(await edit(), [own, linked]);
+  assert.deepEqual(await edit({ display_name: "Anna Neu" }), [["Anna Neu", ...own.slice(1)], ["Anna Neu", ...linked.slice(1)]]);
+  // Only the shown handle changes; each channel can have its own.
+  assert.deepEqual(await edit({ handle: "@insta2" }), [["Anna", "@insta2", "de", "new", ["Musik"]], linked]);
+  // A changed value of the whole fan goes to every channel.
+  assert.deepEqual((await edit({ status: "paused", tags: "Musik" })).map((row) => row.slice(3)), [["paused", ["Musik"]], ["paused", ["Musik"]]]);
 });
 
 test("archiving takes every channel of the fan out of the list and bringing back returns them", async () => {
