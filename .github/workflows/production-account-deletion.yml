@@ -41,13 +41,54 @@ jobs:
   # checked out or run on the Production host.
   release-checksums:
     name: Compute the checksums of the processor in the live release
-    if: github.ref == 'refs/heads/main' && github.actor_id == '270165082'
+    if: github.ref == 'refs/heads/main' && github.actor_id == '270165082' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       digests: ${{ steps.digests.outputs.digests }}
 
     steps:
+      # First step, and without inputs in "env": the runner prints the env block
+      # of a step, so a value is masked before any step carries it.
+      - name: Mask unexpected input values in all later log lines
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module - <<'MASK'
+          import { readFileSync } from 'node:fs';
+
+          // Only these exact forms stay readable. The request id and the execution
+          // confirmation have none and are always masked.
+          const READABLE = new Map([
+            ['action', /^(?:check|dry-run|execute|resume)$/u],
+            ['confirmation', /^production-account-deletion-(?:check|dry-run|execute|resume)$/u],
+            ['expected_current_release', /^[0-9a-f]{40}$/u],
+          ]);
+          const PERSONAL = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[^\s@]+@[^\s@]+/giu;
+
+          try {
+            const { inputs } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+            if (!inputs || typeof inputs !== 'object') throw new Error();
+            const values = new Set();
+            for (const [name, input] of Object.entries(inputs)) {
+              const text = String(input ?? '');
+              if (READABLE.get(name)?.test(text)) continue;
+              for (const line of text.split(/[\r\n]+/u)) {
+                values.add(line);
+                values.add(line.trim());
+              }
+              for (const [found] of text.matchAll(PERSONAL)) values.add(found);
+            }
+            // Shorter than four characters is neither an id nor an address.
+            for (const value of values) {
+              if (value.trim().length >= 4) console.log(`::add-mask::${value.replaceAll('%', '%25')}`);
+            }
+          } catch {
+            console.log('PRODUCTION_ACCOUNT_DELETION_ERROR=mask_failed');
+            process.exitCode = 1;
+          }
+          MASK
+
       - name: Require an exact commit
         shell: bash
         env:
@@ -79,38 +120,46 @@ jobs:
   account-deletion:
     name: Process one account deletion request without personal data
     needs: release-checksums
-    if: github.ref == 'refs/heads/main' && github.actor_id == '270165082'
+    if: github.ref == 'refs/heads/main' && github.actor_id == '270165082' && github.run_attempt == 1
     runs-on: [self-hosted, fanmind-prod, exoscale, linux, x64]
     environment: production
     timeout-minutes: 20
 
     steps:
       # First step, and without inputs in "env": the runner prints the env block
-      # of a step, so the request id is masked before any step carries it.
-      - name: Mask the request id in all later log lines
+      # of a step, so a value is masked before any step carries it.
+      - name: Mask unexpected input values in all later log lines
         shell: bash
         run: |
           set -euo pipefail
           node --input-type=module - <<'MASK'
           import { readFileSync } from 'node:fs';
 
+          // Only these exact forms stay readable. The request id and the execution
+          // confirmation have none and are always masked.
+          const READABLE = new Map([
+            ['action', /^(?:check|dry-run|execute|resume)$/u],
+            ['confirmation', /^production-account-deletion-(?:check|dry-run|execute|resume)$/u],
+            ['expected_current_release', /^[0-9a-f]{40}$/u],
+          ]);
+          const PERSONAL = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[^\s@]+@[^\s@]+/giu;
+
           try {
-            const inputs = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8')).inputs ?? {};
+            const { inputs } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+            if (!inputs || typeof inputs !== 'object') throw new Error();
             const values = new Set();
             for (const [name, input] of Object.entries(inputs)) {
               const text = String(input ?? '');
-              // Also an id typed into the wrong field.
-              for (const [id] of text.matchAll(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/giu)) {
-                values.add(id);
-              }
-              if (name !== 'request_id' && name !== 'execution_confirmation') continue;
+              if (READABLE.get(name)?.test(text)) continue;
               for (const line of text.split(/[\r\n]+/u)) {
                 values.add(line);
                 values.add(line.trim());
               }
+              for (const [found] of text.matchAll(PERSONAL)) values.add(found);
             }
+            // Shorter than four characters is neither an id nor an address.
             for (const value of values) {
-              if (value.trim().length >= 8) console.log(`::add-mask::${value.replaceAll('%', '%25')}`);
+              if (value.trim().length >= 4) console.log(`::add-mask::${value.replaceAll('%', '%25')}`);
             }
           } catch {
             console.log('PRODUCTION_ACCOUNT_DELETION_ERROR=mask_failed');
@@ -173,7 +222,8 @@ jobs:
         run: |
           set -euo pipefail
           sudo -n /usr/bin/node --input-type=module - \
-            "$ACTION" /usr/local "$RELEASE_DIGESTS" /var/www/fanmind/.env.production 0 "$REQUEST_ID" <<'NODE'
+            "$ACTION" /usr/local "$RELEASE_DIGESTS" /var/www/fanmind/.env.production 0 "$REQUEST_ID" \
+            /run/fanmind-account-deletion.lock <<'NODE'
           import { spawnSync } from 'node:child_process';
           import { createHash } from 'node:crypto';
           import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from 'node:fs';
@@ -188,7 +238,8 @@ jobs:
             'src/lib/chatAdminStorageAbsence.mjs',
             'src/lib/confirmedChatLearningDeletionVerification.mjs',
           ];
-          const [action, installedRoot, releaseDigests, envFile, installedOwner, requestId] = process.argv.slice(2);
+          const [action, installedRoot, releaseDigests, envFile, installedOwner, requestId, lockFile] =
+            process.argv.slice(2);
 
           class Stop extends Error {}
           const stop = code => { throw new Stop(code); };
@@ -245,12 +296,18 @@ jobs:
 
           // Runs the installed processor and lets only its fixed code lines through.
           function processor(extra) {
-            const result = spawnSync(process.execPath,
-              [join(installedRoot, PROGRAM), '--request-id', requestId, ...extra], {
-                env: { FANMIND_ENV_FILE: envFile, SystemRoot: process.env.SystemRoot },
-                encoding: 'utf8',
-                maxBuffer: 16 * 1024 * 1024,
-              });
+            const command = [process.execPath, join(installedRoot, PROGRAM), '--request-id', requestId, ...extra];
+            // The installed program itself keeps the lock, so it stays taken while a
+            // program of a cancelled run is still working. Production is Linux.
+            if (process.platform !== 'win32') {
+              command.unshift('/usr/bin/flock', '--nonblock', '--conflict-exit-code', '75', lockFile);
+            }
+            const result = spawnSync(command[0], command.slice(1), {
+              env: { FANMIND_ENV_FILE: envFile, SystemRoot: process.env.SystemRoot },
+              encoding: 'utf8',
+              maxBuffer: 16 * 1024 * 1024,
+            });
+            if (result.status === 75) stop('another_run_active');
             const values = new Map();
             let repeated = false;
             for (const line of `${result.stdout ?? ''}\n${result.stderr ?? ''}`.split(/\r?\n/u)) {
@@ -278,6 +335,10 @@ jobs:
               dry.get('DATABASE_DEPENDENCIES') === 'clear' && dry.get('RESULT') === 'dry_run_success';
             if (dry.get('MODE') !== 'dry_run' || dry.get('RESUME') !== String(resume) ||
               !counted || !(userGone || eligible)) stop('dry_run_not_clear');
+            // Without a login the processor reports no count; otherwise it must be known.
+            if (!userGone && !/^[0-9]+$/u.test(dry.get('FOREIGN_WORKSPACE_AFFECTED_COUNT') ?? '')) {
+              stop('foreign_workspace_count_unknown');
+            }
           }
 
           async function main() {
@@ -302,6 +363,8 @@ jobs:
             if (result === 'completed_notification_pending') {
               console.log('::warning::Account deleted, completion mail still pending.');
             }
+            say('NEXT', 'disable_execution_switch');
+            console.log('::warning::Run "FanMind Production Account Deletion Settings" with action disable now.');
           }
 
           try {

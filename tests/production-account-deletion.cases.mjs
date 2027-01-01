@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
@@ -19,7 +19,8 @@ const heredoc = (name) => workflow
   .match(new RegExp(`<<'${name}'\\n([\\s\\S]*?)\\n {10}${name}\\n`, "u"))[1]
   .replace(/^ {10}/gmu, "");
 const script = heredoc("NODE");
-const mask = heredoc("MASK");
+const masks = [...workflow.matchAll(/<<'MASK'\n([\s\S]*?)\n {10}MASK\n/gu)]
+  .map((match) => match[1].replace(/^ {10}/gmu, ""));
 const guard = workflow
   .match(/- name: Verify inputs[\s\S]*?run: \|\n([\s\S]*?)\n {6}# Root/u)[1]
   .replace(/^ {10}/gmu, "");
@@ -27,7 +28,6 @@ const guard = workflow
 const PROGRAM = "scripts/operations/process-account-deletion.mjs";
 const REQUEST_ID = "11111111-2222-4333-8444-555555555555";
 const USER_ID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
-const WORKSPACE_ID = "99999999-8888-4777-a666-555555555555";
 const EMAIL = "invented-person@example.invalid";
 const SECRET = "invented-secret-9f3a1c77e0-9f3a1c77e0";
 
@@ -49,13 +49,20 @@ const installedPath = (file) => (file === PROGRAM ? `lib/fanmind-ops/${posix.bas
 
 // A stand-in processor: replays the lines of a scenario and notes how it was called.
 const FAKE = `
-import { appendFileSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const scenario = JSON.parse(readFileSync(process.env.FANMIND_ENV_FILE, "utf8"));
   const args = process.argv.slice(2);
   appendFileSync(process.env.FANMIND_ENV_FILE + ".calls", JSON.stringify(args) + "\\n");
   const run = args.includes("--execute") ? scenario.execute : scenario.dry;
+  if (run.hold) {
+    writeFileSync(run.hold + ".started", String(process.ppid));
+    for (let i = 0; i < 300 && !existsSync(run.hold + ".release"); i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    writeFileSync(run.hold + ".ended", "");
+  }
   for (const line of run.lines) console.log(line);
   for (const line of run.errors ?? []) console.error(line);
   process.exitCode = run.status ?? 0;
@@ -80,10 +87,15 @@ async function sandbox(body, { fake = false } = {}) {
     return await body({
       installed,
       envFile,
+      root,
+      args(action) {
+        return ["--input-type=module", "-", action, installed, digests.join(" "), envFile,
+          String(process.getuid?.() ?? 0), REQUEST_ID, join(root, "lock")];
+      },
       run(action, requestId = action === "check" ? "" : REQUEST_ID,
         owner = String(process.getuid?.() ?? 0), release = digests.join(" ")) {
         const result = spawnSync(process.execPath,
-          ["--input-type=module", "-", action, installed, release, envFile, owner, requestId],
+          ["--input-type=module", "-", action, installed, release, envFile, owner, requestId, join(root, "lock")],
           { input: script, encoding: "utf8", timeout: 60_000 });
         return { status: result.status, output: result.stdout + result.stderr };
       },
@@ -104,6 +116,7 @@ const DRY = [
   "ACCOUNT_DELETION_ELIGIBLE=true",
   "ACCOUNT_DELETION_RESULT=dry_run_success",
   "ACCOUNT_DELETION_DATABASE_DEPENDENCIES=clear",
+  "ACCOUNT_DELETION_FOREIGN_WORKSPACE_AFFECTED_COUNT=0",
   "ACCOUNT_DELETION_CHARACTER_IMAGE_COUNT=0",
 ];
 const replace = (lines, name, value) => lines
@@ -152,6 +165,13 @@ test("a dry run never executes", async () => {
 
 test("anything short of a clear dry run stops before execution", async () => {
   for (const [action, lines] of [
+    ["execute", replace(DRY, "MODE", "execute")],
+    ["execute", replace(DRY, "MODE", null)],
+    ["resume", replace(GONE, "MODE", "execute")],
+    ["execute", replace(DRY, "FOREIGN_WORKSPACE_AFFECTED_COUNT", "unknown")],
+    ["execute", replace(DRY, "FOREIGN_WORKSPACE_AFFECTED_COUNT", "at_least_3")],
+    ["execute", replace(DRY, "FOREIGN_WORKSPACE_AFFECTED_COUNT", null)],
+    ["resume", replace(RESUME, "FOREIGN_WORKSPACE_AFFECTED_COUNT", "unknown")],
     ["execute", replace(DRY, "ELIGIBLE", "false")],
     ["execute", replace(DRY, "ELIGIBLE", null)],
     ["execute", replace(DRY, "DATABASE_DEPENDENCIES", "release_required")],
@@ -171,7 +191,7 @@ test("anything short of a clear dry run stops before execution", async () => {
     const result = await scenario(action, lines);
     assert.equal(result.status, 1, `${action} ${lines}`);
     assert.equal(result.calls.length, 1, `${action} ${lines}`);
-    assert.match(result.output, /^PRODUCTION_ACCOUNT_DELETION_ERROR=(?:dry_run_failed|dry_run_not_clear|action_does_not_match_request_status)$/mu);
+    assert.match(result.output, /^PRODUCTION_ACCOUNT_DELETION_ERROR=(?:dry_run_failed|dry_run_not_clear|action_does_not_match_request_status|foreign_workspace_count_unknown)$/mu);
   }
   const crashed = await sandbox(async (box) => {
     await writeFile(box.envFile, JSON.stringify({ dry: { lines: DRY, status: 1 } }));
@@ -187,6 +207,66 @@ test("a failed execution is red and shows only the fixed code", async () => {
   assert.equal(result.status, 1);
   assert.match(result.output, /^ACCOUNT_DELETION_FATAL=execution_gate_disabled$/mu);
   assert.match(result.output, /^PRODUCTION_ACCOUNT_DELETION_ERROR=execution_failed$/mu);
+});
+
+test("a completion report does not make a failed program green", async () => {
+  for (const execute of [
+    { lines: DONE, status: 1 },
+    { lines: [...DONE, "ACCOUNT_DELETION_FATAL=completion_record_failed"] },
+    { lines: ["ACCOUNT_DELETION_MODE=execute"] },
+    { lines: replace(DONE, "RESULT", "dry_run_success") },
+  ]) {
+    const result = await scenario("execute", DRY, execute);
+    assert.equal(result.status, 1, result.output);
+    assert.match(result.output, /^PRODUCTION_ACCOUNT_DELETION_ERROR=execution_failed$/mu);
+    assert.doesNotMatch(result.output, /disable_execution_switch/u);
+  }
+});
+
+test("a completed deletion, also with a pending mail, is green and asks to switch off", async () => {
+  for (const [outcome, mailWarning] of [["completed", false], ["completed_notification_pending", true]]) {
+    const result = await scenario("execute", DRY, { lines: replace(DONE, "RESULT", outcome) });
+    assert.equal(result.status, 0, result.output);
+    assert.equal(result.output.includes("completion mail still pending"), mailWarning);
+    assert.match(result.output, /^PRODUCTION_ACCOUNT_DELETION_NEXT=disable_execution_switch$/mu);
+    assert.match(result.output, /^::warning::Run "FanMind Production Account Deletion Settings" with action disable now\./mu);
+  }
+});
+
+const linux = { skip: process.platform !== "linux" };
+
+test("no second program runs while one holds the lock, also after its run was killed", linux, async () => {
+  await sandbox(async (box) => {
+    const hold = join(box.root, "hold");
+    await writeFile(box.envFile, JSON.stringify({ dry: { lines: DRY, hold }, execute: { lines: DONE } }));
+    const until = async (path) => {
+      for (let i = 0; i < 200 && !existsSync(path); i += 1) await new Promise((done) => setTimeout(done, 50));
+      assert.ok(existsSync(path), path);
+    };
+    const first = spawn(process.execPath, box.args("dry-run"), { stdio: ["pipe", "ignore", "ignore"] });
+    first.stdin.end(script);
+    try {
+      await until(`${hold}.started`);
+      // The cancelled run: its script and the flock process die, the program goes on.
+      first.kill("SIGKILL");
+      process.kill(Number(await readFile(`${hold}.started`, "utf8")), "SIGKILL");
+      await writeFile(box.envFile, JSON.stringify({ dry: { lines: DRY }, execute: { lines: DONE } }));
+      const second = box.run("execute");
+      assert.equal(second.status, 1, second.output);
+      assert.match(second.output, /^PRODUCTION_ACCOUNT_DELETION_ERROR=another_run_active$/mu);
+      assert.equal((await box.calls()).length, 1);
+    } finally {
+      await writeFile(`${hold}.release`, "");
+      await until(`${hold}.ended`);
+    }
+    let third;
+    for (let i = 0; i < 50; i += 1) {
+      third = box.run("execute");
+      if (third.status === 0) break;
+      await new Promise((done) => setTimeout(done, 50));
+    }
+    assert.equal(third.status, 0, third.output);
+  }, { fake: true });
 });
 
 test("no address, id, secret or foreign error text reaches the output", async () => {
@@ -381,37 +461,92 @@ test("only matching inputs and the current Production release pass",
     }
   });
 
-test("the request id is masked before any step carries it", async () => {
+test("the processor step calls sudo with exactly the Production paths",
+  { skip: process.platform === "win32" && !existsSync(bash) }, () => {
+    const step = workflow
+      .match(/- name: Run the selected action[\s\S]*?run: \|\n([\s\S]*?<<'NODE'\n)/u)[1]
+      .replace(/^ {10}/gmu, "");
+    const result = spawnSync(bash, ["-s"], {
+      // sudo is replaced and only lists its arguments.
+      input: `sudo() { printf '%s\\n' "$@"; cat >/dev/null; }\n${step}NODE\n`,
+      encoding: "utf8",
+      env: { ...process.env, ACTION: "execute", REQUEST_ID, RELEASE_DIGESTS: "first second" },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(result.stdout.trim().split(/\r?\n/u), [
+      "-n", "/usr/bin/node", "--input-type=module", "-", "execute", "/usr/local", "first second",
+      "/var/www/fanmind/.env.production", "0", REQUEST_ID, "/run/fanmind-account-deletion.lock",
+    ]);
+  });
+
+async function runMask(content) {
   const directory = await mkdtemp(join(tmpdir(), "fanmind-account-deletion-mask-"));
   try {
     const event = join(directory, "event.json");
-    await writeFile(event, JSON.stringify({ inputs: {
-      action: "execute",
-      confirmation: USER_ID,
-      expected_current_release: "a".repeat(40),
-      request_id: ` ${REQUEST_ID}`,
-      execution_confirmation: `execute-account-deletion-${REQUEST_ID}`,
-    } }));
-    const result = spawnSync(process.execPath, ["--input-type=module", "-"],
-      { input: mask, encoding: "utf8", env: { ...process.env, GITHUB_EVENT_PATH: event } });
-    assert.equal(result.status, 0, result.stderr);
-    const masked = result.stdout.trim().split(/\r?\n/u);
-    for (const value of [REQUEST_ID, USER_ID, `execute-account-deletion-${REQUEST_ID}`]) {
-      assert.ok(masked.includes(`::add-mask::${value}`), value);
-    }
-    assert.ok(masked.every((line) => line.startsWith("::add-mask::")));
+    if (content !== null) await writeFile(event, content);
+    return spawnSync(process.execPath, ["--input-type=module", "-"],
+      { input: masks[0], encoding: "utf8", env: { ...process.env, GITHUB_EVENT_PATH: event } });
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
-  const first = workflow.split("\n  account-deletion:\n")[1].split("\n      - name: ")[1];
-  assert.match(first, /^Mask the request id/u);
-  assert.doesNotMatch(first, /env:|\$\{\{/u);
+}
+
+const masked = (result) => result.stdout.trim().split(/\r?\n/u).filter(Boolean)
+  .map((line) => {
+    assert.ok(line.startsWith("::add-mask::"), line);
+    return line.slice("::add-mask::".length);
+  });
+
+test("expected forms stay readable, everything else is masked", async () => {
+  const release = "a".repeat(40);
+  const good = await runMask(JSON.stringify({ inputs: {
+    action: "execute",
+    confirmation: "production-account-deletion-execute",
+    expected_current_release: release,
+    request_id: REQUEST_ID,
+    execution_confirmation: `execute-account-deletion-${REQUEST_ID}`,
+  } }));
+  assert.equal(good.status, 0, good.stderr);
+  assert.deepEqual(masked(good).sort(),
+    [REQUEST_ID, `execute-account-deletion-${REQUEST_ID}`].sort());
+  for (const name of ["action", "confirmation", "expected_current_release", "request_id",
+    "execution_confirmation", "another_field"]) {
+    for (const value of [REQUEST_ID, EMAIL, "abcd1234"]) {
+      const result = await runMask(JSON.stringify({ inputs: { [name]: value } }));
+      assert.ok(masked(result).includes(value), `${name} ${value}`);
+    }
+    const mixed = await runMask(JSON.stringify({ inputs: { [name]: ` note ${EMAIL} ${USER_ID}\n100% ` } }));
+    for (const value of [EMAIL, USER_ID, `note ${EMAIL} ${USER_ID}`, "100%25"]) {
+      assert.ok(masked(mixed).includes(value), `${name} ${value}`);
+    }
+  }
+});
+
+test("a job ends when masking is not possible", async () => {
+  for (const content of [null, "", "{", "{}", '{"inputs":null}', '{"inputs":"x"}']) {
+    const result = await runMask(content);
+    assert.equal(result.status, 1, String(content));
+    assert.equal(result.stdout.trim(), "PRODUCTION_ACCOUNT_DELETION_ERROR=mask_failed");
+  }
+});
+
+test("both jobs mask first, identically and without any input in env", () => {
+  assert.equal(masks.length, 2);
+  assert.equal(masks[0], masks[1]);
+  const jobs = workflow.split("\njobs:\n")[1].split("\n  account-deletion:\n");
+  for (const job of jobs) {
+    const first = job.split("    steps:\n")[1].split("\n      - name: ")[0] +
+      job.split("    steps:\n")[1].split("\n      - name: ")[1];
+    assert.match(first, /Mask unexpected input values/u);
+    assert.match(first, /set -euo pipefail\n {10}node --input-type=module - <<'MASK'/u);
+    assert.doesNotMatch(first, /env:\n|\$\{\{/u);
+  }
 });
 
 test("the workflow is manual, main only, owner only, protected and serialized with deployment", () => {
   assert.match(workflow, /^on:\n {2}workflow_dispatch:\n/mu);
   assert.doesNotMatch(workflow, /^ {2}(?:push|pull_request|schedule|workflow_run|workflow_call):/mu);
-  assert.match(workflow, /if: github\.ref == 'refs\/heads\/main' && github\.actor_id == '270165082'\n/u);
+  assert.equal(workflow.match(/^ {4}if: github\.ref == 'refs\/heads\/main' && github\.actor_id == '270165082' && github\.run_attempt == 1$/gmu).length, 2);
   assert.match(workflow, /environment: production\n/u);
   assert.match(workflow, /runs-on: \[self-hosted, fanmind-prod, exoscale, linux, x64\]/u);
   assert.match(workflow, /group: fanmind-production-deploy\n {2}cancel-in-progress: false/u);
@@ -422,7 +557,6 @@ test("the workflow is manual, main only, owner only, protected and serialized wi
   // Nothing is checked out on the Production host.
   const [hosted, production] = workflow.split("\n  account-deletion:\n");
   assert.match(hosted, /runs-on: ubuntu-latest\n/u);
-  assert.match(hosted, /if: github\.ref == 'refs\/heads\/main' && github\.actor_id == '270165082'\n/u);
   assert.doesNotMatch(hosted.split("\njobs:\n")[1],
     /inputs\.(?:request_id|execution_confirmation)|sudo|self-hosted|environment:/u);
   assert.match(production, /needs: release-checksums\n/u);

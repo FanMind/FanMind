@@ -138,15 +138,36 @@ Eingaben:
 - `request_id`: außer bei `check` die Antrags-ID in Kleinbuchstaben, aus der Betriebsmail zum Löschantrag;
 - `execution_confirmation`: nur bei `execute` `execute-account-deletion-<request_id>`, bei `resume` `resume-account-deletion-<request_id>`.
 
-Ablauf: `check`, dann `dry-run` und die Ausgabe bewerten (insbesondere `ACCOUNT_DELETION_FOREIGN_WORKSPACE_AFFECTED_COUNT`), dann `execute`. `execute` und `resume` wiederholen den Probelauf unmittelbar davor und brechen ohne `ELIGIBLE=true` und `DATABASE_DEPENDENCIES=clear` ab. Ausnahme bei `resume`: Ist der Login bereits gelöscht, meldet der Processor `auth_user_already_absent` und `dry_run_resume_ready`.
+#### Ablauf je Löschung
 
-Jede Aktion vergleicht zuerst das installierte Programm und seine drei Hilfsdateien per Prüfsumme mit dem Live-Commit (die Prüfsummen bildet ein GitHub-Job, auf dem Server wird nichts ausgecheckt). Bei `installed_program_differs_from_release` wird nichts gestartet.
+Der Freigabeschalter ist nur für die einzelne Löschung an.
 
-Das Repository und seine Protokolle sind öffentlich. Die Antrags-ID wird deshalb maskiert, ausgegeben werden nur feste `ACCOUNT_DELETION_*`-Codes. Nie mit aktiviertem Debug-Logging erneut starten. Eine Liste offener Anträge gibt es aus demselben Grund nicht: Ohne ID wäre sie nutzlos.
+1. `check` und `dry-run`; die Ausgabe bewerten, insbesondere `ACCOUNT_DELETION_FOREIGN_WORKSPACE_AFFECTED_COUNT`.
+2. Einstellungs-Workflow mit `enable`.
+3. `execute`. **Den Lauf nie abbrechen.**
+4. Einstellungs-Workflow mit `disable`, auch wenn `execute` gescheitert ist und nicht sofort fortgesetzt wird.
 
-`check` meldet den Freigabeschalter als `true`, `not_true` oder `missing` sowie Hash-Secret, `RESEND_API_KEY` und `FANMIND_NOTIFICATION_FROM` als `present`, `missing` oder `too_short`, nie Werte. Gesetzt werden diese Angaben nicht durch den Workflow. Eine offene Abschlussmail (`completed_notification_pending`) erledigt der Workflow ebenfalls nicht.
+`execute` und `resume` wiederholen den Probelauf unmittelbar davor und brechen ohne `ELIGIBLE=true`, `DATABASE_DEPENDENCIES=clear` und eine reine Zahl fremder Workspaces ab (`unknown` stoppt). Ausnahme bei `resume`: Ist der Login bereits gelöscht, meldet der Processor `auth_user_already_absent` und `dry_run_resume_ready` ohne diese Angaben. Nach einem Abschluss erinnert der Lauf mit `PRODUCTION_ACCOUNT_DELETION_NEXT=disable_execution_switch`.
 
-Der Workflow braucht kein Deployment; nach dem Merge prüft ein `check`-Lauf die Bereitschaft. Rückweg für den Workflow: den Merge zurücknehmen. Eine ausgeführte Löschung lässt sich nicht zurücknehmen.
+Nach einem Abbruch oder Fehler zuerst `dry-run`: Bei `ACCOUNT_DELETION_REQUEST_STATUS=processing` mit `resume` fortsetzen, bei `pending` oder `blocked` erneut `execute`. `another_run_active` bedeutet, dass ein Programm eines früheren Laufs noch arbeitet: warten, dann wieder mit `dry-run` beginnen. Die Sperre ist `/run/fanmind-account-deletion.lock`; Läufe von Hand auf dem Server werden nur mit `flock -n /run/fanmind-account-deletion.lock` davor erfasst.
+
+Vor jeder Aktion werden das installierte Programm und seine drei Hilfsdateien per Prüfsumme mit dem Live-Commit verglichen (die Prüfsummen bildet ein GitHub-Job, auf dem Server wird nichts ausgecheckt). Bei `installed_program_differs_from_release` wird nichts gestartet. Alte Läufe lassen sich nicht mit "Re-run" wiederholen; immer neu starten.
+
+Das Repository und seine Protokolle sind öffentlich. Die Antrags-ID und jede Eingabe in unerwarteter Form werden maskiert, ausgegeben werden nur feste `ACCOUNT_DELETION_*`-Codes. Nie mit aktiviertem Debug-Logging starten. Eine Liste offener Anträge gibt es aus demselben Grund nicht: Ohne ID wäre sie nutzlos.
+
+`check` meldet den Freigabeschalter als `true`, `not_true` oder `missing` sowie Hash-Secret, `RESEND_API_KEY` und `FANMIND_NOTIFICATION_FROM` als `present`, `missing` oder `too_short`, nie Werte. Eine offene Abschlussmail (`completed_notification_pending`) erledigt der Workflow nicht.
+
+#### Einstellungs-Workflow
+
+`.github/workflows/production-account-deletion-settings.yml` (Actions: `FanMind Production Account Deletion Settings`) mit `action`, `confirmation` = `production-account-deletion-settings-<action>` und `expected_current_release`:
+
+- `check`: nur lesend; Schalter `true`, `not_true`, `missing`, `duplicate` oder `conflict`, Secret `present`, `missing`, `too_short`, `duplicate` oder `conflict`;
+- `enable`: erzeugt ein fehlendes Hash-Secret auf dem Server (48 Byte Zufall) und setzt den Schalter auf `true`; ein vorhandenes Secret wird nie ersetzt, ein zu kurzes oder doppeltes führt zum Abbruch;
+- `disable`: setzt nur den Schalter auf `false`.
+
+Vor der ersten Änderung entsteht genau eine Kopie `.env.production.account-deletion-before` (`root`, `0600`); sie wird nie überschrieben. Die Kopie enthält Geheimnisse, ihr Löschen braucht eine eigene Freigabe. Sie ist veraltet, sobald die Datei anders geändert wurde, und wird nach der ersten Löschung nicht mehr zurückgespielt: Die Abschlussreferenzen hängen am Hash-Secret. Kein Dienst-Neustart, der Processor liest die Datei bei jedem Lauf.
+
+Beide Workflows brauchen kein Deployment. Rückweg: Schalter mit `disable` ausschalten, den Merge zurücknehmen. Eine ausgeführte Löschung lässt sich nicht zurücknehmen.
 
 ### Datenbankfreigabe vor der ersten Löschung
 
