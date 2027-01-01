@@ -1100,3 +1100,11 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: open follow-ups of an archived fan no longer appear in any list, badge or count of the web app. Archiving no longer sets them to "done", so they are back when the fan is brought back. Follow-ups closed by an earlier archiving stay closed. The list of completed follow-ups names an archived fan as such instead of showing an id. A completed follow-up of an archived fan cannot be reopened, and the fan form says that the follow-ups of a deselected channel are hidden.
 - Dependency: the mobile app reads the table itself and needs the same filter. Push reminders are switched off; before they are activated, their target check must leave out archived fans as well.
 - Recovery: revert the commit; follow-ups of fans archived meanwhile would then show as open.
+## FM-CR-MOBILE-ARCHIVED-FANS-20270101 — The app leaves archived fans and their follow-ups out
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: reading the app after fanmind.ch got edit, archive and merge for fans.
+- Risk: R2 (reading and display in the mobile app); no database, permission or environment change.
+- Scope: follow-ups of an archived fan are not open in the list, today's list, the counters and the fan page; they stay stored and return with the fan. Archived fans are not counted as contacts and do not block the duplicate check. The fan page shows German status labels and a note for archived fans, without edit and follow-up actions. A Mobile CI step checks the query addresses.
+- Boundary: only reading and display; no stored data is changed. Server push delivery and the website are unchanged. Not built or tested on a device; the filters were not run against a real database.
+- Recovery: revert the commit.
