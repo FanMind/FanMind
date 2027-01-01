@@ -138,6 +138,35 @@ test("Instagram may be on only together with one valid workspace ID", async () =
   }
 });
 
+test("the review workspace is shown as a state, never as an ID, and invalid values are red", async () => {
+  const own = "0f8b7c1e-1111-4222-8333-123456789abc";
+  const extra = "9a8b7c6d-2222-4333-8444-abcdef012345";
+  const day = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const base = `${SAFE}\nFANMIND_INSTAGRAM_ENABLED=true\nFANMIND_INSTAGRAM_WORKSPACE_ID="${own}"`;
+  const pair = (id, until) => `FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID="${id}"\nFANMIND_INSTAGRAM_REVIEW_UNTIL="${until}"`;
+  const check = async (content, state, red) => {
+    const result = await run(`${content}\n`);
+    assert.match(result.output, new RegExp(`^PRODUCTION_SETTING=review_workspace\\|${state}$`, "mu"), content);
+    assert.equal(result.status, red ? 1 : 0, result.output);
+    assert.equal(result.output.includes("PRODUCTION_SETTINGS_BLOCKING=review_workspace|invalid"), red, content);
+    assert.equal(result.output.includes(extra) || result.output.includes(own), false);
+  };
+  await check(base, "none", false);
+  await check(`${base}\n${pair(extra, day(0))}`, "active", false);
+  await check(`${base}\n${pair(extra, day(60))}`, "active", false);
+  await check(`${base}\n${pair(extra, day(-1))}`, "expired", false);
+  await check(`${SAFE}\n${pair(extra, day(5))}`, "none", false);
+  await check(`${base.replace(`"${own}"`, "all")}\n${pair(extra, day(5))}`, "none", false);
+  for (const lines of [
+    pair(extra, day(61)), pair(extra, "2027-02-30"), pair(extra, "soon"), pair(own, day(5)), pair("all", day(5)),
+    pair("", day(5)), `FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID=${extra}`, `FANMIND_INSTAGRAM_REVIEW_UNTIL=${day(5)}`,
+    `${pair(extra, day(5))}\nFANMIND_INSTAGRAM_REVIEW_UNTIL=${day(5)}`,
+    `D=${day(5)}\nFANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID=${extra}\nFANMIND_INSTAGRAM_REVIEW_UNTIL='$D'`,
+  ]) {
+    await check(`${base}\n${lines}`, "none", true);
+  }
+});
+
 test("information switches are shown but never turn the run red", async () => {
   for (const name of INFORMATION_SWITCHES) {
     const result = await run(`${SAFE}\n${name}=true\n`);

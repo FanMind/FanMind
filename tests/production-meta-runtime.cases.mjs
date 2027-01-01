@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import './server-channel-runtime.cases.mjs';
 import './runtime-archive-imports.cases.mjs';
 import './production-whatsapp-subscription.cases.mjs';
-import { assertProductionMetaTarget, assertProductionRuntimeConsistency, assertProductionManagedPreserved, verifyProductionAppSecret, productionMetaTransaction, productionMetaReadiness, productionAppSubscription, assertProductionInstagramLimit, assertProductionInstagramOpenState, subscribeProductionPageWebhook, INSTAGRAM_LIMIT_MARKERS, APP } from '../scripts/operations/production-meta-runtime.mjs';
+import { assertProductionMetaTarget, assertProductionRuntimeConsistency, assertProductionManagedPreserved, verifyProductionAppSecret, productionMetaTransaction, productionMetaReadiness, productionAppSubscription, assertProductionInstagramLimit, assertProductionInstagramOpenState, assertProductionInstagramReview, subscribeProductionPageWebhook, INSTAGRAM_LIMIT_MARKERS, APP } from '../scripts/operations/production-meta-runtime.mjs';
 import { renderMetaConfiguration } from '../scripts/operations/staging-meta-runtime.mjs';
 const values={FANMIND_RUNTIME_ENVIRONMENT:'production',NEXT_PUBLIC_APP_URL:'https://fanmind.ch',NEXT_PUBLIC_SUPABASE_URL:'https://drqkpdvtbbrrdwmtrodz.supabase.co',FACEBOOK_APP_ID:APP,FACEBOOK_APP_SECRET:'a'.repeat(32),FACEBOOK_REDIRECT_URI:'https://fanmind.ch/api/integrations/facebook/callback',FANMIND_TOKEN_ENCRYPTION_KEY:'b'.repeat(64),FACEBOOK_WEBHOOK_VERIFY_TOKEN:'synthetic'.repeat(8)};
 const control={GITHUB_REPOSITORY:'FanMind/FanMind',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR_ID:'270165082',GITHUB_SHA:'c'.repeat(40),REVIEWED_COMMIT:'c'.repeat(40),LIVE_COMMIT:'d'.repeat(40),CONFIRMATION:'production-meta-inspect',META_SETUP_APP_ID:APP,GITHUB_RUN_ID:'123'};
@@ -200,4 +200,20 @@ test('opening for all needs a live release that knows the state, checked before 
   "if(!nginxMetaLogBoundary(nginxConfiguration(),'fanmind.ch'))fail('nginx_log_boundary_missing');\n  }",
  ]){const at=controller.indexOf(line);assert.ok(at>0&&at<write,line);}
  for(const code of ['instagram_open_state_missing_in_release','instagram_not_limited_to_one_workspace','instagram_not_enabled','instagram_open_reply_not_limited'])assert.ok(controller.includes(`'${code}',`),code);
+});
+
+test('the review access needs a live release that knows it, checked before any write',()=>{
+ assert.doesNotThrow(()=>assertProductionInstagramReview(path=>readFileSync(path,'utf8')));
+ for(const old of ['','export const INSTAGRAM_ALL_WORKSPACES = "all";',undefined]){
+  assert.throws(()=>assertProductionInstagramReview(()=>old),/^Error: instagram_review_missing_in_release$/u);
+ }
+ assert.throws(()=>assertProductionInstagramReview(()=>{throw new Error('ENOENT private path');}),/^Error: instagram_review_missing_in_release$/u);
+ const controller=readFileSync('scripts/operations/production-meta-runtime.mjs','utf8');
+ const at=controller.indexOf("assertProductionInstagramReview(path=>readFileSync(CURRENT+'/'+path,'utf8'));");
+ assert.ok(at>0&&at<controller.indexOf('await productionMetaTransaction('));
+ const workflow=readFileSync('.github/workflows/production-meta-runtime.yml','utf8');
+ for(const name of ['REVIEW_WORKSPACE_ID','REVIEW_UNTIL']){
+  assert.ok(workflow.includes('CHANNEL_INSTAGRAM_'+name+': ${{ vars.FANMIND_PRODUCTION_INSTAGRAM_'+name+' }}'));
+  assert.match(workflow,new RegExp('--preserve-env=[A-Z_,]*CHANNEL_INSTAGRAM_'+name+'[,\\s]','u'));
+ }
 });
