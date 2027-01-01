@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import * as jsx from "react/jsx-runtime";
 import { renderToStaticMarkup } from "react-dom/server";
+import * as contactDeletionScope from "../src/lib/contactDeletionScope.mjs";
 
 function loadModule(path, modules = {}) {
   const source = readFileSync(new URL("../" + path, import.meta.url), "utf8");
@@ -48,7 +49,7 @@ async function render(lang, { contacts = { contacts: [] }, tasks = { followups: 
     "@/lib/workspaceNavigation": { getWorkspaceNavigation: () => ({}) },
     "@/lib/workspaceCopy": loadModule("src/lib/workspaceCopy.ts"),
     "@/lib/workspaceKpiStats": { getWorkspaceKpiStatsFromContacts: () => ({}), getWorkspaceFollowupKpis: () => null },
-    "@/lib/fanIdentity": loadModule("src/lib/fanIdentity.ts"),
+    "@/lib/fanIdentity": loadModule("src/lib/fanIdentity.ts", { "@/lib/contactDeletionScope.mjs": contactDeletionScope }),
     "@/lib/sourceContext": { getMessageSourceContext: () => ({ contextKey: "all", contextLabel: "Chat" }) },
     "@/lib/admin": { isPlatformAdminEmail: () => false },
     "@/lib/adminCrmAccessPolicy.mjs": {}, "@/lib/publicDailyPlanPolicy.mjs": {},

@@ -3609,6 +3609,35 @@ export async function updateWorkspaceContact(
   return { contact: contactResult.data, error: null };
 }
 
+/** Changes the status only; archiving is a step of its own. */
+export async function updateWorkspaceContactStatusServer(input: {
+  workspaceId: string;
+  contactId: string;
+  status: string;
+}): Promise<ContactUpdateResult> {
+  const workspaceError = assertContactWorkspaceInput(input.workspaceId);
+  if (workspaceError) return contactUpdateError(workspaceError.message);
+  const accessToken = getContactServiceAccessToken();
+  if (!accessToken) return contactUpdateError(missingContactServiceRoleError().message);
+  if (!input.status.trim() || isArchived(input)) {
+    return contactUpdateError("Status konnte nicht gespeichert werden.");
+  }
+
+  const result = await postgrestUpdate<ContactRow>(
+    "contacts",
+    { status: input.status },
+    accessToken,
+    [
+      ["workspace_id", input.workspaceId],
+      ["id", input.contactId],
+    ],
+    { select: CONTACT_COLUMNS, single: true },
+  );
+  return result.error
+    ? contactUpdateError("Status konnte nicht gespeichert werden.")
+    : { contact: result.data, error: null };
+}
+
 export async function updateWorkspaceContactServer(
   input: UpdateContactInput,
 ): Promise<ContactUpdateResult> {

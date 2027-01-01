@@ -1005,6 +1005,15 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: Facebook unchanged. A pause from a single fan or catch-up fetch lives only in the server process and ends with a restart. During a pause the internal catch-up route answers `retry` with the remaining seconds and the worker sets them plus 30 s (at most 86400) as the retry time, so a job uses one attempt per pause. The queue SQL is unchanged and still dead-letters at the fifth attempt: a pause met there, or a new throttle after every pause, ends the job. This needs the new worker file on the host; an older installed worker ignores the field. A pause end on another day names the date. Messages older than the newest 20 of a conversation are not imported. Source only; no deployment.
 - Recovery: revert the commit.
 
+## FM-CR-FAN-NAMESAKES-MERGE-STATUS-20270101 — Keep namesakes apart and choose the status of a merge
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: the acceptance of the contact merge on Staging showed two fans of the same name without handle as one fan, and a merge that lost the status of the source without a word.
+- Risk: R2 (grouping of contacts in list, dashboard, inbox and the edit, archive, restore and merge actions); no database, permission or environment change.
+- Scope: a name alone no longer joins two contacts. Entries belong together through the stored channel link, whatever their handles are and also over several entries, or through the same name with the same handle. Namesakes are suggested under "Mögliche Doppelte". Editing the internal notes of a channel entry keeps its link. Editing a fan changes only what was changed in the form, so a linked channel keeps its own handle, name, language, status and tags otherwise. The merge form shows the status that stays and asks when the two differ; without a valid choice nothing is merged. The status of the source is written to the target after the merge, a failure of this step is reported, and sending the form again completes it. A source archived meanwhile counts with its status before.
+- Boundary: the merge SQL is unchanged, so merge and status are two steps. Older channel entries without handle and without a stored link are listed on their own and suggested as possible duplicates. No stored data is changed by this release.
+- Recovery: revert the commit.
+
 ## FM-CR-CONTACT-MERGE-WITHOUT-WEBSITE-CHAT-20270101 — Install the merge function without website chat
 - Date: 2027-01-01
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
