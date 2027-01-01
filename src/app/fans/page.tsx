@@ -62,6 +62,8 @@ import {
   isProviderHandle,
   normalizeFanTag,
 } from "./filtering.mjs";
+import { FanListForm } from "./FanListForm";
+import { buildFanLists, FAN_LISTS, getActiveFanList, type FanListKey } from "./fanLists.mjs";
 
 export { generateAccountMetadata as generateMetadata } from "../settings/accountMetadata";
 
@@ -80,6 +82,7 @@ type FansWorkspaceProps = {
   unseenMessagesError?: string;
   activeChannel: PlatformValue | "all";
   activeTag: string;
+  activeList: FanListKey | "";
   searchQuery: string;
   editContactId: string;
   mergeAvailable: boolean;
@@ -102,6 +105,7 @@ type FansPageProps = {
     lang?: string | string[];
     q?: string | string[];
     tag?: string | string[];
+    list?: string | string[];
     edit?: string | string[];
     merge?: string | string[];
     view?: string | string[];
@@ -112,6 +116,7 @@ type ListView = {
   channel: PlatformValue | "all";
   searchQuery: string;
   tag: string;
+  list: FanListKey | "";
   locale: FanMindLanguage;
 };
 
@@ -159,6 +164,7 @@ function FansWorkspace({
   unseenMessagesError,
   activeChannel,
   activeTag,
+  activeList,
   searchQuery,
   editContactId,
   mergeAvailable,
@@ -192,9 +198,17 @@ function FansWorkspace({
   const tagOptions = getAvailableFanTags(contacts);
   const channelFilteredFanGroups = filterFanGroupsByChannel(fanGroups, activeChannel);
   const tagFilteredFanGroups = filterFanGroupsByTag(channelFilteredFanGroups, activeTag);
-  const visibleFanGroups = filterFanGroupsBySearch(tagFilteredFanGroups, searchQuery);
+  const fanLists = showUnfinished.fanLists
+    ? buildFanLists({ groups: fanGroups, messages: conversationMessages, now: new Date() })
+    : null;
+  const listedKeys = activeList ? fanLists?.[activeList] : undefined;
+  const visibleFanGroups = filterFanGroupsBySearch(tagFilteredFanGroups, searchQuery).filter(
+    ({ key }) => !listedKeys || listedKeys.has(key),
+  );
 
-  const listView = { channel: activeChannel, searchQuery, tag: activeTag, locale };
+  // A list that is unknown right now filters nothing and is not kept in the links.
+  const shownList: FanListKey | "" = listedKeys ? activeList : "";
+  const listView = { channel: activeChannel, searchQuery, tag: activeTag, list: shownList, locale };
   const findGroup = (contactId: string) =>
     contactId
       ? fanGroups.find((group) => group.contacts.some(({ id }) => id === contactId))
@@ -240,6 +254,7 @@ function FansWorkspace({
         hiddenSearchParams: {
           ...(activeChannel !== "all" ? { channel: activeChannel } : {}),
           ...(activeTag ? { tag: activeTag } : {}),
+          ...(shownList ? { list: shownList } : {}),
           ...(locale === "en" ? { lang: locale } : {}),
         },
       }}
@@ -306,24 +321,32 @@ function FansWorkspace({
                 listView={listView}
                 locale={locale}
               />
+              {fanLists && !conversationMessagesError && !followupsError ? (
+                <FanLists lists={fanLists} listView={listView} />
+              ) : null}
               <div className={styles.listToolbar}>
                 <div className={styles.filterControls}>
                   <ChannelFilters
                     usedChannels={new Set(fanGroups.flatMap((group) => group.platforms))}
                     activeChannel={activeChannel}
                     activeTag={activeTag}
+                    activeList={shownList}
                     searchQuery={searchQuery}
                     locale={locale}
                   />
                   <TagFilter
                     activeChannel={activeChannel}
                     activeTag={activeTag}
+                    activeList={shownList}
                     searchQuery={searchQuery}
                     tagOptions={tagOptions}
                     locale={locale}
                   />
                 </div>
               </div>
+              {fanLists && !memberReadOnly && visibleFanGroups.length ? (
+                <FanListForm locale={locale} returnTo={getFansListHref(listView)} tagOptions={tagOptions} />
+              ) : null}
               {visibleFanGroups.length ? (
                 <FansTable
                   fanGroups={visibleFanGroups}
@@ -334,7 +357,7 @@ function FansWorkspace({
               ) : (
                 <div className={dashboardStyles.emptyState}>
                   <strong>{wt(locale, "Keine Fans gefunden.")}</strong>
-                  <p>{wt(locale, "Passe Suche, Kanal- oder Tagfilter an, um wieder Fans zu sehen.")}</p>
+                  <p>{wt(locale, shownList ? "Auf dieser Liste steht gerade niemand, der zu deinen Filtern passt." : "Passe Suche, Kanal- oder Tagfilter an, um wieder Fans zu sehen.")}</p>
                   <Link
                     className={dashboardStyles.secondaryButton}
                     href={getFansListHref({ locale })}
@@ -458,9 +481,52 @@ function FansWorkspace({
   );
 }
 
+const fanListLabels: Record<FanListKey, { label: string; hint: string }> = {
+  waiting: { label: "Warten auf Antwort", hint: "Die letzte gespeicherte Nachricht kam vom Fan." },
+  due: { label: "Follow-up fällig", hint: "Ein Follow-up ist heute oder schon länger fällig." },
+  new: { label: "Neu dazugekommen", hint: "In den letzten 7 Tagen angelegt." },
+  quiet: {
+    label: "Lange nichts gehört",
+    hint: "Seit mehr als 30 Tagen keine Nachricht. Fans mit „Nicht drängen“ oder „Pausiert“ sind nicht dabei.",
+  },
+  top: { label: "Top-Fans", hint: "Von dir als Top-Fan markiert." },
+};
+
+function FanLists({
+  lists,
+  listView,
+}: {
+  lists: ReturnType<typeof buildFanLists>;
+  listView: ListView;
+}) {
+  const { locale, list: active } = listView;
+  return (
+    <nav className={styles.fanLists} aria-label={wt(locale, "Fertige Listen")}>
+      {FAN_LISTS.map((list) => {
+        const fans = lists[list];
+        if (!fans) return null;
+        const isActive = list === active;
+        return (
+          <Link
+            aria-current={isActive ? "page" : undefined}
+            className={`${styles.channelChip} ${isActive ? styles.channelChipActive : ""}`}
+            href={getFansListHref({ ...listView, list: isActive ? "" : list })}
+            key={list}
+            title={wt(locale, fanListLabels[list].hint)}
+          >
+            {wt(locale, fanListLabels[list].label)} ({fans.size})
+          </Link>
+        );
+      })}
+      {active ? <p className={styles.filterStatus}>{wt(locale, fanListLabels[active].hint)}</p> : null}
+    </nav>
+  );
+}
+
 function ChannelFilters({
   activeChannel,
   activeTag,
+  activeList,
   usedChannels,
   searchQuery,
   locale,
@@ -468,6 +534,7 @@ function ChannelFilters({
   usedChannels: ReadonlySet<string>;
   activeChannel: PlatformValue | "all";
   activeTag: string;
+  activeList: FanListKey | "";
   searchQuery: string;
   locale: FanMindLanguage;
 }) {
@@ -487,6 +554,7 @@ function ChannelFilters({
           channel: filter.value,
           searchQuery,
           tag: activeTag,
+          list: activeList,
           locale,
         });
 
@@ -515,12 +583,14 @@ function ChannelFilters({
 function TagFilter({
   activeChannel,
   activeTag,
+  activeList,
   searchQuery,
   tagOptions,
   locale,
 }: {
   activeChannel: PlatformValue | "all";
   activeTag: string;
+  activeList: FanListKey | "";
   searchQuery: string;
   tagOptions: string[];
   locale: FanMindLanguage;
@@ -530,7 +600,7 @@ function TagFilter({
   );
   const unknownTag = Boolean(activeTag && !selectedTag);
   const hasActiveFilters =
-    activeChannel !== "all" || Boolean(searchQuery.trim()) || Boolean(activeTag);
+    activeChannel !== "all" || Boolean(searchQuery.trim()) || Boolean(activeTag) || Boolean(activeList);
 
   return (
     <div className={styles.tagFilterWrap}>
@@ -557,6 +627,7 @@ function TagFilter({
         {searchQuery.trim() ? (
           <input name="q" type="hidden" value={searchQuery.trim()} />
         ) : null}
+        {activeList ? <input name="list" type="hidden" value={activeList} /> : null}
         {locale === "en" ? <input name="lang" type="hidden" value={locale} /> : null}
         <button
           className={dashboardStyles.secondaryButton}
@@ -572,6 +643,7 @@ function TagFilter({
           href={getFansListHref({
             channel: activeChannel,
             searchQuery,
+            list: activeList,
             locale,
           })}
         >
@@ -630,6 +702,16 @@ function FansTable({
             <tr key={group.key} role="row">
               <td role="cell">
                 <span className={styles.nameCell}>
+                  {showUnfinished.fanLists && !readOnly ? (
+                    <input
+                      aria-label={`${wt(locale, "Auswählen")}: ${group.displayName}`}
+                      className={styles.fanSelect}
+                      form="fan-list-form"
+                      name="contact_id"
+                      type="checkbox"
+                      value={group.primaryContact.id}
+                    />
+                  ) : null}
                   <Link
                     className={styles.fanDetailLink}
                     href={`/fans/${group.primaryContact.id}`}
@@ -1335,6 +1417,18 @@ function formatNotice(
       locale === "en"
         ? "Channels could not be updated. Please try again or ask an admin to check."
         : "Kanäle konnten nicht aktualisiert werden. Bitte erneut versuchen oder Admin prüfen.",
+    fan_list_added:
+      locale === "en" ? "The fans are on your list." : "Die Fans stehen auf deiner Liste.",
+    fan_list_removed:
+      locale === "en" ? "The fans were taken off the list." : "Die Fans wurden von der Liste genommen.",
+    fan_list_input_failed:
+      locale === "en"
+        ? "Please select at least one fan and enter a name of up to 40 characters without a comma."
+        : "Bitte mindestens einen Fan auswählen und einen Namen mit höchstens 40 Zeichen ohne Komma eingeben.",
+    fan_list_failed:
+      locale === "en"
+        ? "The list could not be saved for every fan. Please check it and try again."
+        : "Die Liste konnte nicht für alle Fans gespeichert werden. Bitte prüfen und erneut versuchen.",
     top_fan_marked:
       locale === "en"
         ? "Contact was marked as a top fan."
@@ -1673,6 +1767,7 @@ export default async function FansPage({ searchParams }: FansPageProps) {
     : resolvedSearchParams?.merge;
   const activeChannel = getActiveChannel(channelParam);
   const activeTag = tagParam?.trim() ?? "";
+  const activeList = showUnfinished.fanLists ? getActiveFanList(resolvedSearchParams?.list) : "";
   const searchQuery = queryParam?.trim() ?? "";
   const { data, error: userError } = await getSupabaseServerUser();
 
@@ -1747,6 +1842,7 @@ export default async function FansPage({ searchParams }: FansPageProps) {
           unseenMessagesError={unseenMessagesResult?.error?.message}
           activeChannel={activeChannel}
           activeTag={activeTag}
+          activeList={activeList}
           searchQuery={searchQuery}
           notice={noticeParam}
           activePlatformsNotice={activeNoticeParam}

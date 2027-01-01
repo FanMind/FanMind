@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 
 import { normalizePlatform } from "@/lib/contactPlatform";
-import { getFanGroupKey } from "@/lib/fanIdentity";
+import { getFanGroupKey, indexContacts } from "@/lib/fanIdentity";
 import {
   analyticsSince,
   buildOwnAnalytics,
@@ -76,13 +76,14 @@ export async function getOwnAnalytics(
     ),
   ]);
   if (!contacts || !messages) return null;
+  const known = indexContacts(contacts.rows as ContactRow[]);
   return {
     analytics: buildOwnAnalytics({
       contacts: contacts.rows,
       messages: messages.rows,
       days,
       now,
-      groupKey: (contact) => getFanGroupKey(contact as ContactRow),
+      groupKey: (contact) => getFanGroupKey(contact as ContactRow, known),
       normalizePlatform,
     }),
     truncated: contacts.truncated || messages.truncated,
