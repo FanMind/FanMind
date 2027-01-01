@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
+import ts from "typescript";
+
+import { createInstagramRateLimiter } from "../src/lib/instagramRateLimitPolicy.mjs";
 
 import {
   isMetaCatchupQueueEnabled,
@@ -23,6 +27,7 @@ import {
   normalizeClaimedMetaCatchupJob,
   normalizeMetaCatchupWorkerError,
   normalizeMetaCatchupWorkerId,
+  processOneMetaCatchupJob,
 } from "../scripts/operations/meta-catchup-worker.mjs";
 
 const sql = await readFile(
@@ -264,4 +269,174 @@ test("Staging verify/apply controls are main-commit bound and production rejecti
   assert.match(applyWorkflow, /STAGING_DATABASE_ROLLOUT_META_CATCHUP=apply/u);
   assert.match(applyWorkflow, /STAGING_DATABASE_ROLLOUT_STATE=PASS/u);
   assert.doesNotMatch(applyWorkflow, /FANMIND_META_CATCHUP_QUEUE_ENABLED/u);
+});
+
+const ROUTE_SECRET = "s".repeat(40);
+
+// The real route and worker against a model of the queue functions. `sync`
+// decides per run what the provider does; time only moves when the test says so.
+function catchupSimulation({ platform = "instagram", sync, rewrite = (body) => body }) {
+  const clock = { now: Date.parse("2027-01-01T10:00:00.000Z") };
+  const limiter = createInstagramRateLimiter({ now: () => clock.now });
+  const job = { status: "pending", attempts: 0, availableAt: clock.now };
+  const retrySeconds = [];
+  const connection = { id: "connection", workspace_id: "workspace", platform, status: "connected" };
+  let providerCalls = 0;
+  const run = async () => {
+    const until = limiter.pausedUntil(connection);
+    if (until) return { ok: false };
+    providerCalls += 1;
+    return sync({ clock, limiter, connection });
+  };
+  const dependencies = {
+    "@/app/channels/facebookWebhookActions": { syncFacebookMessengerConversationForContact: run },
+    "@/app/channels/instagramWebhookActions": { syncInstagramMessengerConversationForContact: run },
+    "@/lib/httpMutationPolicy.mjs": {
+      readBoundedJsonRequest: async (request) => ({ ok: true, value: await request.json() }),
+    },
+    "@/lib/instagramRateLimitPolicy.mjs": { instagramRateLimiter: limiter },
+    "@/lib/metaCatchupQueuePolicy.mjs": {
+      isMetaCatchupQueueEnabled: () => true,
+      META_CATCHUP_WORKER_SECRET_MIN_LENGTH: 32,
+      validateMetaCatchupWorkerRequestBody,
+    },
+    "@/lib/supabase/server": {
+      getClaimedMetaConversationCatchupJob: async () => ({
+        job: { workspace_id: "workspace", social_connection_id: "connection", platform },
+      }),
+      getWorkspaceProcessingEntitlement: async () => ({ allowed: true }),
+      getWorkspaceSocialConnectionsServer: async () => ({ connections: [connection] }),
+    },
+    "@/lib/webhookSecurityPolicy.mjs": { timingSafeTextEqual: (a, b) => a === b },
+  };
+  const exports = {};
+  runInNewContext(
+    ts.transpileModule(route, {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText,
+    {
+      exports,
+      require: (name) => dependencies[name],
+      process: { env: { FANMIND_META_CATCHUP_WORKER_SECRET: ROUTE_SECRET } },
+      Response,
+      Date: { now: () => clock.now },
+    },
+  );
+  const fetchImpl = async (url, options) => {
+    if (url.endsWith("/claim_meta_conversation_catchup_job")) {
+      if (!["pending", "retry"].includes(job.status) || job.availableAt > clock.now || job.attempts >= 5) {
+        return Response.json([]);
+      }
+      job.status = "claimed";
+      job.attempts += 1;
+      return Response.json([{ id: JOB_ID, lease_token: LEASE_TOKEN, worker_id: WORKER_ID, status: "claimed", attempt_count: job.attempts }]);
+    }
+    if (url.endsWith("/finish_meta_conversation_catchup_job")) {
+      const input = JSON.parse(options.body);
+      assert.ok(Number.isInteger(input.p_retry_seconds));
+      assert.ok(input.p_retry_seconds >= 1 && input.p_retry_seconds <= 86_400);
+      job.status = input.p_outcome === "success"
+        ? "succeeded"
+        : input.p_outcome === "retry" && job.attempts < 5 ? "retry" : "dead_letter";
+      if (job.status === "retry") {
+        retrySeconds.push(input.p_retry_seconds);
+        job.availableAt = clock.now + input.p_retry_seconds * 1_000;
+      }
+      return Response.json([{}]);
+    }
+    const response = await exports.POST(new Request(url, options));
+    return Response.json(rewrite(await response.json()));
+  };
+  const drain = async () => {
+    const original = globalThis.fetch;
+    const log = console.log;
+    globalThis.fetch = fetchImpl;
+    console.log = () => {};
+    try {
+      while (["pending", "retry"].includes(job.status)) {
+        clock.now = Math.max(clock.now, job.availableAt);
+        const processed = await processOneMetaCatchupJob(
+          { supabaseOrigin: "http://localhost", internalOrigin: "http://localhost", serviceKey: "k".repeat(40), workerSecret: ROUTE_SECRET },
+          WORKER_ID,
+        );
+        assert.equal(processed, true);
+      }
+    } finally {
+      globalThis.fetch = original;
+      console.log = log;
+    }
+  };
+  return { job, clock, limiter, connection, retrySeconds, drain, providerCalls: () => providerCalls };
+}
+
+const pauseFor = (seconds) => ({ clock, limiter, connection }) => {
+  limiter.remember(connection, clock.now + seconds * 1_000);
+  return { ok: false };
+};
+
+test("a catch-up job waits out the throttle pause and then succeeds", async () => {
+  for (const pause of [3_600, 86_400]) {
+    let runs = 0;
+    const simulation = catchupSimulation({
+      sync: (context) => (++runs === 1 ? pauseFor(pause)(context) : { ok: true }),
+    });
+    await simulation.drain();
+    assert.equal(simulation.job.status, "succeeded");
+    assert.equal(simulation.job.attempts, 2);
+    assert.deepEqual(simulation.retrySeconds, [Math.min(pause + 30, 86_400)]);
+    assert.equal(simulation.providerCalls(), 2);
+  }
+});
+
+test("a pause that was already running also delays the job past its end", async () => {
+  const simulation = catchupSimulation({ sync: () => ({ ok: true }) });
+  simulation.limiter.remember(simulation.connection, simulation.clock.now + 3_600_000);
+  await simulation.drain();
+  assert.equal(simulation.job.status, "succeeded");
+  assert.deepEqual(simulation.retrySeconds, [3_630]);
+  assert.equal(simulation.providerCalls(), 1);
+});
+
+test("five attempts: a fourth one can still wait out a pause, the fifth cannot", async () => {
+  for (const [failuresBefore, status] of [[3, "succeeded"], [4, "dead_letter"]]) {
+    let runs = 0;
+    const simulation = catchupSimulation({
+      sync: (context) => {
+        runs += 1;
+        if (runs <= failuresBefore) return { ok: false };
+        return runs === failuresBefore + 1 ? pauseFor(3_600)(context) : { ok: true };
+      },
+    });
+    await simulation.drain();
+    assert.equal(simulation.job.status, status);
+    assert.equal(simulation.job.attempts, 5);
+  }
+  // Throttled again after every pause: the attempts run out.
+  const repeated = catchupSimulation({ sync: pauseFor(3_600) });
+  await repeated.drain();
+  assert.equal(repeated.job.status, "dead_letter");
+  assert.equal(repeated.providerCalls(), 5);
+});
+
+test("without a valid pause value the normal backoff stays", async () => {
+  const normal = [30, 120, 600, 1800];
+  for (const options of [
+    { sync: () => ({ ok: false }) },
+    // Facebook never reports a pause, even with one known for the connection.
+    { platform: "facebook", sync: pauseFor(3_600) },
+    ...[0, -1, 1.5, "3600", 86_401, null].map((value) => ({
+      sync: () => ({ ok: false }),
+      rewrite: (body) => ({ ...body, retryAfterSeconds: value }),
+    })),
+  ]) {
+    const simulation = catchupSimulation(options);
+    if (options.platform === "facebook") {
+      // The model's Facebook run must reach the provider each time.
+      simulation.limiter.pausedUntil = () => null;
+    }
+    await simulation.drain();
+    assert.deepEqual(simulation.retrySeconds, normal);
+  }
+  assert.match(sql, /p_retry_seconds not between 1 and 86400/u);
+  assert.match(sql, /when next_status = 'retry' then now\(\) \+ make_interval\(secs => p_retry_seconds\)/u);
 });

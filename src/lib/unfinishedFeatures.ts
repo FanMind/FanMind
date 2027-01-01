@@ -13,7 +13,6 @@ export const showUnfinished: Record<
   | "plannedChannels"
   | "plannedAddOns"
   | "workspaceSettingsPreview"
-  | "contactActionMenu"
   | "referralProgram"
   | "insightsPermissions"
   | "telegramSend",
@@ -38,8 +37,6 @@ export const showUnfinished: Record<
   plannedAddOns: false,
   /** Card "Workspace-Einstellungen" on /settings and its header button: a note only, nothing can be edited there. */
   workspaceSettingsPreview: false,
-  /** Menu on the contact page: both entries only show a demo message. */
-  contactActionMenu: false,
   /** Referral section on /settings. The page /settings/referral and all data stay. */
   referralProgram: false,
   /**

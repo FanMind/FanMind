@@ -950,6 +950,16 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: import behaviour unchanged. Late-accepted old conversations are still skipped: importing them needs a deletion block first, otherwise old conversations of deleted fans would return; separate item with a controlled database change. The channel view is unchanged, the server action returns no result to it. Source only; no deployment.
 - Recovery: revert the commit.
 
+## FM-CR-FAN-EDIT-MERGE-20270101 — Edit, merge, archive and bring back fans
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner asks to close the gaps in roadmap points 1 and 2 before the launch. The form to edit, merge and archive a fan existed but nothing led to it, and similar fans were not pointed out.
+- Risk: R2 (user interface, existing contact writes of the Workspace owner, one additional read and one status write under the existing Workspace scope); no migration, permission, send or channel change.
+- Scope: the fan list and the contact page link to the edit form; merging and archiving ask first; fans with the same name or readable handle are listed as possible duplicates and nothing is merged without the user; archived fans have their own view and can be brought back; archiving covers all channels of the fan. Editing now changes exactly the entries the list shows as one fan, keeps the sender ids that incoming messages are matched by and the note of each channel entry. The in-app help no longer swallows taps beside its button. A chat longer than the row cap of the server shows its newest messages instead of its oldest.
+- Review follow-up: merging runs only through the database function merge_workspace_contacts(); where it is missing the merge is not offered and the former step-by-step path is removed. New messages and comments of a merged sender go to the fan that stays, each sender in an own chat. An archived or merged contact is never archived again. Archiving keeps the previous status and bringing back restores it, conversations first. Editing keeps the exact source channel, and selecting a channel again brings its entry back.
+- Boundary: source only; no deployment. Follow-ups closed by archiving stay closed. Merging cannot be undone.
+- Recovery: revert the merge commit.
+
 ## FM-CR-STAGING-META-SYNC-REPORT-20270101 — Read-only Staging report of Meta fetch errors
 - Date: 2027-01-01
 - Status: WITHDRAWN (2027-01-01): the Staging runner may not read the journal (run 53187362958, JOURNAL=blocked). Workflow, script, tests and list entry were removed again; replaced by FM-CR-META-SYNC-ERROR-CODE-20270101.
@@ -984,6 +994,15 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Risk: R3 (privileged read on the Production host); no database, permission, host change or application behaviour change.
 - Scope: `sudo -n` only for the file type (`stat`) and at most 4097 bytes (`dd`, no link following) of `/etc/fanmind-backup/recipient.txt`, piped into node without sudo. Results add `RESULT=missing` and `RESULT=sudo_denied`; messages of sudo and stat are never printed.
 - Boundary: no sudoers change, nothing written by the workflow, no other file. Source only; the changed workflow was not run.
+- Recovery: revert the commit.
+
+## FM-CR-INSTAGRAM-SYNC-THROTTLE-20270101 — Fewer Instagram calls and a pause after throttling
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: on Staging the conversation list arrived, the message fetch ended once in a timeout and once in Meta error 4/1349210 (HTTP 403) although the app quota showed 0 %.
+- Risk: R2 (provider requests and stored status text); no database, permission or environment change.
+- Scope: Instagram only. One call per conversation for at most 20 messages, no paging (Meta gives details only for the newest 20). At least 600 ms between the calls of one account. On throttle codes 4, 17, 32, 613, 80002, 80006 or HTTP 429 the fetch stops without retry, keeps time and cursor and pauses the connection for 60 minutes (or a short Meta wait hint, at most 24 hours); channel view, fan view, single fan fetch and catch-up respect it. The pause end is stored as a fixed marker in the existing sync error and kept in the server process; `updated_at` is not used because every row change moves it. A refused single conversation no longer stops the others; time and cursor stay unchanged then.
+- Boundary: Facebook unchanged. A pause from a single fan or catch-up fetch lives only in the server process and ends with a restart. During a pause the internal catch-up route answers `retry` with the remaining seconds and the worker sets them plus 30 s (at most 86400) as the retry time, so a job uses one attempt per pause. The queue SQL is unchanged and still dead-letters at the fifth attempt: a pause met there, or a new throttle after every pause, ends the job. This needs the new worker file on the host; an older installed worker ignores the field. A pause end on another day names the date. Messages older than the newest 20 of a conversation are not imported. Source only; no deployment.
 - Recovery: revert the commit.
 
 ## FM-CR-CONTACT-MERGE-WITHOUT-WEBSITE-CHAT-20270101 — Install the merge function without website chat

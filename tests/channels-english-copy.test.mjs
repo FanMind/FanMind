@@ -501,7 +501,9 @@ test("the staging buttons for the operator exist on the staging system only", as
 test("merging: fans of the same name stay apart when there is only a long sender id", async () => {
   const list = await read("src/app/fans/page.tsx");
   const start = list.indexOf("/** Without long sender ids");
-  const { mergeTargetHandles } = run(`${list.slice(start, list.indexOf("const maxVisiblePlatformBadges", start))}\nexport { mergeTargetHandles };`);
+  const { mergeTargetHandles } = run(`${list.slice(start, list.indexOf("const maxVisiblePlatformBadges", start))}\nexport { mergeTargetHandles };`.replace(/^/u, 'import { isProviderHandle } from "./filtering.mjs";\n'), {
+    "./filtering.mjs": await import("../src/app/fans/filtering.mjs"),
+  });
   assert.equal(mergeTargetHandles(["178414000000000001"]), "…000001");
   assert.notEqual(mergeTargetHandles(["178414000000000001"]), mergeTargetHandles(["178414000000000002"]));
   assert.equal(mergeTargetHandles(["10000000-0000-4000-8000-000000000001:41000000123"]), "…000123");

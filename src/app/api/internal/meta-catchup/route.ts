@@ -1,6 +1,7 @@
 import { syncFacebookMessengerConversationForContact } from "@/app/channels/facebookWebhookActions";
 import { syncInstagramMessengerConversationForContact } from "@/app/channels/instagramWebhookActions";
 import { readBoundedJsonRequest } from "@/lib/httpMutationPolicy.mjs";
+import { instagramRateLimiter } from "@/lib/instagramRateLimitPolicy.mjs";
 import {
   isMetaCatchupQueueEnabled,
   META_CATCHUP_WORKER_SECRET_MIN_LENGTH,
@@ -92,9 +93,20 @@ export async function POST(request: Request) {
     return workerResult("retry", "meta_sync_failed");
   }
 
-  return result.ok
-    ? workerResult("success", null)
-    : workerResult("retry", "meta_sync_failed");
+  if (result.ok) return workerResult("success", null);
+  // During a throttle pause the worker must wait it out instead of using up
+  // its attempts. Facebook has no such pause.
+  const pausedUntil =
+    job.platform === "instagram"
+      ? instagramRateLimiter.pausedUntil(connection)
+      : null;
+  return workerResult(
+    "retry",
+    "meta_sync_failed",
+    pausedUntil
+      ? Math.min(86_400, Math.max(1, Math.ceil((pausedUntil - Date.now()) / 1_000)))
+      : null,
+  );
 }
 
 function isAuthorizedWorkerRequest(request: Request): boolean {
@@ -108,9 +120,12 @@ function isAuthorizedWorkerRequest(request: Request): boolean {
 function workerResult(
   disposition: MetaCatchupWorkerDisposition,
   errorCode: MetaCatchupWorkerErrorCode | null,
+  retryAfterSeconds: number | null = null,
 ) {
   return Response.json(
-    { disposition, errorCode },
+    retryAfterSeconds
+      ? { disposition, errorCode, retryAfterSeconds }
+      : { disposition, errorCode },
     { status: 200, headers: { "Cache-Control": "no-store" } },
   );
 }

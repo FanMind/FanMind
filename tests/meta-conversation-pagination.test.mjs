@@ -23,6 +23,7 @@ import * as paginationPolicy from "../src/lib/metaConversationPaginationPolicy.m
 import * as metaDataHandlingPolicy from "../src/lib/metaDataHandlingPolicy.mjs";
 import * as metaSyncScopePolicy from "../src/lib/metaSyncScopePolicy.mjs";
 import * as metaProviderErrorPolicy from "../src/lib/metaProviderErrorPolicy.mjs";
+import * as instagramRateLimitPolicy from "../src/lib/instagramRateLimitPolicy.mjs";
 
 const STARTED_AT = "2026-08-11T20:00:00.000Z";
 const SECOND_RUN_AT = "2026-08-11T20:05:00.000Z";
@@ -260,6 +261,19 @@ function loadSyncAction(path, dependencies, logs) {
   return exports;
 }
 
+// A limiter with its own clock: the spacing is counted, nothing really waits.
+function fakeInstagramLimiter(start = Date.parse("2027-01-01T10:00:00.000Z")) {
+  const clock = { now: start, waits: [] };
+  const limiter = instagramRateLimitPolicy.createInstagramRateLimiter({
+    now: () => clock.now,
+    sleep: async (ms) => {
+      clock.waits.push(ms);
+      clock.now += ms;
+    },
+  });
+  return { clock, limiter };
+}
+
 async function runCountedSync(channel, { failMessages = false } = {}) {
   const logs = [];
   const stored = [];
@@ -290,6 +304,9 @@ async function runCountedSync(channel, { failMessages = false } = {}) {
     {
       "@/lib/metaConversationPaginationPolicy.mjs": paginationPolicy,
       "@/lib/metaProviderErrorPolicy.mjs": metaProviderErrorPolicy,
+      "@/lib/instagramRateLimitPolicy.mjs": {
+        instagramRateLimiter: fakeInstagramLimiter().limiter,
+      },
       "@/lib/metaSyncScopePolicy.mjs": metaSyncScopePolicy,
       "@/lib/metaDataHandlingPolicy.mjs": metaDataHandlingPolicy,
       "@/lib/socialSync": { createEmptySocialSyncResult: () => ({ ok: false }) },
@@ -371,4 +388,175 @@ test("each Meta conversation fetch logs one entry with counts only", async () =>
       );
     }
   }
+});
+
+// One Instagram run with a fake clock and scripted provider results.
+function instagramHarness({ ids = ["a", "b", "c"], failures = {} } = {}) {
+  const { clock, limiter } = fakeInstagramLimiter(Date.now());
+  const calls = [];
+  const statuses = [];
+  const stored = [];
+  const actions = loadSyncAction(
+    "src/app/channels/instagramWebhookActions.ts",
+    {
+      "@/lib/metaConversationPaginationPolicy.mjs": paginationPolicy,
+      "@/lib/metaProviderErrorPolicy.mjs": metaProviderErrorPolicy,
+      "@/lib/instagramRateLimitPolicy.mjs": { instagramRateLimiter: limiter },
+      "@/lib/metaSyncScopePolicy.mjs": metaSyncScopePolicy,
+      "@/lib/metaDataHandlingPolicy.mjs": metaDataHandlingPolicy,
+      "@/lib/socialSync": { createEmptySocialSyncResult: () => ({ ok: false }) },
+      "@/lib/facebookIntegration": { decryptToken: () => "token" },
+      "@/lib/instagramIntegration": {
+        unwrapInstagramCredential: (token) => token,
+        fetchInstagramConversationPage: async () => {
+          calls.push(["list", clock.now]);
+          return {
+            conversations: ids.map((id) => ({ id, updatedTime: null })),
+            nextAfter: null,
+          };
+        },
+        fetchInstagramConversationMessages: async (id) => {
+          calls.push([id, clock.now]);
+          if (failures[id]) {
+            throw Object.assign(new Error("provider"), {
+              metaFetchFailure: { step: "messages", ...failures[id] },
+            });
+          }
+          return [{ id: `m-${id}`, from: { id: `fan-${id}` }, to: [], message: "x", createdTime: null }];
+        },
+      },
+      "@/lib/supabase/server": {
+        getMetaMessengerSyncContinuation: async () => ({ schemaReady: true, continuationAfter: null, continuationStartedAt: null }),
+        createMetaWebhookConversationMessage: async (input) => {
+          stored.push(input.externalMessageId);
+          return { conversation: {} };
+        },
+        getWorkspaceContacts: async () => ({ contacts: [] }),
+        updateInstagramMessengerSyncStatus: async (_id, input) => {
+          statuses.push(input);
+          return {};
+        },
+      },
+    },
+    [],
+  );
+  const connection = {
+    id: "connection",
+    workspace_id: "workspace",
+    page_id: "account",
+    page_access_token_encrypted: "encrypted",
+    last_messenger_sync_at: "2026-08-11T20:00:00.000Z",
+    last_messenger_sync_error: null,
+  };
+  const run = (extra = {}) =>
+    actions.syncInstagramMessengerConversationForContact({ connection, revalidate: false, ...extra });
+  return { run, clock, limiter, calls, statuses, stored, connection };
+}
+
+test("Instagram calls of one account keep at least the spacing", async () => {
+  const { run, calls, clock } = instagramHarness();
+  assert.equal((await run()).ok, true);
+  assert.equal(calls.length, 4);
+  for (let index = 1; index < calls.length; index += 1) {
+    assert.ok(calls[index][1] - calls[index - 1][1] >= 600);
+  }
+  assert.ok(clock.waits.length >= 3);
+
+  const { limiter, clock: other } = fakeInstagramLimiter(1_000);
+  await limiter.waitForCallSlot("account", 5_000);
+  await limiter.waitForCallSlot("other", 5_000);
+  assert.deepEqual(other.waits, []);
+  await assert.rejects(limiter.waitForCallSlot("account", 1_500), /Zeitbudget/u);
+});
+
+test("throttling stops the fetch, keeps the cursor and pauses the connection", async () => {
+  for (const failure of [
+    ...[4, 17, 32, 613, 80002, 80006].map((code) => ({ status: 403, code })),
+    { status: 429 },
+  ]) {
+    const harness = instagramHarness({ failures: { b: failure } });
+    const result = await harness.run();
+    assert.equal(result.ok, false);
+    assert.deepEqual(harness.calls.map(([id]) => id), ["list", "a", "b"]);
+    assert.equal(harness.statuses.length, 1);
+    assert.equal(harness.statuses[0].cursorUpdate.kind, "preserve");
+    assert.match(result.error, /Meta bremst gerade die Abfragen\. Bitte ab (?:\d\d\.\d\d\., )?\d\d:\d\d Uhr erneut versuchen\./u);
+    const until = metaProviderErrorPolicy.readMetaThrottleUntil(result.error, harness.clock.now);
+    assert.ok(until - harness.clock.now >= 59 * 60_000 && until - harness.clock.now <= 61 * 60_000);
+
+    // No provider call during the pause, also for a single fan and catch-up.
+    assert.equal((await harness.run()).ok, false);
+    assert.equal((await harness.run({ contactId: "contact", fanSenderId: "fan-a" })).ok, false);
+    assert.equal(harness.calls.length, 3);
+    assert.equal(harness.limiter.workspacePausedUntil("workspace"), until);
+
+    harness.clock.now = until + 1;
+    assert.equal(harness.limiter.pausedUntil(harness.connection), null);
+  }
+});
+
+test("the stored throttle pause survives a restart of the process", async () => {
+  const first = instagramHarness({ failures: { a: { status: 429 } } });
+  const { error } = await first.run();
+  const restarted = instagramHarness();
+  restarted.connection.last_messenger_sync_error = error;
+  assert.equal((await restarted.run()).ok, false);
+  assert.equal(restarted.calls.length, 0);
+  assert.equal(restarted.statuses[0].error, error);
+  assert.equal(restarted.statuses[0].cursorUpdate.kind, "preserve");
+
+  // After the pause the stored text no longer blocks the next fetch.
+  const later = instagramHarness();
+  later.connection.last_messenger_sync_error = `x ${metaProviderErrorPolicy.formatMetaThrottleMarker(Date.now() - 60_000)}`;
+  assert.equal((await later.run()).ok, true);
+  assert.equal(later.calls.length, 4);
+});
+
+test("one refused conversation does not stop the others and holds the watermark", async () => {
+  const refused = { status: 400, code: 100, subcode: 33 };
+  const { run, calls, statuses, stored, connection } = instagramHarness({ failures: { b: refused } });
+  const result = await run();
+  assert.equal(result.ok, false);
+  assert.deepEqual(stored, ["m-a", "m-c"]);
+  assert.equal(calls.length, 4);
+  assert.equal(statuses[0].cursorUpdate.kind, "preserve");
+  assert.match(statuses[0].error, /\(Nachrichten, Meta-Fehler 100\/33, HTTP 400\)$/u);
+  assert.equal(result.lastSyncAt, connection.last_messenger_sync_at);
+
+  const single = instagramHarness({ failures: { b: refused } });
+  assert.equal((await single.run({ fanSenderId: "fan-c" })).ok, true);
+
+  // An invalid token or several refusals in a row end the run.
+  const expired = instagramHarness({ failures: { a: { status: 400, code: 190 } } });
+  assert.equal((await expired.run()).ok, false);
+  assert.equal(expired.calls.length, 2);
+  const all = instagramHarness({
+    ids: ["a", "b", "c", "d"],
+    failures: { a: refused, b: refused, c: refused, d: refused },
+  });
+  assert.equal((await all.run()).ok, false);
+  assert.equal(all.calls.length, 4);
+});
+
+test("throttle wait hints are short numbers, capped at 24 hours", () => {
+  const { readMetaRetryHints, resolveMetaThrottleUntil, readMetaThrottleUntil, formatMetaThrottleNotice, formatMetaThrottleMarker } = metaProviderErrorPolicy;
+  const now = Date.parse("2027-01-01T10:00:00.000Z");
+  const hints = (headers) => readMetaRetryHints(new Headers(headers));
+  const minutes = (headers) => (resolveMetaThrottleUntil(hints(headers), now) - now) / 60_000;
+  assert.equal(minutes({}), 60);
+  assert.equal(minutes({ "retry-after": "300" }), 5);
+  assert.equal(minutes({ "retry-after": "999999" }), 1_440);
+  assert.equal(minutes({ "retry-after": "Fri, 01 Jan 2027 11:00:00 GMT" }), 60);
+  assert.equal(minutes({ "x-business-use-case-usage": JSON.stringify({ 1: [{ estimated_time_to_regain_access: 90 }] }) }), 90);
+  assert.equal(minutes({ "x-business-use-case-usage": "private text" }), 60);
+  assert.equal(readMetaThrottleUntil(`x ${formatMetaThrottleMarker(now + 48 * 3_600_000)}`, now), null);
+  assert.equal(
+    formatMetaThrottleNotice(now, "de", "Europe/Vienna", now),
+    "Meta bremst gerade die Abfragen. Bitte ab 11:00 Uhr erneut versuchen.",
+  );
+  assert.match(formatMetaThrottleNotice(now, "en", "Europe/Vienna", now), /try again from 11:00\sAM\.$/u);
+  // 23:30 in Vienna, the pause ends after midnight.
+  const late = Date.parse("2027-01-01T22:30:00.000Z");
+  assert.match(formatMetaThrottleNotice(late + 3_600_000, "de", "Europe/Vienna", late), /Bitte ab 02\.01\., 00:30 Uhr/u);
+  assert.match(formatMetaThrottleNotice(late + 3_600_000, "en", "Europe/Vienna", late), /try again from Jan 2, 12:30\sAM\.$/u);
 });

@@ -231,6 +231,14 @@ test('webhook reuses verified historic Graph DM; subsequent manual Graph IDs con
  const empty=threadHarness([]);assert.equal((await empty.run()).threadId,`${PAGE}:${FAN}`);
  assert.deepEqual(Array.from(h.query()[3],p=>Array.from(p)),[['workspace_id',WORKSPACE],['contact_id',CONTACT],['source_platform','facebook'],['source_type','facebook_messages']]);
 });
+test('a merged fan keeps the chats of its senders apart instead of losing new messages',async()=>{
+ const merged=(rows,ids=[`${PAGE}:${FAN}`])=>declarationHarness(['resolveFacebookMessageThread'],{postgrestSelect:async()=>({data:rows,error:null})}).resolveFacebookMessageThread({workspaceId:WORKSPACE,contactId:CONTACT,pageId:PAGE,senderId:FAN,threadIdentifiers:ids,merged:true});
+ const two=[privateRow({external_thread_id:'t_A'}),privateRow({id:'second',external_thread_id:'t_B'})];
+ assert.deepEqual({...await merged(two)},{threadId:`${PAGE}:${FAN}`,error:null});
+ assert.equal((await merged(two,['t_B',`${PAGE}:${FAN}`])).threadId,'t_B');
+ // One chat of the other sender is not taken over either.
+ assert.equal((await merged([privateRow({external_thread_id:'t_A'})])).threadId,`${PAGE}:${FAN}`);
+});
 test('ambiguous, unbound and malicious-URL historic DM mappings fail closed',async()=>{
  for(const rows of [[privateRow(),privateRow({id:'second'})],[privateRow({reply_target_url:null})],[privateRow({reply_target_url:`https://evil.example/?asset_id=${PAGE}`})]])assert.ok((await threadHarness(rows).run()).error);
 });
