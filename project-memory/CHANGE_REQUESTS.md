@@ -1,3 +1,4 @@
+
 ## FM-CR-DATA-EXPORT-SOCIAL-CONNECTIONS-20270101 — Own X, TikTok and Threads connections in the data export
 - Date: 2027-01-01
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
@@ -7,6 +8,16 @@
 - Follow-up after the permission and privacy review: plain-language section titles and missing-table notice; the connection expiry is labelled as access key expiry; the owner's own started sign-ins (`social_provider_oauth_attempts`: provider, creation, expiry, consumption) are disclosed by a separate reader with the same failure behaviour, never state hash or verifier.
 - Boundary: no database, permission, grant, flag or `package.json` change; `socialConnectionDisclosure.ts` unchanged here (Threads support comes from PR 1708, merged first); no deployment.
 - Recovery: revert the merge commit.
+
+## FM-CR-DEPLOY-INSTAGRAM-LIMIT-GATE-20270101 — Deploy refuses a release without the Instagram workspace limit
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: PR #1723 limits Instagram on fanmind.ch to one Workspace. Reverting and deploying it while Instagram is on would open Instagram to every Workspace.
+- Risk: R4 (deployment, Production).
+- Scope: `deploy-isolated-release.sh` aborts before the switch when the runtime setting has Instagram on and the new release lacks the markers of `assertProductionInstagramLimit` in both enforcing files. Fixed codes `INSTAGRAM_LIMIT_GATE=instagram_limit_missing_in_release` / `instagram_limit_check_failed`; no setting value is printed. Instagram off or unset: unchanged. The automatic rollback never runs the check.
+- Boundary: merged on its own so that it survives a revert of #1723. No setting, workflow, package, database or Staging change; no deployment.
+- Known gaps: the workflow runs the script of the target commit, so a target from before this change is not checked; a manual switch of the release link is not checked; switching Instagram on is not covered here.
+- Recovery: revert the merge commit (removes the check only).
 
 ## FM-CR-CONTACT-DELETE-ALL-ENTRIES-20261231 — "Delete contact and data" removes every linked entry of a fan
 - Date: 2026-12-31
@@ -138,6 +149,7 @@
 - Decision: Phase 7a = required Social channels; then technical Sales Handoff; Phase 7b = Creator Intelligence. Further Phase 8 work follows Phase 7b. The historical disabled Website-AI foundation remains started.
 - Related tasks: FM-ROADMAP-001 (this recording), FM-CREATOR-001 (future implementation).
 - Boundary: no new pre-sales requirement, pricing change, additional database, provider activation, feature implementation or Production release.
+
 ## FM-CR-024
 - Date: 2026-09-10
 - Status: ACCEPTED
@@ -294,6 +306,7 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 ## Intake template
 
 ```text
+
 ## FM-CR-XXX
 - Date: YYYY-MM-DD
 - Status: NEW
@@ -306,6 +319,7 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Decision:
 - Related task:
 ```
+
 ## FM-CR-012
 - Date: 2026-09-03
 - Status: ACCEPTED
@@ -326,6 +340,7 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Dependencies: exact reviewed `main`, existing service-role-only registration schema, transactionally revalidated target binding, fail-closed tests and later separate protected Staging apply/acceptance.
 - Decision: Implement as FM-MOB-006 at R3 while keeping all external mutation and provider/device acceptance open.
 - Related task: FM-MOB-006
+
 ## FM-CR-014
 - Date: 2026-09-04
 - Status: ACCEPTED
@@ -386,6 +401,7 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Dependencies: exact immutable workflow/run evidence, independent read-only counterchecks, complete rollback/cleanup evidence and exact-head CI/review before merge.
 - Decision: Accept only the bounded documentation/evidence closeout. Preserve `FM-AI-001=PARTIAL`, `ai_billing=PARTIAL`, `sales_ready=false`, disabled canonical Production projection and disabled Plus/Ultra. Product/private/provider/Legal/Tax/Production gates, Mobile real-device/Play and Restore remain open under their existing controls.
 - Related task: FM-AI-001
+
 ## FM-CR-034 — expose safe Production audit failure evidence
 - Final receipt: #1110 comment 5640486486 closes this bounded Production-confirmed diagnostic package; the overall Operations and reboot gates remain open.
 - Date: 2026-09-11; Status: PRODUCTION_CONFIRMED; Task FM-OPS-001; Risk R4.
@@ -471,7 +487,6 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: active Admin-CRM returns no paid pre-activation redirect; blocked/expired remains `/workspace/access-paused`; direct Billing start/checkout/pending/success/cancel/suspended surfaces redirect Admin-CRM before any payment path.
 - Acceptance/result: PR #1136 final head `40da6a14e05ee977d6ebadc94d34f9db648a8343` passed all current-head checks and independent/security review, merged as `a5fb5e133d3ef49f745bed6d3e599d24d73bb493`, and Production deploy `35434847795` passed exact `/api/version` plus 7-component health. Owner then re-used the same already-granted account and confirmed normal CRM access instead of `/billing/start`. No DB/user/payment/Stripe/Tax/provider/Mobile mutation was part of this hotfix.
 
-
 ## FM-CR-044 — Facebook/Instagram inbound continuation after Admin-CRM login acceptance
 - Date: 2026-09-19
 - Status: IN_PROGRESS
@@ -483,7 +498,6 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Current source change: show a specific `workspace_inactive` explanation for Facebook/Instagram without weakening authorization or provider checks.
 - External boundary: no provider login/consent/App Review/permission/webhook activation is inferred from repository work. No passwords or tokens in chat. No DB, Stripe/Tax/payment, user-grant or Mobile mutation in this change.
 - Acceptance: current-head Social/Meta/core-flow tests, TypeScript/lint/build, Project Memory/Truth/Drift, Browser E2E, CodeQL and independent review. After publication, owner uses the already granted account in `/channels` for the real Facebook connection first, then Instagram.
-
 
 ## FM-CR-045 — Production Meta OAuth placeholder configuration must fail closed
 - Date: 2026-09-19
@@ -514,7 +528,6 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: no Production payment/top-up activation, no invented package budgets, no automatic customer migration, and no Legal/Tax acceptance is implied.
 - Implementation: reuse existing cost/usage infrastructure and replace Plus/Ultra product semantics with an atomic workspace/month capacity ledger, reset and top-up lifecycle. Canonical design: docs/operations/AI_CAPACITY_BILLING_V2.md.
 
-
 ## FM-CR-047 — AI Capacity policy foundation
 - Date: 2026-09-30
 - Status: ACCEPTED
@@ -524,7 +537,6 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: dormant repository-only capacity package/mode/admin admission policy with exact 99/199/312 EUR package identities, Fast/Balanced/Premium modes, legacy-v1/capacity-v2 discrimination and default-off fail-closed controls.
 - Boundaries: no Supabase schema/apply, no Stripe/provider call, no Production activation, no real customer migration and no invented included AI budget.
 - Acceptance: focused positive/negative tests plus exact-head CI/CodeQL/Browser/God Mode/Project Memory and independent review.
-
 
 ## FM-CR-048 — AI Capacity ledger/Admin persistence
 - Date: 2026-09-30
@@ -542,7 +554,6 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Acceptance: Fan and confirmed messages remain visible; the toggle exposes and hides exactly the associated AI suggestions; actionable copies follow the newest expanded group; Character/Fan/workspace authority, persistence, manual confirmation and no-auto-send boundaries remain unchanged.
 - Evidence: focused ChatAdmin/API suite 31/31, ESLint 0 errors, production build and diff check passed locally. PR #1240 exact-head Browser E2E, CI, CodeQL and Project Memory checks remain the publication gates.
 - Preflight: accepted-state drift passed. Evidence freshness passed with only unrelated already-open Restore, Mobile, Meta/Security, AI/Billing and older ChatAdmin/Creator evidence revalidation notices; none is used to support this bounded UI conclusion.
-
 
 ## FM-CR-050 — Versioned OpenAI price catalog
 - Date: 2026-09-30
@@ -587,7 +598,6 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: no package AI-budget invention, no automatic customer migration, no Capacity-v2 sales activation, no top-up activation and no Legal/Tax acceptance.
 - Acceptance: exact-head CI/security/governance and independent review; public/product truth contains no new setup-fee promise; remaining activation gates continue fail-closed.
 
-
 ## FM-CR-054 — Creator-Building taller conversation pane
 - Date: 2026-09-30
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
@@ -598,7 +608,6 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: layout-only CSS change; no chat persistence, AI generation, Fan/Character authority, billing, provider, database or external-platform behavior changes.
 - Acceptance: desktop conversation history is materially taller on large screens, retains its own scroll when needed, composer remains reachable below it, and mobile retains the bounded layout.
 
-
 ## FM-CR-055 — Creator-Building auto-scroll to latest message
 - Date: 2026-09-30
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
@@ -608,7 +617,6 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: keep a local reference to the Creator-Building conversation history and scroll that container to its current bottom whenever the selected Fan changes or freshly loaded conversation messages change.
 - Boundary: client-side navigation behavior only; no persistence, message ordering, AI generation, Fan/Character authority, billing, database or external-platform behavior changes.
 - Acceptance: opening another Fan or reloading the conversation after generation/confirmation presents the newest conversation content; expanding or collapsing stored AI suggestions alone does not trigger a forced jump.
-
 
 ## FM-CR-056 — Apply owner-approved Capacity-v2 package budgets
 - Date: 2026-09-30
@@ -632,7 +640,6 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Open blocker: reserve/settle RPCs are not installed on Staging. The current controlled reserve/settle SQL on main contains an actual source defect in `ai_capacity_grant_credit` (policy variables referenced there without declarations) and cannot be applied unchanged. Fix and review that source separately before any Staging ledger APPLY.
 - Boundary: no Production mutation, no AI runtime activation, no package-sale activation, no top-up sale, no customer migration.
 
-
 ## FM-CR-058 — Creator-Building fixed shell with three scroll panes
 - Date: 2026-10-04
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
@@ -647,7 +654,6 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Risk: R2. Root Web requires exact `react`/`react-dom` 19.3.0 with matching `@types/react`/`@types/react-dom` 19.3.0 and `scheduler` 0.28.0; existing PR #1119 is the sole carrier, while #1120 remains open and unmodified pending separate disposition. Evidence: the coupled #1119 source removes the npm peer conflict and the split-version React 527 condition; exact-head CI remains the acceptance gate.
 
 2026-10-05 — Orchestrator authorization: New Owner-direct manual preparations bind an unchanged authenticated existing Owner-comment snapshot and the complete fresh-main task contract; the authorized Parent remains responsible for confirming that the original prose semantically covers that bounded contract, while the accepted historical COMPLETED receipt remains valid. Evidence: the first post-acceptance reuse exposed the circular new-task main-registration requirement; bounded correction PR #1278 final head `0bdb2e1de89307b47564da76d67e2b75c9c4111f` passed all eight applicable exact-head workflows and two independent counterchecks, then merged normally as `f7c1606c07006d95884fb81992c0a30f28b47904` at `2026-10-05T14:57:52Z`; automatic deploy, readiness and audit confirmed that live revision, with only the pre-existing stale database/full-backup evidence still open.
-
 
 ## FM-CR-059 — ChatAdmin manual customer color tier
 - Date: 2026-10-06
@@ -675,7 +681,6 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Excluded: OAuth login, permission or credential changes, disconnects, WhatsApp repair, automatic sends, schema APPLY, feature activation, Staging/Production execution and provider configuration.
 - Evidence: PR #1351 exact head 556ec86488ccd9cc815804e23fb4c6761c792bfa passed all emitted workflows. PR #1352 source head 44a9cd9e2a1313df0c5a90be8ceafe831dc0684e passed its two emitted governance workflows, a 16/16 focused Node 24 harness and independent R3 countercheck with P0/P1/P2/P3 = 0/0/0. No full stacked-PR CI, PostgreSQL, browser, Staging or provider run was available; the audit schema remains unapplied and both flags remain off.
 - Acceptance: source preflight is complete but runtime acceptance remains open. Merge #1351 then #1352 normally, deploy the resulting exact main, classify the isolated Staging schema read-only, and obtain separate target/commit/checksum-bound approvals for schema APPLY, temporary no-provider runtime-negative acceptance and any later provider-positive test.
-
 
 ## FM-CR-PUBLIC-PAGES-MOBILE-20261230 — Public page layout on phones and channel wording
 - Date: 2026-12-30
@@ -940,6 +945,7 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Risk: R3 (provider login, encrypted tokens, controlled schema file); nothing applied or activated.
 - Scope: third provider in the existing TikTok/X connection path: official login, 60-day token with renewal, disconnect, and an ephemeral preview of replies below the five latest own posts plus mentions. Meta-signed deauthorize and data-deletion callbacks remove the stored connection. The protected Social schema workflow gains separate `verify-threads`/`apply-threads` actions. The card appears only while the switch is on or an account is connected. Contract: `docs/integrations/THREADS.md`.
 - Follow-up (separate PR): hint to remove FanMind in Threads during account deletion, German date on the status page, bounded log lines for unsigned calls, and the app-secret rule in the TikTok/X contract.
+- Runtime settings: `staging-meta-runtime.yml` gains the Staging-only actions `configure-threads` and `disable-threads`; not run yet, Production does not offer them.
 - Boundary: no send scope, no direct messages (not offered by Meta's Threads API), no CRM records, no AI processing, no Meta app change, no App Review, no SQL applied, Production structurally blocked.
 - Evidence: source tests with synthetic provider replies; no request to Meta was made.
 - Open: Meta app setup, running the protected `apply-threads` action on Staging, server values, a real test with the Owner's account, then durable import into fans and inbox.
@@ -1063,4 +1069,39 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Risk: R2 (grouping of contacts and the edit action); no database, permission or environment change.
 - Scope: letters of every script count when names are compared. Handles are the same only when they differ in nothing but a leading @ and upper or lower case, so "anna.b" and "anna_b" are two fans. An edit form whose handle was changed in another window saves nothing and says so. Tags that differ only in upper and lower case keep their spelling when they were not changed.
 - Boundary: older unlinked entries whose handles are spelled differently are listed on their own and suggested as possible duplicates when the name is the same. Incoming messages and the import find a contact by the exact sender id and do not use this comparison. No stored data is changed by this release.
+- Recovery: revert the commit.
+
+## FM-CR-INSTAGRAM-OPEN-FOR-ALL-20270101 — Open Instagram for every customer later without a rebuild
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner goal: after Meta's approval Instagram on fanmind.ch shall be opened for all customers without code changes. Nothing is opened by this change.
+- Risk: R4 (channel access for all customers, Production controller).
+- Scope: explicit value `all` for `FANMIND_INSTAGRAM_WORKSPACE_ID`; controller actions `open-instagram-for-all` and `limit-instagram-to-one-workspace`; the settings check accepts one workspace ID or `all` and shows which; the comment login is refused outside test systems also by address; the contact page offers no Instagram refresh while Instagram is blocked.
+- Preconditions to open: Meta advanced access and published app, data processing agreement, privacy text, Owner approval.
+- Boundary: source only; no workflow run, deployment, provider or database change. In Production (also without a runtime name) a missing variable now admits no workspace; Staging, test and development are unchanged.
+- Recovery: before rolling back to a release that does not support `all`, run `limit-instagram-to-one-workspace` first. Otherwise `limit-instagram-to-one-workspace` or `disable-instagram`; to revert the code, first run one of them so that `all` is no longer stored, then revert the merge commit and deploy.
+
+## FM-CR-PUBLIC-ROADMAP-CONTACT-DATA-20270101 — Describe clean contact data as it is online
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: editing, archiving and merging fans went live on fanmind.ch on 2027-01-01 (release 76217621).
+- Risk: R1 (public text); no status, price, channel or behaviour change.
+- Scope: the public roadmap says in German and English that possible duplicates are pointed out and merged by the user, and that contacts can be edited, archived and restored. All entries keep their status; the internal roadmap is unchanged.
+- Recovery: revert the commit.
+
+## FM-CR-ARCHIVED-FAN-FOLLOWUPS-20270101 — Hide the follow-ups of an archived fan instead of closing them
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R2 (reads and archiving of fans); no SQL, no permission, provider or AI change, no change of stored rows.
+- Scope: open follow-ups of an archived fan no longer appear in any list, badge or count of the web app. Archiving no longer sets them to "done", so they are back when the fan is brought back. Follow-ups closed by an earlier archiving stay closed. The list of completed follow-ups names an archived fan as such instead of showing an id. A completed follow-up of an archived fan cannot be reopened, and the fan form says that the follow-ups of a deselected channel are hidden.
+- Dependency: the mobile app reads the table itself and needs the same filter. Push reminders are switched off; before they are activated, their target check must leave out archived fans as well.
+- Recovery: revert the commit; follow-ups of fans archived meanwhile would then show as open.
+
+## FM-CR-MOBILE-ARCHIVED-FANS-20270101 — The app leaves archived fans and their follow-ups out
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: reading the app after fanmind.ch got edit, archive and merge for fans.
+- Risk: R2 (reading and display in the mobile app); no database, permission or environment change.
+- Scope: follow-ups of an archived fan are not open in the list, today's list, the counters and the fan page; they stay stored and return with the fan. Archived fans are not counted as contacts and do not block the duplicate check. The fan page shows German status labels and a note for archived fans, without edit and follow-up actions. A Mobile CI step checks the query addresses.
+- Boundary: only reading and display; no stored data is changed. Server push delivery and the website are unchanged. Not built or tested on a device; the filters were not run against a real database.
 - Recovery: revert the commit.

@@ -247,6 +247,66 @@ verify_pm2_release_contract() {
     '
 }
 
+# Code without the Instagram workspace limit ignores
+# FANMIND_INSTAGRAM_WORKSPACE_ID but obeys FANMIND_INSTAGRAM_ENABLED, which would
+# open Instagram to every workspace. Files and markers are the same as in
+# assertProductionInstagramLimit (scripts/operations/production-meta-runtime.mjs).
+# Only called before the switch, never from rollback(). It prints nothing, so no
+# setting value can reach the log. Exit 10: Instagram is on and the limit is
+# missing. Any other non-zero exit: the check itself failed.
+verify_instagram_limit() {
+  local release_dir="$1"
+  { pm2 jlist 2>/dev/null || true; } | node -e '
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const [release, ...limit] = process.argv.slice(1);
+    let body = "";
+    process.stdin.on("data", chunk => body += chunk);
+    process.stdin.on("end", () => {
+      // Deliberately generous: any definition that reads as true counts, and so
+      // does a reference to another variable, which is not resolved here.
+      const on = raw => {
+        let value = raw.trim();
+        const end = /^[\x22\x27\x60]/.test(value) ? value.indexOf(value[0], 1) : -1;
+        value = (end > 0 ? value.slice(1, end) : value.split("#")[0]).trim();
+        return value === "true" || value.includes("$");
+      };
+      let enabled = false;
+      for (const name of [".env", ".env.production", ".env.local", ".env.production.local"]) {
+        let text;
+        try {
+          text = fs.readFileSync(path.join(release, name), "utf8");
+        } catch (error) {
+          if (error.code === "ENOENT") continue;
+          process.exit(1);
+        }
+        const lines = text.matchAll(/^\s*(?:export\s+)?FANMIND_INSTAGRAM_ENABLED(?:[ \t]*=|:[ \t])(.*)$/gm);
+        for (const line of lines) enabled = enabled || on(line[1]);
+      }
+      // A value the running process already carries wins over the files.
+      try {
+        enabled = enabled || JSON.parse(body).some(item =>
+          item?.name === process.env.FANMIND_PM2_APP_NAME
+            && String(item.pm2_env?.FANMIND_INSTAGRAM_ENABLED ?? "").trim() === "true");
+      } catch {
+        // No readable process list: the environment files decide.
+      }
+      if (!enabled) process.exit(0);
+      for (let index = 0; index < limit.length; index += 2) {
+        try {
+          if (fs.readFileSync(path.join(release, limit[index]), "utf8").includes(limit[index + 1])) continue;
+        } catch {
+          // A missing file means a missing limit.
+        }
+        process.exit(10);
+      }
+      process.exit(0);
+    });
+  ' "$release_dir" \
+    'src/lib/channelAvailability.mjs' 'export function isInstagramWorkspaceAllowed(' \
+    'src/app/channels/instagramWebhookActions.ts' 'isMetaChannelEnabledForWorkspace(process.env, "instagram", '
+}
+
 rollback() {
   local reason="$1"
   SWITCHED=0
@@ -442,6 +502,14 @@ for retired_path in src/app/chatadmin src/app/api/chatadmin scripts/operations/c
 done
 
 sudo nginx -t
+
+INSTAGRAM_LIMIT_STATUS=0
+verify_instagram_limit "$RELEASE_DIR" || INSTAGRAM_LIMIT_STATUS=$?
+case "$INSTAGRAM_LIMIT_STATUS" in
+  0) ;;
+  10) fail "INSTAGRAM_LIMIT_GATE=instagram_limit_missing_in_release" ;;
+  *) fail "INSTAGRAM_LIMIT_GATE=instagram_limit_check_failed" ;;
+esac
 
 start_availability_probe
 

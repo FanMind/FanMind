@@ -516,7 +516,7 @@ export async function updateFan(formData: FormData) {
     !primaryContactId ||
     !platforms.length ||
     !baseContact.displayName ||
-    // Archiving is a step of its own: it also closes open work.
+    // Archiving is a step of its own: it also closes the conversations.
     isArchived(baseContact)
   ) {
     redirectFanUpdateFailed();

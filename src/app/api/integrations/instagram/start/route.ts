@@ -1,6 +1,7 @@
 import { assertUnifiedOperator } from "@/lib/instagramUnifiedPolicy.mjs";
 import { redirect } from "next/navigation";
 import {
+  isInstagramCommentsOffered,
   isMetaChannelEnabled,
   isMetaChannelEnabledForWorkspace,
 } from "@/lib/channelAvailability.mjs";
@@ -32,6 +33,9 @@ export async function GET(request: Request) {
   if (!isMetaChannelEnabled(process.env, "instagram"))
     redirect("/channels?instagram_error=channel_unavailable");
   if (connectionType === "instagram_insights" && !showUnfinished.insightsPermissions)
+    redirect("/channels");
+  // The channel page hides the approval there too; the address alone is refused.
+  if (connectionType === "instagram_comments" && !isInstagramCommentsOffered(process.env))
     redirect("/channels");
 
   let activeContext;

@@ -924,7 +924,7 @@ function EditFanModal({
           <div className={styles.fieldFull}>
             <span className={styles.groupLabel}>{wt(locale, "Plattformen/Kanäle")}</span>
             <PlatformCheckboxes locale={locale} selectedPlatforms={contactPlatforms} />
-            <p className={styles.fieldHint}>{wt(locale, "Jeder Kanal wird derzeit als eigener Kontakteintrag des Fans gespeichert. Abgewählte Kanäle werden archiviert, Nachrichten und Antwortziele bleiben erhalten.")}</p>
+            <p className={styles.fieldHint}>{wt(locale, "Jeder Kanal wird derzeit als eigener Kontakteintrag des Fans gespeichert. Abgewählte Kanäle werden archiviert, Nachrichten und Antwortziele bleiben erhalten. Ihre offenen Follow-ups sind ausgeblendet, bis du den Kanal wieder auswählst.")}</p>
           </div>
           <div className={styles.formActions}>
             <Link className={dashboardStyles.secondaryButton} href={closeHref}>{wt(locale, "Abbrechen")}</Link>
@@ -984,7 +984,7 @@ function EditFanModal({
         </div> : null}
         <form className={styles.dangerForm} action={archiveFan}>
           <input name="contact_id" type="hidden" value={primaryContact.id} />
-          <p className={styles.fieldHint}>{wt(locale, "Nachrichten bleiben erhalten. Der Fan verschwindet aus der Liste, offene Follow-ups werden geschlossen. Unter „Archivierte Fans“ kannst du ihn zurückholen.")}</p>
+          <p className={styles.fieldHint}>{wt(locale, "Nachrichten bleiben erhalten. Der Fan verschwindet aus der Liste, seine offenen Follow-ups werden ausgeblendet. Unter „Archivierte Fans“ kannst du ihn zurückholen.")}</p>
           <ConfirmSubmitButton
             className={styles.dangerButton}
             question={wt(locale, "Diesen Fan mit allen Kanälen archivieren?")}
