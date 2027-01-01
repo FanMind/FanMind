@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
-import { channelPlan, renderChannelConfiguration, instagramReadiness, whatsappReadiness, nginxWhatsappLogBoundary, nginxMetaLogBoundary, instagramChannelReadiness, instagramReviewState, CHANNEL_ACTIONS, INSTAGRAM_SWITCH_ACTIONS, THREADS_ACTIONS, threadsPlan, threadsReadiness } from '../scripts/operations/channel-runtime-policy.mjs';
-import { assertMetaTarget } from '../scripts/operations/staging-meta-runtime.mjs';
+import { channelPlan, renderChannelConfiguration, instagramReadiness, whatsappReadiness, nginxWhatsappLogBoundary, nginxMetaLogBoundary, instagramChannelReadiness, instagramReviewState, CHANNEL_ACTIONS, INSTAGRAM_SWITCH_ACTIONS, THREADS_ACTIONS, threadsPlan, threadsReadiness, META_REPLY_ACTIONS, metaReplyPlan, metaReplyReadiness, channelInput } from '../scripts/operations/channel-runtime-policy.mjs';
+import { assertMetaTarget, assertMetaReplyStorage } from '../scripts/operations/staging-meta-runtime.mjs';
+import { isMetaReplyEnabledForWorkspace } from '../src/lib/metaReplyPolicy.mjs';
 import { isSocialPilotEnabled } from '../src/lib/socialProviderPolicy.mjs';
 import { assertProductionManagedPreserved, productionAppSubscription, subscribeProductionInstagramWebhook, APP } from '../scripts/operations/production-meta-runtime.mjs';
 
@@ -242,4 +243,42 @@ test('one review workspace is allowed for a bounded time and cleared by every sc
  const leftover={...stored,FANMIND_INSTAGRAM_ENABLED:undefined};
  assert.ok('FANMIND_INSTAGRAM_REVIEW_UNTIL' in plan('enable-instagram',leftover,input_));
  assert.ok(!('FANMIND_INSTAGRAM_REVIEW_UNTIL' in plan('enable-instagram',stored,input_)));
+});
+
+const replyWorkspace='00000000-0000-4000-8000-000000000000';
+const replyPlan=(action,values=base,id=replyWorkspace,encryptionValid=true)=>metaReplyPlan(action,values,channelInput({CHANNEL_META_REPLY_WORKSPACE_ID:id}),{encryptionValid});
+test('reply by click is switched on for exactly one workspace and off again',()=>{
+ const after=renderChannelConfiguration('KEEP=1\nFANMIND_META_REPLY_ENABLED=false\n',[],replyPlan('enable-meta-reply'));
+ const values=parseEnv(after);
+ assert.deepEqual(metaReplyReadiness(values),{enabled:true,workspace:true});
+ assert.equal(isMetaReplyEnabledForWorkspace(values,replyWorkspace),true);
+ assert.equal(isMetaReplyEnabledForWorkspace(values,'11111111-1111-4111-8111-111111111111'),false);
+ assert.equal(renderChannelConfiguration(after,[],replyPlan('enable-meta-reply',{...base,...values})),after);
+ assert.equal(renderChannelConfiguration(after,[],replyPlan('disable-meta-reply',{},'',false)),'KEEP=1\n');
+ for(const id of ['',undefined,'*',replyWorkspace+','+replyWorkspace])assert.throws(()=>replyPlan('enable-meta-reply',base,id??''),/channel_input_invalid/);
+ assert.throws(()=>replyPlan('enable-meta-reply',{...base,FANMIND_META_REPLY_WORKSPACE_ID:'11111111-1111-4111-8111-111111111111'}),/meta_reply_configuration_conflict/);
+ assert.throws(()=>replyPlan('enable-meta-reply',{}),/service_key_missing/);
+ assert.throws(()=>replyPlan('enable-meta-reply',base,replyWorkspace,false),/encryption_key_missing/);
+ assert.throws(()=>replyPlan('unknown'),/channel_action_invalid/);
+ assert.throws(()=>renderChannelConfiguration('',['FANMIND_META_REPLY_ENABLED=true'],replyPlan('disable-meta-reply')),/override_conflict/);
+});
+test('reply by click needs the send log table and stops on any failed read',async()=>{
+ const values={NEXT_PUBLIC_SUPABASE_URL:`https://${staging.project}.supabase.co`,SUPABASE_SERVICE_ROLE_KEY:'synthetic'};
+ const calls=[];
+ await assertMetaReplyStorage(values,async(url,options)=>{calls.push([url,options.method]);return Response.json([]);});
+ assert.deepEqual(calls,[[values.NEXT_PUBLIC_SUPABASE_URL+'/rest/v1/meta_reply_send_requests?select=id&limit=1',undefined]]);
+ for(const answer of [async()=>new Response('{}',{status:404}),async()=>Response.json({}),async()=>{throw new Error('network');}])
+  await assert.rejects(assertMetaReplyStorage(values,answer),/^Error: meta_reply_table_unavailable$/);
+});
+test('reply actions exist on Staging only and the controller checks the table before changing anything',()=>{
+ const workflow=name=>readFileSync('.github/workflows/'+name,'utf8');
+ for(const action of META_REPLY_ACTIONS){
+  assert.ok(workflow('staging-meta-runtime.yml').includes(action));assert.ok(!CHANNEL_ACTIONS.includes(action));
+  assert.throws(()=>plan(action),/channel_action_invalid/);
+  assert.throws(()=>assertMetaTarget({},{},action),/control_binding/);
+ }
+ assert.doesNotMatch(workflow('production-meta-runtime.yml'),/meta[-_]reply/iu);
+ const controller=readFileSync('scripts/operations/staging-meta-runtime.mjs','utf8');
+ const check=controller.indexOf('await assertMetaReplyStorage(effective)');
+ assert.ok(check>0&&check<controller.indexOf('const snapshot = ENV'));
 });

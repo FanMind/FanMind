@@ -192,13 +192,35 @@ export function threadsPlan(action, values, input, { origin, project, connection
     FANMIND_SOCIAL_PILOT_ENABLED: 'true', FANMIND_THREADS_PILOT_APPROVED: 'true' };
 }
 
+// Replying by click, Staging only and always limited to one workspace.
+export const META_REPLY_ACTIONS = ['enable-meta-reply','disable-meta-reply'];
+export const META_REPLY_FIELDS = ['FANMIND_META_REPLY_ENABLED','FANMIND_META_REPLY_WORKSPACE_ID'];
+export function metaReplyReadiness(values) {
+  return { enabled: values.FANMIND_META_REPLY_ENABLED === 'true',
+    workspace: UUID.test(values.FANMIND_META_REPLY_WORKSPACE_ID ?? '') };
+}
+export function metaReplyPlan(action, values, input, { encryptionValid } = {}) {
+  // Switching off needs no prerequisite. The send log and connections stay.
+  if (action === 'disable-meta-reply') return Object.fromEntries(META_REPLY_FIELDS.map(n => [n, undefined]));
+  if (action !== 'enable-meta-reply') fail('channel_action_invalid');
+  // Replies read the stored, encrypted tokens. Never generate a key here.
+  if (encryptionValid !== true) fail('encryption_key_missing');
+  if (!values.SUPABASE_SERVICE_ROLE_KEY) fail('service_key_missing');
+  const workspace = input.metaReplyWorkspaceId;
+  // Without a workspace the application would allow every workspace.
+  if (!UUID.test(workspace ?? '')) fail('channel_input_invalid');
+  if (values.FANMIND_META_REPLY_WORKSPACE_ID && values.FANMIND_META_REPLY_WORKSPACE_ID !== workspace) fail('meta_reply_configuration_conflict');
+  return { FANMIND_META_REPLY_ENABLED: 'true', FANMIND_META_REPLY_WORKSPACE_ID: workspace };
+}
+
 export function channelInput(control) {
   return { instagramAppId: control.CHANNEL_INSTAGRAM_APP_ID, instagramAppSecret: control.CHANNEL_INSTAGRAM_APP_SECRET,
     instagramWorkspaceId: control.CHANNEL_INSTAGRAM_WORKSPACE_ID,
     instagramReviewWorkspaceId: control.CHANNEL_INSTAGRAM_REVIEW_WORKSPACE_ID,
     instagramReviewUntil: control.CHANNEL_INSTAGRAM_REVIEW_UNTIL,
     whatsappVerifyToken: control.CHANNEL_WHATSAPP_VERIFY_TOKEN, whatsappWorkspaceId: control.CHANNEL_WHATSAPP_WORKSPACE_ID,
-    threadsAppId: control.CHANNEL_THREADS_APP_ID, threadsAppSecret: control.CHANNEL_THREADS_APP_SECRET, threadsWorkspaceId: control.CHANNEL_THREADS_WORKSPACE_ID };
+    threadsAppId: control.CHANNEL_THREADS_APP_ID, threadsAppSecret: control.CHANNEL_THREADS_APP_SECRET, threadsWorkspaceId: control.CHANNEL_THREADS_WORKSPACE_ID,
+    metaReplyWorkspaceId: control.CHANNEL_META_REPLY_WORKSPACE_ID };
 }
 
 // Meta sends the verify token in the query string. Every HTTPS server block of

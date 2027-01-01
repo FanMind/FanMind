@@ -1109,3 +1109,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: `FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID` with `FANMIND_INSTAGRAM_REVIEW_UNTIL` (at most 60 days), effective only beside a limit to one other workspace; controller actions `allow-instagram-review-workspace` and `remove-instagram-review-workspace`; scope changes clear the entry; the settings check shows active, expired or none. Replying is unchanged.
 - Boundary: source only; no workflow run, deployment, provider or database change. No reviewer ID exists yet.
 - Recovery: `remove-instagram-review-workspace`, then revert the merge commit and deploy.
+
+## FM-CR-STAGING-META-REPLY-SWITCH-20270101 — Switch reply by click on the test site
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner goal: switch Facebook and Instagram reply by click on staging.fanmind.ch on and off, only for the own workspace.
+- Risk: R4 (outgoing messages, Staging database, Staging runtime).
+- Scope: Staging controller actions `enable-meta-reply` / `disable-meta-reply` (one workspace required, abort without `meta_reply_send_requests`, snapshot and restore) and workflow `meta-reply-schema-staging.yml` that verifies or applies the pinned reply SQL on Staging `vshyhvgcmrlagvfnvomc` only.
+- Boundary: source only; no workflow run, SQL, deployment, message or Production change. Builds on the Threads controller change of PR 1729.
+- Recovery: run `disable-meta-reply`, then revert the commit. Removing the table needs the owner's approval.

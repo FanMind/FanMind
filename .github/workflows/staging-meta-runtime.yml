@@ -4,7 +4,7 @@ on:
     inputs:
       action:
         type: choice
-        options: [inspect, configure, rebind, subscribe-webhook, configure-instagram, subscribe-instagram-webhook, subscribe-whatsapp-webhook, configure-instagram-login, remove-instagram-login, configure-whatsapp, disable-whatsapp, configure-threads, disable-threads]
+        options: [inspect, configure, rebind, subscribe-webhook, configure-instagram, subscribe-instagram-webhook, subscribe-whatsapp-webhook, configure-instagram-login, remove-instagram-login, configure-whatsapp, disable-whatsapp, configure-threads, disable-threads, enable-meta-reply, disable-meta-reply]
         required: true
       reviewed_commit:
         description: Exact main commit already deployed to Staging
@@ -65,6 +65,7 @@ jobs:
           CHANNEL_THREADS_APP_ID: ${{ inputs.threads_app_id }}
           CHANNEL_THREADS_APP_SECRET: ${{ secrets.FANMIND_STAGING_THREADS_APP_SECRET }}
           CHANNEL_THREADS_WORKSPACE_ID: ${{ vars.FANMIND_STAGING_THREADS_WORKSPACE_ID || vars.FANMIND_STAGING_WHATSAPP_WORKSPACE_ID }}
+          CHANNEL_META_REPLY_WORKSPACE_ID: ${{ vars.FANMIND_STAGING_META_REPLY_WORKSPACE_ID || vars.FANMIND_STAGING_WHATSAPP_WORKSPACE_ID }}
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"

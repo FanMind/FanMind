@@ -444,6 +444,13 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
     assert.match(consumer.source, /run-capacity-staging\.sh/u);
     assert.doesNotMatch(consumer.source, /upload-artifact|FANMIND_STAGING_CAPACITY_BACKUP_RECEIPT|backup_receipt_sha256|restore_run_id/u);
   }
+  const replySchema = hostedWorkflows.find(workflow => workflow.file === 'meta-reply-schema-staging.yml');
+  assert.deepEqual(replySchema?.checkoutShas, [HOSTED_CHECKOUT_V7_0_1_SHA]);
+  for (const boundary of ["environment: staging", "persist-credentials: false", "github.ref == 'refs/heads/main'",
+    "inputs.reviewed_commit == github.sha", "PGSSLMODE: verify-full"]) {
+    assert.ok(replySchema.source.includes(boundary), boundary);
+  }
+  assert.doesNotMatch(replySchema.source, /SERVICE_ROLE|PRODUCTION_DB|permissions:\s*write-all|pull_request:|schedule:/u);
   const monthlyPrepare = hostedWorkflows.find(workflow => workflow.file === 'monthly-release-prepare.yml');
   assert.deepEqual(monthlyPrepare?.checkoutShas, [HOSTED_CHECKOUT_V7_0_1_SHA]);
   assert.match(monthlyPrepare.source, /persist-credentials: false/u);
@@ -452,13 +459,13 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
   assert.deepEqual(refresh?.checkoutShas, [HOSTED_CHECKOUT_V7_0_1_SHA]);
   assert.equal(await exists(".github/workflows/fanmind-dispatch-pilot.yml"), false);
   assert.equal(await exists(".github/workflows/fanmind-dispatch-probe.yml"), false);
-  assert.equal(hostedWorkflows.length, 75);
+  assert.equal(hostedWorkflows.length, 76);
   assert.equal(
     hostedWorkflows.reduce(
       (count, workflow) => count + workflow.checkoutShas.length,
       0,
     ),
-    87,
+    88,
   );
   assert.equal(
     hostedWorkflows.every((workflow) =>
