@@ -1,0 +1,380 @@
+name: FanMind Production Account Deletion
+
+# Manual only. Runs the installed account deletion processor, never a copy.
+# This repository and its logs are public: the request id is masked, and only
+# fixed ACCOUNT_DELETION_* codes of the processor are printed.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'check and dry-run only read; execute and resume delete an account'
+        required: true
+        default: check
+        type: choice
+        options: [check, dry-run, execute, resume]
+      confirmation:
+        description: 'production-account-deletion- followed by the selected action'
+        required: true
+        type: string
+      expected_current_release:
+        description: 'Exact commit that https://fanmind.ch/api/version reports now'
+        required: true
+        type: string
+      request_id:
+        description: 'dry-run, execute, resume: lowercase request UUID'
+        required: false
+        type: string
+      execution_confirmation:
+        description: 'execute: execute-account-deletion-<request_id>; resume: resume-account-deletion-<request_id>'
+        required: false
+        type: string
+
+concurrency:
+  group: fanmind-production-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Only the reference checksums of the live release. No repository code is
+  # checked out or run on the Production host.
+  release-checksums:
+    name: Compute the checksums of the processor in the live release
+    if: github.ref == 'refs/heads/main' && github.actor_id == '270165082' && github.run_attempt == 1
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      digests: ${{ steps.digests.outputs.digests }}
+
+    steps:
+      # First step, and without inputs in "env": the runner prints the env block
+      # of a step, so a value is masked before any step carries it.
+      - name: Mask unexpected input values in all later log lines
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module - <<'MASK'
+          import { readFileSync } from 'node:fs';
+
+          // Only these exact forms stay readable. The request id and the execution
+          // confirmation have none and are always masked.
+          const READABLE = new Map([
+            ['action', /^(?:check|dry-run|execute|resume)$/u],
+            ['confirmation', /^production-account-deletion-(?:check|dry-run|execute|resume)$/u],
+            ['expected_current_release', /^[0-9a-f]{40}$/u],
+          ]);
+          const PERSONAL = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[^\s@]+@[^\s@]+/giu;
+
+          try {
+            const { inputs } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+            if (!inputs || typeof inputs !== 'object') throw new Error();
+            const values = new Set();
+            for (const [name, input] of Object.entries(inputs)) {
+              const text = String(input ?? '');
+              if (READABLE.get(name)?.test(text)) continue;
+              for (const line of text.split(/[\r\n]+/u)) {
+                values.add(line);
+                values.add(line.trim());
+              }
+              for (const [found] of text.matchAll(PERSONAL)) values.add(found);
+            }
+            // Shorter than four characters is neither an id nor an address.
+            for (const value of values) {
+              if (value.trim().length >= 4) console.log(`::add-mask::${value.replaceAll('%', '%25')}`);
+            }
+          } catch {
+            console.log('PRODUCTION_ACCOUNT_DELETION_ERROR=mask_failed');
+            process.exitCode = 1;
+          }
+          MASK
+
+      - name: Require an exact commit
+        shell: bash
+        env:
+          EXPECTED_CURRENT_RELEASE: ${{ inputs.expected_current_release }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED_CURRENT_RELEASE" =~ ^[0-9a-f]{40}$ ]] ||
+            { echo 'PRODUCTION_ACCOUNT_DELETION_ERROR=expected_release_invalid' >&2; exit 1; }
+
+      - name: Check out the live release
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.expected_current_release }}
+          persist-credentials: false
+
+      # Same order as FILES in the processor step.
+      - name: Compute the checksums
+        id: digests
+        shell: bash
+        run: |
+          set -euo pipefail
+          digests="$(sha256sum \
+            scripts/operations/process-account-deletion.mjs \
+            src/lib/chatAdminMediaDeletion.mjs \
+            src/lib/chatAdminStorageAbsence.mjs \
+            src/lib/confirmedChatLearningDeletionVerification.mjs | cut -d ' ' -f 1 | tr '\n' ' ')"
+          echo "digests=${digests% }" >> "$GITHUB_OUTPUT"
+
+  account-deletion:
+    name: Process one account deletion request without personal data
+    needs: release-checksums
+    if: github.ref == 'refs/heads/main' && github.actor_id == '270165082' && github.run_attempt == 1
+    runs-on: [self-hosted, fanmind-prod, exoscale, linux, x64]
+    environment: production
+    timeout-minutes: 20
+
+    steps:
+      # First step, and without inputs in "env": the runner prints the env block
+      # of a step, so a value is masked before any step carries it.
+      - name: Mask unexpected input values in all later log lines
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module - <<'MASK'
+          import { readFileSync } from 'node:fs';
+
+          // Only these exact forms stay readable. The request id and the execution
+          // confirmation have none and are always masked.
+          const READABLE = new Map([
+            ['action', /^(?:check|dry-run|execute|resume)$/u],
+            ['confirmation', /^production-account-deletion-(?:check|dry-run|execute|resume)$/u],
+            ['expected_current_release', /^[0-9a-f]{40}$/u],
+          ]);
+          const PERSONAL = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[^\s@]+@[^\s@]+/giu;
+
+          try {
+            const { inputs } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+            if (!inputs || typeof inputs !== 'object') throw new Error();
+            const values = new Set();
+            for (const [name, input] of Object.entries(inputs)) {
+              const text = String(input ?? '');
+              if (READABLE.get(name)?.test(text)) continue;
+              for (const line of text.split(/[\r\n]+/u)) {
+                values.add(line);
+                values.add(line.trim());
+              }
+              for (const [found] of text.matchAll(PERSONAL)) values.add(found);
+            }
+            // Shorter than four characters is neither an id nor an address.
+            for (const value of values) {
+              if (value.trim().length >= 4) console.log(`::add-mask::${value.replaceAll('%', '%25')}`);
+            }
+          } catch {
+            console.log('PRODUCTION_ACCOUNT_DELETION_ERROR=mask_failed');
+            process.exitCode = 1;
+          }
+          MASK
+
+      - name: Verify inputs and current Production release
+        shell: bash
+        env:
+          ACTION: ${{ inputs.action }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          EXPECTED_CURRENT_RELEASE: ${{ inputs.expected_current_release }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          EXECUTION_CONFIRMATION: ${{ inputs.execution_confirmation }}
+        run: |
+          set -euo pipefail
+          stop() { echo "PRODUCTION_ACCOUNT_DELETION_ERROR=$1" >&2; exit 1; }
+          case "$ACTION" in
+            check|dry-run|execute|resume) ;;
+            *) stop action_invalid ;;
+          esac
+          [[ "$CONFIRMATION" == "production-account-deletion-$ACTION" ]] || stop confirmation_invalid
+          [[ "$EXPECTED_CURRENT_RELEASE" =~ ^[0-9a-f]{40}$ ]] || stop expected_release_invalid
+          if [[ "$ACTION" == check ]]; then
+            [[ -z "$REQUEST_ID" ]] || stop request_id_not_allowed
+          else
+            [[ "$REQUEST_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]] ||
+              stop request_id_invalid
+          fi
+          if [[ "$ACTION" == execute || "$ACTION" == resume ]]; then
+            [[ "$EXECUTION_CONFIRMATION" == "$ACTION-account-deletion-$REQUEST_ID" ]] ||
+              stop execution_confirmation_invalid
+          else
+            [[ -z "$EXECUTION_CONFIRMATION" ]] || stop execution_confirmation_not_allowed
+          fi
+          if ! curl -fsS --connect-timeout 15 --max-time 30 https://fanmind.ch/api/version |
+            node -e '
+              let body = "";
+              process.stdin.on("data", chunk => { body += chunk; });
+              process.stdin.on("end", () => {
+                let value;
+                try { value = JSON.parse(body); } catch { process.exit(1); }
+                const valid = value?.application === "fanmind" &&
+                  value?.runtimeEnvironment === "production" &&
+                  value?.releaseCommit === process.env.EXPECTED_CURRENT_RELEASE;
+                process.exit(valid ? 0 : 1);
+              });
+            '; then
+            stop live_release_mismatch
+          fi
+
+      # Root, because only root may read the installed processor.
+      - name: Run the selected action with the installed processor
+        shell: bash
+        env:
+          ACTION: ${{ inputs.action }}
+          REQUEST_ID: ${{ inputs.request_id }}
+          RELEASE_DIGESTS: ${{ needs.release-checksums.outputs.digests }}
+        run: |
+          set -euo pipefail
+          sudo -n /usr/bin/node --input-type=module - \
+            "$ACTION" /usr/local "$RELEASE_DIGESTS" /var/www/fanmind/.env.production 0 "$REQUEST_ID" \
+            /run/fanmind-account-deletion.lock <<'NODE'
+          import { spawnSync } from 'node:child_process';
+          import { createHash } from 'node:crypto';
+          import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from 'node:fs';
+          import { join } from 'node:path';
+          import { pathToFileURL } from 'node:url';
+
+          const PROGRAM = 'lib/fanmind-ops/process-account-deletion.mjs';
+          // Installed by Deploy FanMind below /usr/local.
+          const FILES = [
+            PROGRAM,
+            'src/lib/chatAdminMediaDeletion.mjs',
+            'src/lib/chatAdminStorageAbsence.mjs',
+            'src/lib/confirmedChatLearningDeletionVerification.mjs',
+          ];
+          const [action, installedRoot, releaseDigests, envFile, installedOwner, requestId, lockFile] =
+            process.argv.slice(2);
+
+          class Stop extends Error {}
+          const stop = code => { throw new Stop(code); };
+          const say = (key, value) => console.log(`PRODUCTION_ACCOUNT_DELETION_${key}=${value}`);
+
+          // Only a regular file itself, never a symbolic link or a device.
+          function read(path, code, owner) {
+            let descriptor;
+            try {
+              if (lstatSync(path).isSymbolicLink()) stop(code);
+              descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+              const stat = fstatSync(descriptor);
+              if (!stat.isFile() || stat.size > 1024 * 1024) stop(code);
+              if (owner !== undefined && (stat.uid !== owner ||
+                (process.platform !== 'win32' && (stat.mode & 0o022) !== 0))) stop(code);
+              return readFileSync(descriptor);
+            } catch {
+              stop(code);
+            } finally {
+              if (descriptor !== undefined) closeSync(descriptor);
+            }
+          }
+
+          function verifyInstalledProgram() {
+            const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+            const expected = releaseDigests.split(' ');
+            if (expected.length !== FILES.length || !expected.every(value => /^[0-9a-f]{64}$/u.test(value))) {
+              stop('release_checksums_invalid');
+            }
+            for (const [index, installed] of FILES.entries()) {
+              const found = read(join(installedRoot, installed), 'installed_file_invalid', Number(installedOwner));
+              if (digest(found) !== expected[index]) stop('installed_program_differs_from_release');
+            }
+            say('PROGRAM', 'matches_release');
+          }
+
+          async function check() {
+            const text = read(envFile, 'env_file_unreadable').toString('utf8');
+            // The processor's own reading of the file.
+            const { parseEnvText } = await import(pathToFileURL(join(installedRoot, PROGRAM)).href);
+            const env = parseEnvText(text);
+            const value = name => String(env[name] ?? '').trim();
+            const setting = (name, state) => say('SETTING', `${name}|${state}`);
+            const gate = 'FANMIND_ACCOUNT_DELETION_EXECUTION_ENABLED';
+            setting(gate, !Object.hasOwn(env, gate) ? 'missing' : env[gate] === 'true' ? 'true' : 'not_true');
+            const secret = 'FANMIND_ACCOUNT_DELETION_HASH_SECRET';
+            const length = value(secret).length;
+            setting(secret, length === 0 ? 'missing' : length < 32 || value(secret).includes('\0') ? 'too_short' : 'present');
+            // The settings sendCompletionEmail reads.
+            for (const name of ['RESEND_API_KEY', 'FANMIND_NOTIFICATION_FROM']) {
+              setting(name, value(name) ? 'present' : 'missing');
+            }
+          }
+
+          // Runs the installed processor and lets only its fixed code lines through.
+          function processor(extra) {
+            const command = [process.execPath, join(installedRoot, PROGRAM), '--request-id', requestId, ...extra];
+            // The installed program itself keeps the lock, so it stays taken while a
+            // program of a cancelled run is still working. Production is Linux.
+            if (process.platform !== 'win32') {
+              command.unshift('/usr/bin/flock', '--nonblock', '--conflict-exit-code', '75', lockFile);
+            }
+            const result = spawnSync(command[0], command.slice(1), {
+              env: { FANMIND_ENV_FILE: envFile, SystemRoot: process.env.SystemRoot },
+              encoding: 'utf8',
+              maxBuffer: 16 * 1024 * 1024,
+            });
+            if (result.status === 75) stop('another_run_active');
+            const values = new Map();
+            let repeated = false;
+            for (const line of `${result.stdout ?? ''}\n${result.stderr ?? ''}`.split(/\r?\n/u)) {
+              const match = /^(ACCOUNT_DELETION_[A-Z_]+)=([a-z0-9_]{1,80})$/u.exec(line);
+              if (!match) continue;
+              console.log(line);
+              repeated ||= values.has(match[1]);
+              values.set(match[1], match[2]);
+            }
+            const ok = result.status === 0 && !repeated && !values.has('ACCOUNT_DELETION_FATAL');
+            return { ok, get: name => values.get(`ACCOUNT_DELETION_${name}`) };
+          }
+
+          function requireClearDryRun(dry) {
+            const resume = action === 'resume';
+            const status = dry.get('REQUEST_STATUS');
+            if (resume ? status !== 'processing' : !['pending', 'blocked'].includes(status)) {
+              stop('action_does_not_match_request_status');
+            }
+            const counted = /^[0-9]+$/u.test(dry.get('CHARACTER_IMAGE_COUNT') ?? '');
+            // Resume after the login is already gone: the processor reports no eligibility.
+            const userGone = resume && dry.get('RECOVERY_STATE') === 'auth_user_already_absent' &&
+              dry.get('RESULT') === 'dry_run_resume_ready';
+            const eligible = dry.get('RECOVERY_STATE') === undefined && dry.get('ELIGIBLE') === 'true' &&
+              dry.get('DATABASE_DEPENDENCIES') === 'clear' && dry.get('RESULT') === 'dry_run_success';
+            if (dry.get('MODE') !== 'dry_run' || dry.get('RESUME') !== String(resume) ||
+              !counted || !(userGone || eligible)) stop('dry_run_not_clear');
+            // Without a login the processor reports no count; otherwise it must be known.
+            if (!userGone && !/^[0-9]+$/u.test(dry.get('FOREIGN_WORKSPACE_AFFECTED_COUNT') ?? '')) {
+              stop('foreign_workspace_count_unknown');
+            }
+          }
+
+          async function main() {
+            if (!['check', 'dry-run', 'execute', 'resume'].includes(action)) stop('arguments_invalid');
+            if (action !== 'check' &&
+              !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(requestId)) {
+              stop('arguments_invalid');
+            }
+            say('ACTION', action.replace('-', '_'));
+            verifyInstalledProgram();
+            if (action === 'check') return check();
+            const dry = processor([]);
+            if (!dry.ok) stop('dry_run_failed');
+            if (action === 'dry-run') return;
+            requireClearDryRun(dry);
+            const done = processor(['--execute', ...(action === 'resume' ? ['--resume'] : []),
+              '--confirm', requestId]);
+            const result = done.get('RESULT');
+            if (!done.ok || !['completed', 'completed_notification_pending'].includes(result)) {
+              stop('execution_failed');
+            }
+            if (result === 'completed_notification_pending') {
+              console.log('::warning::Account deleted, completion mail still pending.');
+            }
+          }
+
+          try {
+            await main();
+          } catch (error) {
+            // Fixed codes only: any other error text could carry personal data.
+            say('ERROR', error instanceof Stop ? error.message : 'operation_failed');
+            process.exitCode = 1;
+          }
+          // After every execute or resume run, also a failed one: the switch may be on.
+          if (action === 'execute' || action === 'resume') {
+            say('NEXT', 'disable_execution_switch');
+            console.log('::warning::Run "FanMind Production Account Deletion Settings" with action disable now.');
+          }
+          NODE

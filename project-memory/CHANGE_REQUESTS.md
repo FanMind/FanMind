@@ -864,3 +864,21 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: manual, main-only workflow `production-runtime-environment.yml` (inspect, apply, rollback) that appends exactly this line, keeps owner, mode and all other bytes, and refuses every other state. Tests with invented files; runbook `docs/operations/PRODUCTION_RUNTIME_ENVIRONMENT.md`.
 - Boundary: source only; no workflow dispatch, SSH, restart, build or deployment. Starting `apply` needs the Owner's approval.
 - Recovery: `rollback` with the apply run id; revert the merge commit for the workflow.
+
+## FM-CR-PRODUCTION-ACCOUNT-DELETION-WORKFLOW-20270101 — Protected manual start of the account deletion processor
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 (irreversible deletion of personal data in Production, root execution, public logs).
+- Source: the reviewed processor is installed on the Production host, but no workflow starts it there.
+- Scope: manual, main-only, owner-only workflow `production-account-deletion.yml` (check, dry-run, execute, resume; first run attempt only), bound to the live release, the checksums of the installed processor and its imports, and the deployment concurrency group. The processor's own gates stay unchanged; execute/resume need an extra confirmation naming the request and a clear dry run in the same run. The request id and unexpected input values are masked; only fixed codes are printed, so no list action. A lock held by the processor itself blocks a parallel run after a cancel; execute/resume need a numeric foreign Workspace count. Tests with invented data run in FanMind CI; runbook in `docs/mobile/ACCOUNT_DELETION.md`.
+- Boundary: source only; no workflow dispatch, SSH, deployment, setting or database change. Setting the execution gate and hash secret is a separate workflow (next entry).
+- Recovery: revert the merge commit; an executed deletion cannot be restored from source.
+
+## FM-CR-PRODUCTION-ACCOUNT-DELETION-SETTINGS-20270101 — Switch account deletion on for one deletion and off again
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 (writes the Production environment file as root, creates a secret).
+- Source: the processor needs the execution gate and a hash secret on the host.
+- Scope: manual, main-only, owner-only workflow `production-account-deletion-settings.yml` (check, enable, disable). Creates a missing secret on the host and never replaces one; switches only the gate otherwise; atomic replacement with unchanged owner, mode and other lines; one root-only backup before the first change; no value in output or arguments; no restart. Tests with invented files; runbook in `docs/mobile/ACCOUNT_DELETION.md`.
+- Boundary: source only; no workflow dispatch, SSH, deployment or setting change. Starting enable or disable needs the Owner's approval.
+- Recovery: `disable`; revert the merge commit. The backup is only for a manual restore before the first deletion.
