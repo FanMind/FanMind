@@ -71,6 +71,17 @@ async function channels(props = {}, { active = null, locale = "de" } = {}) {
     markup.split("<article").slice(1).map((card) => [card.match(/<h3>([^<]*)/u)[1], card.slice(0, card.indexOf("</article>"))]),
   );
 }
+test("the Threads card exists only while its switch is on", async () => {
+  assert.equal(Object.hasOwn(await channels(), "Threads"), false);
+  assert.equal(Object.hasOwn(await channels({ whatsappEnabled: true }), "Threads"), false);
+  for (const whatsappEnabled of [false, true]) {
+    const cards = await channels({ threadsEnabled: true, whatsappEnabled });
+    assert.match(cards.Threads, /Direktnachrichten gibt Threads nicht frei/u);
+    assert.ok(cards.Facebook && cards.WhatsApp && !cards.Reddit);
+  }
+  assert.match((await channels({ threadsEnabled: true, connectedSocialChannels: ["threads"] })).Threads, /Verbunden/u);
+});
+
 const statusWords = /Verbunden|Nicht verbunden|Nicht verfügbar(?=\|)|In Vorbereitung|Erneut verbinden nötig|vorbereitet|Beta|Roadmap|Live/gu;
 
 test("every channel card has exactly one status and it fits the connection", async () => {

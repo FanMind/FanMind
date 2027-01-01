@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { evaluateSocialProviderSchemaStagingEnvironment } from "../src/lib/socialProviderSchemaStagingPolicy.mjs";
-import { runSocialDatabaseMode, socialStateFromOutput } from "../scripts/operations/social-provider-schema-staging-runner.mjs";
-import { checkSocialArtifact } from "../scripts/operations/social-provider-schema-sql.mjs";
+import { runSocialDatabaseMode, runSocialThreadsDatabaseMode, socialStateFromOutput } from "../scripts/operations/social-provider-schema-staging-runner.mjs";
+import { checkSocialArtifact, checkSocialThreadsArtifact } from "../scripts/operations/social-provider-schema-sql.mjs";
 const sql=readFileSync(new URL("../supabase/controlled/social_provider_connections.sql",import.meta.url),"utf8");
+const threads=readFileSync(new URL("../supabase/controlled/social_provider_threads.sql",import.meta.url),"utf8");
 const sha="a".repeat(40);
 function environment(mode="verify") {
  return {
@@ -61,4 +62,37 @@ test("commit with failed response is indeterminate, never automatically retried"
  assert.throws(()=>runSocialDatabaseMode("apply",sql,environment("apply"),()=>{count++;return count===1?result("SOCIAL_PROVIDER_SCHEMA_STATE=absent"):{status:1,stdout:"",stderr:"private diagnostic"};}),/apply_indeterminate_verify_before_retry/u);
  assert.equal(count,2);
  assert.throws(()=>checkSocialArtifact(sql+"\n"),/artifact_checksum/u);
+});
+
+function threadsEnvironment(mode) {
+ const write=mode==="apply-threads";
+ return {...environment(write?"apply":"verify"),FANMIND_SOCIAL_PROVIDER_SCHEMA_APPLY_CONFIRM:"apply-social-threads-schema",FANMIND_SOCIAL_PROVIDER_SCHEMA_VERIFY_CONFIRM:"verify-social-threads-schema"};
+}
+function threadsRun(mode,outputs,env=threadsEnvironment(mode)) {
+ const calls=[];
+ const run=()=>runSocialThreadsDatabaseMode(mode,sql,threads,env,q=>{calls.push(q);const next=outputs[calls.length-1];return typeof next==="string"?result(next):next??{status:1,stdout:""};});
+ return {calls,run};
+}
+const present="SOCIAL_PROVIDER_SCHEMA_STATE=present",pass="SOCIAL_PROVIDER_SCHEMA_POSTFLIGHT=PASS",state=value=>`SOCIAL_THREADS_SCHEMA_STATE=${value}`;
+test("Threads extension needs its own confirmation and the same write gates; base and Threads words never fit each other",()=>{
+ for(const [mode,env] of [["apply-threads",environment("apply")],["verify-threads",environment()],["apply",threadsEnvironment("apply-threads")],["verify",threadsEnvironment("verify-threads")],
+  ["apply-threads",{...threadsEnvironment("apply-threads"),FANMIND_NON_PRODUCTION_WRITE_ACK:""}],["apply-threads",threadsEnvironment("verify-threads")],
+  ["verify-threads",threadsEnvironment("apply-threads")],["apply-threads",{...threadsEnvironment("apply-threads"),PGUSER:"postgres.pppppppppppppppppppp"}]])
+  assert.equal(evaluateSocialProviderSchemaStagingEnvironment(env,{mode}).ok,false,mode);
+ for(const mode of ["apply-threads","verify-threads"]) assert.equal(evaluateSocialProviderSchemaStagingEnvironment(threadsEnvironment(mode),{mode}).ok,true);
+ const blocked=threadsRun("apply-threads",[],environment("apply")); assert.throws(blocked.run,/environment_invalid/u); assert.equal(blocked.calls.length,0);
+ assert.throws(()=>checkSocialThreadsArtifact(threads+"\n"),/threads_artifact_checksum/u);
+});
+test("Threads Verify never writes; Apply extends only an exact base and reports an unclear commit",()=>{
+ const verify=threadsRun("verify-threads",[present,state("base"),pass]);
+ assert.ok(verify.run().includes("SOCIAL_THREADS_SCHEMA_NEXT=apply-threads")); assert.equal(verify.calls.length,3);
+ for(const call of verify.calls) assert.doesNotMatch(call,/alter table public\.[a-z_]+ drop constraint|^commit;/mu);
+ const apply=threadsRun("apply-threads",[present,state("base"),pass,"SOCIAL_THREADS_SCHEMA_APPLY=COMMITTED",pass]);
+ assert.ok(apply.run().includes("SOCIAL_THREADS_SCHEMA_APPLY=committed"));
+ const again=threadsRun("apply-threads",[present,state("extended"),pass]);
+ assert.ok(again.run().includes("SOCIAL_THREADS_SCHEMA_APPLY=not_requested")); assert.equal(again.calls.length,3);
+ for(const [outputs,error,count] of [[["SOCIAL_PROVIDER_SCHEMA_STATE=absent"],/threads_base_schema_required/u,1],[[present,state("partial")],/partial_schema/u,2],[[present,"unexpected"],/threads_state_response_invalid/u,2],
+  [[present,state("base"),{status:1,stdout:""}],/base_schema_drift/u,3],[[present,state("base"),pass,{status:1,stdout:""}],/apply_indeterminate_verify_before_retry/u,4],[[present,state("extended"),""],/postflight_failed/u,3]]) {
+  const attempt=threadsRun("apply-threads",outputs); assert.throws(attempt.run,error); assert.equal(attempt.calls.length,count);
+ }
 });
