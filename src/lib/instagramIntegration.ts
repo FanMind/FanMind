@@ -315,6 +315,7 @@ export async function fetchInstagramConversationPage(
   const payload = await fetchInstagramGraph(url, accessToken, {
     errorContext: "Instagram conversations fetch failed",
     userMessage: "Instagram-Unterhaltungen konnten nicht abgerufen werden.",
+    step: "conversations",
     deadlineMs,
   });
   const conversations = (Array.isArray(payload.data) ? payload.data : [])
@@ -359,6 +360,7 @@ export async function fetchInstagramConversationMessages(
     const payload = await fetchInstagramGraph(nextUrl, accessToken, {
       errorContext: "Instagram conversation messages fetch failed",
       userMessage: "Instagram-Nachrichten konnten nicht abgerufen werden.",
+      step: "messages",
       deadlineMs,
     });
     const messageContainer = firstPage && isRecord(payload.messages)
@@ -617,6 +619,7 @@ async function fetchInstagramGraph(
   error: {
     errorContext: string;
     userMessage: string;
+    step: "conversations" | "messages";
     deadlineMs?: number;
   },
 ): Promise<Record<string, unknown>> {
@@ -624,14 +627,43 @@ async function fetchInstagramGraph(
   if (!url) throw new Error("Ungültige Instagram-API-Weiterleitung blockiert.");
   url.searchParams.delete("access_token");
 
-  const response = await fetch(url, {
-    headers: { Authorization: `Bearer ${accessToken}` },
-    redirect: "error",
-    cache: "no-store",
-    signal: error.deadlineMs == null
+  // Only fixed words and numbers travel with the error, never provider texts.
+  const failed = (
+    failure: {
+      reason?: "timeout" | "connection";
+      status?: number;
+      code?: unknown;
+      subcode?: unknown;
+    },
+    cause: unknown = new Error(error.userMessage),
+  ) =>
+    Object.assign(cause as Error, {
+      metaFetchFailure: { step: error.step, ...failure },
+    });
+
+  let signal: AbortSignal | undefined;
+  let response: Response;
+  try {
+    signal = error.deadlineMs == null
       ? undefined
-      : createMetaConversationSyncAbortSignal(error.deadlineMs),
-  });
+      : createMetaConversationSyncAbortSignal(error.deadlineMs);
+    response = await fetch(url, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      redirect: "error",
+      cache: "no-store",
+      signal,
+    });
+  } catch (cause) {
+    const name = (cause as { name?: unknown } | null)?.name;
+    throw failed(
+      {
+        reason: name === "TimeoutError" || name === "AbortError"
+          ? "timeout"
+          : "connection",
+      },
+      cause,
+    );
+  }
   const payload = (await response.json().catch(() => null)) as
     | Record<string, unknown>
     | null;
@@ -643,7 +675,16 @@ async function fetchInstagramGraph(
         error?: { message?: string; code?: number; type?: string };
       } | null,
     );
-    throw new Error(error.userMessage);
+    const providerError = isRecord(payload?.error) ? payload.error : null;
+    throw failed(
+      !payload && signal?.aborted
+        ? { reason: "timeout" }
+        : {
+            status: response.status,
+            code: providerError?.code,
+            subcode: providerError?.error_subcode,
+          },
+    );
   }
   return payload;
 }
