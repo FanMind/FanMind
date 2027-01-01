@@ -27,7 +27,12 @@ import {
   buildMinimalFanProfile,
   evaluateMetaDataUse,
 } from "../src/lib/metaDataHandlingPolicy.mjs";
-import { sanitizeMetaProviderError } from "../src/lib/metaProviderErrorPolicy.mjs";
+import {
+  describeMetaSyncFailure,
+  readMetaSyncFailureDetail,
+  sanitizeMetaProviderError,
+} from "../src/lib/metaProviderErrorPolicy.mjs";
+import { assertMetaConversationSyncBudget } from "../src/lib/metaConversationPaginationPolicy.mjs";
 import {
   isUsableMetaAppId,
   isUsableMetaAppSecret,
@@ -1101,4 +1106,40 @@ test('WhatsApp subscription action is bound to the Staging workflow and its own 
   assert.match(readFileSync('.github/workflows/staging-meta-runtime.yml', 'utf8'), /options: \[[^\]]*\bsubscribe-whatsapp-webhook\b/u);
   // Production has its own action with its own controller; it never accepts the Staging confirmation.
   assert.doesNotMatch(readFileSync('.github/workflows/production-meta-runtime.yml', 'utf8'), /staging-meta-subscribe/u);
+});
+
+test("stored Meta sync failure detail uses fixed words and bounded numbers only", () => {
+  const token = "EAAGsecretToken123";
+  assert.equal(describeMetaSyncFailure(new Error(token)), "(FanMind)");
+  assert.equal(describeMetaSyncFailure(null), "(FanMind)");
+  assert.equal(
+    describeMetaSyncFailure({ metaFetchFailure: { step: token, status: token, code: token, reason: token } }),
+    "(FanMind)",
+  );
+  let budget;
+  try {
+    assertMetaConversationSyncBudget(1, 2);
+  } catch (error) {
+    budget = error;
+  }
+  assert.equal(describeMetaSyncFailure(budget), "(FanMind, Zeitüberschreitung)");
+
+  for (const [stored, de, en] of [
+    ["x (Gesprächsliste, Meta-Fehler 190, HTTP 401)", "Gesprächsliste, Meta-Fehler 190, HTTP 401", "Conversation list, Meta error 190, HTTP 401"],
+    ["x (Nachrichten, Zeitüberschreitung)", "Nachrichten, Zeitüberschreitung", "Messages, timeout"],
+    ["x (Nachrichten, Verbindungsfehler)", "Nachrichten, Verbindungsfehler", "Messages, connection error"],
+    ["x (FanMind)", "FanMind", "FanMind"],
+  ]) {
+    assert.equal(readMetaSyncFailureDetail(stored, "de"), de);
+    assert.equal(readMetaSyncFailureDetail(stored, "en"), en);
+  }
+  for (const stored of [
+    null,
+    "Instagram-Verlauf konnte nicht abgerufen werden. Prüfe DM-Berechtigung und Professional-Konto.",
+    `x (${token})`,
+    `x (Nachrichten, ${token})`,
+    "x (Nachrichten, Meta-Fehler 1234567, HTTP 403)",
+  ]) {
+    assert.equal(readMetaSyncFailureDetail(stored, "de"), null);
+  }
 });

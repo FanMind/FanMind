@@ -22,6 +22,7 @@ import {
 import * as paginationPolicy from "../src/lib/metaConversationPaginationPolicy.mjs";
 import * as metaDataHandlingPolicy from "../src/lib/metaDataHandlingPolicy.mjs";
 import * as metaSyncScopePolicy from "../src/lib/metaSyncScopePolicy.mjs";
+import * as metaProviderErrorPolicy from "../src/lib/metaProviderErrorPolicy.mjs";
 
 const STARTED_AT = "2026-08-11T20:00:00.000Z";
 const SECOND_RUN_AT = "2026-08-11T20:05:00.000Z";
@@ -288,6 +289,7 @@ async function runCountedSync(channel, { failMessages = false } = {}) {
     `src/app/channels/${channel}WebhookActions.ts`,
     {
       "@/lib/metaConversationPaginationPolicy.mjs": paginationPolicy,
+      "@/lib/metaProviderErrorPolicy.mjs": metaProviderErrorPolicy,
       "@/lib/metaSyncScopePolicy.mjs": metaSyncScopePolicy,
       "@/lib/metaDataHandlingPolicy.mjs": metaDataHandlingPolicy,
       "@/lib/socialSync": { createEmptySocialSyncResult: () => ({ ok: false }) },
@@ -361,5 +363,12 @@ test("each Meta conversation fetch logs one entry with counts only", async () =>
     assert.equal(failed.counts.completed, false);
     assert.equal(failed.counts.conversationsReturned, 3);
     assert.equal(failed.counts.messagesImported, 0);
+    // An error without Meta details is marked as FanMind's own, without its text.
+    if (channel === "instagram") {
+      assert.equal(
+        failed.result.error,
+        "Instagram-Verlauf konnte nicht abgerufen werden. Prüfe DM-Berechtigung und Professional-Konto. (FanMind)",
+      );
+    }
   }
 });

@@ -21,6 +21,7 @@ import {
   META_CONVERSATION_SYNC_EXECUTION_BUDGET_MS,
   resolveMetaConversationSyncCheckpoint,
 } from "@/lib/metaConversationPaginationPolicy.mjs";
+import { describeMetaSyncFailure } from "@/lib/metaProviderErrorPolicy.mjs";
 import { shouldPersistMetaConnectionSyncStatus } from "@/lib/metaSyncScopePolicy.mjs";
 import {
   createEmptySocialSyncResult,
@@ -322,9 +323,8 @@ async function syncInstagramMessengerHistoryForConnection(
       continuationPending: Boolean(checkpoint?.continuationAfter),
       error: null,
     };
-  } catch {
-    const message =
-      "Instagram-Verlauf konnte nicht abgerufen werden. Prüfe DM-Berechtigung und Professional-Konto.";
+  } catch (failure) {
+    const message = `Instagram-Verlauf konnte nicht abgerufen werden. Prüfe DM-Berechtigung und Professional-Konto. ${describeMetaSyncFailure(failure)}`;
     if (shouldPersistConnectionStatus) {
       await persistSyncStatus(connection.id, syncedAt, message, true);
     }

@@ -27,7 +27,10 @@ export function assertMetaConversationSyncBudget(deadlineMs, nowMs = Date.now())
     !Number.isFinite(nowMs) ||
     nowMs >= deadlineMs
   ) {
-    throw new Error("Zeitbudget des Meta-Nachrichten-Syncs ist ausgeschöpft.");
+    throw Object.assign(
+      new Error("Zeitbudget des Meta-Nachrichten-Syncs ist ausgeschöpft."),
+      { metaSyncBudgetExhausted: true },
+    );
   }
 }
 
