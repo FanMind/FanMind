@@ -111,6 +111,16 @@ jobs:
       - name: Run the local regular-user core flow
         run: npm run test:e2e:core-flow
 
+      # A release builds with a deployment ID and starts without it, so the browser loads
+      # redirect targets anew. The fan list must stay current under exactly that condition.
+      - name: Rebuild like a release
+        env:
+          NEXT_DEPLOYMENT_ID: ${{ github.sha }}
+        run: npm run build
+
+      - name: Check the fan list on the release-like build
+        run: npm run test:e2e:core-flow -- fans-create
+
       - name: Upload failure-oriented synthetic core-flow evidence
         if: always()
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

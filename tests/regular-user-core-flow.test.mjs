@@ -342,6 +342,7 @@ async function saveActionsFixture() {
   );
   const imports = {
     "next/navigation": navigation,
+    "@/lib/freshAddress": loadModule(await source("src/lib/freshAddress.ts"), {}),
     "next/cache": { refresh() {}, revalidatePath() {} },
     "@/lib/manualEntry.mjs": manualEntry,
     "@/lib/workspaceAuthorization": {

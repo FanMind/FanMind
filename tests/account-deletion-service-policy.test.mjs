@@ -194,6 +194,7 @@ async function runContactDeletion(queueAnswer, {
   const deps = {
     "next/cache": { revalidatePath: () => {} },
     "next/navigation": { redirect: (target) => { throw Object.assign(new Error("redirect"), { target }); } },
+    "@/lib/freshAddress": freshAddress,
     "@/lib/supabase/config": {
       getSupabaseHeaders: () => ({}),
       getSupabaseRestUrl: (path) => `https://synthetic.invalid/rest/v1/${path}`,
@@ -298,6 +299,8 @@ async function loadTypeScript(path, deps, globals = {}) {
   return exports;
 }
 
+const freshAddress = await loadTypeScript("src/lib/freshAddress.ts", {}, { crypto });
+
 const contact = (id, extra = {}) => ({
   id, workspace_id: "workspace-1", display_name: "Anna", handle: "@anna",
   source_platform: "instagram", status: "new", internal_notes: null, ...extra,
@@ -353,6 +356,7 @@ async function fanDatabase(rows) {
   const action = await loadTypeScript("src/app/fans/[id]/contextActions.ts", {
     "next/cache": { revalidatePath: () => {} },
     "next/navigation": { redirect: (target) => { throw Object.assign(new Error("redirect"), { target }); } },
+    "@/lib/freshAddress": freshAddress,
     "@/lib/supabase/config": {
       getSupabaseHeaders: () => ({}),
       getSupabaseRestUrl: (path) => `https://synthetic.invalid/rest/v1/${path}`,
@@ -389,6 +393,7 @@ test("a fan created with two channels stores the link and is deleted completely"
   const actions = await loadTypeScript("src/app/fans/actions.ts", {
     "next/cache": { revalidatePath: () => {} },
     "next/navigation": { redirect: () => {} },
+    "@/lib/freshAddress": freshAddress,
     "@/lib/workspaceAuthorization": { requireActiveAuthorizedWorkspace: async () => ({ workspace: { id: "workspace-1" } }) },
     "@/lib/contactPlatform": { normalizePlatform: (value) => value },
     "@/lib/contactDeletionScope.mjs": contactDeletionScope,
@@ -549,7 +554,7 @@ test("unconfirmed learning data is checked again and blocks full success", async
   database.unconfirmed.add("c");
   database.failDelete.add("a");
   const first = await database.delete("a");
-  assert.match(first, /notice=contact_delete_partial_unverified_failed&unverified=c#/u);
+  assert.match(first, /notice=contact_delete_partial_unverified_failed&r=[0-9a-f]{8}&unverified=c#/u);
   database.failDelete.clear();
   database.verified.length = 0;
   assert.match(await database.delete("a", undefined, "c"), /notice=contact_delete_verification_failed/u);
@@ -663,6 +668,7 @@ test("editing a fan stores the link on a newly added channel entry", async () =>
   const actions = await loadTypeScript("src/app/fans/actions.ts", {
     "next/cache": { revalidatePath: () => {} },
     "next/navigation": { redirect: () => {} },
+    "@/lib/freshAddress": freshAddress,
     "@/lib/workspaceAuthorization": { requireActiveAuthorizedWorkspace: async () => ({ workspace: { id: "workspace-1" } }) },
     "@/lib/contactPlatform": { normalizePlatform: (value) => value, formatPlatformLabel: (value) => value },
     "@/lib/contactDeletionScope.mjs": contactDeletionScope,

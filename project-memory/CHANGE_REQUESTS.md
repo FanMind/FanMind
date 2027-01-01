@@ -883,6 +883,18 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: source only; no workflow dispatch, SSH, deployment or setting change. Starting enable or disable needs the Owner's approval.
 - Recovery: `disable`; revert the merge commit. The backup is only for a manual restore before the first deletion.
 
+## FM-CR-FANS-OPEN-AND-REFRESH-20270101 — "Ersten Fan anlegen" opens the form; the list follows every change
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: two faults seen on the live Fans page with a test account.
+- Risk: R2 (user interface and redirect addresses); no database, permission or data change.
+- Cause of the stale list: a release builds with `NEXT_DEPLOYMENT_ID`, the running server does not have it. The browser therefore discards the data of a Server Action redirect and loads the address; an unchanged address with a hash loads nothing.
+- Scope: Server Action redirects of the Fans pages with a hash (create, edit, archive, merge, delete notices, top-fan mark, contact page entries) carry a random meaningless `r` parameter (`src/lib/freshAddress.ts`). The empty-list button and the onboarding link are plain anchors. Browser spec `fans-create`; the core-flow job runs it a second time on a release-like build.
+- Open, do not fix yet: the differing deployment ID stays on purpose. It may only be corrected once signing out through `/logout` clears the client cache, the Meta Pixel stays blocked without a page load, and the Dashboard is current after "Back".
+- Open: with the same mismatch an action that only calls `refresh()` on the contact page reloads it, so unsaved drafts in its other tabs are lost (`contact-context-tabs` fails on such a build, also on main).
+- Boundary: source only; no deployment, no server setting read or changed.
+- Recovery: revert the commits.
+
 ## FM-CR-MOBILE-DEVICE-TEST-FINDINGS-20270101 — Understandable AI access message and reminder status after the first device test
 - Date: 2027-01-01
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
