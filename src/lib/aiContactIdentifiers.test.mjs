@@ -48,6 +48,8 @@ function load(path, dependencies) {
   const shared = {
     "@/lib/aiExecutionPolicy.mjs": executionPolicy,
     "@/config/aiTiers.mjs": { getAiTierConfig: () => ({ contextMessageLimit: 50 }) },
+    "@/lib/workspaceAiCapacity": { beginWorkspaceAiAttempt: async ({ request }) => ({ request, answered: async () => {}, unanswered: async () => {} }) },
+    "@/lib/workspaceAiCapacityPolicy.mjs": { AiCapacityUnavailableError: class extends Error {}, aiCapacityMessage: () => "" },
     "@/lib/aiUsage": { getFanMindAiModel: () => "synthetic", recordAiUsageEvent: async () => {} },
     "@/lib/sharedRateLimit": { consumeSharedRateLimit: async () => ({ allowed: true }) },
     "@/lib/subscriptionCancellation": { isWorkspaceArchivedAfterSubscriptionEnd: () => false },

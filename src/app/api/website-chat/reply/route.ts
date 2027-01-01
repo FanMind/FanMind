@@ -4,6 +4,8 @@ import { persistWebsiteChatOpenQuestionCandidate } from "@/lib/websiteChatOpenQu
 
 import { getFanMindAiModel, recordAiUsageEvent } from "@/lib/aiUsage";
 import { getClientIp } from "@/lib/rateLimit";
+import { beginWorkspaceAiAttempt } from "@/lib/workspaceAiCapacity";
+import { AiCapacityUnavailableError } from "@/lib/workspaceAiCapacityPolicy.mjs";
 import { consumeSharedRateLimit } from "@/lib/sharedRateLimit";
 import { readBoundedJsonRequest } from "@/lib/httpMutationPolicy.mjs";
 import { getWorkspaceAiPromptContext } from "@/lib/workspaceAiPrompts";
@@ -189,7 +191,7 @@ export async function POST(request: NextRequest) {
   }
 
   const promptContext = await getWorkspaceAiPromptContext(context.workspaceId, null, true);
-  const model = getFanMindAiModel();
+  let model = getFanMindAiModel();
   const transcript = context.messages.map((message) => ({
     role: message.direction === "inbound" ? "user" : "assistant",
     content: message.content,
@@ -207,18 +209,35 @@ export async function POST(request: NextRequest) {
   const inputChars = system.length + transcript.reduce((sum, item) => sum + item.content.length, 0);
   const startedAt = Date.now();
   try {
-    const provider = await fetch(OPENAI_RESPONSES_URL, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const attempt = await beginWorkspaceAiAttempt({
+      workspace: resolved.workspace,
+      feature: "website_chat_reply",
+      request: {
         model,
         store: false,
         max_output_tokens: 500,
         input: [{ role: "system", content: system }, ...transcript],
-      }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      },
     });
+    model = attempt.request.model;
+    let provider: Response;
+    try {
+      provider = await fetch(OPENAI_RESPONSES_URL, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify(attempt.request),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+    } catch (error) {
+      await attempt.unanswered();
+      throw error;
+    }
     const providerBody = await provider.json().catch(() => null);
+    await attempt.answered({
+      ok: provider.ok,
+      status: provider.status,
+      usage: (providerBody as { usage?: unknown } | null)?.usage,
+    });
     const reply = extractText(providerBody);
     if (!provider.ok || !reply) {
       await recordAiUsageEvent({
@@ -260,7 +279,11 @@ export async function POST(request: NextRequest) {
       providerUsage: (providerBody as { usage?: unknown } | null)?.usage,
     });
     return response({ ok: true, reply: persisted.reply, duplicate: persisted.duplicate, unansweredCandidate: classifyWebsiteChatUnanswered(persisted.reply).candidate }, 200, resolved.origin);
-  } catch {
+  } catch (error) {
+    // No provider call happened. Visitors never learn about the owner's credit.
+    if (error instanceof AiCapacityUnavailableError) {
+      return response({ ok: false, code: "AI_UNAVAILABLE" }, 503, resolved.origin);
+    }
     await recordAiUsageEvent({
       workspaceId: context.workspaceId,
       contactId: context.contactId,

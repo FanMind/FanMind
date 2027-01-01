@@ -56,7 +56,7 @@ test("Capacity admission reads only a strict marker in server-owned Auth metadat
   runInNewContext(compiledCapacityWorkspace, {
     exports,
     require(name) {
-      if (name === "@/lib/stripeCapacityCheckout") return { capacitySandboxCustomerChainEnabled: () => true, capacityChainLivemode: () => livemode };
+      if (name === "@/lib/stripeCapacityCheckout") return { capacitySandboxCustomerChainEnabled: () => true, capacityChainLivemode: () => livemode, canSellCapacityPackage: () => true };
       if (name === "@/lib/demoMode") return { isTemporaryDemoUser: account => account.demo === true };
       return {};
     },

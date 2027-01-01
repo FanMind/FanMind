@@ -1050,6 +1050,21 @@ Release-Commit sowie weiterhin gesunde lokale und externe Backups.
 
 Ein getrenntes Staging wird ausschließlich manuell über `.github/workflows/deploy-staging.yml` auf einem eigenen `fanmind-staging`-Runner ausgerollt. Der Workflow akzeptiert nur einen von `main` erreichbaren Commit, verlangt den Staging-Preflight und startet den separaten PM2-Prozess `fanmind-staging`. Host, Supabase-Staging-Projekt, Stripe-Testmodus, nginx-vHost und synthetische Testdaten bleiben externe Voraussetzungen.
 
+## Capacity-v2: KI-Guthaben-Bremse, Startpreis und Verkaufsreife — 1. Januar 2027
+
+Source-vorbereitet, nichts aktiviert: Antwortvorschläge, Fan-Analyse und
+Website-Assistent reservieren für Workspaces mit Capacity-Paket vor jedem
+Anbieteraufruf KI-Guthaben und rechnen danach den echten Verbrauch ab. Reicht
+das Guthaben nicht, wird nichts an den Anbieter gesendet und der Kunde sieht,
+ab wann es neues Guthaben gibt. Workspaces ohne Capacity-Paket bleiben
+unverändert. Owner-Entscheidung: Die ersten 20 Kunden zahlen für FanMind 99
+zwölf Monate lang 49,90 EUR netto im Monat, danach 99 EUR, bei gleichem Inhalt.
+Der Startpreis ist ausgeschaltet und wird nirgends angezeigt oder berechnet.
+FanMind 199 wird mit echtem Geld erst verkauft, wenn genaue Auswertungen und
+Kampagnen fertig sind; FanMind 312 hat noch keinen entschiedenen eigenen Inhalt
+und ist ebenso gesperrt. Der Paketverkauf insgesamt bleibt gesperrt. Details:
+`docs/operations/CAPACITY_START_PRICE.md`.
+
 ## Dokumentations-Synchronisierung
 
 Wenn Preise, Pakete, Referral-Logik, aktiver Scope, Demo-Pfad, Billing, KI-Leistungsstufen, Datenbank, Security, Mobile-Verträge oder öffentliche Versprechen geändert werden, müssen `docs/SOURCE_OF_TRUTH.md`, `README.md`, `AGENTS.md`, `apps/mobile/README.md`, `docs/mobile/ARCHITECTURE.md`, `docs/mobile/BETA_RELEASE.md` und die betroffenen Legal-/Pricing-Dateien im selben PR geprüft und synchronisiert werden.
