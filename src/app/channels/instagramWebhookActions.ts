@@ -4,6 +4,7 @@ import { instagramUnifiedEnabled, assertUnifiedOperator } from "@/lib/instagramU
 import { revalidatePath } from "next/cache";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
 import { decryptToken } from "@/lib/facebookIntegration";
+import { isMetaChannelEnabledForWorkspace } from "@/lib/channelAvailability.mjs";
 import {
   fetchInstagramConversationMessages,
   unwrapInstagramCredential,
@@ -56,6 +57,7 @@ const INSTAGRAM_INITIAL_CONVERSATION_LIMIT = 25;
 const INSTAGRAM_MAX_CONSECUTIVE_CONVERSATION_FAILURES = 3;
 const INSTAGRAM_SYNC_FAILED =
   "Instagram-Verlauf konnte nicht abgerufen werden. Prüfe DM-Berechtigung und Professional-Konto.";
+const INSTAGRAM_NOT_AVAILABLE = "Instagram ist noch nicht verfügbar.";
 const INSTAGRAM_UNSUPPORTED_MESSAGE =
   "Instagram-Nachricht ohne über die API abrufbaren Textinhalt.";
 
@@ -112,6 +114,10 @@ async function syncInstagramMessengerHistoryForConnection(
   },
 ): Promise<InstagramMessengerSyncResult> {
   const { syncedAt } = input;
+  // Also covers the internal catch-up worker and the first import.
+  if (!isMetaChannelEnabledForWorkspace(process.env, "instagram", connection.workspace_id)) {
+    return syncError(syncedAt, INSTAGRAM_NOT_AVAILABLE);
+  }
   const executionDeadlineMs =
     Date.now() + META_CONVERSATION_SYNC_EXECUTION_BUDGET_MS;
   const shouldPersistConnectionStatus =
@@ -470,6 +476,8 @@ async function getCurrentInstagramConnection(expectedConnectionId?: string) {
   const workspaceResult = await getUserWorkspaceDashboard(data.user);
   if (!workspaceResult.workspace)
     return { connection: null, error: "Kein Workspace gefunden." };
+  if (!isMetaChannelEnabledForWorkspace(process.env, "instagram", workspaceResult.workspace.id))
+    return { connection: null, error: INSTAGRAM_NOT_AVAILABLE };
   if (process.env.INSTAGRAM_LOGIN_MODE === "unified") {
     try { assertUnifiedOperator(process.env,data.user.id,workspaceResult.workspace.id); }
     catch { return {connection:null,error:"Instagram-Ziel nicht freigegeben."}; }

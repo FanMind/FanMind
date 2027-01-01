@@ -58,7 +58,7 @@ async function start(platform, type, flags = showUnfinished, released = true) {
     },
     "@/lib/instagramUnifiedPolicy.mjs": { assertUnifiedOperator: () => {} },
     "@/lib/metaIntegrationPolicy.mjs": { canManageMetaConnections: () => true },
-    "@/lib/channelAvailability.mjs": { isMetaChannelEnabled: () => released },
+    "@/lib/channelAvailability.mjs": { isMetaChannelEnabled: () => released, isMetaChannelEnabledForWorkspace: () => released },
     "@/lib/supabase/server": { getSupabaseServerUser: async () => ({ data: { user: { id: "user-1" } } }) },
     "@/lib/demoMode": { areDemoConnectionsDisabled: () => false },
     "@/lib/workspaceAuthorization": {
