@@ -43,7 +43,19 @@ Abweichungen von X/TikTok:
 
 ## Einschalten auf der Testseite (noch nicht erfolgt)
 
-1. In der Meta-App den Anwendungsfall Threads einrichten, das eigene Konto als
+**Welche Meta-App:** Laut Meta lässt sich ein hinzugefügter Anwendungsfall nicht
+mehr entfernen, seine Pflichtrechte ebenso wenig. Angeboten werden nur verträgliche;
+mit dem Anwendungsfall „Facebook Login“ verträgt sich Threads laut Meta nicht, mit
+der Seitenverwaltung schon. Deshalb gilt diese Reihenfolge:
+
+- Zuerst nur ansehen, ob die Test-App `1547928503809961` Threads anbietet.
+- Sonst eine eigene Meta-App nur für Threads, mit Zustimmung des Owners.
+- In die App „FanMind“ nichts eintragen, bevor Meta über Instagram entschieden hat,
+  und auch danach nur mit Zustimmung des Owners.
+
+Vor jedem Speichern wird der Schritt abgestimmt.
+
+1. In der so gewählten App den Anwendungsfall Threads einrichten, das eigene Konto als
    Threads-Tester eintragen und in dessen Einstellungen hinterlegen:
 
    | Feld bei Meta | Adresse |
@@ -58,7 +70,8 @@ Abweichungen von X/TikTok:
    `staging` als `FANMIND_STAGING_THREADS_APP_SECRET` speichern. Nie in Chat,
    Eingabefeld eines Workflows oder Repository.
 4. Workflow `staging-meta-runtime.yml` auf dem ausgelieferten Main-Commit starten:
-   `action=configure-threads`, `app_id` der Meta-App, `threads_app_id`,
+   `action=configure-threads`, `threads_app_id`, als `app_id` immer die App, die die
+   Testseite für Facebook nutzt (auch wenn Threads in einer anderen App liegt),
    `confirmation=staging-meta-configure-threads`. Er setzt alle nötigen Serverwerte,
    erzeugt den Token-Schlüssel nur, solange noch keine Verbindung gespeichert ist,
    startet die Testseite neu und stellt bei einem Fehler den alten Stand her.
@@ -118,7 +131,7 @@ Fans und Posteingang samt KI-Vorschlag, Antworten aus FanMind, Datenschutztext.
 
 ## Quellen
 
-- [Datenlöschung](https://developers.facebook.com/documentation/development/create-an-app/app-dashboard/data-deletion-callback.md) und [Einrichtung in der Meta-App](https://developers.facebook.com/documentation/development/create-an-app/threads-use-case)
+- [Apps und Anwendungsfälle](https://developers.facebook.com/documentation/development/create-an-app), [Datenlöschung](https://developers.facebook.com/documentation/development/create-an-app/app-dashboard/data-deletion-callback.md) und [Einrichtung in der Meta-App](https://developers.facebook.com/documentation/development/create-an-app/threads-use-case)
 - [Webhooks](https://developers.facebook.com/documentation/threads/webhooks)
 - [Antworten lesen](https://developers.facebook.com/documentation/threads/retrieve-and-manage-replies/replies-and-conversations)
 - [Antworten erstellen](https://developers.facebook.com/documentation/threads/retrieve-and-manage-replies/create-replies)
