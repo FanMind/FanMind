@@ -234,6 +234,8 @@ export async function listContacts(
     .from("contacts")
     .select(CONTACT_LIST_COLUMNS)
     .eq("workspace_id", workspaceId)
+    // In the request, so that archived fans do not use up the limit.
+    .or(ACTIVE_CONTACT_FILTER)
     .order("updated_at", { ascending: false, nullsFirst: false })
     .limit(250);
 
@@ -253,9 +255,7 @@ export async function listContacts(
       offlineEligible: isOfflineEligibleStatus(result.status),
     };
   }
-  const contacts = (result.data ?? []).filter(
-    (contact) => !isArchivedContactStatus(contact.status),
-  ) as ContactListItem[];
+  const contacts = (result.data ?? []) as ContactListItem[];
   return { contacts, error: null, offlineEligible: false };
 }
 
@@ -289,7 +289,8 @@ async function duplicateContactExists(input: {
     .eq("workspace_id", input.workspaceId)
     .ilike("handle", input.draft.handle)
     .eq("source_platform", input.draft.source_platform)
-    // As on fanmind.ch, an archived entry (e.g. a merged one) does not block.
+    // An archived entry, e.g. the source of a merge, must not block saving.
+    // fanmind.ch has no duplicate check of its own.
     .or(ACTIVE_CONTACT_FILTER)
     .limit(1);
   if (input.excludeContactId) {
@@ -506,13 +507,13 @@ export async function listUnseenInboundFans(
     .select(CONTACT_LIST_COLUMNS)
     .eq("workspace_id", workspaceId)
     .in("id", contactIds)
+    .or(ACTIVE_CONTACT_FILTER)
     .limit(250);
   if (contactsResult.error) {
     return { fans: [], error: "Fans mit neuen Nachrichten konnten nicht geladen werden." };
   }
 
   const fans = (contactsResult.data ?? [])
-    .filter((contact) => !isArchivedContactStatus(contact.status))
     .flatMap((contact) => {
       const unseen = latestByContact.get(contact.id);
       if (!unseen) return [];

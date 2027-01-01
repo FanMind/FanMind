@@ -23,6 +23,7 @@ import {
   MAX_CONTACT_SUMMARY_LENGTH,
   type ContactDraft,
 } from "@/lib/contactDraftPolicy.mjs";
+import { contactStatusLabel } from "@/lib/contactStatusPolicy.mjs";
 import { colors, radius, spacing, typography } from "@/theme/tokens";
 
 type ContactFormProps = {
@@ -143,7 +144,7 @@ export function ContactForm({
                     selected && styles.statusTextSelected,
                   ]}
                 >
-                  {status}
+                  {contactStatusLabel(status)}
                 </Text>
               </Pressable>
             );

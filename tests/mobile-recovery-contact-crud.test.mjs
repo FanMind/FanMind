@@ -10,6 +10,7 @@ import {
   validateNewPassword,
 } from "../apps/mobile/src/lib/authRecoveryPolicy.mjs";
 import {
+  CONTACT_STATUS_VALUES,
   contactToDraft,
   emptyContactDraft,
   normalizeContactDraft,
@@ -599,4 +600,21 @@ test("Mobile shows archived fans neither as contacts nor with open follow-ups", 
   assert.match(detail, /!archived && suggestions\.suggested_followup\.recommended/u);
   assert.match(detail, /workspace\.role === "owner" && !archived/u);
   assert.doesNotMatch(detail, /zusammengeführt/u);
+});
+
+test("Mobile shows contact statuses in German and stores them unchanged", async () => {
+  assert.deepEqual(
+    CONTACT_STATUS_VALUES.map((status) => contactStatusLabel(status)),
+    ["Neu", "Warm", "Käufer", "VIP", "Inaktiv"],
+  );
+  const [list, form] = await Promise.all([
+    read("apps/mobile/app/(app)/contacts/index.tsx"),
+    read("apps/mobile/src/components/ContactForm.tsx"),
+  ]);
+  assert.match(list, /\{contactStatusLabel\(contact\.status\)\}/u);
+  assert.doesNotMatch(list, /\{contact\.status \|\| "neu"\}/u);
+  assert.match(form, /\{contactStatusLabel\(status\)\}/u);
+  assert.doesNotMatch(form, /^\s*\{status\}\s*$/mu);
+  // The stored value stays the key.
+  assert.match(form, /onPress=\{\(\) => set\("status", status\)\}/u);
 });

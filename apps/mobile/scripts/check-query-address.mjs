@@ -18,7 +18,8 @@ const supabase = new PostgrestClient("http://postgrest.invalid", {
   fetch: async (url, options) => {
     const address = new URL(String(url));
     requests.push({ method: options?.method ?? "GET", table: address.pathname.slice(1), query: address.searchParams });
-    return new Response(options?.method === "HEAD" ? null : "[]", {
+    const rows = address.pathname === "/conversation_messages" ? [{ contact_id: "c1" }] : [];
+    return new Response(options?.method === "HEAD" ? null : JSON.stringify(rows), {
       headers: { "content-type": "application/json", "content-range": "*/3" },
     });
   },
@@ -77,4 +78,26 @@ test("the dashboard counts neither archived fans nor their follow-ups", async ()
   assert.equal(sent.length, 2);
   assertActiveFollowups(sent.find(({ table }) => table === "followups"));
   assert.deepEqual(sent.find(({ table }) => table === "contacts").query.getAll("or"), [ACTIVE]);
+});
+
+test("the contact list leaves archived fans out before the limit", async () => {
+  const [sent] = await requestsOf(() => data.listContacts("w"));
+  assert.deepEqual(sent.query.getAll("or"), [ACTIVE]);
+  assert.equal(sent.query.get("limit"), "250");
+});
+
+test("a search keeps the archive filter next to its own", async () => {
+  const [sent] = await requestsOf(() => data.listContacts("w", " mira "));
+  // PostgREST combines repeated or= parameters with AND.
+  assert.deepEqual(sent.query.getAll("or"), [
+    ACTIVE,
+    "(display_name.ilike.%mira%,handle.ilike.%mira%,source_platform.ilike.%mira%,summary.ilike.%mira%)",
+  ]);
+});
+
+test("fans with new messages are loaded without archived ones", async () => {
+  const sent = await requestsOf(() => data.listUnseenInboundFans("w"));
+  const contacts = sent.find(({ table }) => table === "contacts");
+  assert.deepEqual(contacts.query.getAll("or"), [ACTIVE]);
+  assert.equal(contacts.query.get("id"), "in.(c1)");
 });
