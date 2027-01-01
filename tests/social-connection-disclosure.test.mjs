@@ -525,10 +525,10 @@ async function exportWithSocial(answer,locale='de') {
 test('the export lists own social connections with account, status and times and never a token',async()=>{
   const secrets={encrypted_token:'NEVER_EXPORT_TOKEN',access_token:'NEVER_EXPORT_ACCESS',refresh_token:'NEVER_EXPORT_REFRESH',encrypted_verifier:'NEVER_EXPORT_VERIFIER',revision:'NEVER_EXPORT_REVISION',lease_id:'NEVER_EXPORT_LEASE'};
   for(const locale of ['de','en']) {
-    const result=await exportWithSocial(()=>jsonResponse([{...row,...secrets},{...row,provider:'tiktok',external_account_id:'synthetic-tiktok',display_name:'Synthetic TikTok'}]),locale);
-    assert.equal(result.response.status,200);assert.equal(result.section().entries.length,2);
+    const result=await exportWithSocial(()=>jsonResponse([{...row,...secrets},{...row,provider:'tiktok',external_account_id:'synthetic-tiktok',display_name:'Synthetic TikTok'},{...row,provider:'threads',external_account_id:'synthetic-threads',display_name:'Synthetic Threads'}]),locale);
+    assert.equal(result.response.status,200);assert.equal(result.section().entries.length,3);
     const lines=result.lines();
-    for(const value of ['provider: x','provider: tiktok','external_account_id: synthetic-account','external_account_id: synthetic-tiktok','display_name: Synthetic TikTok','status: connected','connected_at: 2026-09-11T12:00:00Z','expires_at: 2026-09-12T12:00:00Z'])assert.ok(lines.includes(value),value);
+    for(const value of ['provider: x','provider: tiktok','provider: threads','external_account_id: synthetic-account','external_account_id: synthetic-tiktok','display_name: Synthetic TikTok','status: connected','connected_at: 2026-09-11T12:00:00Z','expires_at: 2026-09-12T12:00:00Z'])assert.ok(lines.includes(value),value);
     assert.doesNotMatch(lines,/NEVER_EXPORT|encrypted_token|access_token|refresh_token|encrypted_verifier/u);
     const query=result.h.calls.find(c=>c.table==='social_provider_connections').url.searchParams;
     assert.equal(query.get('select'),'workspace_id,provider,external_account_id,display_name,expires_at,connected_at');

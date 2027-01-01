@@ -303,7 +303,7 @@ export async function getPrivateAccountDataForDisclosure(
       readDefinition({ definition, identity, serviceKey, fetchImpl }),
     ),
   );
-  // X/TikTok and later providers live in their own service-role-only table,
+  // X, TikTok and Threads connections live in their own service-role-only table,
   // which is installed separately. The reader selects metadata columns only.
   let socialTableMissing = false;
   const socialRows = await getSocialConnectionMetadataForDisclosure(
