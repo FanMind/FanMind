@@ -962,9 +962,36 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 
 ## FM-CR-STAGING-META-SYNC-REPORT-20270101 — Read-only Staging report of Meta fetch errors
 - Date: 2027-01-01
-- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Status: WITHDRAWN (2027-01-01): the Staging runner may not read the journal (run 53187362958, JOURNAL=blocked). Workflow, script, tests and list entry were removed again; replaced by FM-CR-META-SYNC-ERROR-CODE-20270101.
 - Source: the Instagram fetch on Staging reports an error; the Meta error code is only in the server journal.
 - Risk: R2 (server diagnostics); no database, permission, host change or application behaviour change.
 - Scope: manual workflow `staging-meta-sync-report.yml` (main, owner actor, first attempt, exact commit, confirmation, Staging environment, 1/3/24 hours). It prints time, the counts of `Meta conversation sync counts` and, for a fixed list of fetch error titles, numeric code and the type from a fixed list (otherwise `other` or `none`). Entries that are not exactly the logged shape are reported as unparsed. Everything else in the journal is discarded; at most 100 entries.
 - Boundary: source only; the workflow was not run. Errors thrown without a log entry (network, time budget, database) appear only through the counts.
+- Recovery: revert the commit.
+
+## FM-CR-META-SYNC-ERROR-CODE-20270101 — Short reason on a failed Instagram fetch
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: the Instagram fetch on Staging fails at Meta; only a general sentence was stored and shown, the reason stayed in the server journal.
+- Risk: R2 (stored status text and channel view); no database, permission or provider request change.
+- Scope: the stored Instagram sync error gets a suffix with the step (Gesprächsliste, Nachrichten or FanMind), HTTP status and only Meta's numeric code and error_subcode, or a fixed word for timeout and connection error. The channel view shows it in German and English next to the general sentence. No provider text, type, trace id, ids, URLs, names or tokens.
+- Boundary: Facebook fetch unchanged. Older stored errors have no suffix and show as before. Source only; no deployment.
+- Recovery: revert the commit.
+
+## FM-CR-BACKUP-RECIPIENT-COMPARE-20270101 — Read-only comparison of the Production backup recipient
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: the owner approved on 2027-01-01 to compare the installed public age recipient with the one he confirmed, read-only and without printing it.
+- Risk: R2 (backup configuration diagnostics); no database, permission, host change or application behaviour change.
+- Scope: manual workflow `production-backup-recipient-compare.yml` (main, owner actor, first attempt, exact commit, confirmation, Production environment, no checkout, no sudo). It reads `/etc/fanmind-backup/recipient.txt` only and prints one of `RESULT=match`, `RESULT=different`, `RESULT=invalid_format`, `RESULT=not_readable`. Green only for `match`.
+- Boundary: the repository holds only a digest of the beginning and end of the confirmed recipient, so `match` confirms those parts and the key format, not every character. `not_readable` also covers a failed or timed-out check. Source only; the workflow was not run.
+- Recovery: revert the commit.
+
+## FM-CR-BACKUP-RECIPIENT-COMPARE-READ-20270101 — Read the public recipient with sudo -n
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: the first run (53190136441) returned `RESULT=not_readable` because the runner user cannot read the file; the owner approved reading this one public key on the server.
+- Risk: R3 (privileged read on the Production host); no database, permission, host change or application behaviour change.
+- Scope: `sudo -n` only for the file type (`stat`) and at most 4097 bytes (`dd`, no link following) of `/etc/fanmind-backup/recipient.txt`, piped into node without sudo. Results add `RESULT=missing` and `RESULT=sudo_denied`; messages of sudo and stat are never printed.
+- Boundary: no sudoers change, nothing written by the workflow, no other file. Source only; the changed workflow was not run.
 - Recovery: revert the commit.

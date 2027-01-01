@@ -63,7 +63,7 @@ import * as crypto from 'node:crypto';
 import * as unifiedPolicy from '../src/lib/instagramUnifiedPolicy.mjs';
 import * as paging from '../src/lib/instagramGraphPagingPolicy.mjs';
 import * as instagramLinks from '../src/lib/instagramCommentTarget.mjs';
-import { sanitizeMetaProviderError } from '../src/lib/metaProviderErrorPolicy.mjs';
+import { sanitizeMetaProviderError, describeMetaSyncFailure } from '../src/lib/metaProviderErrorPolicy.mjs';
 import { renderInstagramUnifiedConfiguration, subscribeStagingMetaWebhook } from '../scripts/operations/staging-meta-runtime.mjs';
 test('server connection read preserves persisted Unified identity and expiry without expanding public column grants',async()=>{
  const source=ts.createSourceFile('server.ts',readFileSync('src/lib/supabase/server.ts','utf8'),ts.ScriptTarget.Latest,true);
@@ -177,4 +177,22 @@ test('App Instagram registration preserves existing Facebook object and requires
  const request=async(url,options)=>{if(options.method==='POST'){writes++;assert.equal(options.body.get('object'),'instagram');assert.equal(options.body.get('fields'),'messages,comments');return Response.json({success:true});}return Response.json({data:[page,...(writes?[{object:'instagram',active:true,callback_url:page.callback_url,fields:[{name:'messages'},{name:'comments'}]}]:[])]});};
  await subscribeStagingMetaWebhook(values,env.FACEBOOK_APP_ID,request,'instagram');assert.equal(writes,1);
  await subscribeStagingMetaWebhook(values,env.FACEBOOK_APP_ID,request,'page');assert.equal(writes,1);
+});
+test('a failed conversation fetch carries step, status and numbers only', async () => {
+ const secret='EAAGsecretToken123';
+ const describe=async(fetchImpl,call,deadline)=>{
+  const api=integration(fetchImpl);let caught;
+  try{await(call==='messages'?api.fetchInstagramConversationMessages('12345678',secret,5,null,deadline):api.fetchInstagramConversationPage('12345678',secret,5,null,deadline));}catch(error){caught=error;}
+  assert.ok(caught);return describeMetaSyncFailure(caught);
+ };
+ const meta=error=>async()=>Response.json({error},{status:403});
+ assert.equal(await describe(meta({code:200,error_subcode:2534048,message:secret,type:secret,fbtrace_id:secret}),'messages'),'(Nachrichten, Meta-Fehler 200/2534048, HTTP 403)');
+ assert.equal(await describe(meta({code:190}),'list'),'(Gesprächsliste, Meta-Fehler 190, HTTP 403)');
+ for(const wrong of [{},{error_subcode:2534048},{code:secret,error_subcode:secret},{code:'200'},{code:-1},{code:1.5},{code:17841400000000000}])
+  assert.equal(await describe(meta(wrong),'list'),'(Gesprächsliste, HTTP 403)');
+ assert.equal(await describe(meta({code:10,error_subcode:1234567890}),'list'),'(Gesprächsliste, Meta-Fehler 10, HTTP 403)');
+ assert.equal(await describe(async()=>new Response(secret,{status:502}),'list'),'(Gesprächsliste, HTTP 502)');
+ const thrown=name=>async()=>{throw Object.assign(new Error(`https://graph.instagram.com/?access_token=${secret}`),{name});};
+ assert.equal(await describe(thrown('TimeoutError'),'messages'),'(Nachrichten, Zeitüberschreitung)');
+ assert.equal(await describe(thrown('TypeError'),'list'),'(Gesprächsliste, Verbindungsfehler)');
 });

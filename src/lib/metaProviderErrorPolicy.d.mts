@@ -6,3 +6,10 @@ export type MetaProviderErrorDiagnostic = Readonly<{
 export function sanitizeMetaProviderError(
   value: unknown,
 ): MetaProviderErrorDiagnostic;
+
+export function describeMetaSyncFailure(error: unknown): string;
+
+export function readMetaSyncFailureDetail(
+  stored: unknown,
+  locale: string,
+): string | null;
