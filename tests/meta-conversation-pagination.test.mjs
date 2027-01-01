@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
+import * as channelAvailability from "../src/lib/channelAvailability.mjs";
 import ts from "typescript";
 
 import {
@@ -255,8 +256,10 @@ function loadSyncAction(path, dependencies, logs) {
     exports,
     URL,
     console: { info: (...entry) => logs.push(entry), log() {}, warn() {}, error() {} },
-    process: { env: {} },
-    require: (name) => dependencies[name] ?? {},
+    // A test system, where Instagram is on without a setting.
+    process: { env: { FANMIND_RUNTIME_ENVIRONMENT: "test" } },
+    require: (name) => dependencies[name] ??
+      (name === "@/lib/channelAvailability.mjs" ? channelAvailability : {}),
   });
   return exports;
 }

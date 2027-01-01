@@ -1035,6 +1035,17 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: no Staging or Production SQL, workflow run or deployment. Replacing the installed test version needs a separate approval.
 - Recovery: revert the commit; where the new body was installed, run the new rollback script first.
 
+## FM-CR-INSTAGRAM-SINGLE-WORKSPACE-20270101 — Instagram first for one own workspace
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner goal: Instagram on fanmind.ch shall later be switched on for exactly one own workspace first. Nothing is switched on by this change.
+- Risk: R4 (channel access, incoming personal messages, Production controller).
+- Scope: optional `FANMIND_INSTAGRAM_WORKSPACE_ID` (unusable value admits nobody) for start, callback, fetch/synchronise, reply, reply box, channel page and incoming events. Incoming Instagram events for a switched-off channel or another workspace are no longer stored. Production controller actions `enable-instagram`/`disable-instagram`; `subscribe-instagram-webhook` requires the nginx log boundary for `/api/webhooks/meta` first and asks for `messages` only. A failed account subscription after connecting is shown on the channel page.
+- Quality review follow-up: no Instagram comment approval outside test systems; a broken-off re-subscription keeps the stored webhook state and the notice asks to connect again; the Production order with prerequisites and way back is documented.
+- Security review follow-up: `enable-instagram` requires the limit in the live release; a switched-off channel is no longer synchronised; `subscribe-webhook` requires the same nginx log boundary; the controller job refuses a re-run by another actor; the Production settings check accepts `FANMIND_INSTAGRAM_ENABLED=true` only with one valid workspace ID.
+- Boundary: source only; no workflow run, deployment, provider or database change. Without the variable the channel behaves as before, except that a switched-off channel no longer stores incoming Instagram events and no longer synchronises.
+- Recovery: first run `disable-instagram` if Instagram was switched on, then revert the merge commit and deploy. Code without the limit would otherwise open Instagram to every workspace.
+
 ## FM-CR-FAN-IDENTITY-SCRIPTS-20270101 — Tell names and handles of every script apart
 - Date: 2027-01-01
 - Status: SOURCE_COMPLETE_PENDING_PR_CI

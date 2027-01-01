@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import * as channelAvailability from "../src/lib/channelAvailability.mjs";
 import ts from "typescript";
 import { facebookCommentTarget } from "../src/lib/facebookCommentTarget.mjs";
 import * as instagramLinks from "../src/lib/instagramCommentTarget.mjs";
@@ -131,6 +132,7 @@ function webhookHarness() {
   const webhook = load("src/lib/metaWebhook.ts", {
     "@/lib/facebookCommentTarget.mjs": { facebookCommentTarget },
     "@/lib/instagramCommentTarget.mjs": instagramLinks,
+    "@/lib/channelAvailability.mjs": channelAvailability,
     "@/lib/metaDataHandlingPolicy.mjs": dataPolicy,
     "@/lib/metaCatchupQueuePolicy.mjs": { isMetaCatchupQueueEnabled: () => false },
     "@/lib/webhookSecurityPolicy.mjs": { buildMetaWebhookDiagnosticPayload: () => ({ synthetic: true }) },
