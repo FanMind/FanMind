@@ -44,4 +44,5 @@ export function formatMetaThrottleNotice(
   until: number,
   locale: string,
   timeZone?: string,
+  now?: number,
 ): string;

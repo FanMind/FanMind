@@ -140,11 +140,25 @@ export function readMetaThrottleUntil(stored, now = Date.now()) {
 }
 
 /** Without a time zone the zone of the running browser or server is used. */
-export function formatMetaThrottleNotice(until, locale, timeZone) {
-  const time = new Intl.DateTimeFormat(locale === "en" ? "en-US" : "de-CH", {
-    timeStyle: "short",
-    timeZone,
-  }).format(new Date(until));
+export function formatMetaThrottleNotice(until, locale, timeZone, now = Date.now()) {
+  const language = locale === "en" ? "en-US" : "de-CH";
+  const format = (options, value) =>
+    new Intl.DateTimeFormat(language, { ...options, timeZone }).format(
+      new Date(value),
+    );
+  const day = (value) =>
+    format({ year: "numeric", month: "2-digit", day: "2-digit" }, value);
+  const clock = format({ timeStyle: "short" }, until);
+  // A pause that ends on another day names the date as well.
+  const time =
+    day(until) === day(now)
+      ? clock
+      : `${format(
+          locale === "en"
+            ? { month: "short", day: "numeric" }
+            : { day: "2-digit", month: "2-digit" },
+          until,
+        )}, ${clock}`;
   return locale === "en"
     ? `Meta is currently throttling the requests. Please try again from ${time}.`
     : `Meta bremst gerade die Abfragen. Bitte ab ${time} Uhr erneut versuchen.`;

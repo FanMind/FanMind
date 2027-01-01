@@ -480,7 +480,7 @@ test("throttling stops the fetch, keeps the cursor and pauses the connection", a
     assert.deepEqual(harness.calls.map(([id]) => id), ["list", "a", "b"]);
     assert.equal(harness.statuses.length, 1);
     assert.equal(harness.statuses[0].cursorUpdate.kind, "preserve");
-    assert.match(result.error, /Meta bremst gerade die Abfragen\. Bitte ab \d\d:\d\d Uhr erneut versuchen\./u);
+    assert.match(result.error, /Meta bremst gerade die Abfragen\. Bitte ab (?:\d\d\.\d\d\., )?\d\d:\d\d Uhr erneut versuchen\./u);
     const until = metaProviderErrorPolicy.readMetaThrottleUntil(result.error, harness.clock.now);
     assert.ok(until - harness.clock.now >= 59 * 60_000 && until - harness.clock.now <= 61 * 60_000);
 
@@ -551,8 +551,12 @@ test("throttle wait hints are short numbers, capped at 24 hours", () => {
   assert.equal(minutes({ "x-business-use-case-usage": "private text" }), 60);
   assert.equal(readMetaThrottleUntil(`x ${formatMetaThrottleMarker(now + 48 * 3_600_000)}`, now), null);
   assert.equal(
-    formatMetaThrottleNotice(now, "de", "Europe/Vienna"),
+    formatMetaThrottleNotice(now, "de", "Europe/Vienna", now),
     "Meta bremst gerade die Abfragen. Bitte ab 11:00 Uhr erneut versuchen.",
   );
-  assert.match(formatMetaThrottleNotice(now, "en", "Europe/Vienna"), /try again from 11:00\sAM\.$/u);
+  assert.match(formatMetaThrottleNotice(now, "en", "Europe/Vienna", now), /try again from 11:00\sAM\.$/u);
+  // 23:30 in Vienna, the pause ends after midnight.
+  const late = Date.parse("2027-01-01T22:30:00.000Z");
+  assert.match(formatMetaThrottleNotice(late + 3_600_000, "de", "Europe/Vienna", late), /Bitte ab 02\.01\., 00:30 Uhr/u);
+  assert.match(formatMetaThrottleNotice(late + 3_600_000, "en", "Europe/Vienna", late), /try again from Jan 2, 12:30\sAM\.$/u);
 });
