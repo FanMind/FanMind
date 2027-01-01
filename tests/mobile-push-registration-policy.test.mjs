@@ -381,6 +381,7 @@ test("server registration is service-role-only, one-device and delivery-free", a
   );
   assert.match(settings, /Handy für Erinnerungen vormerken/u);
   assert.match(settings, /Im Moment werden noch keine Erinnerungen verschickt/u);
+  assert.match(mobile, /error: pushErrorMessage\(payload\?\.code\)/u);
   assert.match(auth, /bestEffortDisableMobilePushRegistration/u);
   assert.match(envExample, /FANMIND_PUSH_TOKEN_ENCRYPTION_KEY=/u);
   assert.match(envExample, /FANMIND_MOBILE_PUSH_EAS_PROJECT_ID=/u);

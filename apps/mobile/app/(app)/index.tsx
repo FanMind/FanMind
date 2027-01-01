@@ -142,7 +142,7 @@ export default function DashboardScreen() {
 
   if (!workspace) {
     return (
-      <Screen title="FanMind App" subtitle="Eigener mobiler Arbeitsbereich">
+      <Screen title="FanMind App" subtitle="Willkommen bei FanMind">
         <EmptyState
           title="Noch kein Workspace"
           description={error ?? "Schließe das FanMind-Onboarding zuerst im Web ab."}
@@ -191,7 +191,11 @@ export default function DashboardScreen() {
         <>
           <EmptyState
             title="Noch keine Kontakte"
-            description="Hier erscheinen später neue Nachrichten deiner Fans. Facebook und Instagram verbindest du nicht in der App, sondern auf fanmind.ch unter „Kanäle“, sobald die Verbindung dort freigeschaltet ist. Kontakte kannst du schon jetzt von Hand anlegen."
+            description={
+              workspace.role === "owner"
+                ? "Hier erscheinen später neue Nachrichten deiner Fans. Facebook und Instagram verbindest du nicht in der App, sondern auf fanmind.ch unter „Kanäle“, sobald die Verbindung dort freigeschaltet ist. Kontakte kannst du schon jetzt von Hand anlegen."
+                : "Hier erscheinen neue Nachrichten, sobald der Inhaber des Workspace Kontakte angelegt oder einen Kanal verbunden hat."
+            }
           />
           {workspace.role === "owner" ? (
             <PrimaryButton onPress={() => router.push("/(app)/contacts/new")}>

@@ -996,7 +996,7 @@ export default function ContactDetailScreen() {
           <View style={styles.analysisPreparation}>
             <StatusPill tone="neutral">In Vorbereitung</StatusPill>
             <Text style={mobileStyles.muted}>
-              Neue Fan-Analysen werden erst freigeschaltet, wenn die Workspace-Datenschutz- und Aufbewahrungskontrollen technisch aktiviert und geprüft sind. Bis dahin bleibt diese Aktion verborgen.
+              Neue Fan-Analysen kannst du in der App noch nicht erstellen. Diese Funktion kommt später.
             </Text>
           </View>
         </Card>
@@ -1018,8 +1018,8 @@ export default function ContactDetailScreen() {
               accessibilityLabel="Neue eingehende Nachricht"
             />
             <Text style={mobileStyles.muted}>
-              Der gespeicherte Gesprächsverlauf wird serverseitig automatisch und
-              passend zur freigegebenen KI-Stufe berücksichtigt.
+              FanMind berücksichtigt dabei auch passende Teile des gespeicherten
+              Gesprächsverlaufs.
             </Text>
             <TextInput
               value={instruction}
@@ -1041,9 +1041,8 @@ export default function ContactDetailScreen() {
           </>
         ) : (
           <Text style={mobileStyles.muted}>
-            Die KI-Verarbeitung ist für Teamzugänge bis zum atomaren
-            Datenbankvertrag deaktiviert. Vorhandene Kontaktinformationen
-            bleiben lesbar.
+            Antwortvorschläge kann im Moment nur der Inhaber des Workspace
+            erstellen. Die Kontaktinformationen kannst du weiter lesen.
           </Text>
         )}
       </Card>
@@ -1068,7 +1067,7 @@ export default function ContactDetailScreen() {
                     disabled={sharingReplyIndex !== null}
                     onPress={() => void shareReply(option.text, index)}
                   >
-                    {sharingReplyIndex === index ? "Teilen…" : "Nativ teilen"}
+                    {sharingReplyIndex === index ? "Teilen…" : "Teilen"}
                   </SecondaryButton>
                 </View>
               </View>

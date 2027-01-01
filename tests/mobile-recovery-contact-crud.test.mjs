@@ -435,7 +435,7 @@ test("Mobile fan analysis reuses the authorized server action and remains RLS-bo
   assert.match(data, /source_from_at,source_to_at,confidence_score,review_status/u);
   assert.doesNotMatch(detail, /Fan analysieren/u);
   assert.match(detail, /In Vorbereitung/u);
-  assert.match(detail, /Bis dahin bleibt diese Aktion verborgen/u);
+  assert.match(detail, /Neue Fan-Analysen kannst du in der App noch nicht erstellen/u);
   assert.match(detail, /Keine Diagnose und keine sensiblen Ableitungen/u);
   assert.match(detail, /hasCompleteAnalysisProvenance/u);
   assert.match(detail, /wird ohne vollständigen Herkunftszeitraum[\s\S]*nicht angezeigt/u);
@@ -534,7 +534,7 @@ test("Mobile routes expose reset, create and edit flows with no automatic sendin
   assert.match(login, /Passwort vergessen/u);
   assert.match(forgot, /Wiederherstellungslink anfordern/u);
   assert.match(forgot, /nicht offengelegt, ob ein Konto existiert/u);
-  assert.match(reset, /Recovery-Codes und Sitzungstokens werden weder angezeigt noch protokolliert/u);
+  assert.match(reset, /Dein neues Passwort gilt für die App und für fanmind\.ch/u);
   assert.match(list, /contacts\/new/u);
   assert.match(detail, /contacts\/\$\{contact\.id\}\/edit/u);
   assert.match(create, /createContact/u);

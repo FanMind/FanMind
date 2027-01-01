@@ -202,7 +202,7 @@ export function ContactForm({
         {submitLabel}
       </PrimaryButton>
       <Text style={styles.boundary}>
-        Der Kontakt bleibt an deinen RLS-geschützten FanMind-Workspace gebunden.
+        Der Kontakt wird in deinem FanMind-Workspace gespeichert.
       </Text>
     </>
   );

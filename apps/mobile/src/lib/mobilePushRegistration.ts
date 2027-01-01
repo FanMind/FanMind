@@ -19,8 +19,23 @@ export type MobilePushRegistrationStatus = {
 type PushResponsePayload = {
   ok?: boolean;
   status?: MobilePushRegistrationStatus;
-  error?: string;
+  code?: string;
 };
+
+// The server messages are written for operators, so the app maps the codes.
+function pushErrorMessage(code: string | undefined): string {
+  switch (code) {
+    case "unauthenticated":
+      return "Bitte melde dich erneut an, um Erinnerungen zu verwalten.";
+    case "push_token_conflict":
+      return "Dieses Handy ist noch mit einem anderen FanMind-Konto verknüpft.";
+    case "workspace_required":
+    case "public_demo_not_allowed":
+      return "Für Erinnerungen brauchst du einen eigenen FanMind-Zugang.";
+    default:
+      return "Erinnerungen sind im Moment noch nicht verfügbar. Bitte versuche es später noch einmal.";
+  }
+}
 
 function headers(accessToken: string): Record<string, string> {
   return {
@@ -70,9 +85,7 @@ async function callPushApi(
     if (!response.ok || !payload?.status) {
       return {
         status: null,
-        error:
-          payload?.error ??
-          "Die Einstellung konnte gerade nicht gespeichert werden. Bitte versuche es später noch einmal.",
+        error: pushErrorMessage(payload?.code),
       };
     }
     return { status: payload.status, error: null };

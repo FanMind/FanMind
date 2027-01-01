@@ -57,8 +57,8 @@ export default function ResetPasswordScreen() {
 
   if (recoveryStatus === "processing" || (recoveryStatus === "idle" && !graceExpired)) {
     return (
-      <Screen scroll={false}>
-        <LoadingState label="Wiederherstellungslink wird sicher geprüft…" />
+      <Screen scroll={false} tabBar={false}>
+        <LoadingState label="Link wird geprüft…" />
       </Screen>
     );
   }
@@ -66,6 +66,7 @@ export default function ResetPasswordScreen() {
   if (recoveryStatus !== "ready") {
     return (
       <Screen
+        tabBar={false}
         title="Passwort zurücksetzen"
         subtitle="Der Link muss auf demselben Gerät geöffnet werden"
       >
@@ -87,7 +88,7 @@ export default function ResetPasswordScreen() {
   }
 
   return (
-    <Screen scroll={false}>
+    <Screen scroll={false} tabBar={false}>
       <KeyboardAvoidingView
         style={styles.wrap}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -129,7 +130,7 @@ export default function ResetPasswordScreen() {
             Passwort sicher aktualisieren
           </PrimaryButton>
           <Text style={mobileStyles.muted}>
-            Recovery-Codes und Sitzungstokens werden weder angezeigt noch protokolliert.
+            Dein neues Passwort gilt für die App und für fanmind.ch.
           </Text>
         </Card>
       </KeyboardAvoidingView>

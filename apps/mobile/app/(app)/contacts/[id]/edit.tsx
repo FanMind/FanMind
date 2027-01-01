@@ -96,7 +96,7 @@ export default function EditContactScreen() {
       >
         <EmptyState
           title="Teamzugang · nur lesen"
-          description="Kontakte können mit einem Teamzugang derzeit sicher gelesen, aber nicht bearbeitet werden."
+          description="Kontakte können mit einem Teamzugang derzeit gelesen, aber nicht bearbeitet werden."
         />
       </Screen>
     );

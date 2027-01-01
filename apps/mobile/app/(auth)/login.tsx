@@ -53,7 +53,7 @@ export default function LoginScreen() {
   }
 
   return (
-    <Screen scroll={false}>
+    <Screen scroll={false} tabBar={false}>
       <KeyboardAvoidingView
         style={styles.wrap}
         behavior={Platform.OS === "ios" ? "padding" : undefined}

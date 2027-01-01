@@ -31,11 +31,13 @@ export function Screen({
   title,
   subtitle,
   scroll = true,
+  tabBar = true,
   right,
 }: PropsWithChildren<{
   title?: string;
   subtitle?: string;
   scroll?: boolean;
+  tabBar?: boolean;
   right?: ReactNode;
 }>) {
   const { bottom } = useSafeAreaInsets();
@@ -43,7 +45,7 @@ export function Screen({
     <View
       style={[
         styles.screenContent,
-        { paddingBottom: TAB_BAR_HEIGHT + 36 + bottom },
+        { paddingBottom: TAB_BAR_HEIGHT + 36 + (tabBar ? bottom : 0) },
       ]}
     >
       {title ? (

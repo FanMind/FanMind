@@ -137,7 +137,7 @@ export async function loadWorkspace(userId: string): Promise<{
   if (String(membership.role).trim().toLowerCase() === "owner") {
     return {
       workspace: null,
-      error: "Eine inkonsistente Workspace-Rolle wurde sicher abgelehnt.",
+      error: "Dein Zugang konnte nicht geprüft werden. Bitte schreib uns an fanmind@fanmind.ch.",
       offlineEligible: false,
     };
   }
@@ -152,7 +152,7 @@ export async function loadWorkspace(userId: string): Promise<{
   if (workspaceResult.error && !isMissingMemberSafeWorkspaceRpc(workspaceResult.error)) {
     return {
       workspace: null,
-      error: "Die sichere Workspace-Mitgliederansicht ist noch nicht verifiziert.",
+      error: "Dein Teamzugang konnte nicht geladen werden. Bitte versuche es später noch einmal.",
       offlineEligible: isOfflineEligibleStatus(workspaceResult.status),
     };
   }
@@ -172,7 +172,7 @@ export async function loadWorkspace(userId: string): Promise<{
     ) {
       return {
         workspace: null,
-        error: "Die sichere Workspace-Mitgliederansicht ist noch nicht verifiziert.",
+        error: "Dein Teamzugang konnte nicht geladen werden. Bitte versuche es später noch einmal.",
         offlineEligible: isOfflineEligibleStatus(compatibilityResult.status),
       };
     }
@@ -194,7 +194,7 @@ export async function loadWorkspace(userId: string): Promise<{
   ) {
     return {
       workspace: null,
-      error: "Die sichere Workspace-Mitgliederansicht ist noch nicht verifiziert.",
+      error: "Dein Teamzugang konnte nicht geladen werden. Bitte versuche es später noch einmal.",
       offlineEligible: isOfflineEligibleStatus(workspaceResult.status),
     };
   }
@@ -442,7 +442,7 @@ export async function getContactFanAnalysisReport(
     return {
       report: null,
       error:
-        "Fan-Analyse kann ohne Herkunftszeitraum, Konfidenz und Prüfstatus nicht sicher angezeigt werden.",
+        "Diese Fan-Analyse ist unvollständig und kann nicht angezeigt werden.",
     };
   }
   return {

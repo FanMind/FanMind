@@ -330,7 +330,7 @@ export default function ContactsScreen() {
         subtitle={
           offlineUnavailable
             ? "Offline-Kontaktübersicht nicht verfügbar"
-            : "Suche, öffne und verstehe deinen Fan-Kontext"
+            : "Alle deine Fans auf einen Blick"
         }
       >
         <EmptyState
@@ -355,7 +355,7 @@ export default function ContactsScreen() {
       subtitle={
         cachedWorkspaceName
           ? `Gespeicherter Stand für ${cachedWorkspaceName}`
-          : "Suche, öffne und verstehe deinen Fan-Kontext"
+          : "Alle deine Fans auf einen Blick"
       }
       scroll={false}
       right={
