@@ -1,3 +1,14 @@
+## FM-CR-PRIVACY-INSTAGRAM-20270101 — Privacy page covers Instagram for the own account and for customers
+- Date: 2027-01-01
+- Status: PREPARED, wartet auf Bernds Ja. Do not merge or deploy before the Owner approves the text.
+- Source: privacy pre-review of Instagram for fanmind.crm and for customer accounts (no legal advice; lawyer questions open).
+- Risk: R4 (legal text).
+- Scope: `datenschutz` only, German only: roles, own Instagram account of a user, people who wrote to a connected account, the FanMind account fanmind.crm, third-country basis on request, retention, processing agreement with link to `/avv`.
+- Preconditions (open): provider contracts of Supabase, Exoscale and OpenAI recorded with date; Meta entry in the Data Privacy Framework list checked; monthly deletion reminder for the 24-month period; record of processing. Before the first external customer: concluded processing agreement and Meta app review.
+- Publication: set the "Stand" date to the day of publication (unchanged here).
+- Boundary: source only; no deployment, provider action, switch or database change.
+- Recovery: revert the merge commit and deploy.
+
 ## FM-CR-CONTACT-DELETE-ALL-ENTRIES-20261231 — "Delete contact and data" removes every linked entry of a fan
 - Date: 2026-12-31
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
