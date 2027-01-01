@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
-import { channelPlan, renderChannelConfiguration, instagramReadiness, whatsappReadiness, nginxWhatsappLogBoundary, nginxMetaLogBoundary, instagramChannelReadiness, CHANNEL_ACTIONS, INSTAGRAM_SWITCH_ACTIONS } from '../scripts/operations/channel-runtime-policy.mjs';
+import { channelPlan, renderChannelConfiguration, instagramReadiness, whatsappReadiness, nginxWhatsappLogBoundary, nginxMetaLogBoundary, instagramChannelReadiness, CHANNEL_ACTIONS, INSTAGRAM_SWITCH_ACTIONS, THREADS_ACTIONS, threadsPlan, threadsReadiness } from '../scripts/operations/channel-runtime-policy.mjs';
+import { assertMetaTarget } from '../scripts/operations/staging-meta-runtime.mjs';
+import { isSocialPilotEnabled } from '../src/lib/socialProviderPolicy.mjs';
 import { assertProductionManagedPreserved, productionAppSubscription, subscribeProductionInstagramWebhook, APP } from '../scripts/operations/production-meta-runtime.mjs';
 
 const origin='https://fanmind.ch';
@@ -82,6 +84,53 @@ test('both workflows offer the actions, take secrets only from GitHub and never 
   assert.doesNotMatch(text,/CHANNEL_\w+="?\$/u);
  }
  assert.match(readFileSync('.github/workflows/production-meta-runtime.yml','utf8'),/scripts\/operations\/channel-runtime-policy\.mjs/);
+});
+
+const staging={origin:'https://staging.fanmind.ch',project:'vshyhvgcmrlagvfnvomc'};
+const threadsInput={threadsAppId:'5555555555',threadsAppSecret:'c'.repeat(32),threadsWorkspaceId:input.whatsappWorkspaceId};
+const threadsBase={...base,FACEBOOK_APP_ID:'1547928503809961'};
+const threads=(action,values=threadsBase,patch={},extra={})=>threadsPlan(action,values,{...threadsInput,...patch},{...staging,connectionsPresent:false,generateKey:()=>'d'.repeat(64),...extra});
+test('Threads settings switch exactly the source gate on; switching off keeps what deletion needs',()=>{
+ const after=renderChannelConfiguration('KEEP=1\n',[],threads('configure-threads'));
+ const values=parseEnv(after);
+ const runtime={...values,FANMIND_RUNTIME_ENVIRONMENT:'staging',NEXT_PUBLIC_SUPABASE_URL:`https://${staging.project}.supabase.co`,FANMIND_PRODUCTION_SUPABASE_PROJECT_REF:'drqkpdvtbbrrdwmtrodz'};
+ assert.ok(after.startsWith('KEEP=1\n'));
+ assert.ok(Object.values(threadsReadiness(values,staging)).every(Boolean));
+ assert.equal(isSocialPilotEnabled('threads',threadsInput.threadsWorkspaceId,runtime),true);
+ for(const other of ['x','tiktok'])assert.equal(isSocialPilotEnabled(other,threadsInput.threadsWorkspaceId,runtime),false);
+ const again=threads('configure-threads',{...threadsBase,...values},{threadsAppSecret:'e'.repeat(32)},{connectionsPresent:true,generateKey:()=>assert.fail('existing key must stay')});
+ assert.equal(again.FANMIND_SOCIAL_TOKEN_KEY,'d'.repeat(64));assert.equal(again.FANMIND_THREADS_CLIENT_SECRET,'e'.repeat(32));
+ const off=parseEnv(renderChannelConfiguration(after,[],threads('disable-threads',values)));
+ assert.equal(isSocialPilotEnabled('threads',threadsInput.threadsWorkspaceId,{...runtime,FANMIND_THREADS_PILOT_APPROVED:off.FANMIND_THREADS_PILOT_APPROVED}),false);
+ for(const name of ['FANMIND_THREADS_CLIENT_SECRET','FANMIND_SOCIAL_TOKEN_KEY'])assert.equal(off[name],values[name]);
+});
+test('Threads settings reject the wrong app, lost keys and existing differing values',()=>{
+ for(const patch of [{threadsAppId:''},{threadsAppSecret:'short'},{threadsWorkspaceId:'x'}])assert.throws(()=>threads('configure-threads',threadsBase,patch),/channel_input_invalid/);
+ for(const patch of [{threadsAppId:threadsBase.FACEBOOK_APP_ID},{threadsAppSecret:base.FACEBOOK_APP_SECRET}])assert.throws(()=>threads('configure-threads',threadsBase,patch),/threads_identity_invalid/);
+ assert.throws(()=>threads('configure-threads',threadsBase,{}, {connectionsPresent:true}),/existing_tokens_require_key_recovery/);
+ assert.throws(()=>threads('configure-threads',{...threadsBase,FANMIND_SOCIAL_TOKEN_KEY:'broken'}),/threads_token_key_invalid/);
+ for(const change of [{FANMIND_THREADS_CLIENT_ID:'66666666'},{FANMIND_APP_URL:'https://elsewhere.example'},{FANMIND_SOCIAL_PILOT_WORKSPACE_IDS:'11111111-1111-4111-8111-111111111111'}])
+  assert.throws(()=>threads('configure-threads',{...threadsBase,...change}),/threads_existing_configuration_conflict/);
+ assert.throws(()=>threads('configure-threads',{}),/service_key_missing/);assert.throws(()=>threads('unknown'),/channel_action_invalid/);
+});
+test('Threads never wakes a dormant X or TikTok approval through the shared switch',()=>{
+ for(const name of ['FANMIND_X_PILOT_APPROVED','FANMIND_TIKTOK_PILOT_APPROVED']){
+  for(const shared of [{},{FANMIND_SOCIAL_PILOT_ENABLED:'false'}])
+   assert.throws(()=>threads('configure-threads',{...threadsBase,...shared,[name]:'true'}),/threads_other_pilot_dormant/);
+  assert.equal(threads('configure-threads',{...threadsBase,[name]:'true',FANMIND_SOCIAL_PILOT_ENABLED:'true'}).FANMIND_THREADS_PILOT_APPROVED,'true');
+  assert.equal(threads('configure-threads',{...threadsBase,[name]:'false'}).FANMIND_THREADS_PILOT_APPROVED,'true');
+  assert.deepEqual(threads('disable-threads',{...threadsBase,[name]:'true'}),{FANMIND_THREADS_PILOT_APPROVED:undefined});
+ }
+});
+test('Threads actions exist on Staging only and take the secret only from GitHub',()=>{
+ const workflow=name=>readFileSync('.github/workflows/'+name,'utf8');
+ for(const action of THREADS_ACTIONS){
+  assert.ok(workflow('staging-meta-runtime.yml').includes(action));assert.ok(!CHANNEL_ACTIONS.includes(action));
+  assert.throws(()=>plan(action),/channel_action_invalid/);
+  assert.throws(()=>assertMetaTarget({},{},action),/control_binding/);
+ }
+ assert.ok(workflow('staging-meta-runtime.yml').includes('secrets.FANMIND_STAGING_THREADS_APP_SECRET'));
+ assert.doesNotMatch(workflow('production-meta-runtime.yml'),/threads/iu);
 });
 
 const instagramValues={FACEBOOK_APP_ID:APP,FACEBOOK_APP_SECRET:'a'.repeat(32),FACEBOOK_REDIRECT_URI:origin+'/api/integrations/facebook/callback',FANMIND_TOKEN_ENCRYPTION_KEY:'b'.repeat(64),FACEBOOK_WEBHOOK_VERIFY_TOKEN:'synthetic'.repeat(8),INSTAGRAM_APP_ID:'1234567890',INSTAGRAM_APP_SECRET:'b'.repeat(32),INSTAGRAM_REDIRECT_URI:origin+'/api/integrations/instagram/callback'};
