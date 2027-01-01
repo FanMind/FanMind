@@ -940,3 +940,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: each Facebook and Instagram conversation fetch writes one server log entry `Meta conversation sync counts` with channel, conversations returned, skipped by the time limit, checked and imported, messages imported and without fan sender id, whether a further page waits and whether the run completed. No names, ids, texts or tokens.
 - Boundary: import behaviour unchanged. Late-accepted old conversations are still skipped: importing them needs a deletion block first, otherwise old conversations of deleted fans would return; separate item with a controlled database change. The channel view is unchanged, the server action returns no result to it. Source only; no deployment.
 - Recovery: revert the commit.
+
+## FM-CR-STAGING-META-SYNC-REPORT-20270101 — Read-only Staging report of Meta fetch errors
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: the Instagram fetch on Staging reports an error; the Meta error code is only in the server journal.
+- Risk: R2 (server diagnostics); no database, permission, host change or application behaviour change.
+- Scope: manual workflow `staging-meta-sync-report.yml` (main, owner actor, first attempt, exact commit, confirmation, Staging environment, 1/3/24 hours). It prints time, the counts of `Meta conversation sync counts` and, for a fixed list of fetch error titles, numeric code and pattern-checked type. Everything else in the journal is discarded; at most 100 entries.
+- Boundary: source only; the workflow was not run. Errors thrown without a log entry (network, time budget, database) appear only through the counts.
+- Recovery: revert the commit.

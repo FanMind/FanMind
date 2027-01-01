@@ -5,6 +5,9 @@ import nodeFs from 'node:fs';
 import {syncBuiltinESMExports} from 'node:module';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+import {inspect} from 'node:util';
+import {assertReportBoundary as assertSyncBoundary,ERROR_TITLES,stagingMetaSyncReport} from '../scripts/operations/staging-meta-sync-report.mjs';
+import {createMetaConversationSyncCounts} from '../src/lib/metaConversationPaginationPolicy.mjs';
 import {assertReportBoundary,filesystemLine,measureTree,receiptStatus,recoveryLines,sized,sizeClass,stagingDiskReport} from '../scripts/operations/staging-disk-report.mjs';
 
 const receipt=(run,status='accepted')=>JSON.stringify({version:1,run,source:'b'.repeat(40),previous:'a'.repeat(40),status});
@@ -97,4 +100,75 @@ test('public sizes are rounded to 100 MB and Production backups only have classe
  const home=sandbox(t);fs.writeFileSync(join(home,'dump'),'x');
  const lines=stagingDiskReport({home,filesystems:[],targets:[['backups_production',home]]});
  assert.equal(lines.at(-1),'FOLDER=backups_production size_class=under_1gb');
+});
+
+// One journal record per printed line, as journalctl --output=json returns them.
+const journal=(...messages)=>messages.flatMap(([second,text,pid='7'])=>text.split('\n').map(line=>JSON.stringify({__REALTIME_TIMESTAMP:String(Date.UTC(2027,0,1,10,0,second)*1000),_PID:pid,MESSAGE:line}))).join('\n');
+const logged=(title,value)=>`${title} ${inspect(value)}`;
+
+test('meta sync report rebuilds counts and provider codes from multi-line entries only',()=>{
+ const counts={...createMetaConversationSyncCounts('instagram'),conversationsReturned:3,completed:true};
+ const text=logged('Meta conversation sync counts',counts);
+ assert.ok(text.split('\n').length>1);
+ const output=stagingMetaSyncReport(journal(
+  [1,text],
+  [2,logged('Instagram conversations fetch failed',{code:190,type:'OAuthException'})],
+  [3,'Facebook Messenger conversations fetch failed {\n  code: null,\n  type: null\n}'],
+ ));
+ assert.deepEqual(output,[
+  '2027-01-01T10:00:01.000Z counts channel=instagram conversationsReturned=3 conversationsSkippedByTime=0 conversationsChecked=0 conversationsImported=0 messagesImported=0 messagesWithoutSenderId=0 nextPagePending=false completed=true',
+  '2027-01-01T10:00:02.000Z error title="Instagram conversations fetch failed" code=190 type=OAuthException',
+  '2027-01-01T10:00:03.000Z error title="Facebook Messenger conversations fetch failed" code=null type=null',
+  'ENTRIES=3',
+ ]);
+});
+
+test('meta sync report never repeats names, tokens, ids or texts',()=>{
+ const canaries=['Erika Mustermann','EAAGsecretToken123','17841400000000000','private message text','https://graph.example/x?access_token=abc','erika@example.invalid'];
+ const [name,token,id,message,url,mail]=canaries;
+ const hostile={channel:'instagram',conversationsReturned:id,completed:name,nextPagePending:token,[name]:1,senderName:name,id,message,url};
+ const output=stagingMetaSyncReport(journal(
+  [1,`${name} wrote: ${message} ${token} ${url} ${mail}`],
+  [2,logged('Meta conversation sync counts',hostile)],
+  [3,logged('Meta conversation sync counts',{channel:name,conversationsReturned:1})],
+  [4,logged('Instagram conversations fetch failed',{code:id,type:url,message,token,name})],
+  [5,logged('Instagram conversations fetch failed',{code:name,type:mail,id})],
+  [6,logged(`Instagram ${name} fetch failed`,{code:1,type:'X'})],
+  [7,`Instagram profile fetch failed { code: 4, type: 'OAuthException' } ${token}`],
+  [8,'Instagram profile fetch failed {'],[8,`${message} ${token}`],[8,'}'],
+  [9,'Instagram profile fetch failed {'],[9,`  code: 5,\n  type: '${name}'`,'7'],[9,`  ${message}`,'8'],[9,'}'],
+ ));
+ for(const canary of canaries)assert.ok(!output.join('\n').includes(canary),canary);
+ assert.deepEqual(output,[
+  '2027-01-01T10:00:02.000Z counts channel=instagram',
+  '2027-01-01T10:00:04.000Z error title="Instagram conversations fetch failed" code=null type=null',
+  '2027-01-01T10:00:05.000Z error title="Instagram conversations fetch failed" code=null type=null',
+  '2027-01-01T10:00:09.000Z error title="Instagram profile fetch failed" code=5 type=null',
+  'ENTRIES=4',
+ ]);
+});
+
+test('meta sync report says when it finds nothing and limits its output',()=>{
+ assert.deepEqual(stagingMetaSyncReport(''),['JOURNAL=empty_or_not_readable']);
+ assert.deepEqual(stagingMetaSyncReport(journal([1,'ready'])),['RESULT=no_matching_entries']);
+ const many=stagingMetaSyncReport(journal(...Array.from({length:130},()=>[1,"Instagram profile fetch failed { code: 1, type: 'OAuthException' }"])));
+ assert.equal(many.length,102);
+ assert.equal(many[0],'OMITTED_OLDER_ENTRIES=30');
+ assert.equal(many.at(-1),'ENTRIES=100');
+});
+
+test('meta sync report titles are exactly those the integrations log',()=>{
+ const sources=['src/lib/instagramIntegration.ts','src/lib/facebookIntegration.ts'].map(path=>fs.readFileSync(path,'utf8')).join('\n');
+ for(const title of ERROR_TITLES)assert.ok(sources.includes(`"${title}"`),title);
+});
+
+test('meta sync report is manual, owner-bound, exact-main and read-only',()=>{
+ const env={GITHUB_REPOSITORY:'FanMind/FanMind',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR_ID:'270165082',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:'c'.repeat(40),REVIEWED_COMMIT:'c'.repeat(40),CONFIRMATION:'report-staging-meta-sync',REPORT_HOURS:'3'};
+ for(const hours of ['1','3','24'])assert.doesNotThrow(()=>assertSyncBoundary({...env,REPORT_HOURS:hours}));
+ for(const key of Object.keys(env))assert.throws(()=>assertSyncBoundary({...env,[key]:'other'}),/report_boundary/u);
+ const workflow=fs.readFileSync('.github/workflows/staging-meta-sync-report.yml','utf8').replace(/\r\n/gu,'\n');
+ for(const binding of ['permissions:\n  contents: read\n','group: fanmind-staging-deploy','cancel-in-progress: false','environment: staging',"github.ref == 'refs/heads/main'","github.actor_id == '270165082'",'inputs.reviewed_commit == github.sha','github.run_attempt == 1',"inputs.confirmation == 'report-staging-meta-sync'","options: ['1', '3', '24']",'runs-on: [self-hosted, fanmind-staging, exoscale, linux, x64]','persist-credentials: false','nice -n 19','ionice -c 3','timeout-minutes: 10'])assert.ok(workflow.includes(binding),binding);
+ assert.doesNotMatch(workflow,/\bsudo\b|schedule:|push:|pull_request|workflow_run|upload-artifact|secrets\.|\.env/u);
+ const script=fs.readFileSync('scripts/operations/staging-meta-sync-report.mjs','utf8');
+ assert.doesNotMatch(script,/\bsudo\b|writeFile|appendFile|rmSync|rmdirSync|unlink|rename|chmod|readFile|dotenv|\.env\.(?:local|staging|production)/u);
 });
