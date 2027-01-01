@@ -196,7 +196,7 @@ function privateFixture({member=false,foreign=false,key='sb_secret_synthetic',ov
   const calls=[];let auths=0;
   const config={SUPABASE_ACCESS_TOKEN_COOKIE:'cookie',getSupabaseApiKeyHeaders:buildSupabaseApiKeyHeaders,getSupabaseRestUrl:table=>`https://synthetic.invalid/rest/v1/${table}`};
   const policy=load('src/lib/supportAIConsentPolicy.ts',{}, {FANMIND_RUNTIME_ENVIRONMENT:runtime,FANMIND_SUPPORT_PERSISTENT_CONSENT_VERSION:persistent?'support-ai-20261114-v1':''});
-  const continuity=load('src/lib/supportContinuityServer.ts',{'server-only':{},'./supportCentrePolicy':{isSupportUuid:v=>typeof v==='string'&&/^[a-f0-9-]{36}$/.test(v)},'node:crypto':{},'@/lib/supabase/server':{},'./supportCentreServer':{}});
+  const continuity=load('src/lib/supportContinuityServer.ts',{'server-only':{},'./supportCentrePolicy':{isSupportUuid:v=>typeof v==='string'&&/^[a-f0-9-]{36}$/.test(v)},'node:crypto':{},'@/lib/supabase/server':{},'./supportCentreServer':{},'./capacityBillingTarget.mjs':{}});
   const run=load('src/lib/dataDisclosurePrivateExport.ts',{
     '@/lib/supportPrivacy.mjs':{collectSupportExport},
     '@/lib/supportContinuityServer':continuity,

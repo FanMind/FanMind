@@ -6,7 +6,7 @@ deployment. Package sales stay locked (`CAPACITY_COMMERCIAL_TERMS_VERSION = null
 ## AI credit gate
 
 `src/lib/workspaceAiCapacity.ts` runs directly before the provider call in reply
-suggestions, fan analysis and the website assistant.
+suggestions, fan analysis, the website assistant and the signed-in support chat.
 
 - It applies when `workspaces.test_access_flags.capacity_checkout` is
   `synthetic` or `public`, the flag every capacity buyer has. Other workspaces
@@ -22,19 +22,68 @@ suggestions, fan analysis and the website assistant.
 - All capacity customers use the `balanced` mode until a selection exists.
 - Website visitors only see that the assistant is unavailable.
 
+### Signed-in support chat
+
+`src/lib/creatorSupportReply.ts` pays support AI for capacity customers from
+their own credit. It takes over what still fits from draft PR #1500: one
+shared provider request with the public chat, a second consent and account check
+directly before the call, and one reservation per `requestId`.
+
+- A repeated request never starts a second paid call. If the first answer was
+  paid but could not be stored, the repeat gets the local help answer.
+- Without credit, or when credit cannot be checked, the customer gets the local
+  help answer and a short notice. Help itself never stops.
+- Leaving the page does not abort the provider call, so it can be settled.
+- Workspaces without a capacity package and anonymous visitors keep the existing
+  path, paid by the platform. PR #1500 would have stopped support AI for them.
+
+### Exchange rate
+
+`src/lib/aiCapacityFx.ts` loads the public ECB reference rate (USD per EUR). The
+request carries no customer data. A valid rate is renewed in the background
+every six hours and retried after five minutes on failure. A rate counts for
+seven days from its date, which covers weekends, Easter and Christmas.
+`FANMIND_AI_CAPACITY_FX_SNAPSHOT` is only the manual fallback. Without any valid
+rate the AI call stops; there is no default rate.
+
+The rate lives in the memory of the server process. After a restart during an
+ECB outage only the manual fallback helps. The production server must be able to
+reach `www.ecb.europa.eu`; this has not been tested there.
+
+### What the database needs (description only, nothing applied)
+
+Install the existing reviewed SQL from `supabase/controlled/` in this order.
+No new table is needed for the gate, the support chat or the exchange rate.
+
+| Step | File | Purpose |
+|---|---|---|
+| 1 | `ai_capacity_billing_v2.sql` | Admin policy, credit grants, reservations, ledger |
+| 2 | `ai_capacity_billing_v2_activation_gates.sql` | Keeps the switches locked until each gate is confirmed |
+| 3 | `ai_capacity_reserve_settle.sql` | Active package per workspace; functions to grant, reserve, settle, release and hold |
+| 4 | `ai_capacity_entitlement_writer.sql` | Derives the active package from confirmed billing |
+| 5 | `ai_capacity_checkout_contracts.sql` | Package assignment before payment |
+| 6 | `ai_capacity_sandbox_customer_chain.sql` | Checkout, package change and the monthly credit grant |
+
+- Steps 1 to 4 have a protected install workflow, for Staging only
+  (`CAPACITY_STAGING_INSTALL_1350_20261114.md`). Staging already has the tables
+  of steps 1 and 2. Its last check reported
+  `RECONCILIATION_REQUIRED_RUNTIME_OFF`, so it must not be applied blindly.
+- Each write needs a fresh Staging backup and a proven restore first.
+- The monthly included credit is granted only by
+  `finish_capacity_sandbox_billing` in step 6. Without it customers have a
+  package but no credit. Its Production use needs its own review.
+- Production needs a separate install path, a backup and its own approval. None
+  exists yet.
+- Afterwards an admin enables usage and the balanced mode and lifts the spend
+  freeze. Package sales stay a separate switch.
+
 ### Needed before the first sale
 
-1. Install and accept the Capacity schema and entitlement writer, then enable
-   usage and the balanced mode in the admin policy.
-2. Keep `FANMIND_AI_CAPACITY_FX_SNAPSHOT` valid. The existing snapshot format
-   expires after 72 hours, and an expired rate stops AI for every paying
-   customer. An automatic refresh that also covers weekends and bank holidays
-   does not exist yet.
-3. Reconcile held amounts regularly and measure how often `balanced` exceeds the
-   25-second limit, since every timeout keeps credit held.
-4. The signed-in support chat is not covered here. Draft PR #1500 prepares it.
-   That draft sends the catalog name `standard` as the provider's `service_tier`;
-   the provider's name for that tier is `default`.
+1. The database steps above, accepted on Staging and then in Production.
+2. Check that the production server reaches the ECB rate.
+3. Reconcile held amounts regularly; no tool for this exists yet. Measure how
+   often `balanced` exceeds the 25-second limit, since every timeout keeps
+   credit held.
 
 ## Start price
 

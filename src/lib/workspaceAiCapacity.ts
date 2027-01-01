@@ -8,7 +8,8 @@ import {
   releasePreparedAiCapacityReservation,
   settlePreparedAiCapacityReservation,
 } from "@/lib/aiCapacityRuntime";
-import { AiCapacityUnavailableError, parseAiCapacityEntitlement, parseAiCapacityFxSnapshot } from "@/lib/workspaceAiCapacityPolicy.mjs";
+import { currentAiCapacityFx } from "@/lib/aiCapacityFx";
+import { AiCapacityUnavailableError, parseAiCapacityEntitlement } from "@/lib/workspaceAiCapacityPolicy.mjs";
 import { getSupabaseApiKeyHeaders, getSupabaseRestUrl } from "@/lib/supabase/config";
 
 // Customers cannot choose a quality level yet, so every capacity customer gets
@@ -28,6 +29,8 @@ export type WorkspaceAiAttempt<T extends OpenAiRequest> = {
   answered(result: { ok: boolean; status: number; usage: unknown }): Promise<void>;
   /** The call ended without an answer, so its cost is unknown. Keeps the hold. */
   unanswered(): Promise<void>;
+  /** Nothing was sent to the provider. Frees the amount. */
+  cancelled(): Promise<void>;
 };
 
 async function readEntitlement(workspaceId: string) {
@@ -60,21 +63,23 @@ export async function beginWorkspaceAiAttempt<T extends OpenAiRequest>(input: {
   workspace: { id: string; test_access_flags?: Record<string, unknown> | null };
   feature: string;
   request: T;
+  /** Same key, same credit: a repeated request never starts a second paid call. */
+  attemptKey?: string;
 }): Promise<WorkspaceAiAttempt<T>> {
   if (!isCapacityCheckoutWorkspace(input.workspace.test_access_flags)) {
-    return { request: input.request, answered: async () => {}, unanswered: async () => {} };
+    return { request: input.request, answered: async () => {}, unanswered: async () => {}, cancelled: async () => {} };
   }
 
   const maxOutputTokens = input.request.max_output_tokens + REASONING_TOKEN_ALLOWANCE;
   let periodEnd: string | null = null;
   let prepared: Awaited<ReturnType<typeof prepareAiCapacityReservation>>;
   try {
-    const fx = parseAiCapacityFxSnapshot(process.env.FANMIND_AI_CAPACITY_FX_SNAPSHOT, Date.now());
     const entitlement = await readEntitlement(input.workspace.id);
     periodEnd = entitlement.periodEnd;
+    const fx = await currentAiCapacityFx();
     prepared = await prepareAiCapacityReservation({
       workspaceId: input.workspace.id,
-      generationKey: `${input.feature}:${randomUUID()}`,
+      generationKey: `${input.feature}:${input.attemptKey ?? randomUUID()}`,
       billingPeriodKey: entitlement.billingPeriodKey,
       entitlementRevision: entitlement.revision,
       packageId: entitlement.packageId,
@@ -118,5 +123,7 @@ export async function beginWorkspaceAiAttempt<T extends OpenAiRequest>(input: {
     }),
     unanswered: () => book("unanswered", () =>
       markPreparedAiCapacityIndeterminate(prepared, "provider_outcome_unknown")),
+    cancelled: () => book("cancelled", () =>
+      releasePreparedAiCapacityReservation(prepared, "cancelled_before_provider_call")),
   };
 }

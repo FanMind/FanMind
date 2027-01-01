@@ -1579,11 +1579,13 @@ Bei Änderungen an Preis, Paketen, Referral, aktivem Scope, Demo, Integrationen,
 
 ## Capacity-v2: KI-Guthaben-Bremse, Startpreis und Verkaufsreife — 1. Januar 2027
 
-Source-vorbereitet, nichts aktiviert: Antwortvorschläge, Fan-Analyse und
-Website-Assistent reservieren für Workspaces mit Capacity-Paket vor jedem
-Anbieteraufruf KI-Guthaben und rechnen danach den echten Verbrauch ab. Reicht
+Source-vorbereitet, nichts aktiviert: Antwortvorschläge, Fan-Analyse,
+Website-Assistent und der Support-Chat nach der Anmeldung reservieren für
+Workspaces mit Capacity-Paket vor jedem Anbieteraufruf KI-Guthaben und rechnen danach den echten Verbrauch ab. Reicht
 das Guthaben nicht, wird nichts an den Anbieter gesendet und der Kunde sieht,
-ab wann es neues Guthaben gibt. Workspaces ohne Capacity-Paket bleiben
+ab wann es neues Guthaben gibt; der Support-Chat antwortet dann aus der
+gespeicherten Hilfe. Den Wechselkurs holt FanMind selbst bei der Europäischen
+Zentralbank; ohne gültigen Kurs stoppt die KI. Workspaces ohne Capacity-Paket bleiben
 unverändert. Owner-Entscheidung: Die ersten 20 Kunden zahlen für FanMind 99
 zwölf Monate lang 49,90 EUR netto im Monat, danach 99 EUR, bei gleichem Inhalt.
 Der Startpreis ist ausgeschaltet und wird nirgends angezeigt oder berechnet.

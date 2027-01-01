@@ -302,5 +302,5 @@ The draft uses the admission allowlist for source-only evidence, including the e
 - Status: APPROVED_SCOPE / SOURCE_PREPARED
 - Source: Owner decision in the FanMind project.
 - Decision: the first 20 customers pay 49.90 EUR net per month for 12 months, with the same content as FanMind 99, and 99 EUR afterwards. FanMind 199 is offered only once detailed analytics and campaigns are finished. The own content of FanMind 312 is undecided; its sale is held back as a precaution, not by Owner decision.
-- Implementation: reply suggestions, fan analysis and the website assistant reserve and settle Capacity credit for capacity customers. The start price is switched off. See `docs/operations/CAPACITY_START_PRICE.md`.
+- Implementation: reply suggestions, fan analysis, the website assistant and the signed-in support chat reserve and settle Capacity credit for capacity customers. The start price is switched off. See `docs/operations/CAPACITY_START_PRICE.md`.
 - Scope: repository source only. No Stripe object, database change, deployment, provider activation or sale is authorized by this record.

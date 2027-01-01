@@ -59,3 +59,29 @@ export function parseAiCapacityFxSnapshot(value, now) {
   }
   return { eurPerUsdNanos: /** @type {number} */ (fx.eurPerUsdNanos), version: /** @type {string} */ (fx.version) };
 }
+
+// The ECB publishes one rate per working day. Seven days bridge the longest gap
+// without a new rate (Easter, Christmas) and still stop a rate that is stuck.
+const ECB_RATE_VALID_MS = 7 * 86_400_000;
+
+/** @param {string} xml @param {number} now */
+export function parseEcbUsdRate(xml, now) {
+  const dates = typeof xml === "string" && xml.length <= 16_384
+    ? [...xml.matchAll(/<Cube time=['"](\d{4}-\d{2}-\d{2})['"]/gu)] : [];
+  const rates = dates.length === 1
+    ? [...xml.matchAll(/<Cube currency=['"]USD['"] rate=['"]((\d{1,3})\.(\d{1,9}))['"]/gu)] : [];
+  const validFrom = dates.length === 1 ? Date.parse(`${dates[0][1]}T00:00:00.000Z`) : Number.NaN;
+  const validUntil = validFrom + ECB_RATE_VALID_MS;
+  if (rates.length !== 1 || !(validFrom <= now) || !(validUntil > now)) throw new Error("ai_capacity_fx_unavailable");
+  const [, rate, whole, fraction] = rates[0];
+  // Integer arithmetic only: EUR per USD in nano units, rounded to the nearest.
+  const scale = 10n ** BigInt(fraction.length);
+  const usdPerEur = BigInt(whole) * scale + BigInt(fraction);
+  // A value far outside the historic range is a broken file, not a rate.
+  if (usdPerEur * 2n < scale || usdPerEur > scale * 2n) throw new Error("ai_capacity_fx_unavailable");
+  return {
+    eurPerUsdNanos: Number((1_000_000_000n * scale + usdPerEur / 2n) / usdPerEur),
+    version: `ecb-usd-eur-${dates[0][1]}-${rate}`,
+    validUntil,
+  };
+}

@@ -1,7 +1,6 @@
 import {NextRequest,NextResponse} from "next/server";
 import {isTrustedFanMindMutationRequest,readBoundedJsonRequest} from "@/lib/httpMutationPolicy.mjs";
-import {parsePublicSupportRequest,guardPublicSupportReply,PUBLIC_SUPPORT_INSTRUCTIONS,isPublicSupportPricingQuestion,publicSupportPricingReply} from "@/lib/publicSupportPolicy.mjs";
-import {buildBoundedReplySuggestionContext} from "@/lib/aiExecutionPolicy.mjs";
+import {parsePublicSupportRequest,guardPublicSupportReply,publicSupportProviderRequest,publicSupportProviderText,isPublicSupportPricingQuestion,publicSupportPricingReply} from "@/lib/publicSupportPolicy.mjs";
 import {getClientIp} from "@/lib/rateLimit";
 import {consumeSharedRateLimit} from "@/lib/sharedRateLimit";
 import {getFanMindAiModel,recordAiUsageEvent} from "@/lib/aiUsage";
@@ -39,21 +38,18 @@ export async function POST(request:NextRequest){
  // Keep consent, feature, origin, rate and operational binding ahead of catalogue replies.
  // A catalogue reply makes no provider request and must not fabricate AI usage.
  if(isPublicSupportPricingQuestion(input.question))return NextResponse.json({reply:publicSupportPricingReply(input.language)},{headers});
- const bounded=buildBoundedReplySuggestionContext({contactId:"public-support",displayName:"Besucher",incomingMessage:input.question,conversationContext:JSON.stringify(input.history),messageLimit:50});
- const system=PUBLIC_SUPPORT_INSTRUCTIONS;
- const content=JSON.stringify({language:input.language,recentConversation:bounded.context.conversationContext,question:bounded.context.incomingMessage});
- const model=getFanMindAiModel(),started=Date.now(),inputChars=system.length+content.length;
+ const model=getFanMindAiModel(),started=Date.now(),providerRequest=publicSupportProviderRequest(input,model);
+ const inputChars=providerRequest.input.reduce((sum,message)=>sum+message.content.length,0);
  let providerUsage:unknown;
  try{
   const provider=await fetch("https://api.openai.com/v1/responses",{
    method:"POST",headers:{Authorization:`Bearer ${key}`,"Content-Type":"application/json"},
-   body:JSON.stringify({model,store:false,max_output_tokens:800,input:[{role:"system",content:system},{role:"user",content}]}),
+   body:JSON.stringify(providerRequest),
    signal:AbortSignal.any([request.signal,AbortSignal.timeout(20000)]),
   });
   if(!provider.ok)throw Error("provider_unavailable");
   const data=await provider.json();providerUsage=data.usage;
-  const text=typeof data.output_text==="string"?data.output_text:(Array.isArray(data.output)?data.output.flatMap((o:{content?:Array<{type?:string;text?:string}>})=>o.content??[]).filter((c:{type?:string;text?:string})=>c.type==="output_text"&&typeof c.text==="string").map((c:{text:string})=>c.text).join("\n"):"");
-  const reply=guardPublicSupportReply(text,input.language);
+  const reply=guardPublicSupportReply(publicSupportProviderText(data),input.language);
   await recordAiUsageEvent({workspaceId,feature:"website_chat_reply",model,inputChars,outputChars:reply.length,status:"ok",latencyMs:Date.now()-started,sourceRoute:"/api/public-support",providerUsage});
   return NextResponse.json({reply},{headers});
  }catch{

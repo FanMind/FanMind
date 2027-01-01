@@ -11,6 +11,8 @@ import * as gatePolicy from "../src/lib/workspaceAiCapacityPolicy.mjs";
 import * as packages from "../src/config/aiCapacityPackages.mjs";
 import * as catalog from "../src/config/openAiPriceCatalog.mjs";
 import * as registration from "../src/lib/capacityRegistrationPolicy.mjs";
+import * as supportPolicy from "../src/lib/publicSupportPolicy.mjs";
+import * as mutationPolicy from "../src/lib/httpMutationPolicy.mjs";
 
 const workspaceId = "11111111-1111-4111-8111-111111111111";
 const now = Date.now();
@@ -57,12 +59,13 @@ function harness({ rows = [entitlement], snapshot = JSON.stringify(fx), reserveE
     "server-only": {}, "node:crypto": { randomUUID },
     "@/lib/capacityBillingTarget.mjs": billingTarget,
     "@/lib/aiCapacityRuntime": runtime,
+    "@/lib/aiCapacityFx": { currentAiCapacityFx: async () => gatePolicy.parseAiCapacityFxSnapshot(snapshot, Date.now()) },
     "@/lib/workspaceAiCapacityPolicy.mjs": gatePolicy,
     "@/lib/supabase/config": { getSupabaseRestUrl: (path) => `https://database.invalid/${path}`, getSupabaseApiKeyHeaders: () => ({}) },
   });
-  const begin = (flags = { capacity_checkout: "public" }) =>
-    gate.beginWorkspaceAiAttempt({ workspace: { id: workspaceId, test_access_flags: flags }, feature: "reply_suggestions", request });
-  return { begin, calls };
+  const begin = (flags = { capacity_checkout: "public" }, extra = {}) =>
+    gate.beginWorkspaceAiAttempt({ workspace: { id: workspaceId, test_access_flags: flags }, feature: "reply_suggestions", request, ...extra });
+  return { begin, calls, gate };
 }
 
 test("workspaces without a capacity package keep their request and trigger no lookup", async () => {
@@ -97,6 +100,10 @@ test("capacity customers reserve first and pay the real usage afterwards", async
   assert.deepEqual([calls.release.length, calls.hold.length], [0, 0]);
   await begin();
   assert.notEqual(calls.reserve[1].generationKey, reserved.generationKey);
+  const unsent = await begin(undefined, { attemptKey: "actor:request" });
+  assert.equal(calls.reserve[2].generationKey, "reply_suggestions:actor:request");
+  await unsent.cancelled();
+  assert.deepEqual([calls.release.length, calls.hold.length, calls.settle.length], [1, 0, 1]);
 });
 
 test("only a proven rejection frees the amount, every unknown outcome keeps it held", async () => {
@@ -192,4 +199,150 @@ test("unfinished packages are announced, not sold", () => {
   for (const path of ["src/lib/stripeCapacityCheckout.ts", "src/lib/capacitySandboxWorkspace.ts", "src/lib/capacityPackageManagement.ts"]) {
     assert.match(readFileSync(path, "utf8"), /!canSellCapacityPackage\(/u, path);
   }
+});
+
+const ecbXml = (date, rate = "1.0662") => `<?xml version="1.0"?><Cube><Cube time='${date}'><Cube currency='USD' rate='${rate}'/><Cube currency='JPY' rate='160.1'/></Cube></Cube>`;
+
+test("the ECB rate is read exactly and bridges long holidays, never a broken file", () => {
+  const published = "2026-12-24";
+  const at = (day) => Date.parse(`${day}T12:00:00Z`);
+  const parsed = gatePolicy.parseEcbUsdRate(ecbXml(published), at(published));
+  assert.equal(parsed.eurPerUsdNanos, 937_910_336);
+  assert.equal(parsed.version, "ecb-usd-eur-2026-12-24-1.0662");
+  assert.doesNotThrow(() => gatePolicy.parseEcbUsdRate(ecbXml(published), at("2026-12-29")));
+  for (const [xml, day] of [
+    [ecbXml(published), "2026-12-31"], [ecbXml(published), "2026-12-23"], ["", published], [undefined, published],
+    [ecbXml(published, "0.0000"), published], [ecbXml(published, "106.62"), published], [ecbXml(published, "1"), published],
+    [ecbXml(published) + ecbXml(published), published], [ecbXml("2026-13-40"), published], [ecbXml(published) + " ".repeat(16_384), published],
+  ]) assert.throws(() => gatePolicy.parseEcbUsdRate(xml, at(day)), /ai_capacity_fx_unavailable/u);
+});
+
+test("the exchange rate renews itself, survives an outage and stops when it is too old", async () => {
+  let clock = Date.parse("2026-12-24T16:00:00Z"), xml = ecbXml("2026-12-24"), calls = 0, online = true, snapshot = "";
+  const exports = {};
+  class FakeDate extends Date { static now() { return clock; } }
+  runInNewContext(ts.transpileModule(readFileSync("src/lib/aiCapacityFx.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, {
+    exports, Date: FakeDate, AbortSignal, Error, console: { error() {} },
+    process: { env: { get FANMIND_AI_CAPACITY_FX_SNAPSHOT() { return snapshot; } } },
+    fetch: async (url, options) => { calls++; assert.match(url, /^https:\/\/www\.ecb\.europa\.eu\//u); assert.equal(options.body, undefined);
+      if (!online) throw Error("offline"); return new Response(xml); },
+    require: (name) => name === "server-only" ? {} : gatePolicy,
+  });
+  const rate = async () => (await exports.currentAiCapacityFx()).version;
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(await Promise.all([rate(), rate()]), Array(2).fill("ecb-usd-eur-2026-12-24-1.0662"));
+  assert.equal(calls, 1);
+  clock += 3_600_000; await rate(); assert.equal(calls, 1);
+  // A due refresh never delays the customer: the valid rate is used meanwhile.
+  clock = Date.parse("2026-12-28T16:00:00Z"); xml = ecbXml("2026-12-28", "1.0700");
+  assert.equal(await rate(), "ecb-usd-eur-2026-12-24-1.0662"); await settled();
+  assert.equal(await rate(), "ecb-usd-eur-2026-12-28-1.0700"); assert.equal(calls, 2);
+  online = false; clock += 2 * DAY;
+  assert.equal(await rate(), "ecb-usd-eur-2026-12-28-1.0700"); await settled(); await rate(); assert.equal(calls, 3);
+  clock += 6 * DAY;
+  await assert.rejects(rate(), /ai_capacity_fx_unavailable/u);
+  snapshot = JSON.stringify({ eurPerUsdNanos: 900_000_000, version: "manual", validFrom: "2026-12-01T00:00:00Z", validUntil: "2027-02-01T00:00:00Z" });
+  assert.equal(await rate(), "manual");
+});
+
+function supportHarness(options = {}) {
+  const { calls, gate } = harness(options);
+  const state = { provider: 0, usage: [], stored: [], publicCalls: 0, turns: [], granted: true, body: null,
+    respond: () => Response.json({ output_text: "Synthetische Antwort", usage }), ...options.state };
+  const identity = { actor: "actor", workspace: workspaceId, scope: "own", ...(options.legacy ? {} : { capacityFlags: { capacity_checkout: "public" } }) };
+  const load = (path, deps) => {
+    const exports = {};
+    runInNewContext(ts.transpileModule(readFileSync(path, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, {
+      exports, Date, Headers, URL, AbortSignal, Error, Promise, process: { env: { OPENAI_API_KEY: "synthetic" } },
+      fetch: async (url, init) => { assert.equal(url, "https://api.openai.com/v1/responses"); state.provider++; state.body = JSON.parse(init.body); return state.respond(); },
+      require(name) { assert.ok(Object.hasOwn(deps, name), `Unexpected dependency ${name}`); return deps[name]; },
+    });
+    return exports;
+  };
+  const creator = load("src/lib/creatorSupportReply.ts", {
+    "server-only": {}, "@/lib/publicSupportPolicy.mjs": supportPolicy, "@/lib/workspaceAiCapacity": gate,
+    "@/lib/workspaceAiCapacityPolicy.mjs": gatePolicy, "@/lib/aiUsage": { recordAiUsageEvent: async (event) => { state.usage.push(event); } },
+  });
+  const route = load("src/app/api/support/conversation/route.ts", {
+    "next/server": { NextRequest: Request, NextResponse: { json: (body, init = {}) => ({ body, status: init.status ?? 200 }) } },
+    "@/lib/supportAIConsentPolicy": { persistentSupportConsentEnabled: () => true },
+    // Consent is withdrawn while credit is being reserved when `revoke` is set.
+    "@/lib/supportAIConsentServer": { readSupportAIConsent: async () => ({ granted: state.granted && !(state.revoke && calls.reserve.length > 0), revision: 1 }) },
+    "@/lib/httpMutationPolicy.mjs": { ...mutationPolicy, isTrustedFanMindMutationRequest: () => true },
+    "@/lib/supportContinuityServer": { supportCustomer: async () => identity, readSupportConversation: async () => state.turns },
+    "@/lib/supportCentreServer": { supportCentreEnabled: () => true, supportCentreDatabase: async (_, body) => {
+      if (state.storageFails) throw Error("storage"); state.turns = [...state.turns, { request_id: body.p_request, question: body.p_question, answer: body.p_answer }]; } },
+    "@/lib/supportCentreRequest": { readSupportRequest: async (request) => request.json() },
+    "@/lib/supportCentrePolicy": { isSupportUuid: () => true },
+    "@/lib/sharedRateLimit": { consumeSharedRateLimit: async () => ({ allowed: true }) },
+    "@/lib/supportHistoryPolicy": { isRetiredCreatorSupportTurn: () => false },
+    "@/lib/supportKnowledge": { supportAnswer: () => ({ answer: "Gespeicherte Hilfe", unanswered: false }) },
+    "@/lib/publicSupportPolicy.mjs": supportPolicy,
+    "@/lib/creatorSupportReply": creator,
+    "../../public-support/route": { POST: async () => { state.publicCalls++; return Response.json({ reply: "Öffentlicher Weg" }); } },
+  });
+  const ask = (extra = {}) => route.POST(new Request("https://example.test/api/support/conversation", { method: "POST",
+    body: JSON.stringify({ requestId: "request", scope: "own", question: "Wie prüfe ich eine Antwort?", context: "support", aiConsent: true, ...extra }) }));
+  return { ask, calls, state };
+}
+
+test("support AI of a capacity customer spends that customer's credit, others keep today's path", async () => {
+  const { ask, calls, state } = supportHarness();
+  const result = await ask();
+  assert.deepEqual([result.status, result.body.answerMode, state.turns[0].answer], [200, "ai", "Synthetische Antwort"]);
+  assert.equal(calls.reserve[0].generationKey, "support:actor:request");
+  assert.deepEqual([calls.settle.length, state.provider, state.publicCalls], [1, 1, 0]);
+  assert.deepEqual([state.usage[0].workspaceId, state.usage[0].userId, state.usage[0].status], [workspaceId, "actor", "ok"]);
+  assert.doesNotMatch(JSON.stringify(state.body), /actor|11111111|capacity/u);
+  await ask();
+  assert.equal(state.provider, 1);
+
+  const legacy = supportHarness({ legacy: true });
+  assert.equal((await legacy.ask()).body.answerMode, "ai");
+  assert.deepEqual([legacy.state.publicCalls, legacy.state.provider, legacy.calls.reserve.length], [1, 0, 0]);
+});
+
+test("support without credit still answers from the local help and says why", async () => {
+  for (const [options, mode] of [
+    [{ reserveError: "ai_capacity_insufficient_balance" }, "credit_exhausted"],
+    // Also the outcome of a repeated request whose first call was already paid.
+    [{ reserveError: "ai_capacity_generation_already_reserved" }, "credit_unavailable"],
+    [{ rows: [] }, "credit_unavailable"],
+  ]) {
+    const { ask, state } = supportHarness(options);
+    const result = await ask();
+    assert.deepEqual([result.status, result.body.answerMode, state.turns[0].answer], [200, mode, "Gespeicherte Hilfe"]);
+    assert.deepEqual([state.provider, state.publicCalls], [0, 0]);
+  }
+  const copy = readFileSync("src/components/SupportConversation.tsx", "utf8");
+  for (const mode of ["credit_exhausted", "credit_unavailable"]) assert.ok(copy.includes(`answerMode==="${mode}"`));
+});
+
+test("support never charges for an unsent call and never shows an unusable answer", async () => {
+  const revoked = supportHarness({ state: { revoke: true } });
+  assert.equal((await revoked.ask()).status, 409);
+  assert.deepEqual([revoked.state.provider, revoked.calls.release.length, revoked.calls.hold.length, revoked.state.turns.length], [0, 1, 0, 0]);
+  const empty = supportHarness({ state: { respond: () => Response.json({ output_text: "", usage }) } });
+  assert.equal((await empty.ask()).status, 503);
+  assert.deepEqual([empty.calls.settle.length, empty.state.usage[0].status, empty.state.turns.length], [1, "error", 0]);
+  const timeout = supportHarness({ state: { respond: () => { throw Error("private"); } } });
+  assert.equal((await timeout.ask()).status, 503);
+  assert.deepEqual([timeout.calls.hold.length, timeout.calls.settle.length], [1, 0]);
+  const rejected = supportHarness({ state: { respond: () => new Response("", { status: 429 }) } });
+  assert.equal((await rejected.ask()).status, 503);
+  assert.equal(rejected.calls.release.length, 1);
+});
+
+test("only capacity customers are marked for credit-paid support", async () => {
+  const run = async (flags) => {
+    const exports = {};
+    runInNewContext(ts.transpileModule(readFileSync("src/lib/supportContinuityServer.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports, require: (name) => ({
+      "server-only": {}, "./supportCentrePolicy": {}, "node:crypto": { createHash: () => ({ update: () => ({ digest: () => "scope" }) }) },
+      "./capacityBillingTarget.mjs": billingTarget, "./supportCentreServer": { supportCentreEnabled: () => true },
+      "@/lib/supabase/server": { getSupabaseServerUser: async () => ({ data: { user: { id: "actor" } } }), getUserWorkspaceDashboard: async () => ({ workspace: { id: workspaceId, test_access_flags: flags } }) },
+    })[name] });
+    return (await exports.supportCustomer()).capacityFlags;
+  };
+  assert.deepEqual(await run({ capacity_checkout: "public" }), { capacity_checkout: "public" });
+  for (const flags of [null, undefined, {}, { capacity_checkout: "unknown" }]) assert.equal(await run(flags), undefined);
 });
