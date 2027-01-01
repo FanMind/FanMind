@@ -15,6 +15,7 @@ const creatorId = "33333333-3333-4333-8333-333333333333";
 const conversationId = "44444444-4444-4444-8444-444444444444";
 function compile(path) { return ts.transpileModule(readFileSync(path, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText; }
 const replyCode = compile("src/app/api/ai/reply-suggestions/route.ts");
+const fanAnalysisCode = compile("src/app/api/ai/fan-analysis/route.ts");
 const fanCode = compile("src/app/api/creators/fan/route.ts");
 const loaderCode = compile("src/lib/creatorIntelligence.ts");
 function evaluate(code, dependencies, extra = {}) {
@@ -117,6 +118,30 @@ test("a paused workspace gets an understandable reply message and never reaches 
     assert.equal(response.status, status);
     assert.match((await response.json()).error, message);
     assert.equal(h.calls.ai.length, 0);
+  }
+});
+
+test("a paused workspace gets an understandable fan analysis message without any provider call", async () => {
+  for (const [accessError, status, message] of [
+    [new authPolicy.WorkspaceAuthorizationError("Paused", "workspace_inactive"), 403, /für deinen Zugang gerade nicht freigeschaltet/u],
+    [new authPolicy.WorkspaceAuthorizationError("Foreign", "resource_forbidden"), 403, /für deinen Zugang gerade nicht freigeschaltet/u],
+    [new authPolicy.WorkspaceAuthorizationError("Session", "unauthenticated"), 401, /melde dich erneut an/u],
+    [new Error("synthetic"), 404, /konnte gerade nicht geladen werden/u],
+  ]) {
+    let providerCalls = 0; let analyses = 0;
+    const route = evaluate(fanAnalysisCode, {
+      "next/server": { NextResponse: { json: (body, init) => Response.json(body, init) } },
+      "@/app/fans/[id]/analysisActions": { analyzeFanCommunication: async () => { analyses++; throw accessError; } },
+      "@/lib/httpMutationPolicy.mjs": { ...mutationPolicy, isTrustedFanMindMutationRequest: (request) => mutationPolicy.isTrustedFanMindMutationRequest(request, {}) },
+      "@/lib/requestAccessToken": { BearerAccessTokenError: class extends Error {}, getOptionalBearerAccessToken: () => undefined },
+      "@/lib/workspaceAuthorization": authPolicy,
+    }, {
+      FormData, fetch: async () => { providerCalls++; throw new Error("unexpected"); },
+    });
+    const response = await route.POST(post("/api/ai/fan-analysis", { contactId }));
+    assert.equal(response.status, status);
+    assert.match((await response.json()).error, message);
+    assert.equal(analyses, 1); assert.equal(providerCalls, 0);
   }
 });
 

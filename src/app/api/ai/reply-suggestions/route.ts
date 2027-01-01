@@ -274,7 +274,7 @@ export async function POST(request: NextRequest) {
 
       if (error.code === "workspace_inactive") {
         return jsonError(
-          "KI-Antworten sind für deinen Zugang gerade nicht freigeschaltet. Deine Kontakte kannst du weiter ansehen.",
+          "KI-Antworten sind für deinen Zugang gerade nicht freigeschaltet.",
           403,
         );
       }

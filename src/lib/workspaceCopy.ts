@@ -489,7 +489,7 @@ const workspaceTranslations: Record<string, string> = {
   "Im ausgewählten Gespräch sind keine zugänglichen Nachrichten vorhanden.": "The selected conversation has no accessible messages.",
   "Kontakt konnte nicht autorisiert geladen werden.": "The contact could not be loaded with authorization.",
   "Der Kontakt konnte gerade nicht geladen werden. Bitte versuche es noch einmal.": "The contact could not be loaded right now. Please try again.",
-  "KI-Antworten sind für deinen Zugang gerade nicht freigeschaltet. Deine Kontakte kannst du weiter ansehen.": "AI replies are currently not enabled for your account. You can still view your contacts.",
+  "KI-Antworten sind für deinen Zugang gerade nicht freigeschaltet.": "AI replies are currently not enabled for your account.",
   "Die Fan-Analyse ist für deinen Zugang gerade nicht freigeschaltet.": "Fan analysis is currently not enabled for your account.",
   "Zu viele KI-Anfragen. Bitte versuche es später erneut.": "Too many AI requests. Please try again later.",
   "Kontakt ist nicht für diesen Workspace freigegeben.": "The contact is not available for this workspace.",
