@@ -150,12 +150,17 @@ Fresh independent source review and CI are required before target acceptance.
 
 ## Owner data disclosure after Social schema installation
 
-`social_provider_connections` remains service-role-only. The PDF export now uses
-a server-only metadata reader for six explicitly selected fields, with an owner
-check before and after the scoped read. Unexpected secret columns are discarded,
-responses are stream-bounded to 32 KB and only a recognized missing optional
-table is treated as empty. Creator datasets continue to use the owner's JWT and
-RLS; a failed authorized read blocks export instead of silently omitting data.
+`social_provider_connections` remains service-role-only. The PDF export uses
+a server-only metadata reader (called by the private disclosure collector) for
+six explicitly selected fields, with an owner check before and after the scoped
+read. The PDF adds the status `connected` for each stored row. Unexpected secret
+columns are discarded, responses are stream-bounded to 32 KB and only a
+recognized missing optional table lets the export continue, with an explicit
+notice in the PDF. Every other failure blocks the export. A second reader in
+`socialSignInAttemptDisclosure.ts` follows the same rules for the owner's own
+`social_provider_oauth_attempts` and discloses only provider, creation, expiry
+and consumption time, never the state hash or verifier. Creator datasets
+continue to use the owner's JWT and RLS; a failed authorized read blocks export instead of silently omitting data.
 
 The protected `accept` action installs only the pinned dependencies without
 lifecycle scripts and requires `/api/version` to match the reviewed Staging

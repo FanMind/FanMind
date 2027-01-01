@@ -689,6 +689,11 @@ Provider- und Rechtsabnahme Beta. Phase 7b ist keine zusätzliche Voraussetzung
 für die Verkaufsübergabe; alle tatsächlichen Sales-Gates bleiben bestehen.
 Scope und Abnahme: `docs/CREATOR_INTELLIGENCE.md`.
 
+Threads (Meta) ist seit 1. Januar 2027 im Quellstand vorbereitet: Anmeldung und
+flüchtige Lesevorschau für Antworten und Erwähnungen, ausgeschaltet, nur für
+Staging, ohne Senden und ohne echten Meta-Test. Direktnachrichten bietet Metas
+Threads-Schnittstelle nicht. Umfang: `docs/integrations/THREADS.md`.
+
 FM-DEC-017 / FM-CR-031 vom 11. September 2026 nimmt auch TikTok und X/Twitter in
 die aktuelle Anbindungsarbeit auf. Implementiert sind offizielle Kontoanmeldung,
 verschlüsselte accountgebundene Tokens, Trennen und eine begrenzte X-DM-Lesevorschau.

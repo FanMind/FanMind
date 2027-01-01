@@ -45,7 +45,7 @@ export async function getSocialConnectionMetadataForDisclosure(
   url.searchParams.set("workspace_id", `eq.${workspaceId}`);
   url.searchParams.set("select", FIELDS.join(","));
   url.searchParams.set("order", "provider.asc");
-  url.searchParams.set("limit", "3"); // At most one X and one TikTok connection.
+  url.searchParams.set("limit", "4"); // At most one connection each for X, TikTok and Threads.
   const response = await fetchImpl(url, {
     headers: getSupabaseApiKeyHeaders(key), cache: "no-store", redirect: "error",
     signal: AbortSignal.timeout(15000),
@@ -69,11 +69,11 @@ export async function getSocialConnectionMetadataForDisclosure(
     }
     unavailable();
   }
-  if (!Array.isArray(data) || data.length > 2) unavailable();
+  if (!Array.isArray(data) || data.length > 3) unavailable();
   const seen = new Set<string>();
   const rows: ConnectionMetadata[] = data.map(row => {
     if (!row || typeof row !== "object" || row.workspace_id !== workspaceId ||
-      !["x", "tiktok"].includes(row.provider) || seen.has(row.provider) ||
+      !["x", "tiktok", "threads"].includes(row.provider) || seen.has(row.provider) ||
       FIELDS.some(field => typeof row[field] !== "string" && row[field] !== null) ||
       typeof row.external_account_id !== "string" || !row.external_account_id) unavailable();
     seen.add(row.provider);

@@ -303,6 +303,26 @@ for (const channel of ["facebook", "instagram"]) {
   });
 }
 
+test("Instagram offers no comment approval where comments are not subscribed", async () => {
+  const { grid, render } = await setUp();
+  const { ChannelsGrid, channelGroups } = grid;
+  const card = channelGroups[0].channels.find(({ key }) => key === "instagram");
+  globalThis.document = { body: {} };
+  try {
+    const page = (extra) => render(ChannelsGrid, {
+      facebookLiveSetupStatus: ready, ...connected, facebookConnection: null,
+      instagramConnection: { ...connected.instagramConnection, has_access_token: true, scopes: [] },
+      instagramOAuthConfigured: true, metaChannelsEnabled: bothOn, locale: "de", ...extra,
+    }, "global", card, "");
+    const dialog = (extra) => page(extra).split('role="dialog"')[1];
+    assert.match(dialog({ instagramCommentsOffered: true }), />Kommentare freigeben</u);
+    assert.doesNotMatch(dialog({ instagramCommentsOffered: false }), />Kommentare freigeben</u);
+    assert.match(dialog({ instagramCommentsOffered: false }), /DM-Zugriff prüfen/u);
+  } finally {
+    delete globalThis.document;
+  }
+});
+
 test("WhatsApp: switched off there is no connect form, a stored number stays removable", async () => {
   const { grid, shared, render } = await setUp();
   const { ChannelsGrid, channelGroups } = grid;

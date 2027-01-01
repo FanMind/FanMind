@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
-import { channelPlan, renderChannelConfiguration, instagramReadiness, whatsappReadiness, nginxWhatsappLogBoundary, CHANNEL_ACTIONS } from '../scripts/operations/channel-runtime-policy.mjs';
-import { assertProductionManagedPreserved, productionAppSubscription, APP } from '../scripts/operations/production-meta-runtime.mjs';
+import { channelPlan, renderChannelConfiguration, instagramReadiness, whatsappReadiness, nginxWhatsappLogBoundary, nginxMetaLogBoundary, instagramChannelReadiness, CHANNEL_ACTIONS, INSTAGRAM_SWITCH_ACTIONS } from '../scripts/operations/channel-runtime-policy.mjs';
+import { assertProductionManagedPreserved, productionAppSubscription, subscribeProductionInstagramWebhook, APP } from '../scripts/operations/production-meta-runtime.mjs';
 
 const origin='https://fanmind.ch';
 const base={SUPABASE_SERVICE_ROLE_KEY:'synthetic',FACEBOOK_APP_SECRET:'a'.repeat(32)};
@@ -63,22 +63,70 @@ test('nginx boundary requires silent logging in every HTTPS server block of the 
 });
 test('Instagram subscription only touches object instagram and needs complete settings',async()=>{
  const values={FACEBOOK_APP_ID:APP,FACEBOOK_APP_SECRET:'a'.repeat(32),FACEBOOK_REDIRECT_URI:origin+'/api/integrations/facebook/callback',FANMIND_TOKEN_ENCRYPTION_KEY:'b'.repeat(64),FACEBOOK_WEBHOOK_VERIFY_TOKEN:'synthetic'.repeat(8),INSTAGRAM_APP_ID:'1234567890',INSTAGRAM_APP_SECRET:'b'.repeat(32),INSTAGRAM_REDIRECT_URI:origin+'/api/integrations/instagram/callback'};
- const item={object:'instagram',active:true,callback_url:origin+'/api/webhooks/meta',fields:[{name:'messages'},{name:'comments'}]};
+ const item={object:'instagram',active:true,callback_url:origin+'/api/webhooks/meta',fields:[{name:'messages'}]};
  let reads=0,sent;
  assert.equal(await productionAppSubscription(values,true,async(_u,o)=>{
   if(o.method==='POST'){sent=o.body;return Response.json({success:true});}
   return Response.json({data:++reads===1?[]:[item]});
  },{object:'instagram',saveSnapshot:()=>{}}),true);
- assert.equal(sent.get('object'),'instagram');assert.equal(sent.get('fields'),'messages,comments');
+ assert.equal(sent.get('object'),'instagram');assert.equal(sent.get('fields'),'messages');
  await assert.rejects(productionAppSubscription({...values,INSTAGRAM_APP_ID:''},true,async()=>Response.json({data:[]}),{object:'instagram'}),/configuration_incomplete/);
 });
 test('both workflows offer the actions, take secrets only from GitHub and never print them',()=>{
  for(const [file,scope] of [['staging-meta-runtime.yml','STAGING'],['production-meta-runtime.yml','PRODUCTION']]){
   const text=readFileSync('.github/workflows/'+file,'utf8');
   for(const action of CHANNEL_ACTIONS)assert.ok(text.includes(action),action);
+  for(const action of INSTAGRAM_SWITCH_ACTIONS)assert.equal(text.includes(action),scope==='PRODUCTION',action);
   for(const name of ['INSTAGRAM_APP_SECRET','WHATSAPP_VERIFY_TOKEN'])assert.ok(text.includes('secrets.FANMIND_'+scope+'_'+name));
   assert.doesNotMatch(text,/(?:echo|printf)[^\n]*(?:SECRET|TOKEN)/u);
   assert.doesNotMatch(text,/CHANNEL_\w+="?\$/u);
  }
  assert.match(readFileSync('.github/workflows/production-meta-runtime.yml','utf8'),/scripts\/operations\/channel-runtime-policy\.mjs/);
+});
+
+const instagramValues={FACEBOOK_APP_ID:APP,FACEBOOK_APP_SECRET:'a'.repeat(32),FACEBOOK_REDIRECT_URI:origin+'/api/integrations/facebook/callback',FANMIND_TOKEN_ENCRYPTION_KEY:'b'.repeat(64),FACEBOOK_WEBHOOK_VERIFY_TOKEN:'synthetic'.repeat(8),INSTAGRAM_APP_ID:'1234567890',INSTAGRAM_APP_SECRET:'b'.repeat(32),INSTAGRAM_REDIRECT_URI:origin+'/api/integrations/instagram/callback'};
+const metaLocation='location = /api/webhooks/meta { access_log off; error_log /dev/null crit; proxy_pass http://127.0.0.1:3000; }';
+const tlsServer=body=>`server { listen 443 ssl; server_name fanmind.ch www.fanmind.ch; ${body} location / { proxy_pass http://127.0.0.1:3000; } }`;
+
+test('Instagram is switched on for exactly one workspace and off again without touching the login',()=>{
+ const workspace='00000000-0000-4000-8000-000000000000';
+ const ready={...base,...instagramValues};
+ const enable=(values=ready,id=workspace)=>plan('enable-instagram',values,{instagramWorkspaceId:id});
+ const after=renderChannelConfiguration('KEEP=1\nFANMIND_INSTAGRAM_ENABLED=false\n',[],enable());
+ const values=parseEnv(after);
+ assert.equal(values.FANMIND_INSTAGRAM_WORKSPACE_ID,workspace);
+ assert.deepEqual(instagramChannelReadiness(values),{enabled:true,workspace:true});
+ assert.equal(renderChannelConfiguration(after,[],enable({...ready,...values})),after);
+ assert.equal(renderChannelConfiguration(after,[],plan('disable-instagram',{})),'KEEP=1\n');
+ for(const id of ['',undefined,'*',workspace+','+workspace])assert.throws(()=>plan('enable-instagram',ready,{instagramWorkspaceId:id}),/channel_input_invalid/);
+ assert.throws(()=>enable({...ready,FANMIND_INSTAGRAM_WORKSPACE_ID:'11111111-1111-4111-8111-111111111111'}),/instagram_channel_configuration_conflict/);
+ assert.throws(()=>enable(base),/instagram_login_incomplete/);
+ assert.throws(()=>enable({...ready,INSTAGRAM_LOGIN_MODE:'unified'}),/instagram_unified_active/);
+ assert.throws(()=>plan('enable-instagram',ready,{instagramWorkspaceId:workspace},{encryptionValid:false}),/encryption_key_missing/);
+ assert.ok(!CHANNEL_ACTIONS.some(action=>INSTAGRAM_SWITCH_ACTIONS.includes(action)),'Staging does not offer the switch');
+});
+test('Instagram subscription calls Meta only behind the nginx log boundary of the Meta route',async()=>{
+ const whatsappOnly=metaLocation.replace('/meta','/whatsapp');
+ assert.equal(nginxMetaLogBoundary(tlsServer(metaLocation),'fanmind.ch'),true);
+ for(const configuration of ['',tlsServer(''),tlsServer('# '+metaLocation),tlsServer(whatsappOnly),tlsServer(metaLocation)+tlsServer(''),tlsServer(metaLocation.replace('access_log off;',''))]){
+  let calls=0;
+  await assert.rejects(subscribeProductionInstagramWebhook(instagramValues,configuration,async()=>{calls++;return Response.json({id:APP});},{saveSnapshot:()=>{}}),/nginx_log_boundary_missing/);
+  assert.equal(calls,0);
+ }
+ const subscribed={object:'instagram',active:true,callback_url:origin+'/api/webhooks/meta',fields:[{name:'messages'}]};
+ let reads=0,sent;
+ await subscribeProductionInstagramWebhook(instagramValues,tlsServer(metaLocation),async(url,o)=>{
+  if(String(url).includes('?fields=id'))return Response.json({id:APP});
+  if(o.method==='POST'){sent=o.body;return Response.json({success:true});}
+  return Response.json({data:++reads===1?[]:[subscribed]});
+ },{saveSnapshot:()=>{}});
+ assert.equal(sent.get('fields'),'messages');
+});
+test('an existing Instagram comments field is kept as it is and never overwritten',async()=>{
+ const item=(active,...names)=>({object:'instagram',active,callback_url:origin+'/api/webhooks/meta',fields:names.map(name=>({name}))});
+ const run=found=>{let posts=0;return productionAppSubscription(instagramValues,true,async(_u,o)=>{if(o.method==='POST')posts++;return Response.json({data:[found]});},{object:'instagram',saveSnapshot:()=>{}}).finally(()=>assert.equal(posts,0));};
+ assert.equal(await run(item(true,'messages','comments')),true);
+ await assert.rejects(run(item(false,'messages','comments')),/subscription_conflict/);
+ await assert.rejects(run(item(true,'comments')),/subscription_conflict/);
+ await assert.rejects(run(item(true,'messages','mentions')),/subscription_conflict/);
 });

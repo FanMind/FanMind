@@ -11,6 +11,10 @@ import {
   findMetaSocialConnectionByPageId,
   type ConversationMessageAttachment,
 } from "@/lib/supabase/server";
+import {
+  isMetaChannelEnabled,
+  isMetaChannelEnabledForWorkspace,
+} from "@/lib/channelAvailability.mjs";
 import { buildMetaWebhookDiagnosticPayload } from "@/lib/webhookSecurityPolicy.mjs";
 import { evaluateMetaDataUse } from "@/lib/metaDataHandlingPolicy.mjs";
 import { isMetaCatchupQueueEnabled } from "@/lib/metaCatchupQueuePolicy.mjs";
@@ -228,6 +232,9 @@ export async function processMetaWebhookPayload(
 
   for (const event of events) {
     if (event.eventType === "unknown") { skipped += 1; continue; }
+    // Instagram switched off: nothing is looked up or stored. Meta still gets 200.
+    if (event.sourcePlatform === "instagram" &&
+        !isMetaChannelEnabled(process.env, "instagram")) { skipped += 1; continue; }
     const receivedAt = new Date().toISOString();
     const connection = event.pageId
       ? await findMetaSocialConnectionByPageId(
@@ -239,6 +246,14 @@ export async function processMetaWebhookPayload(
     if (connection.error) firstErrorCode ??= "connection_lookup_failed";
 
     if (connection.processingBlocked) {
+      skipped += 1;
+      continue;
+    }
+
+    // Instagram limited to another workspace: nothing is stored, Meta gets 200.
+    if (connection.connection && event.sourcePlatform === "instagram" &&
+        !isMetaChannelEnabledForWorkspace(
+          process.env, "instagram", connection.connection.workspace_id)) {
       skipped += 1;
       continue;
     }

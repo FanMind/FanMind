@@ -1,3 +1,13 @@
+## FM-CR-DATA-EXPORT-SOCIAL-CONNECTIONS-20270101 — Own X, TikTok and Threads connections in the data export
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: the PDF data export omitted `social_provider_connections`; the existing metadata reader was never called.
+- Risk: R3 (personal data export, service-role read).
+- Scope: the private disclosure collector calls the existing reader for the authorized Workspace only; provider, account id, display name, status `connected`, connection and expiry time. No token or encrypted column is selected. A missing table is stated in the PDF; any other failure blocks the export.
+- Follow-up after the permission and privacy review: plain-language section titles and missing-table notice; the connection expiry is labelled as access key expiry; the owner's own started sign-ins (`social_provider_oauth_attempts`: provider, creation, expiry, consumption) are disclosed by a separate reader with the same failure behaviour, never state hash or verifier.
+- Boundary: no database, permission, grant, flag or `package.json` change; `socialConnectionDisclosure.ts` unchanged here (Threads support comes from PR 1708, merged first); no deployment.
+- Recovery: revert the merge commit.
+
 ## FM-CR-CONTACT-DELETE-ALL-ENTRIES-20261231 — "Delete contact and data" removes every linked entry of a fan
 - Date: 2026-12-31
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
@@ -923,6 +933,18 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: the API labels of Creator replies stay unchanged; the website still shows them in English. No app build, no deployment.
 - Recovery: revert the merge commit.
 
+## FM-CR-THREADS-READ-PREVIEW-20270101 — Threads as a switched-off, Staging-only read preview
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner request of 2027-01-01 to add Threads next to Instagram.
+- Risk: R3 (provider login, encrypted tokens, controlled schema file); nothing applied or activated.
+- Scope: third provider in the existing TikTok/X connection path: official login, 60-day token with renewal, disconnect, and an ephemeral preview of replies below the five latest own posts plus mentions. Meta-signed deauthorize and data-deletion callbacks remove the stored connection. The protected Social schema workflow gains separate `verify-threads`/`apply-threads` actions. The card appears only while the switch is on or an account is connected. Contract: `docs/integrations/THREADS.md`.
+- Follow-up (separate PR): hint to remove FanMind in Threads during account deletion, German date on the status page, bounded log lines for unsigned calls, and the app-secret rule in the TikTok/X contract.
+- Boundary: no send scope, no direct messages (not offered by Meta's Threads API), no CRM records, no AI processing, no Meta app change, no App Review, no SQL applied, Production structurally blocked.
+- Evidence: source tests with synthetic provider replies; no request to Meta was made.
+- Open: Meta app setup, running the protected `apply-threads` action on Staging, server values, a real test with the Owner's account, then durable import into fans and inbox.
+- Recovery: revert the merge commit.
+
 ## FM-CR-INBOX-COMMENTS-EASY-20270101 — Fan comments are easy to find in the inbox
 - Date: 2027-01-01
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
@@ -1022,6 +1044,17 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: `20261231160000_merge_workspace_contacts.sql` no longer requires the table and uses it only when it exists. Same file, because it was never applied to Production. Forward and rollback accept the previous body `6d19358332af793df41b4e9185f9ea72` and the new `9c328366288d93c4b9ab1b52d58cea79`; script checksums and the evidence adapter follow. PostgreSQL 17 proof covers with and without the table and the upgrade.
 - Boundary: no Staging or Production SQL, workflow run or deployment. Replacing the installed test version needs a separate approval.
 - Recovery: revert the commit; where the new body was installed, run the new rollback script first.
+
+## FM-CR-INSTAGRAM-SINGLE-WORKSPACE-20270101 — Instagram first for one own workspace
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner goal: Instagram on fanmind.ch shall later be switched on for exactly one own workspace first. Nothing is switched on by this change.
+- Risk: R4 (channel access, incoming personal messages, Production controller).
+- Scope: optional `FANMIND_INSTAGRAM_WORKSPACE_ID` (unusable value admits nobody) for start, callback, fetch/synchronise, reply, reply box, channel page and incoming events. Incoming Instagram events for a switched-off channel or another workspace are no longer stored. Production controller actions `enable-instagram`/`disable-instagram`; `subscribe-instagram-webhook` requires the nginx log boundary for `/api/webhooks/meta` first and asks for `messages` only. A failed account subscription after connecting is shown on the channel page.
+- Quality review follow-up: no Instagram comment approval outside test systems; a broken-off re-subscription keeps the stored webhook state and the notice asks to connect again; the Production order with prerequisites and way back is documented.
+- Security review follow-up: `enable-instagram` requires the limit in the live release; a switched-off channel is no longer synchronised; `subscribe-webhook` requires the same nginx log boundary; the controller job refuses a re-run by another actor; the Production settings check accepts `FANMIND_INSTAGRAM_ENABLED=true` only with one valid workspace ID.
+- Boundary: source only; no workflow run, deployment, provider or database change. Without the variable the channel behaves as before, except that a switched-off channel no longer stores incoming Instagram events and no longer synchronises.
+- Recovery: first run `disable-instagram` if Instagram was switched on, then revert the merge commit and deploy. Code without the limit would otherwise open Instagram to every workspace.
 
 ## FM-CR-FAN-IDENTITY-SCRIPTS-20270101 — Tell names and handles of every script apart
 - Date: 2027-01-01

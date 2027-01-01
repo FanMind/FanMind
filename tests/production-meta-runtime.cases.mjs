@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import './server-channel-runtime.cases.mjs';
 import './runtime-archive-imports.cases.mjs';
 import './production-whatsapp-subscription.cases.mjs';
-import { assertProductionMetaTarget, assertProductionRuntimeConsistency, assertProductionManagedPreserved, verifyProductionAppSecret, productionMetaTransaction, productionMetaReadiness, productionAppSubscription, APP } from '../scripts/operations/production-meta-runtime.mjs';
+import { assertProductionMetaTarget, assertProductionRuntimeConsistency, assertProductionManagedPreserved, verifyProductionAppSecret, productionMetaTransaction, productionMetaReadiness, productionAppSubscription, assertProductionInstagramLimit, subscribeProductionPageWebhook, INSTAGRAM_LIMIT_MARKERS, APP } from '../scripts/operations/production-meta-runtime.mjs';
 import { renderMetaConfiguration } from '../scripts/operations/staging-meta-runtime.mjs';
 const values={FANMIND_RUNTIME_ENVIRONMENT:'production',NEXT_PUBLIC_APP_URL:'https://fanmind.ch',NEXT_PUBLIC_SUPABASE_URL:'https://drqkpdvtbbrrdwmtrodz.supabase.co',FACEBOOK_APP_ID:APP,FACEBOOK_APP_SECRET:'a'.repeat(32),FACEBOOK_REDIRECT_URI:'https://fanmind.ch/api/integrations/facebook/callback',FANMIND_TOKEN_ENCRYPTION_KEY:'b'.repeat(64),FACEBOOK_WEBHOOK_VERIFY_TOKEN:'synthetic'.repeat(8)};
 const control={GITHUB_REPOSITORY:'FanMind/FanMind',GITHUB_REF:'refs/heads/main',GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_ACTOR_ID:'270165082',GITHUB_SHA:'c'.repeat(40),REVIEWED_COMMIT:'c'.repeat(40),LIVE_COMMIT:'d'.repeat(40),CONFIRMATION:'production-meta-inspect',META_SETUP_APP_ID:APP,GITHUB_RUN_ID:'123'};
@@ -80,6 +80,7 @@ test('automatic registration validation cannot reach the protected host job or d
  assert.match(host,/concurrency:\n      group: fanmind-production-deploy\n      cancel-in-progress: false/u);
  assert.match(host,/environment: production/u);
  assert.match(host,/github.actor_id == '270165082'/u);
+ assert.match(host,/github.triggering_actor == github.actor && /u);
  assert.match(host,/inputs.reviewed_commit == github.sha/u);
 });
 
@@ -145,4 +146,41 @@ test('reviewed PM2-owned Support flag may differ from the file but must survive 
  }
  assert.throws(()=>assertProductionManagedPreserved({},managed,[]),/unrelated_process_drift/);
  assert.throws(()=>assertProductionManagedPreserved({...managed,STRIPE_SECRET_KEY:'synthetic-before'},{...managed,STRIPE_SECRET_KEY:'synthetic-after'},['STRIPE_SECRET_KEY']),/unrelated_process_drift/);
+});
+
+test('Instagram is switched on only when every enforcing file of the live release has the limit',()=>{
+ const current=path=>readFileSync(path,'utf8');
+ assert.deepEqual(Object.keys(INSTAGRAM_LIMIT_MARKERS),['src/lib/channelAvailability.mjs','src/app/channels/instagramWebhookActions.ts']);
+ assert.doesNotThrow(()=>assertProductionInstagramLimit(current));
+ for(const path of Object.keys(INSTAGRAM_LIMIT_MARKERS)){
+  for(const old of ['','export function isMetaChannelEnabled() {}',undefined]){
+   assert.throws(()=>assertProductionInstagramLimit(file=>file===path?old:current(file)),/^Error: instagram_limit_missing_in_release$/u);
+  }
+  assert.throws(()=>assertProductionInstagramLimit(file=>{if(file===path)throw new Error('ENOENT private path');return current(file);}),/^Error: instagram_limit_missing_in_release$/u);
+ }
+ // The check runs before the first write of the controller.
+ const controller=readFileSync('scripts/operations/production-meta-runtime.mjs','utf8');
+ const check=controller.indexOf("if(action==='enable-instagram')assertProductionInstagramLimit(path=>readFileSync(CURRENT+'/'+path,'utf8'));");
+ assert.ok(check>0&&check<controller.indexOf('await productionMetaTransaction('));
+ assert.ok(controller.indexOf('realpathSync(CURRENT)!==')<check);
+ assert.match(controller,/'instagram_limit_missing_in_release',/u);
+});
+
+test('the Page subscription calls Meta only behind the nginx log boundary',async()=>{
+ const location='location = /api/webhooks/meta { access_log off; error_log /dev/null crit; }';
+ const server=body=>`server { listen 443 ssl; server_name fanmind.ch; ${body} }`;
+ for(const configuration of ['',server(''),server(location)+server('')]){
+  let calls=0;
+  await assert.rejects(subscribeProductionPageWebhook(values,configuration,async()=>{calls++;return Response.json({id:APP});},{saveSnapshot:()=>{}}),/nginx_log_boundary_missing/u);
+  assert.equal(calls,0);
+ }
+ const page={object:'page',active:true,callback_url:'https://fanmind.ch/api/webhooks/meta',fields:[{name:'messages'},{name:'feed'}]};
+ let reads=0,posts=0;
+ await subscribeProductionPageWebhook(values,server(location),async(url,options)=>{
+  if(String(url).includes('?fields=id'))return Response.json({id:APP});
+  if(options.method==='POST'){posts++;return Response.json({success:true});}
+  return Response.json({data:++reads===1?[]:[page]});
+ },{saveSnapshot:()=>{}});
+ assert.equal(posts,1);
+ assert.match(readFileSync('scripts/operations/production-meta-runtime.mjs','utf8'),/if\(action==='subscribe-webhook'\)\{await subscribeProductionPageWebhook\(values,nginxConfiguration\(\)/u);
 });

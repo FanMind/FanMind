@@ -114,6 +114,10 @@ Serverkonfiguration (Werte niemals in Git oder Chat):
 | `FANMIND_TIKTOK_CLIENT_ID`, `FANMIND_TIKTOK_CLIENT_SECRET` | TikTok Client Key / Secret. |
 | `FANMIND_X_PILOT_APPROVED`, `FANMIND_TIKTOK_PILOT_APPROVED` | Serverbestätigung der tatsächlich geprüften App-/Zweck-/Datenschutz-/Budgetfreigabe, kein Ersatz für deren Beleg. |
 
+App-Secrets (`FANMIND_X_CLIENT_SECRET`, `FANMIND_TIKTOK_CLIENT_SECRET`,
+`FANMIND_THREADS_CLIENT_SECRET`) müssen 16 bis 512 druckbare ASCII-Zeichen ohne
+Leerzeichen haben. Sonst gilt die Anbindung als nicht eingerichtet und bleibt aus.
+
 Callback-Pfade: `/api/integrations/social/x/callback` und
 `/api/integrations/social/tiktok/callback`, jeweils auf der exakten freigegebenen
 HTTPS-Staging-Origin. Bei X nur `tweet.read users.read dm.read offline.access`,
