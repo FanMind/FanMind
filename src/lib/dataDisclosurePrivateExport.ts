@@ -7,6 +7,7 @@ import {
 } from "@/lib/supabase/config";
 import { requireAuthorizedWorkspace } from "@/lib/workspaceAuthorization";
 import { DataDisclosureExportError } from "@/lib/dataDisclosurePagination";
+import { getSocialConnectionMetadataForDisclosure } from "@/lib/socialConnectionDisclosure";
 import type {
   DisclosureMetaDataset,
   DisclosureMetaRow,
@@ -302,6 +303,16 @@ export async function getPrivateAccountDataForDisclosure(
       readDefinition({ definition, identity, serviceKey, fetchImpl }),
     ),
   );
+  // X/TikTok and later providers live in their own service-role-only table,
+  // which is installed separately. The reader selects metadata columns only.
+  let socialTableMissing = false;
+  const socialRows = await getSocialConnectionMetadataForDisclosure(
+    identity.workspaceId, accessToken, fetchImpl, () => { socialTableMissing = true; },
+  );
+  datasets.push(socialTableMissing
+    ? { key: "social_provider_connections", rows: [], recordingUnavailable: true }
+    // A stored row is the connection; disconnecting deletes it.
+    : { key: "social_provider_connections", rows: socialRows.map(row => ({ ...row, status: "connected" })) });
   // Read the existing own-actor/workspace RPCs, independent of the Help UI flag.
   // Turning Help off must never hide retained personal data from disclosure.
   const rpc = async (

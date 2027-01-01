@@ -202,6 +202,12 @@ function privateFixture({member=false,foreign=false,key='sb_secret_synthetic',ov
     '@/lib/supportContinuityServer':continuity,
     '@/lib/supportAIConsentPolicy':policy,
     'server-only':{},
+    '@/lib/socialConnectionDisclosure':load('src/lib/socialConnectionDisclosure.ts',{
+      'server-only':{},
+      '@/lib/workspaceAuthorization':{requireAuthorizedWorkspace:async token=>{assert.equal(token,'synthetic-user-jwt');auths++;return{user:{id:userId},workspace:{id:workspace,owner_user_id:userId}};}},
+      '@/lib/supabase/config':config,
+      '@/lib/dataDisclosurePagination':{DataDisclosureExportError:DisclosureFailure},
+    },{SUPABASE_SERVICE_ROLE_KEY:key}),
     'next/headers':{cookies:async()=>({get:()=>({value:'synthetic-user-jwt'})})},
     '@/lib/supabase/config':config,
     '@/lib/workspaceAuthorization':{requireAuthorizedWorkspace:async token=>{assert.equal(token,'synthetic-user-jwt');auths++;return{user:{id:foreign?'foreign':userId},workspace:{id:workspace,owner_user_id:member?'different':userId}};}},
@@ -234,8 +240,8 @@ function privateFixture({member=false,foreign=false,key='sb_secret_synthetic',ov
 }
 
 test('owner-only service data includes own inquiry/referral/deletion records but strips counterparty identifiers',async()=>{
-  const h=privateFixture();const result=await h.run();assert.equal(h.auths(),2);
-  assert.deepEqual(h.calls.map(x=>x.table).sort(),['social_connections','support_chat_read','support_ai_consent_state','account_deletion_requests','pilot_inquiries','referral_discount_snapshots','referral_program_members','referrals','referrals'].sort());
+  const h=privateFixture();const result=await h.run();assert.equal(h.auths(),4);
+  assert.deepEqual(h.calls.map(x=>x.table).sort(),['social_connections','social_provider_connections','support_chat_read','support_ai_consent_state','account_deletion_requests','pilot_inquiries','referral_discount_snapshots','referral_program_members','referrals','referrals'].sort());
   const given=result.find(x=>x.key==='referrals_given').rows[0];const received=result.find(x=>x.key==='referrals_received').rows[0];
   assert.equal(given.relationship_role,'referrer');assert.equal(received.relationship_role,'referred');
   for(const item of [given,received]) {
@@ -357,7 +363,7 @@ const consentMissing=consentResponse(()=>jsonResponse(missingFunctionBody(),404)
 test('an absent consent function completes the export and states that consent cannot be recorded',async()=>{
   for(const runtime of ['production','development','unknown']) {
     const h=privateFixture({runtime,override:consentMissing});const result=await h.run();
-    assert.equal(h.auths(),2);
+    assert.equal(h.auths(),4);
     assert.deepEqual(JSON.parse(JSON.stringify(result.find(d=>d.key==='support_ai_consent'))),{key:'support_ai_consent',rows:[],recordingUnavailable:true});
     assert.ok(result.some(d=>d.key==='support_conversations'));assert.ok(result.some(d=>d.key==='account_deletion_requests'));
   }
@@ -504,4 +510,60 @@ test('any other connection query failure aborts the export',async()=>{
   // Omitting a column is never allowed to hide a later failure.
   const later=privateFixture({override:({table,url})=>table!=='social_connections'?undefined:url.searchParams.get('select').includes('analytics_enabled')?jsonResponse(undefinedColumn('analytics_enabled'),400):jsonResponse({code:'42501'},403)});
   await assert.rejects(later.run(),DisclosureFailure);
+});
+
+// Route, private collector and protected reader together; only HTTP is synthetic.
+async function exportWithSocial(answer,locale='de') {
+  const h=privateFixture({override:({table,url})=>table==='social_provider_connections'?answer(url):undefined});
+  let collected,failure;
+  try{collected=await h.run();}catch(error){failure=error;}
+  const route=routeFixture(failure?{failAt:'private',knownFailure:true}:{privateDatasets:collected});
+  const response=await route.run(locale);
+  return{h,failure,response,section:()=>route.input().storedDataSections.find(s=>/Social-Konto-Verbindungen|social account connections/u.test(s.title)),lines:()=>route.lines().join('\n')};
+}
+
+test('the export lists own social connections with account, status and times and never a token',async()=>{
+  const secrets={encrypted_token:'NEVER_EXPORT_TOKEN',access_token:'NEVER_EXPORT_ACCESS',refresh_token:'NEVER_EXPORT_REFRESH',encrypted_verifier:'NEVER_EXPORT_VERIFIER',revision:'NEVER_EXPORT_REVISION',lease_id:'NEVER_EXPORT_LEASE'};
+  for(const locale of ['de','en']) {
+    const result=await exportWithSocial(()=>jsonResponse([{...row,...secrets},{...row,provider:'tiktok',external_account_id:'synthetic-tiktok',display_name:'Synthetic TikTok'}]),locale);
+    assert.equal(result.response.status,200);assert.equal(result.section().entries.length,2);
+    const lines=result.lines();
+    for(const value of ['provider: x','provider: tiktok','external_account_id: synthetic-account','external_account_id: synthetic-tiktok','display_name: Synthetic TikTok','status: connected','connected_at: 2026-09-11T12:00:00Z','expires_at: 2026-09-12T12:00:00Z'])assert.ok(lines.includes(value),value);
+    assert.doesNotMatch(lines,/NEVER_EXPORT|encrypted_token|access_token|refresh_token|encrypted_verifier/u);
+    const query=result.h.calls.find(c=>c.table==='social_provider_connections').url.searchParams;
+    assert.equal(query.get('select'),'workspace_id,provider,external_account_id,display_name,expires_at,connected_at');
+    assert.equal(query.get('workspace_id'),`eq.${workspace}`);
+  }
+});
+
+test('an export without social connections states zero records',async()=>{
+  const result=await exportWithSocial(()=>jsonResponse([]));
+  assert.equal(result.response.status,200);assert.equal(result.section().entries.length,0);
+  assert.equal(result.section().emptyMessage,'In diesem Bereich sind keine Datensätze gespeichert.');
+});
+
+test('a missing social connection table keeps the export working and says so',async()=>{
+  for(const body of [
+    {code:'PGRST205',message:"Could not find the table 'public.social_provider_connections' in the schema cache"},
+    {code:'42P01',message:'relation "public.social_provider_connections" does not exist'},
+  ]) for(const [locale,notice] of [['de','In dieser Umgebung ist der Speicher für diese Kontoverbindungen nicht eingerichtet.'],['en','Storage for these account connections is not set up in this environment.']]) {
+    const result=await exportWithSocial(()=>jsonResponse(body,404),locale);
+    assert.equal(result.response.status,200);assert.equal(result.section().entries.length,0);assert.equal(result.section().emptyMessage,notice);
+    assert.ok(result.lines().includes(notice));
+  }
+});
+
+test('other social connection failures and foreign Workspace rows abort without a PDF',async()=>{
+  for(const answer of [
+    ()=>jsonResponse([{...row,workspace_id:'foreign-workspace',display_name:'FOREIGN_ACCOUNT'}]),
+    ()=>jsonResponse([row,{...row,provider:'tiktok',workspace_id:'foreign-workspace'}]),
+    ()=>jsonResponse({code:'42501'},403),
+    ()=>jsonResponse({code:'PGRST205',message:"Could not find the table 'public.other' in the schema cache"},404),
+    ()=>jsonResponse({code:'XX000'},500),
+    ()=>{throw Error('PRIVATE_NETWORK_DETAIL')},
+  ]) {
+    const result=await exportWithSocial(answer);
+    assert.ok(result.failure instanceof DisclosureFailure);assert.equal(result.response.status,409);
+    assert.doesNotMatch(await result.response.text(),/FOREIGN_ACCOUNT|PRIVATE_NETWORK_DETAIL/u);
+  }
 });

@@ -269,6 +269,7 @@ const SECTION_LABELS: Record<
   voice_profiles: { de: "Nutzer-/Creator-Schreibstilprofile", en: "User/Creator writing style profiles" },
   ai_usage: { de: "KI-Nutzungs- und Kostenereignisse", en: "AI usage and cost events" },
   connections: { de: "Social-Verbindungen ohne Tokens", en: "Social connections without tokens" },
+  social_provider_connections: { de: "Weitere Social-Konto-Verbindungen ohne Tokens", en: "Further social account connections without tokens" },
   meta_webhook_events: { de: "Gespeicherte Meta-Webhook-Ereignisse", en: "Stored Meta webhook events" },
   content_sources: { de: "Eigene Social-Inhalte und Metadaten", en: "Own social content and metadata" },
   content_metrics: { de: "Gespeicherte Beitragszahlen", en: "Saved post figures" },
@@ -297,6 +298,17 @@ const SECTION_LABELS: Record<
   account_deletion_requests: { de: "Eigene Konto-Löschanfragen", en: "Own account deletion requests" },
 };
 
+const UNAVAILABLE_NOTICES = {
+  consent: {
+    de: "In dieser Umgebung können keine Einwilligungsnachweise gespeichert werden.",
+    en: "Consent records cannot be stored in this environment.",
+  },
+  social: {
+    de: "In dieser Umgebung ist der Speicher für diese Kontoverbindungen nicht eingerichtet.",
+    en: "Storage for these account connections is not set up in this environment.",
+  },
+};
+
 function buildStoredDataSections(
   datasets: PrivateDisclosureDataset[],
   locale: "de" | "en",
@@ -305,9 +317,7 @@ function buildStoredDataSections(
     title: SECTION_LABELS[dataset.key][locale],
     countLabel: locale === "en" ? "Stored records" : "Gespeicherte Datensätze",
     emptyMessage: dataset.recordingUnavailable
-      ? locale === "en"
-        ? "Consent records cannot be stored in this environment."
-        : "In dieser Umgebung können keine Einwilligungsnachweise gespeichert werden."
+      ? UNAVAILABLE_NOTICES[dataset.key === "social_provider_connections" ? "social" : "consent"][locale]
       : locale === "en"
         ? "No records are stored in this category."
         : "In diesem Bereich sind keine Datensätze gespeichert.",
