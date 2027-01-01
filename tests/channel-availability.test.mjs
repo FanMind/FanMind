@@ -9,6 +9,7 @@ import {
   isMetaChannelEnabledForWorkspace,
 } from "../src/lib/channelAvailability.mjs";
 import { selectMetaReplyBoxes } from "../src/lib/metaReplyPolicy.mjs";
+import { isSocialPilotEnabled } from "../src/lib/socialProviderPolicy.mjs";
 import { isWhatsAppEnabledForWorkspace } from "../src/lib/whatsappCloudSendPolicy.mjs";
 
 const channels = { facebook: "FANMIND_FACEBOOK_ENABLED", instagram: "FANMIND_INSTAGRAM_ENABLED" };
@@ -128,6 +129,7 @@ async function pageProps() {
     "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "fragment" },
     "@/lib/channelAvailability.mjs": { isMetaChannelEnabled, isMetaChannelEnabledForWorkspace },
     "@/lib/whatsappCloudSendPolicy.mjs": { isWhatsAppEnabledForWorkspace },
+    "@/lib/socialProviderPolicy.mjs": { isSocialPilotEnabled },
     "@/lib/facebookStagingIngressPolicy.mjs": { stagingFacebookIngressEnabled: () => false },
     "@/lib/instagramUnifiedPolicy.mjs": { stagingInstagramIngressEnabled: () => false },
     "@/lib/preActivation": { getPreActivationRedirect: () => null },
@@ -169,6 +171,7 @@ test("the channels page hands each switch to the view as the server reads it", a
       const props = await pageProps();
       assert.deepEqual(props.metaChannelsEnabled, { facebook, instagram });
       assert.equal(props.whatsappEnabled, whatsapp);
+      assert.equal(props.threadsEnabled, false);
     });
   }
 });

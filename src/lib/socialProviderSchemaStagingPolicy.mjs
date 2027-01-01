@@ -7,10 +7,17 @@ export const SOCIAL_PROVIDER_SCHEMA_VERIFY_CONFIRMATION =
   "verify-social-provider-schema";
 export const SOCIAL_PROVIDER_SCHEMA_APPLY_CONFIRMATION =
   "apply-social-provider-schema";
+// The Threads extension has its own words, so neither confirmation fits both.
+const CONFIRMATIONS = Object.freeze({
+  verify: SOCIAL_PROVIDER_SCHEMA_VERIFY_CONFIRMATION,
+  apply: SOCIAL_PROVIDER_SCHEMA_APPLY_CONFIRMATION,
+  "verify-threads": "verify-social-threads-schema",
+  "apply-threads": "apply-social-threads-schema",
+});
 const COMMIT_PATTERN = /^[0-9a-f]{40}$/u;
 const DB_IDENTITY_PATTERN = /^[A-Za-z0-9_.-]{1,128}$/u;
 const HOST_PATTERN = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/u;
-const MODES = new Set(["verify", "apply"]);
+const MODES = new Set(Object.keys(CONFIRMATIONS));
 
 function clean(value) {
   return typeof value === "string" ? value.trim() : "";
@@ -117,7 +124,7 @@ export function evaluateSocialProviderSchemaStagingEnvironment(
   if (!MODES.has(mode)) {
     return Object.freeze({ ok: false, mode, writeEnabled: false, errors: ["mode"] });
   }
-  const allowWrite = mode === "apply";
+  const allowWrite = mode === "apply" || mode === "apply-threads";
   const errors = [];
   const boundary = evaluateEnvironmentBoundary(environment, { allowWrite });
   if (!boundary.ok) errors.push("environment_boundary");
@@ -134,12 +141,11 @@ export function evaluateSocialProviderSchemaStagingEnvironment(
 
   evaluateCommitBinding(environment, errors);
   if (clean(environment.FANMIND_SOCIAL_PILOT_ENABLED) === "true") errors.push("runtime_must_remain_disabled");
-  if (mode === "verify" && clean(environment.FANMIND_ENABLE_NON_PRODUCTION_WRITES) !== "false") errors.push("verify_write_gate");
+  if (!allowWrite && clean(environment.FANMIND_ENABLE_NON_PRODUCTION_WRITES) !== "false") errors.push("verify_write_gate");
   evaluateTargets(environment, errors);
 
-  const confirmation = clean(mode === "apply" ? environment.FANMIND_SOCIAL_PROVIDER_SCHEMA_APPLY_CONFIRM : environment.FANMIND_SOCIAL_PROVIDER_SCHEMA_VERIFY_CONFIRM);
-  const expected = mode === "apply" ? SOCIAL_PROVIDER_SCHEMA_APPLY_CONFIRMATION : SOCIAL_PROVIDER_SCHEMA_VERIFY_CONFIRMATION;
-  if (confirmation !== expected) errors.push("confirmation");
+  const confirmation = clean(allowWrite ? environment.FANMIND_SOCIAL_PROVIDER_SCHEMA_APPLY_CONFIRM : environment.FANMIND_SOCIAL_PROVIDER_SCHEMA_VERIFY_CONFIRM);
+  if (confirmation !== CONFIRMATIONS[mode]) errors.push("confirmation");
   if (
     allowWrite &&
     clean(environment.FANMIND_NON_PRODUCTION_WRITE_ACK) !==
