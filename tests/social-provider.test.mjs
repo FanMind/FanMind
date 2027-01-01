@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { socialConfig, randomSecret, stateDigest, sealSocialSecret, openSocialSecret, socialAuthorizeUrl } from "../src/lib/socialProviderPolicy.mjs";
 import { boundedProviderJson, exchangeSocialToken, readXDirectMessages, readSocialProfile } from "../src/lib/socialProviderClient.mjs";
+// package.json is checksum-pinned, so the Threads cases run as part of this file.
+import "./social-provider-threads.cases.mjs";
 import { handleSocialRequest } from "../src/lib/socialProviderFlow.mjs";
 
 const workspace = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";

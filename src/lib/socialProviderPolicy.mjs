@@ -8,6 +8,10 @@ export const SOCIAL_PROVIDERS = Object.freeze({
   x: Object.freeze({ name: "X / Twitter", scopes: ["tweet.read", "users.read", "dm.read", "offline.access"], messages: true,
     authorize: "https://x.com/i/oauth2/authorize", token: "https://api.x.com/2/oauth2/token",
     revoke: "https://api.x.com/2/oauth2/revoke", profile: "https://api.x.com/2/users/me" }),
+  // Read-only: no publish/manage-replies scope. Meta offers no DM access and documents no token revocation.
+  threads: Object.freeze({ name: "Threads", scopes: ["threads_basic", "threads_read_replies", "threads_manage_mentions"], messages: true,
+    authorize: "https://threads.com/oauth/authorize", token: "https://graph.threads.com/oauth/access_token",
+    revoke: null, profile: "https://graph.threads.com/v1.0/me?fields=id,username" }),
 });
 export class SocialProviderError extends Error {
   constructor(code) { super(code); this.name = "SocialProviderError"; this.code = code; }
@@ -33,7 +37,7 @@ export function socialTarget(env = process.env) {
 export function socialConfig(provider, workspaceId, env = process.env) {
   providerPolicy(provider);
   const origin = socialTarget(env);
-  const prefix = provider === "x" ? "FANMIND_X" : "FANMIND_TIKTOK";
+  const prefix = `FANMIND_${provider.toUpperCase()}`;
   const workspaceIds = (env.FANMIND_SOCIAL_PILOT_WORKSPACE_IDS ?? "").split(",").map(v => v.trim()).filter(Boolean);
   if (env.FANMIND_SOCIAL_PILOT_ENABLED !== "true" || !workspaceIds.includes(workspaceId)
     || !env[`${prefix}_CLIENT_ID`] || !env[`${prefix}_CLIENT_SECRET`]
@@ -41,6 +45,10 @@ export function socialConfig(provider, workspaceId, env = process.env) {
     || env[`${prefix}_PILOT_APPROVED`] !== "true") throw new SocialProviderError("pilot_unavailable");
   return { provider, origin, clientId: env[`${prefix}_CLIENT_ID`], clientSecret: env[`${prefix}_CLIENT_SECRET`],
     key: env.FANMIND_SOCIAL_TOKEN_KEY, redirectUri: `${origin}/api/integrations/social/${provider}/callback` };
+}
+// Display gate only: every action repeats the full check on the server.
+export function isSocialPilotEnabled(provider, workspaceId, env = process.env) {
+  try { socialConfig(provider, workspaceId, env); return true; } catch { return false; }
 }
 export function randomSecret() { return randomBytes(32).toString("base64url"); }
 export function stateDigest(state) {
@@ -66,7 +74,7 @@ export function openSocialSecret(value, binding, key) {
 export function socialAuthorizeUrl(config, state, verifier) {
   stateDigest(state);
   const policy = providerPolicy(config.provider); const url = new URL(policy.authorize);
-  url.searchParams.set(config.provider === "x" ? "client_id" : "client_key", config.clientId);
+  url.searchParams.set(config.provider === "tiktok" ? "client_key" : "client_id", config.clientId);
   url.searchParams.set("redirect_uri", config.redirectUri); url.searchParams.set("response_type", "code");
   url.searchParams.set("state", state); url.searchParams.set("scope", policy.scopes.join(config.provider === "x" ? " " : ","));
   if (config.provider === "x") {

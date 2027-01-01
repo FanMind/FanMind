@@ -922,3 +922,14 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: the reply prompt asks for German `label` and `tone`; the mobile app translates known English labels, including the three Creator labels, and hides a badge that repeats the headline.
 - Boundary: the API labels of Creator replies stay unchanged; the website still shows them in English. No app build, no deployment.
 - Recovery: revert the merge commit.
+
+## FM-CR-THREADS-READ-PREVIEW-20270101 — Threads as a switched-off, Staging-only read preview
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner request of 2027-01-01 to add Threads next to Instagram.
+- Risk: R3 (provider login, encrypted tokens, controlled schema file); nothing applied or activated.
+- Scope: third provider in the existing TikTok/X connection path: official login, 60-day token with renewal, disconnect, and an ephemeral preview of replies below the five latest own posts plus mentions. The card appears only while the switch is on or an account is connected. Contract: `docs/integrations/THREADS.md`.
+- Boundary: no send scope, no direct messages (not offered by Meta's Threads API), no CRM records, no AI processing, no Meta app change, no App Review, no SQL applied, Production structurally blocked.
+- Evidence: source tests with synthetic provider replies; no request to Meta was made.
+- Open: Meta app setup and the deauthorize/data-deletion endpoints it requires, a protected apply path for `social_provider_threads.sql` including the base verifier, a real test with the Owner's account, then durable import into fans and inbox.
+- Recovery: revert the merge commit.

@@ -58,7 +58,7 @@ export async function handleSocialRequest({ request, provider, action, authorize
         accountName: row?.display_name ?? null, expiresAt: row?.expires_at ?? null,
         nextReadAt: row?.next_read_at ?? null,
         initialReadPending: Boolean(config) && provider === "x" && row?.initial_read_pending === true && Date.parse(row.next_read_at) <= Date.now(),
-        capability: provider === "tiktok" ? "profile_only" : "dm_read_preview" });
+        capability: { tiktok: "profile_only", x: "dm_read_preview", threads: "reply_read_preview" }[provider] });
     }
     if (action === "start") {
       const state = randomSecret(); const verifier = randomSecret(); const hash = stateDigest(state);
@@ -90,7 +90,7 @@ export async function handleSocialRequest({ request, provider, action, authorize
         throw error;
       }
     }
-    if (provider !== "x") throw new SocialProviderError("messaging_unavailable");
+    if (!providerPolicy(provider).messages) throw new SocialProviderError("messaging_unavailable");
     const row = assertRow(await store.read(workspaceId, provider), workspaceId, provider);
     const lease = randomUUID();
     const leaseParams = { ...params, p_revision: row.revision, p_lease: lease };
@@ -99,7 +99,9 @@ export async function handleSocialRequest({ request, provider, action, authorize
     const current = assertRow(claimed[0], workspaceId, provider);
     if (current.revision !== row.revision) throw new SocialProviderError("connection_changed");
     let token = openSocialSecret(current.encrypted_token, binding(workspaceId, provider, current.external_account_id), config.key);
-    if (Date.parse(token.expiresAt) < Date.now() + 60000) {
+    // A Threads token lives 60 days and can only be renewed before it expires.
+    const renewBefore = provider === "threads" ? 30 * 86400000 : 60000;
+    if (Date.parse(token.expiresAt) < Date.now() + renewBefore) {
       token = await client.refreshSocialToken(config, token);
       try {
         const identity = await client.readSocialProfile(config, token);
@@ -113,7 +115,9 @@ export async function handleSocialRequest({ request, provider, action, authorize
         throw error;
       }
     }
-    const result = await client.readXDirectMessages(token, current.external_account_id);
+    const result = provider === "threads"
+      ? await client.readThreadsReplies(token, current.external_account_id, current.display_name)
+      : await client.readXDirectMessages(token, current.external_account_id);
     const stillAuthorized = await authorize("active");
     if (stillAuthorized.workspace.id !== workspaceId || stillAuthorized.user.id !== context.user.id || stillAuthorized.workspace.role !== "owner" || stillAuthorized.demo
       || await store.rpc("finish_read", leaseParams) !== true) throw new SocialProviderError("connection_changed");
@@ -121,7 +125,7 @@ export async function handleSocialRequest({ request, provider, action, authorize
     return json(result);
   } catch (error) {
     const code = socialErrorCode(error);
-    if (action === "callback" && origin) return new Response(null, { status: 303, headers: { ...headers, Location: `${origin}/channels?social=${provider === "x" ? "x" : "tiktok"}&social_result=${code}` } });
+    if (action === "callback" && origin) return new Response(null, { status: 303, headers: { ...headers, Location: `${origin}/channels?social=${provider}&social_result=${code}` } });
     return json({ error: code }, code === "rate_limited" ? 429 : code === "owner_required" || code === "connection_changed" ? 403 : 503);
   }
 }
