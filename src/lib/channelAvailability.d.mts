@@ -1,3 +1,5 @@
+export const INSTAGRAM_ALL_WORKSPACES: "all";
+
 export function isMetaChannelEnabled(
   environment: Record<string, string | undefined> | undefined,
   channel: string,

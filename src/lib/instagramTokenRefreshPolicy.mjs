@@ -11,6 +11,9 @@ const RECONNECT_NOTICE_MS = 14 * DAY_MS;
 export const INSTAGRAM_TOKEN_REFRESH_START_DELAY_MS = 5 * 60 * 1_000;
 export const INSTAGRAM_TOKEN_REFRESH_INTERVAL_MS = 12 * 60 * 60 * 1_000;
 
+// A longer run stops here; the rest is first in line at the next check.
+const MAX_RUN_MS = 30 * 60 * 1_000;
+
 /** What the channel page tells the creator about the expiry of the connection. */
 export function instagramReconnectNotice(tokenExpiresAt, now) {
   const expiresAt = Date.parse(tokenExpiresAt ?? "");
@@ -48,12 +51,23 @@ export function isInstagramTokenRefreshDue(connection, now) {
 /**
  * Renews every due token once. Each connection stands alone: a refusal by Meta
  * keeps the stored token, which stays valid until its own expiry. Only counts
- * leave this function, never tokens or provider texts.
+ * leave this function, never tokens or provider texts. Accounts left over when
+ * the time is up are counted as deferred.
  */
 export async function refreshDueInstagramTokens(deps) {
-  const now = deps.now ? deps.now() : Date.now();
-  const counts = { due: 0, skipped: 0, refreshed: 0, failed: 0 };
-  for (const connection of await deps.loadDue(now)) {
+  const clock = deps.now ?? Date.now;
+  const now = clock();
+  const counts = { due: 0, skipped: 0, refreshed: 0, failed: 0, deferred: 0 };
+  const state = deps.state ?? { resumeAfterId: "" };
+  const loaded = await deps.loadDue(now);
+  const isLeftOver = ({ id }) => id > state.resumeAfterId;
+  const queue = [...loaded.filter(isLeftOver), ...loaded.filter((row) => !isLeftOver(row))];
+  for (const [index, connection] of queue.entries()) {
+    if (clock() - now >= MAX_RUN_MS) {
+      counts.deferred = queue.length - index;
+      return counts;
+    }
+    state.resumeAfterId = connection.id;
     if (!isInstagramTokenRefreshDue(connection, now)) continue;
     counts.due += 1;
     try {
@@ -83,6 +97,7 @@ export async function refreshDueInstagramTokens(deps) {
       counts.failed += 1;
     }
   }
+  state.resumeAfterId = "";
   return counts;
 }
 

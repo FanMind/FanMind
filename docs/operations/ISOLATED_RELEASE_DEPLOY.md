@@ -97,6 +97,12 @@ NEXT_DEPLOYMENT_ID="$RELEASE_COMMIT" npm run build
 - The target is always the immutable commit that triggered the workflow. A
   later `main` update cannot silently replace it; the target must remain
   reachable from `origin/main` immediately before building.
+- While Instagram is on (`FANMIND_INSTAGRAM_ENABLED=true`), a release without the
+  Instagram workspace limit is refused before the switch, without a reload
+  (`INSTAGRAM_LIMIT_GATE=instagram_limit_missing_in_release`). Switch Instagram
+  off first to deploy such a release. The automatic rollback is not affected.
+  The workflow runs the script of the target commit, so a target older than this
+  check is not protected by it.
 - The new PM2 process starts only from a completed release directory.
 - Login and public route checks must succeed before the release is accepted.
 - Unexpected failures after the PM2 switch trigger rollback through the EXIT trap.

@@ -93,6 +93,9 @@ jobs:
           if-no-files-found: error
           retention-days: 5
 
+      - name: Check the addresses of the mobile follow-up queries
+        run: node --test scripts/check-query-address*.mjs
+
       - name: Typecheck independent mobile app
         id: typecheck
         continue-on-error: true

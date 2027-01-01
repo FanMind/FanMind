@@ -79,11 +79,11 @@ const TEXTS: Record<string, Record<FanMindLanguage, PublicText>> = {
   "02": {
     de: {
       title: "Saubere Kontaktdaten",
-      benefit: "FanMind erkennt doppelte Kontakte, damit deine Liste übersichtlich bleibt.",
+      benefit: "FanMind zeigt dir mögliche doppelte Kontakte, und du führst sie selbst zusammen. Kontakte kannst du bearbeiten, archivieren und zurückholen.",
     },
     en: {
       title: "Clean contact data",
-      benefit: "FanMind detects duplicate contacts so your list stays clear.",
+      benefit: "FanMind points out possible duplicate contacts and you merge them yourself. You can edit contacts, archive them and bring them back.",
     },
   },
   "03": {

@@ -11,6 +11,7 @@ import { requireContactInActiveAuthorizedWorkspace } from "@/lib/workspaceAuthor
 import { CONFIRMED_CHAT_LEARNING_SCHEMA_STATE } from "@/lib/dataDisclosureMetaExport";
 import { verifyConfirmedChatLearningContactDeletion } from "@/lib/confirmedChatLearningDeletionVerification.mjs";
 import {
+  isArchived,
   loadWorkspaceContactLinks,
   planContactDeletion,
 } from "@/lib/contactDeletionScope.mjs";
@@ -306,8 +307,12 @@ export async function updateManualFollowupStatus(formData: FormData) {
     redirectFailure("followup_status_invalid");
   }
 
-  const { workspace } =
+  const { workspace, contact } =
     await requireContactInActiveAuthorizedWorkspace(contactId);
+  // It would be open, but in no list. The page of an archived fan does not exist either.
+  if (nextStatus === "open" && isArchived(contact)) {
+    redirect(followupsPath(locale, "completed", "followup_fan_archived_failed"));
+  }
   const result = await mutateWorkspaceScopedEntry({
     table: "followups",
     entryId: followupId,

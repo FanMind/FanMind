@@ -8,7 +8,7 @@ export const WHATSAPP_FIELDS = ['FANMIND_WHATSAPP_ENABLED','FANMIND_WHATSAPP_WOR
 export const CHANNEL_ACTIONS = ['configure-instagram-login','remove-instagram-login','configure-whatsapp','disable-whatsapp'];
 export const INSTAGRAM_CHANNEL_FIELDS = ['FANMIND_INSTAGRAM_ENABLED','FANMIND_INSTAGRAM_WORKSPACE_ID'];
 // Production only: on Staging the channel is on without a setting.
-export const INSTAGRAM_SWITCH_ACTIONS = ['enable-instagram','disable-instagram'];
+export const INSTAGRAM_SWITCH_ACTIONS = ['enable-instagram','disable-instagram','open-instagram-for-all','limit-instagram-to-one-workspace'];
 const STAGING_UNIFIED_APP = '1547928503809961';
 const APP_ID = /^\d{5,32}$/u, SECRET = /^[a-f0-9]{32}$/iu, TOKEN = /^[A-Za-z0-9_-]{32,128}$/u;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -30,7 +30,8 @@ export function whatsappReadiness(values) {
 
 export function instagramChannelReadiness(values) {
   return { enabled: values.FANMIND_INSTAGRAM_ENABLED === 'true',
-    workspace: UUID.test(values.FANMIND_INSTAGRAM_WORKSPACE_ID ?? '') };
+    workspace: UUID.test(values.FANMIND_INSTAGRAM_WORKSPACE_ID ?? ''),
+    ...(values.FANMIND_INSTAGRAM_WORKSPACE_ID === 'all' ? { allWorkspaces: true } : {}) };
 }
 
 // Returns the managed names and their target values (undefined means "remove").
@@ -38,6 +39,15 @@ export function channelPlan(action, values, input, { origin, replaceUnified = fa
   if (action === 'disable-whatsapp') return Object.fromEntries(WHATSAPP_FIELDS.map(n => [n, undefined]));
   // Switching off needs no prerequisite. Login settings and connections stay.
   if (action === 'disable-instagram') return Object.fromEntries(INSTAGRAM_CHANNEL_FIELDS.map(n => [n, undefined]));
+  // The way back from "all" only narrows, so it needs no key or login setting.
+  // It never switches the channel on and never replaces another workspace.
+  if (action === 'limit-instagram-to-one-workspace') {
+    if (values.FANMIND_INSTAGRAM_ENABLED !== 'true') fail('instagram_not_enabled');
+    if (!UUID.test(input.instagramWorkspaceId ?? '')) fail('channel_input_invalid');
+    const stored = values.FANMIND_INSTAGRAM_WORKSPACE_ID;
+    if (![undefined, 'all', input.instagramWorkspaceId].includes(stored)) fail('instagram_channel_configuration_conflict');
+    return { FANMIND_INSTAGRAM_ENABLED: 'true', FANMIND_INSTAGRAM_WORKSPACE_ID: input.instagramWorkspaceId };
+  }
   if (action === 'remove-instagram-login') {
     // The reviewed Unified setup is not touched by this action.
     if (values.INSTAGRAM_LOGIN_MODE) fail('instagram_unified_active');
@@ -55,6 +65,16 @@ export function channelPlan(action, values, input, { origin, replaceUnified = fa
     // Always exactly one workspace; another stored one is never replaced.
     desired = { FANMIND_INSTAGRAM_ENABLED: 'true', FANMIND_INSTAGRAM_WORKSPACE_ID: input.instagramWorkspaceId };
     if (values.FANMIND_INSTAGRAM_WORKSPACE_ID && values.FANMIND_INSTAGRAM_WORKSPACE_ID !== input.instagramWorkspaceId) fail('instagram_channel_configuration_conflict');
+  } else if (action === 'open-instagram-for-all') {
+    if (values.INSTAGRAM_LOGIN_MODE) fail('instagram_unified_active');
+    if (!Object.values(instagramReadiness(values, origin)).every(Boolean)) fail('instagram_login_incomplete');
+    // Only from the tested state: switched on for exactly one workspace.
+    if (values.FANMIND_INSTAGRAM_ENABLED !== 'true' || !UUID.test(values.FANMIND_INSTAGRAM_WORKSPACE_ID ?? '')) fail('instagram_not_limited_to_one_workspace');
+    // Replying has its own switch. Without one workspace there it would reach
+    // every newly admitted customer as well (metaReplyPolicy.mjs).
+    if (String(values.FANMIND_META_REPLY_ENABLED ?? '').trim() === 'true' &&
+        !UUID.test(String(values.FANMIND_META_REPLY_WORKSPACE_ID ?? '').trim())) fail('instagram_open_reply_not_limited');
+    desired = { FANMIND_INSTAGRAM_ENABLED: 'true', FANMIND_INSTAGRAM_WORKSPACE_ID: 'all' };
   } else if (action === 'configure-instagram-login') {
     if (!APP_ID.test(input.instagramAppId ?? '') || !SECRET.test(input.instagramAppSecret ?? '')) fail('channel_input_invalid');
     desired = { INSTAGRAM_APP_ID: input.instagramAppId, INSTAGRAM_APP_SECRET: input.instagramAppSecret,
@@ -94,10 +114,52 @@ export function renderChannelConfiguration(original, overrides, plan) {
   return after;
 }
 
+// Threads is Staging-only, so these actions are deliberately not in
+// CHANNEL_ACTIONS, which Production shares.
+export const THREADS_ACTIONS = ['configure-threads','disable-threads'];
+const TOKEN_KEY = /^[a-f0-9]{64}$/iu;
+const workspaces = values => (values.FANMIND_SOCIAL_PILOT_WORKSPACE_IDS ?? '').split(',').map(v => v.trim()).filter(Boolean);
+export function threadsReadiness(values, { origin, project }) {
+  return { enabled: values.FANMIND_SOCIAL_PILOT_ENABLED === 'true' && values.FANMIND_THREADS_PILOT_APPROVED === 'true',
+    workspace: workspaces(values).length > 0 && workspaces(values).every(id => UUID.test(id)),
+    appId: APP_ID.test(values.FANMIND_THREADS_CLIENT_ID ?? ''), appSecret: SECRET.test(values.FANMIND_THREADS_CLIENT_SECRET ?? ''),
+    tokenKey: TOKEN_KEY.test(values.FANMIND_SOCIAL_TOKEN_KEY ?? ''),
+    target: values.FANMIND_APP_URL === origin && values.FANMIND_SOCIAL_STAGING_PROJECT_REF === project };
+}
+export function threadsPlan(action, values, input, { origin, project, connectionsPresent = true, generateKey }) {
+  // Only the approval goes. The app secret and the token key stay, so that
+  // disconnecting and Meta's signed deletion requests keep working.
+  if (action === 'disable-threads') return { FANMIND_THREADS_PILOT_APPROVED: undefined };
+  if (action !== 'configure-threads') fail('channel_action_invalid');
+  if (!values.SUPABASE_SERVICE_ROLE_KEY) fail('service_key_missing');
+  if (!APP_ID.test(input.threadsAppId ?? '') || !SECRET.test(input.threadsAppSecret ?? '') || !UUID.test(input.threadsWorkspaceId ?? '')) fail('channel_input_invalid');
+  // Meta gives Threads its own ID and secret beside those of the app.
+  if ([values.FACEBOOK_APP_ID, values.INSTAGRAM_APP_ID].includes(input.threadsAppId) ||
+      [values.FACEBOOK_APP_SECRET, values.INSTAGRAM_APP_SECRET].includes(input.threadsAppSecret)) fail('threads_identity_invalid');
+  // The shared switch must not wake an older X or TikTok approval with it.
+  if (values.FANMIND_SOCIAL_PILOT_ENABLED !== 'true' &&
+      [values.FANMIND_X_PILOT_APPROVED, values.FANMIND_TIKTOK_PILOT_APPROVED].includes('true')) fail('threads_other_pilot_dormant');
+  let key = values.FANMIND_SOCIAL_TOKEN_KEY;
+  if (!key) {
+    if (connectionsPresent !== false) fail('existing_tokens_require_key_recovery');
+    key = generateKey();
+  }
+  if (!TOKEN_KEY.test(key)) fail('threads_token_key_invalid');
+  const allowed = workspaces(values);
+  const desired = { FANMIND_APP_URL: origin, FANMIND_SOCIAL_STAGING_PROJECT_REF: project,
+    FANMIND_SOCIAL_PILOT_WORKSPACE_IDS: allowed.includes(input.threadsWorkspaceId) ? values.FANMIND_SOCIAL_PILOT_WORKSPACE_IDS : input.threadsWorkspaceId,
+    FANMIND_THREADS_CLIENT_ID: input.threadsAppId };
+  if (Object.entries(desired).some(([name, value]) => values[name] && values[name] !== value)) fail('threads_existing_configuration_conflict');
+  // A renewed secret of the same Threads app may replace the old one.
+  return { ...desired, FANMIND_THREADS_CLIENT_SECRET: input.threadsAppSecret, FANMIND_SOCIAL_TOKEN_KEY: key,
+    FANMIND_SOCIAL_PILOT_ENABLED: 'true', FANMIND_THREADS_PILOT_APPROVED: 'true' };
+}
+
 export function channelInput(control) {
   return { instagramAppId: control.CHANNEL_INSTAGRAM_APP_ID, instagramAppSecret: control.CHANNEL_INSTAGRAM_APP_SECRET,
     instagramWorkspaceId: control.CHANNEL_INSTAGRAM_WORKSPACE_ID,
-    whatsappVerifyToken: control.CHANNEL_WHATSAPP_VERIFY_TOKEN, whatsappWorkspaceId: control.CHANNEL_WHATSAPP_WORKSPACE_ID };
+    whatsappVerifyToken: control.CHANNEL_WHATSAPP_VERIFY_TOKEN, whatsappWorkspaceId: control.CHANNEL_WHATSAPP_WORKSPACE_ID,
+    threadsAppId: control.CHANNEL_THREADS_APP_ID, threadsAppSecret: control.CHANNEL_THREADS_APP_SECRET, threadsWorkspaceId: control.CHANNEL_THREADS_WORKSPACE_ID };
 }
 
 // Meta sends the verify token in the query string. Every HTTPS server block of

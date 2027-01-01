@@ -4,6 +4,10 @@ import {
   OPEN_FOLLOWUP_FILTER,
 } from "@/lib/followupStatus";
 import {
+  ACTIVE_CONTACT_FILTER,
+  isArchivedContactStatus,
+} from "@/lib/contactStatusPolicy.mjs";
+import {
   normalizeContactDraft,
   type ContactDraft,
   type NormalizedContactDraft,
@@ -38,6 +42,8 @@ const FOLLOWUP_COLUMNS =
   "id,workspace_id,contact_id,due_date,priority,reason,status,created_at";
 const FAN_ANALYSIS_REPORT_COLUMNS =
   "id,workspace_id,contact_id,report_json,summary,source_message_count,source_from_at,source_to_at,confidence_score,review_status,generated_at,updated_at";
+// The inner join drops the follow-ups of archived fans before paging and counting.
+const FOLLOWUP_CONTACT_EMBED = "contact:contacts!inner(id,display_name,handle)";
 const MEMBER_SAFE_WORKSPACE_RPC =
   "get_current_workspace_member_safe_dashboard";
 const MEMBER_MUTATIONS_DISABLED_ERROR =
@@ -228,6 +234,8 @@ export async function listContacts(
     .from("contacts")
     .select(CONTACT_LIST_COLUMNS)
     .eq("workspace_id", workspaceId)
+    // In the request, so that archived fans do not use up the limit.
+    .or(ACTIVE_CONTACT_FILTER)
     .order("updated_at", { ascending: false, nullsFirst: false })
     .limit(250);
 
@@ -247,9 +255,7 @@ export async function listContacts(
       offlineEligible: isOfflineEligibleStatus(result.status),
     };
   }
-  const contacts = (result.data ?? []).filter(
-    (contact) => String(contact.status ?? "").toLowerCase() !== "archived",
-  ) as ContactListItem[];
+  const contacts = (result.data ?? []) as ContactListItem[];
   return { contacts, error: null, offlineEligible: false };
 }
 
@@ -283,6 +289,9 @@ async function duplicateContactExists(input: {
     .eq("workspace_id", input.workspaceId)
     .ilike("handle", input.draft.handle)
     .eq("source_platform", input.draft.source_platform)
+    // An archived entry, e.g. the source of a merge, must not block saving.
+    // fanmind.ch has no duplicate check of its own.
+    .or(ACTIVE_CONTACT_FILTER)
     .limit(1);
   if (input.excludeContactId) {
     query = query.neq("id", input.excludeContactId);
@@ -498,13 +507,13 @@ export async function listUnseenInboundFans(
     .select(CONTACT_LIST_COLUMNS)
     .eq("workspace_id", workspaceId)
     .in("id", contactIds)
+    .or(ACTIVE_CONTACT_FILTER)
     .limit(250);
   if (contactsResult.error) {
     return { fans: [], error: "Fans mit neuen Nachrichten konnten nicht geladen werden." };
   }
 
   const fans = (contactsResult.data ?? [])
-    .filter((contact) => String(contact.status ?? "").toLowerCase() !== "archived")
     .flatMap((contact) => {
       const unseen = latestByContact.get(contact.id);
       if (!unseen) return [];
@@ -570,9 +579,10 @@ export async function listFollowups(
   while (true) {
     const result = await supabase
       .from("followups")
-      .select(`${FOLLOWUP_COLUMNS},contact:contacts(id,display_name,handle)`)
+      .select(`${FOLLOWUP_COLUMNS},${FOLLOWUP_CONTACT_EMBED}`)
       .eq("workspace_id", workspaceId)
       .or(OPEN_FOLLOWUP_FILTER)
+      .or(ACTIVE_CONTACT_FILTER, { referencedTable: "contact" })
       .order("due_date", { ascending: true, nullsFirst: false })
       .order("created_at", { ascending: true, nullsFirst: false })
       .order("id", { ascending: true })
@@ -634,7 +644,7 @@ export async function listTodaysFollowups(
 }> {
   const pageSize = 200;
   const maximumLoadedRows = 1_000;
-  const selectColumns = `${FOLLOWUP_COLUMNS},contact:contacts(id,display_name,handle)`;
+  const selectColumns = `${FOLLOWUP_COLUMNS},${FOLLOWUP_CONTACT_EMBED}`;
   const rankedPriorityGroups: Array<{
     priorities: readonly string[];
     fallback?: boolean;
@@ -648,10 +658,11 @@ export async function listTodaysFollowups(
 
   const countResult = await supabase
     .from("followups")
-    .select("id", { count: "exact", head: true })
+    .select(`id,${FOLLOWUP_CONTACT_EMBED}`, { count: "exact", head: true })
     .eq("workspace_id", workspaceId)
     .eq("due_date", dueDate)
-    .or(OPEN_FOLLOWUP_FILTER);
+    .or(OPEN_FOLLOWUP_FILTER)
+    .or(ACTIVE_CONTACT_FILTER, { referencedTable: "contact" });
   if (countResult.error) {
     return {
       followups: [],
@@ -674,6 +685,7 @@ export async function listTodaysFollowups(
         .eq("workspace_id", workspaceId)
         .eq("due_date", dueDate)
         .or(OPEN_FOLLOWUP_FILTER)
+        .or(ACTIVE_CONTACT_FILTER, { referencedTable: "contact" })
         .order("created_at", { ascending: true, nullsFirst: false })
         .order("id", { ascending: true });
       pageQuery =
@@ -809,7 +821,7 @@ export async function loadFirstSteps(
   const contacts = contactsResult.data ?? [];
   if (repliesResult.data?.length || contacts.length > FIRST_STEPS_MAX_CONTACTS) return null;
   const active = contacts.find(
-    (contact) => String(contact.status ?? "").toLowerCase() !== "archived",
+    (contact) => !isArchivedContactStatus(contact.status),
   );
   return { contactId: active?.id ?? null };
 }
@@ -823,12 +835,14 @@ export async function loadDashboardCounts(workspaceId: string): Promise<{
     supabase
       .from("contacts")
       .select("id", { count: "exact", head: true })
-      .eq("workspace_id", workspaceId),
+      .eq("workspace_id", workspaceId)
+      .or(ACTIVE_CONTACT_FILTER),
     supabase
       .from("followups")
-      .select("id", { count: "exact", head: true })
+      .select(`id,${FOLLOWUP_CONTACT_EMBED}`, { count: "exact", head: true })
       .eq("workspace_id", workspaceId)
-      .or(OPEN_FOLLOWUP_FILTER),
+      .or(OPEN_FOLLOWUP_FILTER)
+      .or(ACTIVE_CONTACT_FILTER, { referencedTable: "contact" }),
   ]);
   if (contactsResult.error || followupsResult.error) {
     return { contacts: 0, followups: 0, error: "Kennzahlen konnten nicht geladen werden." };

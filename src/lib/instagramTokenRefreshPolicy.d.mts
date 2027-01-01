@@ -27,6 +27,7 @@ export function isInstagramTokenRefreshDue(
 
 export function refreshDueInstagramTokens<T extends RefreshableInstagramConnection>(deps: {
   now?: () => number;
+  state?: { resumeAfterId: string };
   loadDue: (now: number) => Promise<T[]>;
   mayProcess: (connection: T) => Promise<boolean>;
   decrypt: (connection: T) => string | null;
@@ -36,7 +37,7 @@ export function refreshDueInstagramTokens<T extends RefreshableInstagramConnecti
     connection: T,
     value: { encrypted: string; lastFour: string; expiresAt: string },
   ) => Promise<boolean>;
-}): Promise<{ due: number; skipped: number; refreshed: number; failed: number }>;
+}): Promise<{ due: number; skipped: number; refreshed: number; failed: number; deferred: number }>;
 
 type Timer = (run: () => void, ms: number) => { unref(): unknown };
 export function scheduleInstagramTokenRefresh(

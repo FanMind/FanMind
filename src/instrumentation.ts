@@ -6,8 +6,14 @@ export async function register() {
 
   const { scheduleInstagramTokenRefresh } = await import("./lib/instagramTokenRefreshPolicy.mjs");
   scheduleInstagramTokenRefresh(async () => {
-    const { runInstagramTokenRefresh } = await import("./lib/instagramTokenRefresh");
-    await runInstagramTokenRefresh();
+    try {
+      const { runInstagramTokenRefresh } = await import("./lib/instagramTokenRefresh");
+      await runInstagramTokenRefresh();
+    } catch {
+      console.error("Instagram token refresh could not start", {
+        code: "instagram_token_refresh_not_started",
+      });
+    }
   });
 }
 
