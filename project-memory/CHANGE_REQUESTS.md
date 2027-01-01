@@ -977,6 +977,15 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: the repository holds only a digest of the beginning and end of the confirmed recipient, so `match` confirms those parts and the key format, not every character. `not_readable` also covers a failed or timed-out check. Source only; the workflow was not run.
 - Recovery: revert the commit.
 
+## FM-CR-BACKUP-RECIPIENT-COMPARE-READ-20270101 — Read the public recipient with sudo -n
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: the first run (53190136441) returned `RESULT=not_readable` because the runner user cannot read the file; the owner approved reading this one public key on the server.
+- Risk: R3 (privileged read on the Production host); no database, permission, host change or application behaviour change.
+- Scope: `sudo -n` only for the file type (`stat`) and at most 4097 bytes (`dd`, no link following) of `/etc/fanmind-backup/recipient.txt`, piped into node without sudo. Results add `RESULT=missing` and `RESULT=sudo_denied`; messages of sudo and stat are never printed.
+- Boundary: no sudoers change, nothing written by the workflow, no other file. Source only; the changed workflow was not run.
+- Recovery: revert the commit.
+
 ## FM-CR-INSTAGRAM-SYNC-THROTTLE-20270101 — Fewer Instagram calls and a pause after throttling
 - Date: 2027-01-01
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
