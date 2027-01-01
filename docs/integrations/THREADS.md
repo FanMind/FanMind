@@ -54,10 +54,19 @@ Abweichungen von X/TikTok:
 2. `supabase/controlled/social_provider_threads.sql` über den geschützten Ablauf
    einspielen: erst `verify-threads`, dann `apply-threads`, siehe
    [SOCIAL_PROVIDER_SCHEMA_STAGING.md](../operations/SOCIAL_PROVIDER_SCHEMA_STAGING.md).
-3. Serverwerte setzen: `FANMIND_THREADS_CLIENT_ID`, `FANMIND_THREADS_CLIENT_SECRET`
-   (eigene Threads-App-ID, nicht die Facebook-App-ID) und
-   `FANMIND_THREADS_PILOT_APPROVED=true`, zusätzlich die gemeinsamen
-   `FANMIND_SOCIAL_*`-Werte.
+3. Threads-App-Secret (nicht das Secret der Meta-App) in der geschützten GitHub-Umgebung
+   `staging` als `FANMIND_STAGING_THREADS_APP_SECRET` speichern. Nie in Chat,
+   Eingabefeld eines Workflows oder Repository.
+4. Workflow `staging-meta-runtime.yml` auf dem ausgelieferten Main-Commit starten:
+   `action=configure-threads`, `app_id` der Meta-App, `threads_app_id`,
+   `confirmation=staging-meta-configure-threads`. Er setzt alle nötigen Serverwerte,
+   erzeugt den Token-Schlüssel nur, solange noch keine Verbindung gespeichert ist,
+   startet die Testseite neu und stellt bei einem Fehler den alten Stand her.
+   Freigeschaltet wird der Workspace aus `FANMIND_STAGING_THREADS_WORKSPACE_ID`,
+   sonst der aus `FANMIND_STAGING_WHATSAPP_WORKSPACE_ID`.
+
+Ausschalten: `action=disable-threads`. App-Secret und Token-Schlüssel bleiben dabei
+auf dem Server, damit Trennen und Metas Löschanfragen weiter funktionieren.
 
 Ohne alle diese Werte bleibt die Threads-Karte unsichtbar und jede Aktion wird
 abgelehnt. Production ist strukturell gesperrt. Zurücknehmen: Schalter aus,
@@ -99,7 +108,7 @@ Ist Threads verbunden, weist auch die Kontolöschung in FanMind darauf hin, FanM
 bei Threads zu entfernen.
 
 Beide Adressen arbeiten auch bei ausgeschaltetem Pilot, brauchen aber das
-App-Secret und die geprüfte Testumgebung. Solange Schritt 3 fehlt, antworten sie
+App-Secret und die geprüfte Testumgebung. Solange Schritt 4 fehlt, antworten sie
 mit 503. Ob Metas Kontonummer in der Anfrage der gespeicherten entspricht, zeigt
 erst der echte Test: nach dem Entfernen von FanMind bei Threads muss die
 Verbindung in FanMind verschwunden sein.
