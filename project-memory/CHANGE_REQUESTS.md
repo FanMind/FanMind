@@ -976,3 +976,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: manual workflow `production-backup-recipient-compare.yml` (main, owner actor, first attempt, exact commit, confirmation, Production environment, no checkout, no sudo). It reads `/etc/fanmind-backup/recipient.txt` only and prints one of `RESULT=match`, `RESULT=different`, `RESULT=invalid_format`, `RESULT=not_readable`. Green only for `match`.
 - Boundary: the repository holds only a digest of the beginning and end of the confirmed recipient, so `match` confirms those parts and the key format, not every character. `not_readable` also covers a failed or timed-out check. Source only; the workflow was not run.
 - Recovery: revert the commit.
+
+## FM-CR-INSTAGRAM-SYNC-THROTTLE-20270101 — Fewer Instagram calls and a pause after throttling
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: on Staging the conversation list arrived, the message fetch ended once in a timeout and once in Meta error 4/1349210 (HTTP 403) although the app quota showed 0 %.
+- Risk: R2 (provider requests and stored status text); no database, permission or environment change.
+- Scope: Instagram only. One call per conversation for at most 20 messages, no paging (Meta gives details only for the newest 20). At least 600 ms between the calls of one account. On throttle codes 4, 17, 32, 613, 80002, 80006 or HTTP 429 the fetch stops without retry, keeps time and cursor and pauses the connection for 60 minutes (or a short Meta wait hint, at most 24 hours); channel view, fan view, single fan fetch and catch-up respect it. The pause end is stored as a fixed marker in the existing sync error and kept in the server process; `updated_at` is not used because every row change moves it. A refused single conversation no longer stops the others; time and cursor stay unchanged then.
+- Boundary: Facebook unchanged. A pause from a single fan or catch-up fetch lives only in the server process and ends with a restart. Catch-up jobs answer `retry` without a Meta call and use up an attempt. Messages older than the newest 20 of a conversation are not imported. Source only; no deployment.
+- Recovery: revert the commit.

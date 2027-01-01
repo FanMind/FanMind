@@ -63,7 +63,7 @@ import * as crypto from 'node:crypto';
 import * as unifiedPolicy from '../src/lib/instagramUnifiedPolicy.mjs';
 import * as paging from '../src/lib/instagramGraphPagingPolicy.mjs';
 import * as instagramLinks from '../src/lib/instagramCommentTarget.mjs';
-import { sanitizeMetaProviderError, describeMetaSyncFailure } from '../src/lib/metaProviderErrorPolicy.mjs';
+import { readMetaRetryHints, sanitizeMetaProviderError, describeMetaSyncFailure } from '../src/lib/metaProviderErrorPolicy.mjs';
 import { renderInstagramUnifiedConfiguration, subscribeStagingMetaWebhook } from '../scripts/operations/staging-meta-runtime.mjs';
 test('server connection read preserves persisted Unified identity and expiry without expanding public column grants',async()=>{
  const source=ts.createSourceFile('server.ts',readFileSync('src/lib/supabase/server.ts','utf8'),ts.ScriptTarget.Latest,true);
@@ -89,7 +89,7 @@ test('server connection read preserves persisted Unified identity and expiry wit
 });
 function integration(fetchImpl) {
  const exports={};
- const deps={'node:crypto':crypto,'@/lib/instagramUnifiedPolicy.mjs':unifiedPolicy,'@/lib/instagramGraphPagingPolicy.mjs':paging,'@/lib/metaIntegrationPolicy.mjs':{META_GRAPH_API_VERSION:'v25.0'},'@/lib/metaConversationPaginationPolicy.mjs':{normalizeMetaPagingCursor:x=>x,createMetaConversationSyncAbortSignal:()=>undefined},'@/lib/metaRuntimeConfigPolicy.mjs':{isUsableMetaAppId:x=>/^\d+$/u.test(x??''),isUsableMetaAppSecret:x=>/^[a-f0-9]{32}$/u.test(x??''),normalizeMetaRuntimeValue:x=>x,normalizeMetaCallbackUrl:x=>x},'@/lib/instagramScopes':{},'@/lib/metaProviderErrorPolicy.mjs':{sanitizeMetaProviderError}};
+ const deps={'node:crypto':crypto,'@/lib/instagramUnifiedPolicy.mjs':unifiedPolicy,'@/lib/instagramGraphPagingPolicy.mjs':paging,'@/lib/metaIntegrationPolicy.mjs':{META_GRAPH_API_VERSION:'v25.0'},'@/lib/metaConversationPaginationPolicy.mjs':{normalizeMetaPagingCursor:x=>x,createMetaConversationSyncAbortSignal:()=>undefined},'@/lib/metaRuntimeConfigPolicy.mjs':{isUsableMetaAppId:x=>/^\d+$/u.test(x??''),isUsableMetaAppSecret:x=>/^[a-f0-9]{32}$/u.test(x??''),normalizeMetaRuntimeValue:x=>x,normalizeMetaCallbackUrl:x=>x},'@/lib/instagramScopes':{},'@/lib/metaProviderErrorPolicy.mjs':{sanitizeMetaProviderError,readMetaRetryHints}};
  deps['@/lib/instagramCommentTarget.mjs']=instagramLinks;
  runInNewContext(ts.transpileModule(readFileSync('src/lib/instagramIntegration.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText,{exports,require:n=>deps[n],process:{env},fetch:fetchImpl,URL,URLSearchParams,Response,AbortSignal,Buffer,console});return exports;
 }
@@ -195,4 +195,18 @@ test('a failed conversation fetch carries step, status and numbers only', async 
  const thrown=name=>async()=>{throw Object.assign(new Error(`https://graph.instagram.com/?access_token=${secret}`),{name});};
  assert.equal(await describe(thrown('TimeoutError'),'messages'),'(Nachrichten, Zeitüberschreitung)');
  assert.equal(await describe(thrown('TypeError'),'list'),'(Gesprächsliste, Verbindungsfehler)');
+});
+test('Instagram asks once for at most 20 messages per conversation, without paging', async () => {
+ const urls=[];const api=integration(async url=>{urls.push(new URL(url));return Response.json({messages:{data:Array.from({length:25},(_,i)=>({id:`m${i}`})),paging:{next:'https://graph.facebook.com/v27.0/12345678/messages?after=x'}}});});
+ for(const limit of [150,50,5]){
+  urls.length=0;const messages=await api.fetchInstagramConversationMessages('12345678','synthetic',limit);
+  assert.equal(urls.length,1);assert.equal(messages.length,Math.min(limit,20));
+  assert.equal(urls[0].searchParams.get('fields'),`messages.limit(${Math.min(limit,20)}){id,created_time,from,to,message}`);
+ }
+});
+test('a throttled response carries bounded wait hints', async () => {
+ const api=integration(async()=>Response.json({error:{code:4,error_subcode:1349210}},{status:403,headers:{'retry-after':'120'}}));
+ await assert.rejects(api.fetchInstagramConversationMessages('12345678','synthetic'),error=>{
+  assert.equal(error.metaFetchFailure.retryAfterSeconds,120);assert.equal(error.metaFetchFailure.regainAccessMinutes,null);return true;
+ });
 });

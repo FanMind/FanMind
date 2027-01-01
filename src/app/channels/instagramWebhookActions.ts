@@ -21,7 +21,16 @@ import {
   META_CONVERSATION_SYNC_EXECUTION_BUDGET_MS,
   resolveMetaConversationSyncCheckpoint,
 } from "@/lib/metaConversationPaginationPolicy.mjs";
-import { describeMetaSyncFailure } from "@/lib/metaProviderErrorPolicy.mjs";
+import {
+  describeMetaSyncFailure,
+  formatMetaThrottleMarker,
+  formatMetaThrottleNotice,
+  isMetaThrottleFailure,
+  readMetaThrottleUntil,
+  resolveMetaThrottleUntil,
+  type MetaThrottleFailure,
+} from "@/lib/metaProviderErrorPolicy.mjs";
+import { instagramRateLimiter } from "@/lib/instagramRateLimitPolicy.mjs";
 import { shouldPersistMetaConnectionSyncStatus } from "@/lib/metaSyncScopePolicy.mjs";
 import {
   createEmptySocialSyncResult,
@@ -43,6 +52,10 @@ import {
 
 const INSTAGRAM_INCREMENTAL_CONVERSATION_LIMIT = 10;
 const INSTAGRAM_INITIAL_CONVERSATION_LIMIT = 25;
+// Several failures in a row point at the account, not at single conversations.
+const INSTAGRAM_MAX_CONSECUTIVE_CONVERSATION_FAILURES = 3;
+const INSTAGRAM_SYNC_FAILED =
+  "Instagram-Verlauf konnte nicht abgerufen werden. Prüfe DM-Berechtigung und Professional-Konto.";
 const INSTAGRAM_UNSUPPORTED_MESSAGE =
   "Instagram-Nachricht ohne über die API abrufbaren Textinhalt.";
 
@@ -118,6 +131,20 @@ async function syncInstagramMessengerHistoryForConnection(
   }
 
   const syncCounts = createMetaConversationSyncCounts("instagram");
+  // Before every provider call: stop during a pause, otherwise keep the spacing.
+  const beforeProviderCall = async (accountId: string) => {
+    const assertNotPaused = () => {
+      const until = instagramRateLimiter.pausedUntil(connection);
+      if (until) {
+        throw Object.assign(new Error("Instagram-Abrufpause aktiv."), {
+          instagramPausedUntil: until,
+        });
+      }
+    };
+    assertNotPaused();
+    await instagramRateLimiter.waitForCallSlot(accountId, executionDeadlineMs);
+    assertNotPaused();
+  };
 
   try {
     const token = unwrapInstagramCredential(storedToken,connection.page_id);
@@ -147,6 +174,7 @@ async function syncInstagramMessengerHistoryForConnection(
       ? INSTAGRAM_INITIAL_CONVERSATION_LIMIT
       : INSTAGRAM_INCREMENTAL_CONVERSATION_LIMIT;
     assertMetaConversationSyncBudget(executionDeadlineMs);
+    await beforeProviderCall(connection.page_id);
     const conversationPage = await fetchInstagramConversationPage(
       connection.page_id,
       token,
@@ -174,6 +202,8 @@ async function syncInstagramMessengerHistoryForConnection(
     let importedOutbound = 0;
     let skippedDuplicates = 0;
     let lastOutboundAt: string | null = null;
+    let conversationFailure: unknown = null;
+    let consecutiveFailures = 0;
 
     for (const conversation of conversations) {
       assertMetaConversationSyncBudget(executionDeadlineMs);
@@ -190,13 +220,28 @@ async function syncInstagramMessengerHistoryForConnection(
       syncCounts.conversationsChecked += 1;
       const importedBefore = syncCounts.messagesImported;
 
-      const messages = await fetchInstagramConversationMessages(
-        conversation.id,
-        token,
-        messageFetchLimit,
-        connection.last_messenger_sync_at,
-        executionDeadlineMs,
-      );
+      await beforeProviderCall(connection.page_id);
+      let messages;
+      try {
+        messages = await fetchInstagramConversationMessages(
+          conversation.id,
+          token,
+          messageFetchLimit,
+          connection.last_messenger_sync_at,
+          executionDeadlineMs,
+        );
+        consecutiveFailures = 0;
+      } catch (failure) {
+        consecutiveFailures += 1;
+        if (
+          !isSingleConversationFailure(failure) ||
+          consecutiveFailures >= INSTAGRAM_MAX_CONSECUTIVE_CONVERSATION_FAILURES
+        ) {
+          throw failure;
+        }
+        conversationFailure ??= failure;
+        continue;
+      }
       const chronologicalMessages = [...messages].sort(
         (left, right) =>
           (Date.parse(left.createdTime ?? "") || 0) -
@@ -264,6 +309,12 @@ async function syncInstagramMessengerHistoryForConnection(
       if (conversationMatched) conversationsChecked += 1;
     }
 
+    // A single fan has one conversation: if it was read, others do not matter.
+    const incompleteMessage =
+      conversationFailure && !(targetFanSenderId && conversationsChecked > 0)
+        ? `${INSTAGRAM_SYNC_FAILED} ${describeMetaSyncFailure(conversationFailure)}`
+        : null;
+
     if (shouldPersistConnectionStatus) {
       const statusResult = await updateInstagramMessengerSyncStatus(
         connection.id,
@@ -274,9 +325,13 @@ async function syncInstagramMessengerHistoryForConnection(
           importedOutbound,
           skippedDuplicates,
           importedMedia: 0,
-          error: null,
+          error: incompleteMessage,
           lastOutboundAt,
-          cursorUpdate: checkpoint?.completedSyncAt
+          // With a skipped conversation neither time nor cursor move on, so
+          // its messages are fetched again next time.
+          cursorUpdate: incompleteMessage
+            ? { kind: "preserve" }
+            : checkpoint?.completedSyncAt
             ? {
                 kind: "complete",
                 completedSyncAt: checkpoint.completedSyncAt,
@@ -302,9 +357,9 @@ async function syncInstagramMessengerHistoryForConnection(
       if (input.contactId) revalidatePath(`/fans/${input.contactId}`);
     }
 
-    syncCounts.completed = true;
+    syncCounts.completed = !incompleteMessage;
     return {
-      ok: true,
+      ok: !incompleteMessage,
       syncedAt,
       conversationsChecked,
       checkedConversations: conversationsChecked,
@@ -313,18 +368,36 @@ async function syncInstagramMessengerHistoryForConnection(
       importedOutbound,
       importedMedia: 0,
       skippedDuplicates,
-      errors: [],
+      errors: incompleteMessage ? [incompleteMessage] : [],
       syncLimit: messageFetchLimit,
       lastSyncAt:
-        checkpoint?.completedSyncAt ??
+        (incompleteMessage ? null : checkpoint?.completedSyncAt) ??
         connection.last_messenger_sync_at ??
         checkpoint?.intervalStartedAt ??
         syncedAt,
       continuationPending: Boolean(checkpoint?.continuationAfter),
-      error: null,
+      error: incompleteMessage,
     };
   } catch (failure) {
-    const message = `Instagram-Verlauf konnte nicht abgerufen werden. Prüfe DM-Berechtigung und Professional-Konto. ${describeMetaSyncFailure(failure)}`;
+    const providerFailure = (
+      failure as { metaFetchFailure?: MetaThrottleFailure } | null
+    )?.metaFetchFailure;
+    let message = `${INSTAGRAM_SYNC_FAILED} ${describeMetaSyncFailure(failure)}`;
+    const alreadyPausedUntil = (
+      failure as { instagramPausedUntil?: number } | null
+    )?.instagramPausedUntil;
+    if (alreadyPausedUntil) {
+      // A stored text with this pause already carries the reason; keep it.
+      const stored = connection.last_messenger_sync_error;
+      message =
+        stored && readMetaThrottleUntil(stored) === alreadyPausedUntil
+          ? stored
+          : throttledMessage(alreadyPausedUntil);
+    } else if (isMetaThrottleFailure(providerFailure)) {
+      const until = resolveMetaThrottleUntil(providerFailure);
+      instagramRateLimiter.remember(connection, until);
+      message = `${throttledMessage(until)} ${describeMetaSyncFailure(failure)}`;
+    }
     if (shouldPersistConnectionStatus) {
       await persistSyncStatus(connection.id, syncedAt, message, true);
     }
@@ -333,6 +406,27 @@ async function syncInstagramMessengerHistoryForConnection(
   } finally {
     console.info("Meta conversation sync counts", syncCounts);
   }
+}
+
+function throttledMessage(until: number): string {
+  return `Instagram-Verlauf konnte nicht abgerufen werden. ${formatMetaThrottleNotice(until, "de", "Europe/Vienna")} ${formatMetaThrottleMarker(until)}`;
+}
+
+/** Meta refused one conversation (deleted, not permitted), not the account. */
+function isSingleConversationFailure(error: unknown): boolean {
+  const failure = (
+    error as {
+      metaFetchFailure?: { step?: string; status?: number; code?: unknown };
+    } | null
+  )?.metaFetchFailure;
+  return (
+    failure?.step === "messages" &&
+    typeof failure.status === "number" &&
+    failure.status !== 401 &&
+    failure.code !== 102 &&
+    failure.code !== 190 &&
+    !isMetaThrottleFailure(failure)
+  );
 }
 
 async function persistSyncStatus(
