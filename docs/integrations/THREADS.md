@@ -80,6 +80,12 @@ Vor jedem Speichern wird der Schritt abgestimmt.
 
 Ausschalten: `action=disable-threads`. App-Secret und Token-Schlüssel bleiben dabei
 auf dem Server, damit Trennen und Metas Löschanfragen weiter funktionieren.
+Threads gilt erst als aus, wenn der Lauf `STAGING_META_CONFIGURATION=PASS` und für
+Threads `enabled:false` meldet. Bei `FAIL` oder fehlender Meldung gilt es als an.
+
+Das Einschalten bricht ab, wenn auf dem Testserver noch eine alte Freigabe für X oder
+TikTok steht und der gemeinsame Schalter `FANMIND_SOCIAL_PILOT_ENABLED` aus ist, denn
+sonst ginge dieser Kanal mit an. Dann zuerst die alte Freigabe klären.
 
 Ohne alle diese Werte bleibt die Threads-Karte unsichtbar und jede Aktion wird
 abgelehnt. Production ist strukturell gesperrt. Zurücknehmen: Schalter aus,

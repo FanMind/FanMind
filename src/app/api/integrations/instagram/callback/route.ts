@@ -2,7 +2,10 @@ import { instagramUnifiedEnabled, assertUnifiedOperator, stagingInstagramOAuthCo
 import { runMetaInitialImport } from "@/lib/metaInitialImport";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { isMetaChannelEnabled } from "@/lib/channelAvailability.mjs";
+import {
+  isMetaChannelEnabled,
+  isMetaChannelEnabledForWorkspace,
+} from "@/lib/channelAvailability.mjs";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
 import {
   encryptToken,
@@ -54,6 +57,9 @@ export async function GET(request: Request) {
     return redirectToChannels(appOrigin, "instagram_error=workspace_inactive");
   }
   const workspace = activeContext.workspace;
+  if (!isMetaChannelEnabledForWorkspace(process.env, "instagram", workspace.id)) {
+    return redirectToChannels(appOrigin, "instagram_error=channel_unavailable");
+  }
   if (
     activeContext.user.id !== data.user.id ||
     workspace.id !== state.workspaceId
@@ -111,22 +117,38 @@ export async function GET(request: Request) {
       return redirectToChannels(appOrigin, "instagram_error=save");
     }
 
+    let webhookNotice = "";
     if (state.connectionType !== "instagram_insights" && result.connection) {
-      const subscribed = await subscribeInstagramAccount(
-        profile.userId,
-        token.accessToken,
-        state.connectionType,
-      );
-      const webhookResult = await updateInstagramWebhookSubscribed(
-        result.connection.id,
-        Boolean(subscribed),
-      );
-      if (webhookResult.error) {
-        console.error("Instagram webhook status save failed", {
-          code: "instagram_webhook_status_save_failed",
-          accountIdPresent: true,
-          subscribed,
+      // The connection is already saved: a failed subscription must neither
+      // look like a failed login nor stay unnoticed.
+      // null: the call broke off, so Meta may or may not have the subscription.
+      let subscribed: boolean | null = null;
+      try {
+        subscribed = await subscribeInstagramAccount(
+          profile.userId,
+          token.accessToken,
+          state.connectionType,
+        );
+      } catch {
+        console.error("Instagram webhook subscription unavailable", {
+          code: "instagram_webhook_subscription_failed",
         });
+      }
+      if (!subscribed) webhookNotice = "&instagram_webhook=failed";
+      // An open outcome keeps the stored state of this connection, so a working
+      // subscription is not marked as switched off. A clear refusal stores false.
+      if (subscribed !== null) {
+        const webhookResult = await updateInstagramWebhookSubscribed(
+          result.connection.id,
+          subscribed,
+        );
+        if (webhookResult.error) {
+          console.error("Instagram webhook status save failed", {
+            code: "instagram_webhook_status_save_failed",
+            accountIdPresent: true,
+            subscribed,
+          });
+        }
       }
     }
 
@@ -134,7 +156,7 @@ export async function GET(request: Request) {
     revalidatePath("/channels");
     return redirectToChannels(
       appOrigin,
-      `connected=${state.connectionType}&meta_import=${initialImport}`,
+      `connected=${state.connectionType}&meta_import=${initialImport}${webhookNotice}`,
     );
   } catch {
     console.error("Instagram OAuth callback failed", {

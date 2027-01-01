@@ -114,7 +114,7 @@ test("actual Instagram callback imports only after verified user/state/workspace
   const route = load("src/app/api/integrations/instagram/callback/route.ts", {
     "@/lib/instagramUnifiedPolicy.mjs": instagramUnifiedPolicy,
     "next/cache": { revalidatePath() {} }, "next/navigation": { redirect() { throw new Error("redirect"); } },
-    "@/lib/channelAvailability.mjs": { isMetaChannelEnabled: () => released },
+    "@/lib/channelAvailability.mjs": { isMetaChannelEnabled: () => released, isMetaChannelEnabledForWorkspace: () => released },
     "@/lib/demoMode": { areDemoConnectionsDisabled: () => false }, "@/lib/metaIntegrationPolicy.mjs": { canManageMetaConnections: () => true },
     "@/lib/facebookIntegration": { encryptToken: () => "encrypted", isTokenEncryptionConfigured: () => true, tokenLastFour: () => "fake" },
     "@/lib/instagramIntegration": { verifyInstagramOAuthState: () => valid ? { userId: "user-1", workspaceId: "workspace-1", connectionType: "instagram_messages" } : null,

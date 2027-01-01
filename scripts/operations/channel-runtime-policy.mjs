@@ -6,6 +6,9 @@ export const INSTAGRAM_LOGIN_FIELDS = ['INSTAGRAM_APP_ID','INSTAGRAM_APP_SECRET'
 const UNIFIED_FIELDS = ['INSTAGRAM_LOGIN_MODE','INSTAGRAM_UNIFIED_CONFIG_ID'];
 export const WHATSAPP_FIELDS = ['FANMIND_WHATSAPP_ENABLED','FANMIND_WHATSAPP_WORKSPACE_ID','WHATSAPP_CLOUD_APP_SECRET','WHATSAPP_CLOUD_WEBHOOK_VERIFY_TOKEN'];
 export const CHANNEL_ACTIONS = ['configure-instagram-login','remove-instagram-login','configure-whatsapp','disable-whatsapp'];
+export const INSTAGRAM_CHANNEL_FIELDS = ['FANMIND_INSTAGRAM_ENABLED','FANMIND_INSTAGRAM_WORKSPACE_ID'];
+// Production only: on Staging the channel is on without a setting.
+export const INSTAGRAM_SWITCH_ACTIONS = ['enable-instagram','disable-instagram'];
 const STAGING_UNIFIED_APP = '1547928503809961';
 const APP_ID = /^\d{5,32}$/u, SECRET = /^[a-f0-9]{32}$/iu, TOKEN = /^[A-Za-z0-9_-]{32,128}$/u;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -25,20 +28,34 @@ export function whatsappReadiness(values) {
     webhook: TOKEN.test(values.WHATSAPP_CLOUD_WEBHOOK_VERIFY_TOKEN ?? '') };
 }
 
+export function instagramChannelReadiness(values) {
+  return { enabled: values.FANMIND_INSTAGRAM_ENABLED === 'true',
+    workspace: UUID.test(values.FANMIND_INSTAGRAM_WORKSPACE_ID ?? '') };
+}
+
 // Returns the managed names and their target values (undefined means "remove").
 export function channelPlan(action, values, input, { origin, replaceUnified = false, encryptionValid }) {
   if (action === 'disable-whatsapp') return Object.fromEntries(WHATSAPP_FIELDS.map(n => [n, undefined]));
+  // Switching off needs no prerequisite. Login settings and connections stay.
+  if (action === 'disable-instagram') return Object.fromEntries(INSTAGRAM_CHANNEL_FIELDS.map(n => [n, undefined]));
   if (action === 'remove-instagram-login') {
     // The reviewed Unified setup is not touched by this action.
     if (values.INSTAGRAM_LOGIN_MODE) fail('instagram_unified_active');
     return Object.fromEntries(INSTAGRAM_LOGIN_FIELDS.map(n => [n, undefined]));
   }
-  if (!CHANNEL_ACTIONS.includes(action)) fail('channel_action_invalid');
+  if (![...CHANNEL_ACTIONS, ...INSTAGRAM_SWITCH_ACTIONS].includes(action)) fail('channel_action_invalid');
   // Both channels store encrypted tokens. Never generate or replace the key here.
   if (encryptionValid !== true) fail('encryption_key_missing');
   if (!values.SUPABASE_SERVICE_ROLE_KEY) fail('service_key_missing');
   let desired;
-  if (action === 'configure-instagram-login') {
+  if (action === 'enable-instagram') {
+    if (values.INSTAGRAM_LOGIN_MODE) fail('instagram_unified_active');
+    if (!Object.values(instagramReadiness(values, origin)).every(Boolean)) fail('instagram_login_incomplete');
+    if (!UUID.test(input.instagramWorkspaceId ?? '')) fail('channel_input_invalid');
+    // Always exactly one workspace; another stored one is never replaced.
+    desired = { FANMIND_INSTAGRAM_ENABLED: 'true', FANMIND_INSTAGRAM_WORKSPACE_ID: input.instagramWorkspaceId };
+    if (values.FANMIND_INSTAGRAM_WORKSPACE_ID && values.FANMIND_INSTAGRAM_WORKSPACE_ID !== input.instagramWorkspaceId) fail('instagram_channel_configuration_conflict');
+  } else if (action === 'configure-instagram-login') {
     if (!APP_ID.test(input.instagramAppId ?? '') || !SECRET.test(input.instagramAppSecret ?? '')) fail('channel_input_invalid');
     desired = { INSTAGRAM_APP_ID: input.instagramAppId, INSTAGRAM_APP_SECRET: input.instagramAppSecret,
       INSTAGRAM_REDIRECT_URI: callbackFor(origin), INSTAGRAM_LOGIN_MODE: undefined, INSTAGRAM_UNIFIED_CONFIG_ID: undefined };
@@ -99,6 +116,9 @@ export function threadsPlan(action, values, input, { origin, project, connection
   // Meta gives Threads its own ID and secret beside those of the app.
   if ([values.FACEBOOK_APP_ID, values.INSTAGRAM_APP_ID].includes(input.threadsAppId) ||
       [values.FACEBOOK_APP_SECRET, values.INSTAGRAM_APP_SECRET].includes(input.threadsAppSecret)) fail('threads_identity_invalid');
+  // The shared switch must not wake an older X or TikTok approval with it.
+  if (values.FANMIND_SOCIAL_PILOT_ENABLED !== 'true' &&
+      [values.FANMIND_X_PILOT_APPROVED, values.FANMIND_TIKTOK_PILOT_APPROVED].includes('true')) fail('threads_other_pilot_dormant');
   let key = values.FANMIND_SOCIAL_TOKEN_KEY;
   if (!key) {
     if (connectionsPresent !== false) fail('existing_tokens_require_key_recovery');
@@ -117,13 +137,17 @@ export function threadsPlan(action, values, input, { origin, project, connection
 
 export function channelInput(control) {
   return { instagramAppId: control.CHANNEL_INSTAGRAM_APP_ID, instagramAppSecret: control.CHANNEL_INSTAGRAM_APP_SECRET,
+    instagramWorkspaceId: control.CHANNEL_INSTAGRAM_WORKSPACE_ID,
     whatsappVerifyToken: control.CHANNEL_WHATSAPP_VERIFY_TOKEN, whatsappWorkspaceId: control.CHANNEL_WHATSAPP_WORKSPACE_ID,
     threadsAppId: control.CHANNEL_THREADS_APP_ID, threadsAppSecret: control.CHANNEL_THREADS_APP_SECRET, threadsWorkspaceId: control.CHANNEL_THREADS_WORKSPACE_ID };
 }
 
 // Meta sends the verify token in the query string. Every HTTPS server block of
-// the host must keep this one route out of the nginx logs.
-export function nginxWhatsappLogBoundary(configuration, host) {
+// the host must keep the webhook route out of the nginx logs.
+export const nginxWhatsappLogBoundary = (configuration, host) => nginxRouteLogBoundary(configuration, host, '/api/webhooks/whatsapp');
+export const nginxMetaLogBoundary = (configuration, host) => nginxRouteLogBoundary(configuration, host, '/api/webhooks/meta');
+
+function nginxRouteLogBoundary(configuration, host, route) {
   const text = configuration.replace(/#[^\n]*/gu, '');
   const block = start => {
     let depth = 0;
@@ -137,7 +161,7 @@ export function nginxWhatsappLogBoundary(configuration, host) {
     /\blisten\s+[^;]*\b443\b/u.test(server) &&
     [...server.matchAll(/\bserver_name\s+([^;]+);/gu)].some(m => m[1].trim().split(/\s+/u).includes(host)));
   return servers.length > 0 && servers.every(server => {
-    const location = server.match(/location\s*=\s*\/api\/webhooks\/whatsapp\s*\{[^{}]*\}/u)?.[0] ?? '';
+    const location = server.match(new RegExp(`location\\s*=\\s*${route}\\s*\\{[^{}]*\\}`, 'u'))?.[0] ?? '';
     return /\baccess_log\s+off\s*;/u.test(location) && /\berror_log\s+\/dev\/null\s+crit\s*;/u.test(location);
   });
 }

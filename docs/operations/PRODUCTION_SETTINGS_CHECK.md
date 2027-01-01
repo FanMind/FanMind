@@ -37,7 +37,10 @@ The run is red (`PRODUCTION_SETTINGS_BLOCKING=<name>|<reason>`) when:
   `FANMIND_PRODUCTION_CAPACITY_CHECKOUT_READY`,
   `FANMIND_ENABLE_REFERRAL_BILLING`, `FANMIND_ENABLE_GROWTH_AGENCY_BILLING` or
   `FANMIND_ENABLE_TELEGRAM_SEND`
-  is effectively `true` (also for a `duplicate`; `missing` is fine);
+  is effectively `true` (also for a `duplicate`; `missing` is fine).
+  The one exception: `FANMIND_INSTAGRAM_ENABLED` may be `true` while
+  `FANMIND_INSTAGRAM_WORKSPACE_ID` is set exactly once to one workspace ID
+  (see `META_PRODUCTION_OAUTH.md`). The ID is not printed;
 - a listed name uses a `$` reference, in any quoting, which the check does not
   evaluate.
 
