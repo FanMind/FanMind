@@ -710,6 +710,8 @@ function buildConversationInboxQueue(
     contacts.map((contact) => [contact.id, contact]),
   );
 
+  const known = indexContacts(contacts);
+
   return conversations
     .map<InboxQueueItem | null>((conversation) => {
       const contact = contactsById.get(conversation.contact_id);
@@ -736,7 +738,7 @@ function buildConversationInboxQueue(
 
       return {
         key: conversation.id,
-        dedupeKey: getFanGroupKey(contact, contactsById),
+        dedupeKey: getFanGroupKey(contact, known),
         conversationId: conversation.id,
         assignedUserId: conversation.assigned_user_id ?? undefined,
         assignmentSupported: conversation.assignment_supported === true,

@@ -793,6 +793,10 @@ async function fanActions(rows, { failStatus = false } = {}) {
       mergeWorkspaceContactsAtomic: async ({ targetContactId, sourceContactIds }) => {
         for (const id of sourceContactIds) {
           const row = rows.find((entry) => entry.id === id);
+          // Like the database function: a repeat writes nothing, the target takes over a missing handle.
+          if (contactDeletionScope.mergedIntoId(row)) continue;
+          const target = rows.find((entry) => entry.id === targetContactId);
+          target.handle ??= row.handle;
           Object.assign(row, { status: "archived", internal_notes: mergedSource(id, targetContactId).internal_notes });
           writes.push([id, "merged"]);
         }
@@ -897,10 +901,12 @@ test("fans with the same name and no handle stay apart, only a stored link joins
   // The same name with the same handle is still one fan.
   assert.equal(keys[4], keys[5]);
   assert.equal(countUniqueFans(rows), 3);
-  // A single entry without the others still finds the fan, and a loop ends.
-  assert.equal(getFanGroupKey(rows[2]), keys[0]);
+  // Linked entries stay together whatever their handles are, without the linked contact too.
+  const handles = [contact("t", { handle: "@anna" }), channelEntry("t-fb", "t", { handle: null }), channelEntry("t-x", "t", { handle: "@other" }), contact("n", { handle: null })];
+  assert.equal(countUniqueFans(handles), 2);
+  assert.equal(countUniqueFans(handles.slice(1)), 2);
   const loop = [channelEntry("x", "y", { handle: null }), channelEntry("y", "x", { handle: null })];
-  assert.ok(loop.every((row) => getFanGroupKey(row, indexContacts(loop))));
+  assert.equal(countUniqueFans(loop), 1);
 });
 
 test("editing, a new channel and notes of a fan without handle leave a namesake alone", async () => {
@@ -947,6 +953,51 @@ test("a merge of fans with different status keeps the chosen one and asks withou
   const failed = await merge(start(), "vip", { failStatus: true });
   assert.match(failed.address, /notice=contacts_merged_status_failed/u);
   assert.deepEqual(failed.writes, [["vip", "merged"]]);
+});
+
+test("a target that takes over the handle keeps its channels in status, archive and a further merge", async () => {
+  const rows = [
+    contact("s", { status: "vip" }),
+    contact("t", { handle: null }),
+    channelEntry("t-fb", "t", { handle: null }),
+    contact("u", { handle: null, display_name: "Anna U" }),
+  ];
+  const merge = async (source, target, status) =>
+    (await fanActions(rows)).send("mergeFanContacts", [["source_contact_id", source], ["target_contact_id", target], ["merge_status", status]]);
+  assert.match(await merge("s", "t", "vip"), /notice=contacts_merged&/u);
+  assert.equal(rows[1].handle, "@anna");
+  assert.equal(fanIdentity.countUniqueFans(rows.slice(1)), 2);
+  assert.deepEqual(rows.map(({ status }) => status), ["archived", "vip", "vip", "new"]);
+
+  const archived = rows.map((row) => ({ ...row }));
+  await (await fanActions(archived)).send("archiveFan", [["contact_id", "t"]]);
+  assert.deepEqual(archived.map(({ status }) => status), ["archived", "archived", "archived", "new"]);
+
+  assert.match(await merge("t", "u", "vip"), /notice=contacts_merged&/u);
+  assert.deepEqual(rows.map(({ status }) => status), ["archived", "archived", "archived", "vip"]);
+});
+
+test("a chosen status is never lost silently", async () => {
+  const fields = (status) => [["source_contact_id", "s"], ["target_contact_id", "t"], ...(status ? [["merge_status", status]] : [])];
+  // Archived by hand after the form was opened: the status before counts.
+  const byHand = () => [
+    contact("s", { handle: null, status: "archived", internal_notes: contactDeletionScope.archiveNoteLine("", "vip") }),
+    contact("t", { handle: null }),
+  ];
+  const rows = byHand();
+  assert.match(await (await fanActions(rows)).send("mergeFanContacts", fields("vip")), /notice=contacts_merged&/u);
+  assert.equal(rows[1].status, "vip");
+  const other = await fanActions(byHand());
+  assert.match(await other.send("mergeFanContacts", fields("paused")), /notice=contacts_merge_status_choice_failed/u);
+  assert.deepEqual(other.writes, []);
+
+  // The form is sent again after the status could not be saved, or only in part.
+  const again = [mergedSource("s", "t"), contact("t", { handle: null, status: "vip" }), channelEntry("t-fb", "t", { handle: null })];
+  const failed = await fanActions(again, { failStatus: true });
+  assert.match(await failed.send("mergeFanContacts", fields("vip")), /notice=contacts_merged_status_failed/u);
+  const repeated = await fanActions(again);
+  assert.match(await repeated.send("mergeFanContacts", fields("vip")), /notice=contacts_merged&/u);
+  assert.deepEqual(repeated.writes, [["t-fb", "vip"]]);
 });
 
 test("archiving takes every channel of the fan out of the list and bringing back returns them", async () => {

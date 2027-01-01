@@ -1153,6 +1153,7 @@ async function handleContactMerge(request, response, state) {
     return;
   }
   for (const source of sources.map(find)) {
+    target.handle ??= source.handle;
     source.status = "archived";
     source.internal_notes = `[Archiviert] Zusammengeführt in Kontakt ${target.id}.`;
     target.internal_notes = `Kontakt ${source.id} (${source.display_name}) wurde in diesen Kontakt zusammengeführt.`;

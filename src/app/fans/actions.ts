@@ -29,7 +29,7 @@ import {
   type ContactUpdateResult,
 } from "@/lib/supabase/server";
 import { contactMergeOutcome } from "@/lib/contactMergePolicy.mjs";
-import { channelEntryNote, channelParentId, isArchived, keepChannelLink } from "@/lib/contactDeletionScope.mjs";
+import { channelEntryNote, channelParentId, isArchived, keepChannelLink, mergedIntoId, statusBeforeArchive } from "@/lib/contactDeletionScope.mjs";
 import {
   requireActiveAuthorizedWorkspace,
   requireContactInActiveAuthorizedWorkspace,
@@ -708,12 +708,15 @@ export async function mergeFanContacts(formData: FormData) {
     }
 
     // The database keeps the status of the target. The user sees both before and decides.
-    const statusOf = (contact?: ContactRow) => contact?.status ?? "new";
+    const source = sourceFan.find(({ id }) => id === sourceContactId);
     const targetStatus = statusOf(targetResult.contact);
-    const sourceStatus = statusOf(sourceFan.find(({ id }) => id === sourceContactId));
     const status = formValue(formData, "merge_status");
-    const repeated = [targetResult.contact, ...sourceFan].some(isArchived);
-    if (!repeated && status !== targetStatus && status !== sourceStatus) {
+    const mergedInto = source ? mergedIntoId(source) : null;
+    // Archived by hand meanwhile: the form still showed the status before.
+    const sourceStatus = source && isArchived(source) ? statusBeforeArchive(source) : statusOf(source);
+    // A repeated request and an archived target are left to the database.
+    const undecided = !mergedInto && !isArchived(targetResult.contact);
+    if (undecided && status !== targetStatus && status !== sourceStatus) {
       outcome = "status_choice";
     } else {
       const { error } = await mergeWorkspaceContactsAtomic({
@@ -724,7 +727,8 @@ export async function mergeFanContacts(formData: FormData) {
         ),
       });
       outcome = contactMergeOutcome(error);
-      if (outcome === "merged" && !repeated && status !== targetStatus) {
+      // A repeated request also completes a status that was saved only in part.
+      if (outcome === "merged" && status && (mergedInto || status !== targetStatus)) {
         statusSaved = await saveMergedStatus(workspace.id, targetContactId, status);
       }
     }
@@ -753,11 +757,16 @@ export async function mergeFanContacts(formData: FormData) {
   redirect(freshAddress(`${returnTo}?notice=contacts_merged#fans-list`));
 }
 
+function statusOf(contact?: ContactRow | null): string {
+  return contact?.status ?? "new";
+}
+
 /** The merge itself is done by now, so a failure is only reported. */
 async function saveMergedStatus(workspaceId: string, contactId: string, status: string) {
   try {
     let saved = true;
     for (const contact of await loadFanGroup(workspaceId, contactId)) {
+      if (statusOf(contact) === status) continue;
       const result = await updateWorkspaceContactStatusServer({ workspaceId, contactId: contact.id, status });
       if (result.error || !result.contact) saved = false;
     }

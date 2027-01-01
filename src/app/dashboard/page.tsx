@@ -36,7 +36,7 @@ import {
   getWorkspaceKpiStatsFromContacts,
   type FollowupCompletionRate,
 } from "@/lib/workspaceKpiStats";
-import { getFanGroupKey } from "@/lib/fanIdentity";
+import { getFanGroupKey, indexContacts } from "@/lib/fanIdentity";
 import { getPlatformLogoLabel, PlatformLogo } from "@/components/PlatformLogo";
 import styles from "./dashboard.module.css";
 import { resolvePublicWorkspacePlanId } from "@/lib/publicDailyPlanPolicy.mjs";
@@ -276,6 +276,7 @@ function getWorkInboxItems(
   const contactsById = new Map(
     contacts.map((contact) => [contact.id, contact]),
   );
+  const known = indexContacts(contacts);
   const itemsByFan = new Map<string, WorkInboxItem>();
 
   for (const followup of followups) {
@@ -289,7 +290,7 @@ function getWorkInboxItems(
       continue;
     }
 
-    const key = contact ? getFanGroupKey(contact, contactsById) : `contact:${followup.contact_id}`;
+    const key = contact ? getFanGroupKey(contact, known) : `contact:${followup.contact_id}`;
     const existingItem = itemsByFan.get(key);
     const candidate: WorkInboxItem = {
       key,

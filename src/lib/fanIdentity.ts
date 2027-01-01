@@ -18,52 +18,57 @@ export function getContactGroupIdentity(contact: ContactRow): string | null {
   return normalized ? `group:${normalized}` : null;
 }
 
-type KnownContacts = ReadonlyMap<string, ContactRow>;
-
-export function indexContacts(contacts: ContactRow[]): KnownContacts {
-  return new Map(contacts.map((contact) => [contact.id, contact]));
+/** The same name with the same handle; a name alone can be different people. */
+function sharedIdentity(contact: ContactRow): string | null {
+  const groupIdentity = getContactGroupIdentity(contact);
+  if (groupIdentity) return groupIdentity;
+  const handleKey = normalizeFanIdentity(contact.handle);
+  if (!handleKey) return null;
+  const nameKey = normalizeFanIdentity(contact.display_name);
+  return nameKey ? `name-handle:${nameKey}:${handleKey}` : `handle:${handleKey}`;
 }
 
-/** The contact that the stored channel links lead to; a link may pass several entries. */
-function rootContactId(contact: ContactRow, known?: KnownContacts): string {
-  const seen = new Set([contact.id]);
-  let id = contact.id;
-  let parent = channelParentId(contact);
-  while (parent && !seen.has(parent)) {
-    seen.add(parent);
-    id = parent;
-    const next = known?.get(parent);
-    parent = next ? channelParentId(next) : null;
-  }
-  return id;
-}
+type FanIndex = ReadonlyMap<string, string>;
 
 /**
- * Entries with the same key are shown as one fan. A name alone never links two
- * entries, they can be different people: without a handle only a stored link counts.
+ * The fan key of every contact. Entries belong together through the stored
+ * channel link, whatever their handles are, or through a shared identity; both
+ * also lead over several entries.
  */
-export function getFanGroupKey(contact: ContactRow, known?: KnownContacts): string {
-  const groupIdentity = getContactGroupIdentity(contact);
+export function indexContacts(contacts: ContactRow[]): FanIndex {
+  const parents = new Map<string, string>();
+  const find = (node: string): string => {
+    let root = node;
+    while (parents.has(root)) root = parents.get(root)!;
+    // Shorten the path for the next lookup.
+    for (let next = node; next !== root; ) {
+      const following = parents.get(next)!;
+      parents.set(next, root);
+      next = following;
+    }
+    return root;
+  };
+  const join = (left: string, right: string) => {
+    const [first, second] = [find(left), find(right)].sort();
+    if (first !== second) parents.set(second, first);
+  };
 
-  if (groupIdentity) {
-    return groupIdentity;
+  for (const contact of contacts) {
+    const node = `contact:${contact.id}`;
+    const parentId = channelParentId(contact);
+    // The linked contact counts even when it is not in this list.
+    if (parentId) join(node, `contact:${parentId}`);
+    const identity = sharedIdentity(contact);
+    if (identity) join(node, identity);
   }
+  return new Map(contacts.map(({ id }) => [id, find(`contact:${id}`)]));
+}
 
-  const nameKey = normalizeFanIdentity(contact.display_name);
-  const handleKey = normalizeFanIdentity(contact.handle);
-
-  if (nameKey && handleKey) {
-    return `name-handle:${nameKey}:${handleKey}`;
-  }
-
-  if (handleKey) {
-    return `handle:${handleKey}`;
-  }
-
-  return `contact:${rootContactId(contact, known)}`;
+/** Entries of one index with the same key are shown as one fan. */
+export function getFanGroupKey(contact: ContactRow, index: FanIndex): string {
+  return index.get(contact.id) ?? `contact:${contact.id}`;
 }
 
 export function countUniqueFans(contacts: ContactRow[]): number {
-  const known = indexContacts(contacts);
-  return new Set(contacts.map((contact) => getFanGroupKey(contact, known))).size;
+  return new Set(indexContacts(contacts).values()).size;
 }
