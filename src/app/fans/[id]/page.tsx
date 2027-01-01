@@ -60,6 +60,8 @@ import dashboardStyles from "../../dashboard/dashboard.module.css";
 import { formatPlatformLabel } from "@/lib/contactPlatform";
 import { getChannelSourceLabel } from "@/lib/channelSources";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
+import { instagramRateLimiter } from "@/lib/instagramRateLimitPolicy.mjs";
+import { formatMetaThrottleNotice } from "@/lib/metaProviderErrorPolicy.mjs";
 import { isPlatformAdminEmail } from "@/lib/admin";
 import styles from "./fan-detail.module.css";
 import {
@@ -135,6 +137,7 @@ type FanDetailWorkspaceProps = {
   openFollowupCount: number;
   dueFollowupCount: number;
   notice?: string;
+  instagramPausedUntil?: number | null;
   syncCounts?: SyncCounts;
   fanAnalysisReport: FanAnalysisReportRow | null;
   fanAnalysisReportError?: string;
@@ -224,6 +227,7 @@ function FanDetailWorkspace({
   openFollowupCount,
   dueFollowupCount,
   notice,
+  instagramPausedUntil,
   syncCounts,
   fanAnalysisReport,
   fanAnalysisReportError,
@@ -258,7 +262,12 @@ function FanDetailWorkspace({
   const userLabel =
     userDisplayName || workspace.name || (locale === "en" ? "User" : "Nutzer");
   const title = contact?.display_name ?? wt(locale, "Fan-Detail");
-  const noticeText = notice ? formatNotice(notice, locale, syncCounts) : "";
+  const noticeText =
+    notice === "instagram_sync_failed" && instagramPausedUntil
+      ? formatMetaThrottleNotice(instagramPausedUntil, locale, "Europe/Vienna")
+      : notice
+        ? formatNotice(notice, locale, syncCounts)
+        : "";
   return (
     <WorkspaceShell
       workspaceName={workspace.name}
@@ -2463,6 +2472,9 @@ export default async function FanDetailPage({
           workspaceOpenFollowupsResult?.followups ?? [],
         )}
         notice={normalizeParam(pageSearchParams?.notice)}
+        instagramPausedUntil={instagramRateLimiter.workspacePausedUntil(
+          workspace.id,
+        )}
         syncCounts={{
           inbound: normalizeParam(pageSearchParams?.inbound),
           outbound: normalizeParam(pageSearchParams?.outbound),

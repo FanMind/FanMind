@@ -9,6 +9,9 @@ const DEFAULT_LEASE_SECONDS = 120;
 const MAX_RESPONSE_BYTES = 2_048;
 const META_CATCHUP_WORKER_SECRET_MIN_LENGTH = 32;
 const META_CATCHUP_MAX_ATTEMPTS = 5;
+// The queue function accepts at most one day.
+const META_CATCHUP_MAX_RETRY_SECONDS = 86_400;
+const META_CATCHUP_PAUSE_BUFFER_SECONDS = 30;
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu;
 const WORKER_ID_PATTERN = /^[a-z0-9][a-z0-9-]{2,95}$/u;
@@ -46,7 +49,14 @@ function normalizeMetaCatchupWorkerResponse(value) {
     return errorCode === null ? { disposition, errorCode: null } : null;
   }
   if (!META_CATCHUP_ERROR_CODES.has(errorCode)) return null;
-  return { disposition, errorCode };
+  // Remaining provider pause; anything else keeps the normal backoff.
+  const pause = value.retryAfterSeconds;
+  return disposition === "retry" &&
+    Number.isInteger(pause) &&
+    pause >= 1 &&
+    pause <= META_CATCHUP_MAX_RETRY_SECONDS
+    ? { disposition, errorCode, retryAfterSeconds: pause }
+    : { disposition, errorCode };
 }
 
 function retrySecondsForMetaCatchupAttempt(value) {
@@ -250,7 +260,12 @@ async function finish(configuration, workerId, job, result) {
       p_lease_token: job.leaseToken,
       p_outcome: result.disposition,
       p_error_code: result.errorCode,
-      p_retry_seconds: retrySecondsForMetaCatchupAttempt(job.attemptCount),
+      p_retry_seconds: result.retryAfterSeconds
+        ? Math.min(
+            result.retryAfterSeconds + META_CATCHUP_PAUSE_BUFFER_SECONDS,
+            META_CATCHUP_MAX_RETRY_SECONDS,
+          )
+        : retrySecondsForMetaCatchupAttempt(job.attemptCount),
     },
   );
   return Array.isArray(response) && response.length === 1;

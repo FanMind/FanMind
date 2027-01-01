@@ -19,7 +19,10 @@ import {
   INSTAGRAM_INSIGHTS_OAUTH_SCOPES,
   INSTAGRAM_MESSAGES_OAUTH_SCOPES,
 } from "@/lib/instagramScopes";
-import { sanitizeMetaProviderError } from "@/lib/metaProviderErrorPolicy.mjs";
+import {
+  readMetaRetryHints,
+  sanitizeMetaProviderError,
+} from "@/lib/metaProviderErrorPolicy.mjs";
 import {
   isUsableMetaAppId,
   isUsableMetaAppSecret,
@@ -28,6 +31,7 @@ import {
 } from "@/lib/metaRuntimeConfigPolicy.mjs";
 
 const STATE_MAX_AGE_SECONDS = 10 * 60;
+const INSTAGRAM_MESSAGE_DETAIL_LIMIT = 20;
 
 export type InstagramConnectionType =
   | "instagram_messages"
@@ -338,56 +342,44 @@ export async function fetchInstagramConversationPage(
 export async function fetchInstagramConversationMessages(
   conversationId: string,
   accessToken: string,
-  limit = 50,
+  limit = INSTAGRAM_MESSAGE_DETAIL_LIMIT,
   since?: string | null,
   deadlineMs?: number,
 ): Promise<InstagramConversationMessage[]> {
-  const targetLimit = Math.max(1, Math.min(limit, 150));
-  const pageLimit = Math.min(targetLimit, 50);
-  const fields =
-    `messages.limit(${pageLimit}){id,created_time,from,to,message}`;
-  const firstUrl = new URL(
+  // Meta answers details only for the newest 20 messages of a conversation, so
+  // there is one call per conversation and no paging into older messages.
+  const pageLimit = Math.max(1, Math.min(limit, INSTAGRAM_MESSAGE_DETAIL_LIMIT));
+  const url = new URL(
     `https://${instagramGraphHost()}/${instagramGraphVersion()}/${encodeURIComponent(conversationId)}`,
   );
-  firstUrl.searchParams.set("fields", fields);
+  url.searchParams.set(
+    "fields",
+    `messages.limit(${pageLimit}){id,created_time,from,to,message}`,
+  );
+
+  const payload = await fetchInstagramGraph(url, accessToken, {
+    errorContext: "Instagram conversation messages fetch failed",
+    userMessage: "Instagram-Nachrichten konnten nicht abgerufen werden.",
+    step: "messages",
+    deadlineMs,
+  });
+  const messageContainer = isRecord(payload.messages)
+    ? payload.messages
+    : payload;
+  const rows = Array.isArray(messageContainer.data)
+    ? messageContainer.data
+    : [];
 
   const messages: InstagramConversationMessage[] = [];
   const seenIds = new Set<string>();
-  let nextUrl: URL | null = firstUrl;
-  let firstPage = true;
-
-  while (nextUrl && messages.length < targetLimit) {
-    const payload = await fetchInstagramGraph(nextUrl, accessToken, {
-      errorContext: "Instagram conversation messages fetch failed",
-      userMessage: "Instagram-Nachrichten konnten nicht abgerufen werden.",
-      step: "messages",
-      deadlineMs,
-    });
-    const messageContainer = firstPage && isRecord(payload.messages)
-      ? payload.messages
-      : payload;
-    const rows = Array.isArray(messageContainer.data)
-      ? messageContainer.data
-      : [];
-
-    for (const message of rows
-      .filter(isRecord)
-      .map(normalizeInstagramConversationMessage)
-      .filter((message) => message.id)) {
-      if (seenIds.has(message.id)) continue;
-      messages.push(message);
-      seenIds.add(message.id);
-      if (messages.length >= targetLimit) break;
-    }
-
-    const paging = isRecord(messageContainer.paging)
-      ? messageContainer.paging
-      : null;
-    nextUrl =
-      messages.length < targetLimit
-        ? validInstagramGraphUrl(stringValue(paging?.next))
-        : null;
-    firstPage = false;
+  for (const message of rows
+    .filter(isRecord)
+    .map(normalizeInstagramConversationMessage)
+    .filter((message) => message.id)) {
+    if (seenIds.has(message.id)) continue;
+    messages.push(message);
+    seenIds.add(message.id);
+    if (messages.length >= pageLimit) break;
   }
 
   const sinceTimestamp = since ? Date.parse(since) : Number.NaN;
@@ -634,6 +626,8 @@ async function fetchInstagramGraph(
       status?: number;
       code?: unknown;
       subcode?: unknown;
+      retryAfterSeconds?: number | null;
+      regainAccessMinutes?: number | null;
     },
     cause: unknown = new Error(error.userMessage),
   ) =>
@@ -683,6 +677,7 @@ async function fetchInstagramGraph(
             status: response.status,
             code: providerError?.code,
             subcode: providerError?.error_subcode,
+            ...readMetaRetryHints(response.headers),
           },
     );
   }

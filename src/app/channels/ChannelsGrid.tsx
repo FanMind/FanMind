@@ -16,7 +16,11 @@ import styles from "./channels.module.css";
 import { type TelegramWebhookStatus } from "@/lib/telegramStatus";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
 import { wt } from "@/lib/workspaceCopy";
-import { readMetaSyncFailureDetail } from "@/lib/metaProviderErrorPolicy.mjs";
+import {
+  formatMetaThrottleNotice,
+  readMetaSyncFailureDetail,
+  readMetaThrottleUntil,
+} from "@/lib/metaProviderErrorPolicy.mjs";
 import {
   syncFacebookMessengerHistoryFromChannelPage,
   syncInstagramMessengerHistoryFromChannelPage,
@@ -640,7 +644,13 @@ const plainChannelTexts = new Map([
 /** Step and error numbers of the last fetch; the stored text itself is not shown. */
 function MetaSyncFailureDetail({ locale, stored }: { locale: FanMindLanguage; stored: string }) {
   const detail = readMetaSyncFailureDetail(stored, locale);
-  return detail ? <small> ({detail})</small> : null;
+  const pausedUntil = readMetaThrottleUntil(stored);
+  return (
+    <>
+      {pausedUntil ? <small> {formatMetaThrottleNotice(pausedUntil, locale)}</small> : null}
+      {detail ? <small> ({detail})</small> : null}
+    </>
+  );
 }
 
 function channelText(locale: FanMindLanguage, text: string): string {
