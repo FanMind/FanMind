@@ -1,3 +1,4 @@
+import { replyLabels } from "../apps/mobile/src/lib/replyLabels.mjs";
 import { createPushReminderStore, EMPTY_PUSH_REMINDER_STATE } from "../apps/mobile/src/lib/pushReminderStore.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -413,4 +414,17 @@ test("the mobile app does not show developer wording", () => {
       file,
     );
   }
+});
+
+test("reply suggestions carry German labels in the mobile app", async () => {
+  assert.deepEqual(replyLabels({ label: "Kurz & direkt", tone: "friendly" }), { label: "Kurz & direkt", tone: "freundlich" });
+  assert.deepEqual(replyLabels({ label: "Nächster Schritt", tone: " Helpful " }), { label: "Nächster Schritt", tone: "hilfreich" });
+  for (const [label, german] of [["Recommended", "Empfohlen"], ["Softer", "Sanfter"], ["Stronger", "Direkter"]]) {
+    assert.deepEqual(replyLabels({ label, tone: label.toLowerCase() }), { label: german, tone: null });
+  }
+  assert.deepEqual(replyLabels({ label: "", tone: "charmant" }), { label: "Vorschlag", tone: "charmant" });
+  const contact = await readFile(new URL("../apps/mobile/app/(app)/contacts/[id].tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(contact, /<StatusPill>\{option\.tone\}/u);
+  const route = await readFile(new URL("../src/app/api/ai/reply-suggestions/route.ts", import.meta.url), "utf8");
+  assert.match(route, /label und tone sind Bezeichnungen für den Nutzer und immer kurz auf Deutsch/u);
 });
