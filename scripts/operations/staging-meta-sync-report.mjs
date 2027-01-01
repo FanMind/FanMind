@@ -1,13 +1,14 @@
 // Read-only report of why the Meta message fetch fails on Staging. The journal
 // holds other data, so nothing is copied from it: every output line is rebuilt
-// from a fixed title, numbers, flags and the provider error type pattern.
+// from a fixed title, numbers, flags and a fixed list of provider error types.
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { createMetaConversationSyncCounts } from '../../src/lib/metaConversationPaginationPolicy.mjs';
-import { sanitizeMetaProviderError } from '../../src/lib/metaProviderErrorPolicy.mjs';
 
 export const COUNTS_TITLE = 'Meta conversation sync counts';
 export const ERROR_TITLES = [
+  'Facebook OAuth code exchange failed',
+  'Facebook Page subscribe failed',
   'Instagram OAuth code exchange failed',
   'Instagram long-lived token exchange failed',
   'Instagram profile fetch failed',
@@ -26,9 +27,16 @@ export const ERROR_TITLES = [
   'Facebook-Kommentare konnten nicht vollständig paginiert werden.',
 ];
 const TITLES = [COUNTS_TITLE, ...ERROR_TITLES];
+// A type is only ever named from this list: the value itself could be a secret.
+const ERROR_TYPES = ['OAuthException', 'IGApiException', 'GraphMethodException', 'instagram_provider_error'];
+// The exact object both integration log helpers print.
+const ERROR_BODY = /^\{ code: ([0-9]{1,6}|null), type: (?:null|'([A-Za-z][A-Za-z0-9_.-]{0,63})') \}$/u;
+const ERROR_FIELDS = 2;
+const COUNT_FIELDS = Object.entries(createMetaConversationSyncCounts('facebook'));
+const COUNTS_BODY = new RegExp(`^\\{ ${COUNT_FIELDS.map(([name, initial]) => `${name}: (${name === 'channel'
+  ? "'(?:facebook|instagram)'" : typeof initial === 'boolean' ? 'true|false' : '[0-9]{1,9}'})`).join(', ')} \\}$`, 'u');
 const HOURS = ['1', '3', '24'];
 const MAX_ENTRIES = 100;
-const MAX_ENTRY_LINES = 20;
 const MAX_JOURNAL_LINES = 100_000;
 
 export function assertReportBoundary(env) {
@@ -41,6 +49,8 @@ export function assertReportBoundary(env) {
 
 // Node prints an object either on one line or as one line per property, and the
 // journal stores every line as its own record. Records of one process are joined.
+// An entry keeps a body only if it has exactly that shape with one indent level;
+// any other line of the process in between leaves the entry without a body.
 function journalEntries(journal) {
   const open = new Map();
   const entries = [];
@@ -51,57 +61,42 @@ function journalEntries(journal) {
     const micros = Number(record?.__REALTIME_TIMESTAMP);
     if (!Number.isSafeInteger(micros) || micros <= 0 || micros > 4e15) continue;
     records += 1;
-    const pid = String(record._PID);
+    const pid = typeof record._PID === 'string' ? record._PID : '';
     // Binary or oversized messages are not strings and are dropped.
     if (typeof record.MESSAGE !== 'string') { open.delete(pid); continue; }
     const line = record.MESSAGE.replace(/\r$/u, '');
     const title = TITLES.find(candidate => line.startsWith(`${candidate} {`));
     if (title) {
       open.delete(pid);
-      const rest = line.slice(title.length + 2);
-      const time = new Date(micros / 1000).toISOString();
-      if (rest.endsWith('}')) entries.push({ time, title, parts: rest.slice(0, -1).split(',') });
-      else if (rest === '') open.set(pid, { time, title, parts: [], lines: 0 });
+      const entry = { time: new Date(micros / 1000).toISOString(), title, body: null };
+      entries.push(entry);
+      const rest = line.slice(title.length + 1);
+      if (rest === '{') open.set(pid, { entry, lines: [] });
+      else entry.body = rest;
       continue;
     }
     const pending = open.get(pid);
     if (!pending) continue;
-    if (line === '}') { open.delete(pid); entries.push(pending); }
-    else if (line.startsWith('  ') && (pending.lines += 1) <= MAX_ENTRY_LINES) pending.parts.push(...line.split(','));
-    else open.delete(pid);
+    const fields = pending.entry.title === COUNTS_TITLE ? COUNT_FIELDS.length : ERROR_FIELDS;
+    if (line === '}' && pending.lines.length === fields) pending.entry.body = `{ ${pending.lines.join(' ')} }`;
+    else if (/^ {2}[^ ]/u.test(line) && pending.lines.length < fields) { pending.lines.push(line.slice(2)); continue; }
+    open.delete(pid);
   }
   return { entries, records };
 }
 
-function properties(parts) {
-  const found = new Map();
-  for (const part of parts) {
-    const match = part.trim().match(/^([A-Za-z]{1,40}): (.{1,80})$/u);
-    if (match) found.set(match[1], match[2]);
-  }
-  return found;
+function countsDetail(body) {
+  const match = body?.match(COUNTS_BODY);
+  if (!match) return 'values=unparsed';
+  return COUNT_FIELDS.map(([name], index) => `${name}=${match[index + 1].replaceAll("'", '')}`).join(' ');
 }
 
-function countsLine(found) {
-  const channel = found.get('channel')?.match(/^'(facebook|instagram)'$/u)?.[1];
-  if (!channel) return null;
-  const output = [`channel=${channel}`];
-  for (const [name, initial] of Object.entries(createMetaConversationSyncCounts(channel))) {
-    if (name === 'channel') continue;
-    const value = found.get(name);
-    const pattern = typeof initial === 'boolean' ? /^(?:true|false)$/u : /^[0-9]{1,9}$/u;
-    if (value !== undefined && pattern.test(value)) output.push(`${name}=${value}`);
-  }
-  return output.join(' ');
-}
-
-function errorLine(title, found) {
-  const code = found.get('code');
-  const diagnostic = sanitizeMetaProviderError({
-    code: /^[0-9]{1,6}$/u.test(code ?? '') ? Number(code) : null,
-    type: found.get('type')?.match(/^'([^']*)'$/u)?.[1],
-  });
-  return `title="${title}" code=${diagnostic.code} type=${diagnostic.type}`;
+function errorDetail(title, body) {
+  const match = body?.match(ERROR_BODY);
+  if (!match) return `title="${title}" code=unparsed`;
+  const [, code, type] = match;
+  const known = type === undefined ? 'none' : ERROR_TYPES.includes(type) ? type : 'other';
+  return `title="${title}" code=${code} type=${known}`;
 }
 
 export function stagingMetaSyncReport(journal) {
@@ -109,10 +104,8 @@ export function stagingMetaSyncReport(journal) {
   // An unreadable journal also yields no record; that is not "no errors".
   if (records === 0) return ['JOURNAL=empty_or_not_readable'];
   const lines = [];
-  for (const { time, title, parts } of entries) {
-    const found = properties(parts);
-    const detail = title === COUNTS_TITLE ? countsLine(found) : errorLine(title, found);
-    if (detail) lines.push(`${time} ${title === COUNTS_TITLE ? 'counts' : 'error'} ${detail}`);
+  for (const { time, title, body } of entries) {
+    lines.push(title === COUNTS_TITLE ? `${time} counts ${countsDetail(body)}` : `${time} error ${errorDetail(title, body)}`);
   }
   const output = lines.slice(-MAX_ENTRIES);
   if (records >= MAX_JOURNAL_LINES) output.unshift('JOURNAL=truncated_to_newest_lines');

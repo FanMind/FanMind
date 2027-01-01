@@ -946,6 +946,6 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
 - Source: the Instagram fetch on Staging reports an error; the Meta error code is only in the server journal.
 - Risk: R2 (server diagnostics); no database, permission, host change or application behaviour change.
-- Scope: manual workflow `staging-meta-sync-report.yml` (main, owner actor, first attempt, exact commit, confirmation, Staging environment, 1/3/24 hours). It prints time, the counts of `Meta conversation sync counts` and, for a fixed list of fetch error titles, numeric code and pattern-checked type. Everything else in the journal is discarded; at most 100 entries.
+- Scope: manual workflow `staging-meta-sync-report.yml` (main, owner actor, first attempt, exact commit, confirmation, Staging environment, 1/3/24 hours). It prints time, the counts of `Meta conversation sync counts` and, for a fixed list of fetch error titles, numeric code and the type from a fixed list (otherwise `other` or `none`). Entries that are not exactly the logged shape are reported as unparsed. Everything else in the journal is discarded; at most 100 entries.
 - Boundary: source only; the workflow was not run. Errors thrown without a log entry (network, time budget, database) appear only through the counts.
 - Recovery: revert the commit.

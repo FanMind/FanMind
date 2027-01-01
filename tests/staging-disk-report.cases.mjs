@@ -106,46 +106,73 @@ test('public sizes are rounded to 100 MB and Production backups only have classe
 const journal=(...messages)=>messages.flatMap(([second,text,pid='7'])=>text.split('\n').map(line=>JSON.stringify({__REALTIME_TIMESTAMP:String(Date.UTC(2027,0,1,10,0,second)*1000),_PID:pid,MESSAGE:line}))).join('\n');
 const logged=(title,value)=>`${title} ${inspect(value)}`;
 
-test('meta sync report rebuilds counts and provider codes from multi-line entries only',()=>{
+const ERROR='Instagram conversations fetch failed';
+const errorOutput=(detail,second='01')=>`2027-01-01T10:00:${second}.000Z error title="${ERROR}" ${detail}`;
+const report=(...messages)=>stagingMetaSyncReport(journal(...messages)).slice(0,-1);
+
+test('meta sync report rebuilds counts and provider codes from the exact logged shapes',()=>{
  const counts={...createMetaConversationSyncCounts('instagram'),conversationsReturned:3,completed:true};
  const text=logged('Meta conversation sync counts',counts);
  assert.ok(text.split('\n').length>1);
- const output=stagingMetaSyncReport(journal(
+ assert.deepEqual(stagingMetaSyncReport(journal(
   [1,text],
-  [2,logged('Instagram conversations fetch failed',{code:190,type:'OAuthException'})],
+  [2,logged(ERROR,{code:190,type:'OAuthException'})],
   [3,'Facebook Messenger conversations fetch failed {\n  code: null,\n  type: null\n}'],
- ));
- assert.deepEqual(output,[
+  [4,logged('Facebook OAuth code exchange failed',{code:100,type:'GraphMethodException'})],
+  [5,logged('Facebook Page subscribe failed',{code:10,type:'IGApiException'})],
+ )),[
   '2027-01-01T10:00:01.000Z counts channel=instagram conversationsReturned=3 conversationsSkippedByTime=0 conversationsChecked=0 conversationsImported=0 messagesImported=0 messagesWithoutSenderId=0 nextPagePending=false completed=true',
-  '2027-01-01T10:00:02.000Z error title="Instagram conversations fetch failed" code=190 type=OAuthException',
-  '2027-01-01T10:00:03.000Z error title="Facebook Messenger conversations fetch failed" code=null type=null',
-  'ENTRIES=3',
+  errorOutput('code=190 type=OAuthException','02'),
+  '2027-01-01T10:00:03.000Z error title="Facebook Messenger conversations fetch failed" code=null type=none',
+  '2027-01-01T10:00:04.000Z error title="Facebook OAuth code exchange failed" code=100 type=GraphMethodException',
+  '2027-01-01T10:00:05.000Z error title="Facebook Page subscribe failed" code=10 type=IGApiException',
+  'ENTRIES=5',
  ]);
 });
 
-test('meta sync report never repeats names, tokens, ids or texts',()=>{
- const canaries=['Erika Mustermann','EAAGsecretToken123','17841400000000000','private message text','https://graph.example/x?access_token=abc','erika@example.invalid'];
- const [name,token,id,message,url,mail]=canaries;
- const hostile={channel:'instagram',conversationsReturned:id,completed:name,nextPagePending:token,[name]:1,senderName:name,id,message,url};
- const output=stagingMetaSyncReport(journal(
-  [1,`${name} wrote: ${message} ${token} ${url} ${mail}`],
-  [2,logged('Meta conversation sync counts',hostile)],
-  [3,logged('Meta conversation sync counts',{channel:name,conversationsReturned:1})],
-  [4,logged('Instagram conversations fetch failed',{code:id,type:url,message,token,name})],
-  [5,logged('Instagram conversations fetch failed',{code:name,type:mail,id})],
-  [6,logged(`Instagram ${name} fetch failed`,{code:1,type:'X'})],
-  [7,`Instagram profile fetch failed { code: 4, type: 'OAuthException' } ${token}`],
-  [8,'Instagram profile fetch failed {'],[8,`${message} ${token}`],[8,'}'],
-  [9,'Instagram profile fetch failed {'],[9,`  code: 5,\n  type: '${name}'`,'7'],[9,`  ${message}`,'8'],[9,'}'],
- ));
+test('meta sync report never prints a type outside its fixed list',()=>{
+ const types=['EAAGfakeCanaryToken123456','E'+'a1'.repeat(31)+'Z','abcdef0123456789abcdef0123456789','eyJhbGci.eyJzdWIi.c2ln','Mustermann','erika.example.invalid'];
+ for(const type of types){
+  assert.deepEqual(report([1,logged(ERROR,{code:190,type})]),[errorOutput('code=190 type=other')],type);
+ }
+ assert.deepEqual(report([1,logged(ERROR,{code:190,type:'instagram_provider_error'})]),[errorOutput('code=190 type=instagram_provider_error')]);
+});
+
+test('meta sync report does not read values out of any other shape',()=>{
+ const canary='CanaryName';
+ const hostile=[
+  logged(ERROR,{code:1,type:'OAuthException',message:`hi, type: '${canary}', code: 42, x`}),
+  logged(ERROR,{code:190,type:{type:canary},error:{type:canary,message:'x'.repeat(70)}}),
+  logged(ERROR,{type:canary,code:190}),
+  logged(ERROR,{code:190,type:'EAAG'+'a1'.repeat(98)}),
+  `${ERROR} { code: 1, type: '${canary} erika@example.invalid' }`,
+  `${ERROR} { code: 4, type: 'OAuthException' } ${canary}`,
+  `${ERROR} {\n  code: 190,\n  type: 'OAuthException',\nOther log {\n  type: '${canary}',\n}`,
+  `${ERROR} {\n  code: 190,\n    type: '${canary}'\n}`,
+  `${ERROR} {\n  code: 190,\n  type: 'OAuthException'`,
+ ];
+ for(const text of hostile)assert.deepEqual(report([1,text]),[errorOutput('code=unparsed')],text);
+ // Lines of another process never enter an entry.
+ assert.deepEqual(report([1,`${ERROR} {`],[1,`  type: '${canary}',`,'8'],[1,"  code: 5,\n  type: 'OAuthException'\n}"]),[errorOutput('code=5 type=OAuthException')]);
+ assert.doesNotThrow(()=>stagingMetaSyncReport('{"__REALTIME_TIMESTAMP":"1798797600000000","_PID":{"toString":1},"MESSAGE":"x"}'));
+});
+
+test('meta sync report accepts counts only in their exact shape and repeats no content',()=>{
+ const title='Meta conversation sync counts';
+ const base=createMetaConversationSyncCounts('instagram');
+ const canaries=['Erika Mustermann','EAAGsecretToken123','17841400000000000','private message text','https://graph.example/x?access_token=abc'];
+ const [name,token,id,message,url]=canaries;
+ const hostile=[
+  logged(title,{...base,senderName:name}),
+  logged(title,{...base,conversationsReturned:id}),
+  logged(title,{...base,completed:token}),
+  logged(title,{...base,channel:name}),
+  logged(title,{channel:'instagram',conversationsReturned:1,url}),
+  logged(title,base).replace('\n',`\n  ${message}\n`),
+ ];
+ const output=stagingMetaSyncReport(journal([1,`${name} wrote: ${message} ${token} ${url}`],...hostile.map(text=>[2,text])));
  for(const canary of canaries)assert.ok(!output.join('\n').includes(canary),canary);
- assert.deepEqual(output,[
-  '2027-01-01T10:00:02.000Z counts channel=instagram',
-  '2027-01-01T10:00:04.000Z error title="Instagram conversations fetch failed" code=null type=null',
-  '2027-01-01T10:00:05.000Z error title="Instagram conversations fetch failed" code=null type=null',
-  '2027-01-01T10:00:09.000Z error title="Instagram profile fetch failed" code=5 type=null',
-  'ENTRIES=4',
- ]);
+ assert.deepEqual(output,[...hostile.map(()=>'2027-01-01T10:00:02.000Z counts values=unparsed'),'ENTRIES=6']);
 });
 
 test('meta sync report says when it finds nothing and limits its output',()=>{
