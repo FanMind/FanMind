@@ -146,7 +146,7 @@ Das Repository und seine Protokolle sind öffentlich. Die Antrags-ID wird deshal
 
 `check` meldet den Freigabeschalter als `true`, `not_true` oder `missing` sowie Hash-Secret, `RESEND_API_KEY` und `FANMIND_NOTIFICATION_FROM` als `present`, `missing` oder `too_short`, nie Werte. Gesetzt werden diese Angaben nicht durch den Workflow. Eine offene Abschlussmail (`completed_notification_pending`) erledigt der Workflow ebenfalls nicht.
 
-Nach einem Deployment dieses Stands prüft ein `check`-Lauf die Bereitschaft. Rückweg für den Workflow: den Merge zurücknehmen. Eine ausgeführte Löschung lässt sich nicht zurücknehmen.
+Der Workflow braucht kein Deployment; nach dem Merge prüft ein `check`-Lauf die Bereitschaft. Rückweg für den Workflow: den Merge zurücknehmen. Eine ausgeführte Löschung lässt sich nicht zurücknehmen.
 
 ### Datenbankfreigabe vor der ersten Löschung
 
