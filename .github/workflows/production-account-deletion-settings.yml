@@ -1,0 +1,391 @@
+name: FanMind Production Account Deletion Settings
+
+# Manual only. Reads or changes exactly the two account deletion lines of the
+# Production environment file. No restart, and never a value in the log.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'check reads, enable switches deletion on, disable switches it off'
+        required: true
+        default: check
+        type: choice
+        options: [check, enable, disable]
+      confirmation:
+        description: 'production-account-deletion-settings- followed by the selected action'
+        required: true
+        type: string
+      expected_current_release:
+        description: 'Exact commit that https://fanmind.ch/api/version reports now'
+        required: true
+        type: string
+
+concurrency:
+  group: fanmind-production-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  account-deletion-settings:
+    name: Set the account deletion settings without values
+    if: github.ref == 'refs/heads/main' && github.actor_id == '270165082' && github.run_attempt == 1
+    runs-on: [self-hosted, fanmind-prod, exoscale, linux, x64]
+    environment: production
+    timeout-minutes: 5
+
+    steps:
+      # First step, and without inputs in "env": the runner prints the env block
+      # of a step, so a value is masked before any step carries it.
+      - name: Mask unexpected input values in all later log lines
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module - <<'MASK'
+          import { readFileSync } from 'node:fs';
+
+          // Only these exact forms stay readable.
+          const READABLE = new Map([
+            ['action', /^(?:check|enable|disable)$/u],
+            ['confirmation', /^production-account-deletion-settings-(?:check|enable|disable)$/u],
+            ['expected_current_release', /^[0-9a-f]{40}$/u],
+          ]);
+          const PERSONAL = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[^\s@]+@[^\s@]+/giu;
+
+          try {
+            const { inputs } = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, 'utf8'));
+            if (!inputs || typeof inputs !== 'object') throw new Error();
+            const values = new Set();
+            for (const [name, input] of Object.entries(inputs)) {
+              const text = String(input ?? '');
+              if (READABLE.get(name)?.test(text)) continue;
+              for (const line of text.split(/[\r\n]+/u)) {
+                values.add(line);
+                values.add(line.trim());
+              }
+              for (const [found] of text.matchAll(PERSONAL)) values.add(found);
+            }
+            // Shorter than four characters is neither an id nor an address.
+            for (const value of values) {
+              if (value.trim().length >= 4) console.log(`::add-mask::${value.replaceAll('%', '%25')}`);
+            }
+          } catch {
+            console.log('PRODUCTION_DELETION_SETTINGS_ERROR=mask_failed');
+            process.exitCode = 1;
+          }
+          MASK
+
+      - name: Verify confirmation and current Production release
+        shell: bash
+        env:
+          ACTION: ${{ inputs.action }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          EXPECTED_CURRENT_RELEASE: ${{ inputs.expected_current_release }}
+        run: |
+          set -euo pipefail
+          stop() { echo "PRODUCTION_DELETION_SETTINGS_ERROR=$1" >&2; exit 1; }
+          case "$ACTION" in
+            check|enable|disable) ;;
+            *) stop action_invalid ;;
+          esac
+          [[ "$CONFIRMATION" == "production-account-deletion-settings-$ACTION" ]] || stop confirmation_invalid
+          [[ "$EXPECTED_CURRENT_RELEASE" =~ ^[0-9a-f]{40}$ ]] || stop expected_release_invalid
+          if ! curl -fsS --connect-timeout 15 --max-time 30 https://fanmind.ch/api/version |
+            node -e '
+              let body = "";
+              process.stdin.on("data", chunk => { body += chunk; });
+              process.stdin.on("end", () => {
+                let value;
+                try { value = JSON.parse(body); } catch { process.exit(1); }
+                const valid = value?.application === "fanmind" &&
+                  value?.runtimeEnvironment === "production" &&
+                  value?.releaseCommit === process.env.EXPECTED_CURRENT_RELEASE;
+                process.exit(valid ? 0 : 1);
+              });
+            '; then
+            stop live_release_mismatch
+          fi
+
+      # Root, because the file may belong to another account and keeps its owner.
+      - name: Run the selected action on the Production environment file
+        shell: bash
+        env:
+          ACTION: ${{ inputs.action }}
+        run: |
+          set -euo pipefail
+          FILE_OWNER="$(id -u ubuntu)"
+          sudo -n /usr/bin/node --input-type=module - \
+            /var/www/fanmind/.env.production "$ACTION" "$FILE_OWNER" <<'NODE'
+          import { randomBytes } from 'node:crypto';
+          import { closeSync, constants, fchmodSync, fchownSync, fstatSync, fsyncSync, linkSync, lstatSync,
+            openSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+          import { basename, dirname, join } from 'node:path';
+
+          const GATE = 'FANMIND_ACCOUNT_DELETION_EXECUTION_ENABLED';
+          const SECRET = 'FANMIND_ACCOUNT_DELETION_HASH_SECRET';
+          const OURS = [GATE, SECRET];
+          const LIMIT = 1024 * 1024;
+          const [file, action, fileOwner] = process.argv.slice(2);
+          // One copy from before the first change, never a second one.
+          const backupPath = `${file}.account-deletion-before`;
+          // Unfinished writes carry this name plus a random suffix.
+          const temporaryPrefix = `${file}.account-deletion-new-`;
+          const temporaryPath = () => `${temporaryPrefix}${randomBytes(12).toString('hex')}`;
+          const leftovers = () => readdirSync(dirname(file))
+            .filter(name => name.startsWith(basename(temporaryPrefix)))
+            .map(name => join(dirname(file), name));
+
+          class Stop extends Error {}
+          const stop = code => { throw new Stop(code); };
+          const say = (key, value) => console.log(`PRODUCTION_DELETION_SETTINGS_${key}=${value}`);
+
+          // A regular single file of an expected owner and mode, never a link.
+          function read(path) {
+            let descriptor;
+            try {
+              if (lstatSync(path).isSymbolicLink()) stop('file_is_link');
+              descriptor = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+            } catch (error) {
+              stop(error instanceof Stop ? error.message : 'file_invalid');
+            }
+            try {
+              const stat = fstatSync(descriptor);
+              const mode = stat.mode & 0o7777;
+              if (!stat.isFile() || stat.nlink !== 1 || stat.size < 1 || stat.size > LIMIT) stop('file_invalid');
+              if (![0, Number(fileOwner)].includes(stat.uid) || ![0o600, 0o640].includes(mode)) {
+                stop('file_owner_or_mode_unexpected');
+              }
+              const bytes = readFileSync(descriptor);
+              if (bytes.includes(0)) stop('file_contains_nul');
+              return { bytes, uid: stat.uid, gid: stat.gid, mode, ino: stat.ino };
+            } finally {
+              closeSync(descriptor);
+            }
+          }
+
+          // A new file, never over an existing one.
+          function create(path, bytes, like) {
+            const descriptor = openSync(path,
+              constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+            try {
+              writeFileSync(descriptor, bytes);
+              if (like) fchownSync(descriptor, like.uid, like.gid);
+              fchmodSync(descriptor, like ? like.mode : 0o600);
+              fsyncSync(descriptor);
+            } finally {
+              closeSync(descriptor);
+            }
+          }
+
+          function syncDirectory() {
+            const descriptor = openSync(dirname(file), constants.O_RDONLY);
+            try { fsyncSync(descriptor); } finally { closeSync(descriptor); }
+          }
+
+          // Only for the account that runs this (root), readable by nobody else.
+          function isPrivate(stat) {
+            return stat.isFile() && stat.uid === process.getuid() && (stat.mode & 0o7777) === 0o600 && stat.size > 0;
+          }
+
+          // The copy gets its final name only when it is complete and on disk, and
+          // never over an existing file. So an existing copy is a whole one.
+          function backupOnce(current) {
+            let found;
+            try { found = lstatSync(backupPath); } catch (error) {
+              if (error.code !== 'ENOENT') stop('backup_invalid');
+            }
+            if (found) {
+              // A second hard link is accepted only as the temporary name of a run
+              // that ended between linking and removing it.
+              const ownRest = found.nlink === 2 && leftovers().some(path => lstatSync(path).ino === found.ino);
+              if (!isPrivate(found) || (found.nlink !== 1 && !ownRest)) stop('backup_invalid');
+              return 'kept';
+            }
+            const temporary = temporaryPath();
+            try {
+              create(temporary, current.bytes);
+              if (!readFileSync(temporary).equals(current.bytes) || !isPrivate(lstatSync(temporary))) {
+                stop('backup_not_verified');
+              }
+              linkSync(temporary, backupPath);
+            } catch (error) {
+              stop(error instanceof Stop ? error.message : 'backup_not_created');
+            } finally {
+              try { unlinkSync(temporary); } catch {}
+            }
+            syncDirectory();
+            const made = lstatSync(backupPath);
+            if (!isPrivate(made) || made.nlink !== 1 || !readFileSync(backupPath).equals(current.bytes)) {
+              stop('backup_not_verified');
+            }
+            return 'created';
+          }
+
+          // Atomic replacement, only while the file is still the one that was read.
+          function replace(current, bytes) {
+            const temporary = temporaryPath();
+            try {
+              create(temporary, bytes, current);
+              const now = read(file);
+              if (now.ino !== current.ino || !now.bytes.equals(current.bytes)) stop('file_changed');
+              renameSync(temporary, file);
+              syncDirectory();
+            } finally {
+              try { unlinkSync(temporary); } catch {}
+            }
+            const after = read(file);
+            if (after.uid !== current.uid || after.gid !== current.gid || after.mode !== current.mode ||
+              !after.bytes.equals(bytes)) stop('verification_failed');
+          }
+
+          // How Next.js (dotenv) and the account deletion processor read lines.
+          function readings(text) {
+            const app = [];
+            const pattern = /(?:^|^)\s*(?:export\s+)?([\w.-]+)(?:\s*=\s*?|:\s+?)(\s*'(?:\\'|[^'])*'|\s*"(?:\\"|[^"])*"|\s*`(?:\\`|[^`])*`|[^#\r\n]+)?\s*(?:#.*)?(?:$|$)/mg;
+            for (const match of text.replace(/\r\n?/g, '\n').replace(/\n\s*\n/g, '\n\n').matchAll(pattern)) {
+              app.push([match[1], (match[2] || '').trim().replace(/^(['"`])([\s\S]*)\1$/mg, '$2')]);
+            }
+            const host = [];
+            for (const rawLine of text.split(/\r?\n/u)) {
+              const line = rawLine.trim();
+              const separator = line.indexOf('=');
+              if (!line || line.startsWith('#') || separator <= 0) continue;
+              let value = line.slice(separator + 1).trim();
+              if (value.length >= 2 && ((value.startsWith('"') && value.endsWith('"')) ||
+                (value.startsWith("'") && value.endsWith("'")))) value = value.slice(1, -1);
+              host.push([line.slice(0, separator).trim(), value]);
+            }
+            return { app, host };
+          }
+
+          // Where a name appears outside comments, and what the processor reads
+          // from plain NAME=value lines. Any other form counts as a conflict.
+          function find(bytes, name) {
+            const word = new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9_])`, 'u');
+            const plain = new RegExp(`^[ \\t]*${name}[ \\t]*=[^\\r]*\\r?$`, 'u');
+            const lines = []; // indexes of the plain lines
+            const values = [];
+            let conflict = false;
+            for (const [index, line] of bytes.toString('utf8').split('\n').entries()) {
+              if (line.trim().startsWith('#') || !word.test(line)) continue;
+              if (!plain.test(line)) {
+                conflict = true;
+                continue;
+              }
+              lines.push(index);
+              values.push(readings(line).host[0][1]);
+            }
+            return { lines, values, conflict };
+          }
+
+          function gateState(bytes) {
+            const { values, conflict } = find(bytes, GATE);
+            if (conflict) return 'conflict';
+            if (values.length === 0) return 'missing';
+            if (values.length > 1) return 'duplicate';
+            return values[0] === 'true' ? 'true' : 'not_true';
+          }
+
+          function secretState(bytes) {
+            const { values, conflict } = find(bytes, SECRET);
+            if (conflict) return 'conflict';
+            if (values.length === 0) return 'missing';
+            if (values.length > 1) return 'duplicate';
+            return values[0].trim().length >= 32 ? 'present' : 'too_short';
+          }
+
+          // Sets the switch and, if asked, appends a new secret. Every other line
+          // keeps its bytes, and both readers see no other difference.
+          function changed(bytes, gate, addSecret, unusual = false) {
+            // latin1 maps every byte to one character and back.
+            const lines = bytes.toString('latin1').split('\n');
+            const found = find(bytes, GATE).lines;
+            for (const index of found) {
+              lines[index] = `${GATE}=${gate}${lines[index].endsWith('\r') ? '\r' : ''}`;
+            }
+            let text = lines.join('\n');
+            const added = [];
+            if (found.length === 0) added.push(`${GATE}=${gate}`);
+            if (addSecret) added.push(`${SECRET}=${randomBytes(48).toString('hex')}`);
+            if (added.length) {
+              // A trailing backslash would join the new line to the previous one.
+              if (/\\[ \t]*(?:\r?\n)?$/u.test(text)) stop('change_would_affect_other_settings');
+              const end = text.includes('\r\n') ? '\r\n' : '\n';
+              if (!text.endsWith('\n')) text += end;
+              text += added.map(line => `${line}${end}`).join('');
+            }
+            const result = Buffer.from(text, 'latin1');
+
+            const before = readings(bytes.toString('utf8'));
+            const after = readings(result.toString('utf8'));
+            const others = entries => JSON.stringify(entries.filter(([key]) => !OURS.includes(key)));
+            const only = (entries, name) => entries.filter(([key]) => key === name).map(([, value]) => value);
+            for (const reader of ['app', 'host']) {
+              if (others(before[reader]) !== others(after[reader]) ||
+                (!unusual && only(after[reader], GATE).some(value => value !== gate)) ||
+                (!addSecret && JSON.stringify(only(before[reader], SECRET)) !==
+                  JSON.stringify(only(after[reader], SECRET)))) stop('change_would_affect_other_settings');
+            }
+            if (only(after.host, GATE).length === 0 || result.length > LIMIT ||
+              (addSecret && secretState(result) !== 'present')) stop('change_would_affect_other_settings');
+            return result;
+          }
+
+          function main() {
+            if (!['check', 'enable', 'disable'].includes(action) || !/^[0-9]+$/u.test(fileOwner)) {
+              stop('arguments_invalid');
+            }
+            const current = read(file);
+            const gate = gateState(current.bytes);
+            const secret = secretState(current.bytes);
+            say('ACTION', action);
+            say('SETTING', `${GATE}|${gate}`);
+            say('SETTING', `${SECRET}|${secret}`);
+            const unchanged = () => say('CHANGE', 'unchanged');
+            if (action === 'check') {
+              // Only counted: removing a file needs the Owner's approval.
+              say('LEFTOVER_FILES', leftovers().length);
+              return unchanged();
+            }
+
+            const switchLines = find(current.bytes, GATE);
+            // Unusual forms are never rewritten. disable still switches the plain
+            // lines off and then ends red; everything else stops here.
+            const unusual = switchLines.conflict;
+            if (unusual && (action === 'enable' || switchLines.lines.length === 0)) {
+              stop('switch_in_unexpected_form');
+            }
+            let result;
+            if (action === 'enable') {
+              if (gate === 'duplicate') stop('switch_duplicate');
+              if (secret === 'too_short') stop('secret_too_short');
+              if (secret === 'duplicate') stop('secret_duplicate');
+              if (secret === 'conflict') stop('secret_in_unexpected_form');
+              if (gate === 'true' && secret === 'present') return unchanged();
+              result = changed(current.bytes, 'true', secret === 'missing');
+            } else {
+              // Off is the safe direction: every switch line, whatever the secret.
+              if (switchLines.values.every(value => value === 'false')) {
+                unchanged();
+                if (unusual) stop('switch_in_unexpected_form');
+                return;
+              }
+              result = changed(current.bytes, 'false', false, unusual);
+            }
+            say('BACKUP', backupOnce(current));
+            replace(current, result);
+            say('CHANGE', action === 'enable' ? 'enabled' : 'disabled');
+            say('PROOF', 'owner_group_mode_and_other_lines_unchanged');
+            if (action === 'enable') say('NEXT', 'disable_after_the_deletion');
+            if (unusual) stop('switch_in_unexpected_form');
+          }
+
+          try {
+            main();
+          } catch (error) {
+            // Fixed codes only: any other error text could carry file content.
+            say('ERROR', error instanceof Stop ? error.message : 'operation_failed');
+            process.exitCode = 1;
+          }
+          NODE

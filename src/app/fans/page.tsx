@@ -28,6 +28,7 @@ import {
   type FollowupCompletionRate,
 } from "@/lib/workspaceKpiStats";
 import { getFanGroupKey } from "@/lib/fanIdentity";
+import { pickPrimaryContact } from "@/lib/contactDeletionScope.mjs";
 import dashboardStyles from "../dashboard/dashboard.module.css";
 import { archiveFan, createFan, mergeFanContacts, updateFan } from "./actions";
 import { TopFanToggleForm } from "./TopFanToggleForm";
@@ -1032,7 +1033,7 @@ function groupContactsByFan(
       const sortedContacts = [...groupedContacts].sort(
         compareContactsByCreatedAt,
       );
-      const primaryContact = sortedContacts[0];
+      const primaryContact = pickPrimaryContact(sortedContacts);
       const groupFollowups = sortedContacts.flatMap(
         (contact) => followupsByContact.get(contact.id) ?? [],
       );
@@ -1104,6 +1105,18 @@ function formatNotice(
       locale === "en" ? "Fans were merged." : "Fans wurden zusammengeführt.",
     contact_deleted:
       locale === "en" ? "Contact was deleted." : "Kontakt wurde gelöscht.",
+    contact_deleted_others_remain:
+      locale === "en"
+        ? "Contact was deleted. Other entries with the same name or handle still exist. They are not reliably linked to it and were not deleted. Please check them one by one."
+        : "Kontakt wurde gelöscht. Weitere Einträge mit gleichem Namen oder Handle bestehen noch. Sie sind nicht sicher damit verknüpft und wurden nicht gelöscht. Bitte einzeln prüfen.",
+    contact_delete_unchecked_failed:
+      locale === "en"
+        ? "We could not check whether everything was deleted. Please check the Fans list and contact support."
+        : "Wir konnten nicht prüfen, ob alles gelöscht wurde. Bitte die Fans-Liste prüfen und den Support kontaktieren.",
+    contact_delete_remaining_failed:
+      locale === "en"
+        ? "Not everything was deleted: archived entries of this fan still exist. Please contact support."
+        : "Es wurde nicht alles gelöscht: Archivierte Einträge dieses Fans bestehen noch. Bitte den Support kontaktieren.",
     contact_delete_invalid:
       locale === "en"
         ? "Contact could not be identified."
@@ -1156,7 +1169,11 @@ function formatNotice(
 }
 
 function isErrorNotice(notice: string): boolean {
-  return notice.endsWith("_failed") || isErrorNoticeCode(notice);
+  return (
+    notice.endsWith("_failed") ||
+    notice === "contact_deleted_others_remain" ||
+    isErrorNoticeCode(notice)
+  );
 }
 
 function parseNoticePlatforms(value?: string): PlatformValue[] {

@@ -66,6 +66,7 @@ test("FansPage applies tag, text and channel within the authorized member worksp
       getWorkspaceFollowupKpis: async (id) => { kpiReads.push(id); return { openFollowupCount: 1, followupCompletionRate: null }; },
     },
     "@/lib/fanIdentity": { getFanGroupKey: (contact) => contact.id },
+    "@/lib/contactDeletionScope.mjs": { pickPrimaryContact: (contacts) => contacts[0] },
     "@/lib/contactPlatform": { PLATFORM_OPTIONS: [], normalizePlatform: (v) => v, formatPlatformLabel: (v) => v },
   });
   const root = await page({ searchParams: Promise.resolve({
@@ -87,4 +88,36 @@ test("FansPage applies tag, text and channel within the authorized member worksp
   assert.deepEqual(controls.filter((x) => x.props.href).map((x) => x.props.href), [
     "/fans?channel=instagram&q=Ann&lang=en#fans-list", "/fans?lang=en#fans-list",
   ]);
+});
+
+test("the Fans list opens the entry with the data after a merge, not the newer channel entry", async () => {
+  const contacts = [
+    { id: "channel", created_at: "2026-12-02T00:00:00Z", source_platform: "facebook",
+      internal_notes: "[Kanaleintrag] Aus dem Zusammenführen in Kontakt target." },
+    { id: "target", created_at: "2026-12-01T00:00:00Z", source_platform: "instagram",
+      internal_notes: "Kontakt source (Anna) wurde in diesen Kontakt zusammengeführt." },
+  ].map((row) => ({ ...row, display_name: "Anna", handle: "@anna", status: "new", tags: [] }));
+  const user = { id: "owner", email: "owner@example.test" };
+  const empty = async () => ({});
+  const page = loadPage({
+    "@/lib/workspaceAuthorization": { getUserAuthorizedWorkspaceDashboard: async () => ({ workspace: { id: "allowed", role: "owner", name: "Demo" } }) },
+    "@/lib/supabase/server": {
+      getSupabaseServerUser: async () => ({ data: { user } }),
+      getWorkspaceContacts: async () => ({ contacts }),
+      getWorkspaceOpenFollowups: empty,
+      getWorkspaceConversationMessages: empty, getWorkspaceUnseenInboundMessages: empty,
+    },
+    "@/lib/workspaceLocale": { resolveWorkspaceLocale: async () => "de" },
+    "@/lib/preActivation": { getPreActivationRedirect: () => null },
+    "@/lib/workspaceNavigation": { getWorkspaceNavigationForUser: () => ({}) },
+    "@/lib/workspaceCopy": { wt: (_, label) => label },
+    "@/lib/workspaceKpiStats": { getWorkspaceKpiStatsFromContacts: () => ({ totalFans: 1 }), getWorkspaceFollowupKpis: empty },
+    "@/lib/fanIdentity": { getFanGroupKey: () => "anna" },
+    "@/lib/contactDeletionScope.mjs": await import("../src/lib/contactDeletionScope.mjs"),
+    "@/lib/contactPlatform": { PLATFORM_OPTIONS: [], normalizePlatform: (v) => v, formatPlatformLabel: (v) => v },
+  });
+  const root = await page({ searchParams: Promise.resolve({}) });
+  const view = root.props.children;
+  const table = [...elements(view.type(view.props).props.children)].find((child) => child.type?.name === "FansTable");
+  assert.equal(table.props.fanGroups[0].primaryContact.id, "target");
 });

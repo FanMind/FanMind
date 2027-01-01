@@ -9,6 +9,10 @@ import {
 import { requireContactInActiveAuthorizedWorkspace } from "@/lib/workspaceAuthorization";
 import { CONFIRMED_CHAT_LEARNING_SCHEMA_STATE } from "@/lib/dataDisclosureMetaExport";
 import { verifyConfirmedChatLearningContactDeletion } from "@/lib/confirmedChatLearningDeletionVerification.mjs";
+import {
+  loadWorkspaceContactLinks,
+  planContactDeletion,
+} from "@/lib/contactDeletionScope.mjs";
 import { runManualSave, type ManualSaveState } from "../manualSave";
 
 const MEMORY_TYPES = new Set(["note", "preference", "promise"]);
@@ -16,6 +20,14 @@ const IMPORTANCE_LEVELS = new Set(["low", "normal", "high"]);
 
 function formValue(formData: FormData, name: string): string {
   return String(formData.get(name) ?? "").trim();
+}
+
+/** Contact ids of a hidden form field. */
+function idList(formData: FormData, name: string): string[] {
+  return formValue(formData, name)
+    .split(",")
+    .filter((id) => /^[A-Za-z0-9-]{1,64}$/u.test(id))
+    .slice(0, 500);
 }
 
 function localeFromForm(formData: FormData): "de" | "en" {
@@ -31,6 +43,19 @@ function contactPath(
   const params = new URLSearchParams({ notice });
   if (locale === "en") params.set("lang", "en");
   return `/fans/${encodeURIComponent(contactId)}?${params.toString()}#${hash}`;
+}
+
+/** The contact page hands these ids to the next attempt, which checks them again. */
+function retryPath(
+  contactId: string,
+  locale: "de" | "en",
+  notice: string,
+  unverified: string[],
+): string {
+  const path = contactPath(contactId, locale, notice);
+  return unverified.length
+    ? path.replace("#", `&unverified=${encodeURIComponent(unverified.join(","))}#`)
+    : path;
 }
 
 function followupsPath(
@@ -345,57 +370,149 @@ export async function deleteContactAndCreatorData(formData: FormData) {
     await requireContactInActiveAuthorizedWorkspace(contactId);
   const key = serviceRoleKey();
   if (!key) redirect(contactPath(contactId, locale, "contact_delete_failed"));
+  // Deleted in an earlier attempt, but their learning data is not confirmed yet.
+  const carried = idList(formData, "unverified_ids");
 
-  const url = new URL(getSupabaseRestUrl("rpc/delete_contact_with_meta_catchup"));
-  const response = await fetch(url, {
-    method: "POST",
-    headers: {
-      ...getSupabaseHeaders(key),
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      p_workspace_id: workspace.id,
-      p_contact_id: contactId,
-    }),
-    cache: "no-store",
-  }).catch(() => null);
+  // A fan can consist of several rows: one per channel and merged sources.
+  const loadContacts = () =>
+    loadWorkspaceContactLinks({
+      fetchImpl: fetch,
+      tableUrl: getSupabaseRestUrl("contacts"),
+      headers: getSupabaseHeaders(key),
+      workspaceId: workspace.id,
+      signal: AbortSignal.timeout(20_000),
+    });
+  const contacts = await loadContacts();
+  if (!contacts) redirect(retryPath(contactId, locale, "contact_delete_failed", carried));
+  const plan = planContactDeletion({
+    contacts,
+    contactId,
+    workspaceId: workspace.id,
+  });
+  // Delete exactly what was confirmed: nothing more, and nothing confirmed may
+  // be left behind. Confirmed entries that are already gone are fine.
+  const confirmed = new Set(idList(formData, "confirmed_ids"));
+  const existing = new Set(contacts.map((row) => row.id));
+  if (
+    plan.ids.some((id) => id !== contactId && !confirmed.has(id)) ||
+    [...confirmed].some((id) => existing.has(id) && !plan.ids.includes(id))
+  ) {
+    revalidatePath(`/fans/${contactId}`);
+    redirect(retryPath(contactId, locale, "contact_delete_changed_failed", carried));
+  }
 
-  let deleted = false;
-  if (response?.ok) {
-    const rows = await response.json().catch(() => null);
-    deleted =
-      Array.isArray(rows) &&
-      rows.length === 1 &&
-      rows[0]?.deleted_contact_id === contactId &&
-      rows[0]?.deleted_workspace_id === workspace.id;
-  } else if (response) {
-    const payload = await response.json().catch(() => null);
-    if (isMissingPostgrestResource(response.status, payload)) {
-      // Rollout-order compatibility only: if the atomic RPC has not been
-      // installed yet, preserve the historical exact-tenant delete path only
-      // when the Meta catch-up table is absent or proves there is no dependent
-      // row. If the queue exists with any row, fail closed until the reviewed
-      // RPC contract is installed; never delete around that FK.
-      deleted = await legacyDeleteContactIfNoMetaQueueDependency(
-        workspace.id,
-        contactId,
-        key,
-      );
+  // The same delete and checks for every single entry.
+  const deleteEntry = async (contactId: string): Promise<boolean> => {
+    const url = new URL(getSupabaseRestUrl("rpc/delete_contact_with_meta_catchup"));
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        ...getSupabaseHeaders(key),
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        p_workspace_id: workspace.id,
+        p_contact_id: contactId,
+      }),
+      cache: "no-store",
+    }).catch(() => null);
+
+    let deleted = false;
+    if (response?.ok) {
+      const rows = await response.json().catch(() => null);
+      deleted =
+        Array.isArray(rows) &&
+        rows.length === 1 &&
+        rows[0]?.deleted_contact_id === contactId &&
+        rows[0]?.deleted_workspace_id === workspace.id;
+    } else if (response) {
+      const payload = await response.json().catch(() => null);
+      if (isMissingPostgrestResource(response.status, payload)) {
+        // Rollout-order compatibility only: if the atomic RPC has not been
+        // installed yet, preserve the historical exact-tenant delete path only
+        // when the Meta catch-up table is absent or proves there is no dependent
+        // row. If the queue exists with any row, fail closed until the reviewed
+        // RPC contract is installed; never delete around that FK.
+        deleted = await legacyDeleteContactIfNoMetaQueueDependency(
+          workspace.id,
+          contactId,
+          key,
+        );
+      }
     }
-  }
-  if (!deleted) {
-    redirect(contactPath(contactId, locale, "contact_delete_failed"));
-  }
+    return deleted;
+  };
 
-  const learningVerification =
-    await verifyConfirmedChatLearningContactDeletion({
+  const deletedIds: string[] = [];
+  for (const entryId of plan.ids) {
+    const deleted = await deleteEntry(entryId);
+    // Stop at the first failure: the remaining entries stay linked.
+    if (!deleted) break;
+    deletedIds.push(entryId);
+  }
+  const deletedCount = deletedIds.length;
+
+  const unverified: string[] = [];
+  for (const entryId of new Set([...carried, ...deletedIds])) {
+    const verification = await verifyConfirmedChatLearningContactDeletion({
       fetchImpl: fetch,
       tableUrl: getSupabaseRestUrl("creator_confirmed_chat_learning"),
       headers: getSupabaseHeaders(key),
       workspaceId: workspace.id,
-      contactId,
+      contactId: entryId,
       schemaState: CONFIRMED_CHAT_LEARNING_SCHEMA_STATE,
     });
+    if (!verification.ok) unverified.push(entryId);
+  }
+
+  if (deletedCount < plan.ids.length) {
+    revalidatePath(`/fans/${contactId}`);
+    redirect(
+      retryPath(
+        contactId,
+        locale,
+        unverified.length
+          ? "contact_delete_partial_unverified_failed"
+          : deletedCount
+            ? "contact_delete_partial_failed"
+            : "contact_delete_failed",
+        unverified,
+      ),
+    );
+  }
+
+  // Read again: success only when nothing confirmed or linked is left.
+  const after = await loadContacts();
+  if (!after) {
+    redirect(`/fans?notice=contact_delete_unchecked_failed${locale === "en" ? "&lang=en" : ""}#fans-list`);
+  }
+  const stillThere = new Set(after.map((row) => row.id));
+  const remaining = planContactDeletion({
+    contacts: after,
+    contactId,
+    workspaceId: workspace.id,
+    alsoFrom: [...plan.ids, ...confirmed],
+  }).ids.filter((id) => stillThere.has(id));
+  if (remaining.length) {
+    const open = after.find(
+      (row) => remaining.includes(row.id) && row.status?.trim().toLowerCase() !== "archived",
+    );
+    if (open) {
+      redirect(
+        retryPath(
+          open.id,
+          locale,
+          unverified.length
+            ? "contact_delete_partial_unverified_failed"
+            : "contact_delete_partial_failed",
+          unverified,
+        ),
+      );
+    }
+    redirect(`/fans?notice=contact_delete_remaining_failed${locale === "en" ? "&lang=en" : ""}#fans-list`);
+  }
+
+  const learningVerification = { ok: !unverified.length };
   if (!learningVerification.ok) {
     redirect(
       `/fans?notice=contact_delete_verification_failed${
@@ -407,5 +524,8 @@ export async function deleteContactAndCreatorData(formData: FormData) {
   revalidatePath("/fans");
   revalidatePath("/dashboard");
   revalidatePath("/followups");
-  redirect(`/fans?notice=contact_deleted${locale === "en" ? "&lang=en" : ""}`);
+  const notice = plan.lookalikeCount
+    ? "contact_deleted_others_remain"
+    : "contact_deleted";
+  redirect(`/fans?notice=${notice}${locale === "en" ? "&lang=en" : ""}`);
 }

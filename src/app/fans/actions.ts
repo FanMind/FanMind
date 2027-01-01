@@ -27,6 +27,7 @@ import {
   type ContactUpdateResult,
 } from "@/lib/supabase/server";
 import { mergeContactGroup } from "@/lib/contactMergePolicy.mjs";
+import { channelEntryNote } from "@/lib/contactDeletionScope.mjs";
 import {
   requireActiveAuthorizedWorkspace,
   requireContactInActiveAuthorizedWorkspace,
@@ -478,16 +479,22 @@ export async function createFan(formData: FormData) {
   });
   const baseContact = getContactFormValues(formData);
 
+  // Further channel entries store their link to the first one.
+  let firstContactId = "";
   for (const platform of platforms) {
     const result = await createWorkspaceContactServer({
       ...baseContact,
       workspaceId: workspace.id,
       sourcePlatform: platform,
+      ...(firstContactId
+        ? { internalNotes: channelEntryNote(firstContactId) }
+        : {}),
     });
 
     if (result.error) {
       throw new Error("contact_create_failed");
     }
+    firstContactId ||= result.contact?.id ?? "";
   }
 
   revalidatePath("/fans");
@@ -603,6 +610,7 @@ export async function updateFan(formData: FormData) {
         ...baseContact,
         workspaceId: workspace.id,
         sourcePlatform: platform,
+        internalNotes: channelEntryNote(primaryContact.id),
       });
       if (created.error || !created.contact) {
         throw new Error(`contact_channel_create_failed_${platform}`);

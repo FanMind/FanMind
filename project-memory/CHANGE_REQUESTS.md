@@ -1,3 +1,15 @@
+## FM-CR-CONTACT-DELETE-ALL-ENTRIES-20261231 — "Delete contact and data" removes every linked entry of a fan
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: privacy finding of the acceptance on the Staging site: after deleting a merged fan the fan stayed listed and the data export still held the archived merge source.
+- Risk: R4 (deletion, personal data).
+- Scope: the action deletes all rows of the Workspace that stored links connect with the contact (archive line of a merge, channel-entry note), each with the unchanged RPC/legacy path and learning verification; the requested contact goes last; success only when all are gone; the confirmation names count and channels and the action refuses more than confirmed. New channel entries (create, edit, step-by-step merge) store the link in `internal_notes`. The Fans list opens the merge target instead of a channel entry.
+- Boundary: equal names or handles are never a link. No database change, no data cleanup, no permission change, no deployment.
+- Follow-up of the security review: a confirmed entry that is still stored but no longer linked stops the deletion; contacts are paged by id; success needs a second read; the confirmation lists the entries and marks other names; unconfirmed learning checks are repeated by the next attempt as long as the page address carries them; channel-entry lines are not sent to the AI provider; the contact page loads the list in parallel with a time limit.
+- Second review: look-alikes are counted by same name or same handle (FanMind placeholder names are ignored); a switched-off channel entry follows the rest of its fan into a later merge when no channel entry is active and all merged ones share one target.
+- Known gaps: entries created as further channel before this change (and by earlier step-by-step merges) carry no link; they are reported, not deleted. Links live in the editable note field; a durable column is only proposed. Archived rows whose merge target was deleted earlier stay until a separately approved cleanup.
+- Recovery: revert the merge commit; deleted rows cannot be restored from source.
+
 ## FM-CR-UI-ACCEPTANCE-FINDINGS-20261231 — Plain wording and last contact after the surface check
 - Date: 2026-12-31
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
@@ -843,3 +855,30 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: manual, main-only workflow `production-settings-check.yml` on the Production runner, bound to the live release and the deployment concurrency group. Prints fixed states only; red when the runtime name is not `production` or a listed release switch is `true`. Tests with invented files; runbook `docs/operations/PRODUCTION_SETTINGS_CHECK.md`.
 - Boundary: source only; no workflow dispatch, SSH, deployment or setting change. The running process is not inspected.
 - Recovery: revert the merge commit.
+
+## FM-CR-PRODUCTION-RUNTIME-ENVIRONMENT-20261231 — Add the missing Production runtime name
+- Date: 2026-12-31
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 (writes the Production environment file as root; account deletion verification depends on the line).
+- Source: settings check run 53028597195 reported `FANMIND_RUNTIME_ENVIRONMENT|missing`.
+- Scope: manual, main-only workflow `production-runtime-environment.yml` (inspect, apply, rollback) that appends exactly this line, keeps owner, mode and all other bytes, and refuses every other state. Tests with invented files; runbook `docs/operations/PRODUCTION_RUNTIME_ENVIRONMENT.md`.
+- Boundary: source only; no workflow dispatch, SSH, restart, build or deployment. Starting `apply` needs the Owner's approval.
+- Recovery: `rollback` with the apply run id; revert the merge commit for the workflow.
+
+## FM-CR-PRODUCTION-ACCOUNT-DELETION-WORKFLOW-20270101 — Protected manual start of the account deletion processor
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 (irreversible deletion of personal data in Production, root execution, public logs).
+- Source: the reviewed processor is installed on the Production host, but no workflow starts it there.
+- Scope: manual, main-only, owner-only workflow `production-account-deletion.yml` (check, dry-run, execute, resume; first run attempt only), bound to the live release, the checksums of the installed processor and its imports, and the deployment concurrency group. The processor's own gates stay unchanged; execute/resume need an extra confirmation naming the request and a clear dry run in the same run. The request id and unexpected input values are masked; only fixed codes are printed, so no list action. A lock held by the processor itself blocks a parallel run after a cancel; execute/resume need a numeric foreign Workspace count. Tests with invented data run in FanMind CI; runbook in `docs/mobile/ACCOUNT_DELETION.md`.
+- Boundary: source only; no workflow dispatch, SSH, deployment, setting or database change. Setting the execution gate and hash secret is a separate workflow (next entry).
+- Recovery: revert the merge commit; an executed deletion cannot be restored from source.
+
+## FM-CR-PRODUCTION-ACCOUNT-DELETION-SETTINGS-20270101 — Switch account deletion on for one deletion and off again
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Risk: R4 (writes the Production environment file as root, creates a secret).
+- Source: the processor needs the execution gate and a hash secret on the host.
+- Scope: manual, main-only, owner-only workflow `production-account-deletion-settings.yml` (check, enable, disable). Creates a missing secret on the host and never replaces one; switches only the gate otherwise; atomic replacement with unchanged owner, mode and other lines; one root-only backup before the first change; no value in output or arguments; no restart. Tests with invented files; runbook in `docs/mobile/ACCOUNT_DELETION.md`.
+- Boundary: source only; no workflow dispatch, SSH, deployment or setting change. Starting enable or disable needs the Owner's approval.
+- Recovery: `disable`; revert the merge commit. The backup is only for a manual restore before the first deletion.
