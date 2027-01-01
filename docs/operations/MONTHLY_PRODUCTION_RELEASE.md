@@ -500,6 +500,10 @@ both adapters block.
 
 Source-only extension. No SQL apply, workflow run or Root-bundle installation.
 
+Since 1 January 2027 the forward script also installs where
+`website_chat_message_receipts` does not exist. Forward and rollback accept the
+previous body; the adapter accepts only the current one.
+
 | SQL | Adapter | Required installed state | Receipt `state` / plan `decision` |
 | --- | --- | --- | --- |
 | `20261231160000_merge_workspace_contacts.sql` | `contact_merge_function` | Exact function body, invoker, fixed search path, service-role only | `EXACT` / `verified_applied` |

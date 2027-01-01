@@ -985,3 +985,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: `sudo -n` only for the file type (`stat`) and at most 4097 bytes (`dd`, no link following) of `/etc/fanmind-backup/recipient.txt`, piped into node without sudo. Results add `RESULT=missing` and `RESULT=sudo_denied`; messages of sudo and stat are never printed.
 - Boundary: no sudoers change, nothing written by the workflow, no other file. Source only; the changed workflow was not run.
 - Recovery: revert the commit.
+
+## FM-CR-CONTACT-MERGE-WITHOUT-WEBSITE-CHAT-20270101 — Install the merge function without website chat
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: a read-only check of Production found no `website_chat_message_receipts` (migration `20260808234500` not applied), so the script would have stopped with `contact_merge_function_table_missing`.
+- Risk: R4 source (customer data); nothing applied.
+- Scope: `20261231160000_merge_workspace_contacts.sql` no longer requires the table and uses it only when it exists. Same file, because it was never applied to Production. Forward and rollback accept the previous body `6d19358332af793df41b4e9185f9ea72` and the new `9c328366288d93c4b9ab1b52d58cea79`; script checksums and the evidence adapter follow. PostgreSQL 17 proof covers with and without the table and the upgrade.
+- Boundary: no Staging or Production SQL, workflow run or deployment. Replacing the installed test version needs a separate approval.
+- Recovery: revert the commit; where the new body was installed, run the new rollback script first.
