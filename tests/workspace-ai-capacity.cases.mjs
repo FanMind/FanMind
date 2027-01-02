@@ -168,11 +168,11 @@ test("every workspace AI route asks the gate before it contacts the provider", (
 test("the start price stays switched off and never hides the later price", () => {
   // Switching this on also needs the Stripe coupon, its limit and the payment terms.
   assert.deepEqual({ ...packages.CAPACITY_START_PRICE },
-    { enabled: false, packageId: "capacity_99", monthlyPriceCents: 4_990, months: 12, maximumCustomers: 20 });
+    { enabled: false, couponId: "FanMindStartpreis", packageId: "capacity_99", monthlyPriceCents: 4_990, months: 12, maximumCustomers: 20 });
   assert.equal(registration.capacityStartPriceNotice("capacity_99"), null);
   const offer = { ...packages.CAPACITY_START_PRICE, enabled: true };
   assert.equal(registration.capacityStartPriceNotice("capacity_99", "de", offer).replaceAll("\u00a0", " "),
-    "Startpreis für die ersten 20 Kunden: 49,90 € im Monat für 12 Monate, danach 99 € im Monat. Nettopreise, gleicher Inhalt, monatlich kündbar.");
+    "Mit Gutschein: 49,90 € im Monat für 12 Monate, danach 99 € im Monat. Nettopreise, gleicher Inhalt, monatlich kündbar.");
   assert.match(registration.capacityStartPriceNotice("capacity_99", "en", offer), /€49\.90 per month for 12 months, then €99 per month/u);
   assert.equal(registration.capacityStartPriceNotice("capacity_199", "de", offer), null);
   assert.doesNotMatch(JSON.stringify(registration.capacityLandingPlans("de")), /49,90/u);

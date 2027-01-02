@@ -744,9 +744,7 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
   let termsReady = true;
   const created = [];
   const recorded = [];
-  const startPrice = await import("../src/lib/capacityStartPricePolicy.mjs");
   const offer = { packageId: "capacity_99", enabled: false };
-  let coupon = null;
   let recordedSession = null;
   let session = { id: "cs_test_Example", livemode: false };
   const selections = [];
@@ -756,7 +754,6 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
       createStripeIntegrationIdentifier: () => "synthetic",
       getStripeClient: () => ({
         prices: { retrieve: async id => { assert.equal(id, price.id); return price; } },
-        coupons: { retrieve: async (id, options) => { assert.equal(id, "FanMindStart"); assert.deepEqual([...options.expand], ["applies_to"]); return coupon; } },
         checkout: { sessions: {
           create: async (params, options) => {
             created.push({ params: JSON.parse(JSON.stringify(params)), key: options?.idempotencyKey });
@@ -774,7 +771,6 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
     "@/lib/stripeTaxPolicy.mjs": { evaluateStripeTaxConfiguration: () => ({ ready: true }) },
     "@/lib/capacityBillingTarget.mjs": billingTarget,
     "@/config/aiCapacityPackages.mjs": { CAPACITY_START_PRICE: offer },
-    "@/lib/capacityStartPricePolicy.mjs": startPrice,
     "@/lib/stripeKeyPolicy.mjs": await import("../src/lib/stripeKeyPolicy.mjs"),
     "@/lib/stripeCapacityCheckout": {
       recordCapacityCheckoutSession: async (...args) => { recorded.push(args); return recordedSession ?? args[2]; },
@@ -794,7 +790,7 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
   };
   const exports = {};
   const env = { STRIPE_SECRET_KEY: "sk_test_Example", STRIPE_WEBHOOK_SECRET: "whsec_Example", NEXT_PUBLIC_APP_URL: "https://staging.fanmind.ch",
-      STRIPE_PRICE_CAPACITY_312:"price_Package312",STRIPE_COUPON_CAPACITY_START:"FanMindStart",STRIPE_PRICE_STARTER_MONTHLY:"price_LegacyStarter",STRIPE_PRICE_INTERNAL_DAILY_TEST:"price_LegacyDaily" };
+      STRIPE_PRICE_CAPACITY_312:"price_Package312",STRIPE_PRICE_STARTER_MONTHLY:"price_LegacyStarter",STRIPE_PRICE_INTERNAL_DAILY_TEST:"price_LegacyDaily" };
   runInNewContext(compile("src/lib/stripeBilling.ts"), {
     exports, URL, process: { env },
     require(name) { assert.ok(Object.hasOwn(deps, name), name); return deps[name]; },
@@ -858,32 +854,24 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
   recordedSession = "cs_live_Other";
   assert.equal((await start(livePlan)).url,undefined, "an unrecorded session is never handed out");
 
-  // Start price: only for its package, only with exactly the agreed coupon.
+  // Start price: the code field appears only for its package and only when switched on.
   recordedSession = null;
   session = { id: "cs_test_Example", livemode: false };
   const startPlan = {...plan,planId:"capacity_99",priceIds:["price_Package99"],monthlyFeeCents:9900};
   mapping = {kind:"capacity",plan:startPlan};
   Object.assign(price,{id:"price_Package99",livemode:false,unit_amount:9900});
-  Object.assign(price.product,{id:"prod_Package99",livemode:false});
+  price.product.livemode = false;
   assert.equal((await start(startPlan)).id,"cs_test_Example");
-  assert.equal("discounts" in created.at(-1).params,false,"switched off: the regular price");
+  assert.equal("allow_promotion_codes" in created.at(-1).params,false,"switched off: the regular price");
   offer.enabled = true;
-  const agreed = {object:"coupon",id:"FanMindStart",livemode:false,valid:true,currency:"eur",percent_off:null,amount_off:4910,
-    duration:"repeating",duration_in_months:12,max_redemptions:20,applies_to:{products:["prod_Package99"]}};
-  const before = created.length;
-  for (const patch of [{valid:false},{amount_off:4900},{currency:"usd"},{duration:"forever"},{duration_in_months:13},{max_redemptions:null},
-    {livemode:true},{id:"Other"},{deleted:true},{applies_to:undefined},{applies_to:{products:["prod_Package199"]}}]) {
-    coupon = {...agreed,...patch};
-    assert.equal((await start(startPlan)).code,"start_price_unavailable",JSON.stringify(patch));
-  }
-  coupon = agreed;
-  env.STRIPE_COUPON_CAPACITY_START = "";
-  assert.equal((await start(startPlan)).code,"start_price_unavailable");
-  env.STRIPE_COUPON_CAPACITY_START = "FanMindStart";
-  assert.equal(created.length,before);
   assert.equal((await start(startPlan)).id,"cs_test_Example");
-  assert.deepEqual(created.at(-1).params.discounts,[{coupon:"FanMindStart"}]);
+  assert.equal(created.at(-1).params.allow_promotion_codes,true);
+  assert.equal("discounts" in created.at(-1).params,false);
   assert.deepEqual(created.at(-1).params.line_items,[{price:"price_Package99",quantity:1}]);
+  mapping = {kind:"capacity",plan};
+  Object.assign(price,{id:"price_Package199",unit_amount:19900});
+  assert.equal((await start(plan)).id,"cs_test_Example");
+  assert.equal("allow_promotion_codes" in created.at(-1).params,false);
 
   // The former Starter never reaches Stripe with a live key.
   const starterPlan = {planId:"starter",commercialOption:"starter_paid_setup",mode:"subscription",priceIds:["price_Package312"],setupFeeCents:0,monthlyFeeCents:31200,commitmentMonths:0};

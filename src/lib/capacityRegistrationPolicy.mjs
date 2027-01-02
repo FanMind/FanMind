@@ -37,8 +37,8 @@ export function capacityStartPriceNotice(packageId, language = "de", offer = CAP
   const start = format(offer.monthlyPriceCents);
   const regular = format(AI_CAPACITY_PUBLIC_PACKAGES[packageId].monthlyPriceCents);
   return english
-    ? `Start price for the first ${offer.maximumCustomers} customers: ${start} per month for ${offer.months} months, then ${regular} per month. Net prices, same content, cancel monthly.`
-    : `Startpreis für die ersten ${offer.maximumCustomers} Kunden: ${start} im Monat für ${offer.months} Monate, danach ${regular} im Monat. Nettopreise, gleicher Inhalt, monatlich kündbar.`;
+    ? `With a voucher code: ${start} per month for ${offer.months} months, then ${regular} per month. Net prices, same content, cancel monthly.`
+    : `Mit Gutschein: ${start} im Monat für ${offer.months} Monate, danach ${regular} im Monat. Nettopreise, gleicher Inhalt, monatlich kündbar.`;
 }
 
 /** Says what is still missing, so nobody expects it in the package today. */

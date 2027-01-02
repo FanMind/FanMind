@@ -1,0 +1,40 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import { redirect } from "next/navigation";
+import { requirePlatformAdmin } from "@/lib/admin";
+import { createStartCode, revokeStartCode } from "@/lib/capacityStartCodes.mjs";
+import { isStripeBillingWriteFrozen } from "@/lib/stripeBillingWriteFreeze.mjs";
+import { getStripeClient } from "@/lib/stripeClient";
+import { getStripeSecretKeyMode } from "@/lib/stripeKeyPolicy.mjs";
+
+const PAGE = "/admin/gutscheine";
+const KNOWN = new Set(["coupon", "limit", "used"]);
+
+async function run(done: string, change: (stripe: NonNullable<ReturnType<typeof getStripeClient>>) => Promise<void>) {
+  await requirePlatformAdmin();
+  const stripe = getStripeClient();
+  let result = done;
+  if (!stripe || isStripeBillingWriteFrozen()) result = "locked";
+  else {
+    try {
+      await change(stripe);
+    } catch (error) {
+      result = error instanceof Error && KNOWN.has(error.message) ? error.message : "failed";
+    }
+  }
+  revalidatePath(PAGE);
+  redirect(`${PAGE}?result=${result}`);
+}
+
+export async function createStartCodeAction(formData: FormData) {
+  await run("created", (stripe) => createStartCode(stripe, {
+    requestId: String(formData.get("requestId") ?? ""),
+    priceId: process.env.STRIPE_PRICE_CAPACITY_99?.trim(),
+    livemode: getStripeSecretKeyMode(process.env.STRIPE_SECRET_KEY) === "live",
+  }));
+}
+
+export async function revokeStartCodeAction(formData: FormData) {
+  await run("revoked", (stripe) => revokeStartCode(stripe, String(formData.get("id") ?? "")));
+}

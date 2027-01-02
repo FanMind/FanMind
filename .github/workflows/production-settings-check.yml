@@ -180,7 +180,6 @@ jobs:
               state('STRIPE_SECRET_KEY', value => /^[sr]k_live_/u.test(value) ? 'live' : /^[sr]k_test_/u.test(value) ? 'test' : 'other'),
               state('STRIPE_WEBHOOK_SECRET', value => value.startsWith('whsec_') ? 'set' : 'other'),
               ...Object.entries(STRIPE_PRICES).map(([name, id]) => state(name, value => value === id ? 'expected' : 'other')),
-              state('STRIPE_COUPON_CAPACITY_START', () => 'set'),
             ];
           }
 

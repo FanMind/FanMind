@@ -26,6 +26,8 @@ export function isCapacityPackageReadyForSale(packageId) {
 // Stripe applies and counts it; see docs/operations/CAPACITY_START_PRICE.md.
 export const CAPACITY_START_PRICE = Object.freeze({
   enabled: false,
+  // The public name of the discount in Stripe, not a code a customer can use.
+  couponId: "FanMindStartpreis",
   packageId: "capacity_99",
   monthlyPriceCents: 4_990,
   months: 12,

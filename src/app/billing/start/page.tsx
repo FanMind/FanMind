@@ -22,6 +22,7 @@ import { canBookDaily } from "@/lib/dailyAccess";
 import { hasCurrentWorkspacePaymentTermsEvidence } from "@/lib/paymentTermsServerEvidence";
 import { getPreActivationRedirect } from "@/lib/preActivation";
 import { getSupabaseServerUser, getUserWorkspaceDashboard } from "@/lib/supabase/server";
+import { capacityStartPriceNotice } from "@/lib/capacityRegistrationPolicy.mjs";
 import { createStripeCheckoutSession, getStripeConfigStatus, resolveWorkspaceCheckoutPlan } from "@/lib/stripeBilling";
 import { isInternalDailyTestBillingRuntimeReady, isInternalDailyTestStripeReady } from "@/lib/internalDailyTestReadinessPolicy.mjs";
 import { getPublicDailyTestPlanEnabled } from "@/lib/runtimeProductSettings";
@@ -270,6 +271,7 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
   const canAcceptPaymentTerms = isPaymentTermsActivationEnabled() &&
     Boolean(workspace && workspace.owner_user_id === data.user.id);
   const language = await resolveWorkspaceLocale({ lang: undefined, user: data.user });
+  const startPriceNotice = capacityPlan ? capacityStartPriceNotice(capacityPlan.planId, language) : null;
   const packageForm = <CapacityPurchaseForm action={choosePackage} buttonClassName={buttonStyles.button} language={language} live={capacityChainLivemode()}
     preference={capacityPlan?.planId ?? data.user.user_metadata?.registration_plan_preference} />;
 
@@ -357,6 +359,7 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
               <div className={styles.infoBox}>Die Zahlung konnte aktuell nicht vorbereitet werden. Bitte versuche es erneut oder kontaktiere FanMind.</div>
             ) : capacityPlan && canStartCheckout ? (
               <form action="/billing/checkout" method="post">
+                {startPriceNotice ? <p>{startPriceNotice} {language === "en" ? "Enter your code on the payment page." : "Deinen Gutschein gibst du auf der Zahlungsseite ein."}</p> : null}
                 <button className={buttonStyles.button} type="submit">Weiter zur Zahlung</button>
               </form>
             ) : checkoutUrl ? (

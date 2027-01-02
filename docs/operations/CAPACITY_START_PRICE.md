@@ -103,26 +103,29 @@ shows the offer and makes Checkout verify the coupon and apply it to FanMind 99;
 without a matching coupon no Checkout starts. It must not happen before the
 coupon, its limit and the payment terms are ready.
 
-Implementation: keep the 99 EUR price and apply a Stripe coupon with
-`amount_off` 4910 EUR cents, `duration=repeating`, `duration_in_months=12` and
-`max_redemptions=20`. Stripe documents that such a coupon covers the first 12
-monthly invoices and counts redemptions across all customers
-(https://docs.stripe.com/billing/subscriptions/coupons). Still open:
+Owner decision of 2027-01-02: the start price is not applied to everybody. The
+Owner creates voucher codes in the admin area and passes them on.
 
-- create the coupon, in the Sandbox first, limited to the FanMind 99 product,
-  without a promotion code, and set its ID as `STRIPE_COUPON_CAPACITY_START`;
-- prove the discounted first invoice, a renewal and month 13 with a Stripe test
-  clock;
-- hide the notice as soon as the 20 places are taken;
-- add the start price and its end to the payment terms and order overview;
+- Stripe live holds the coupon `FanMindStartpreis`: 49.10 EUR off, 12 months, at
+  most 20 redemptions, FanMind 99 only. Created on 2027-01-02, no codes yet. The
+  ID is in `CAPACITY_START_PRICE` and is not a code a customer can use. The
+  Sandbox needs a coupon with the same ID for tests.
+- `/admin/gutscheine` (platform admins only) creates, copies, lists and revokes
+  codes. Stripe generates and stores them; nothing is kept in the database. Each
+  code works once. Used and open codes together never exceed 20, and the coupon
+  limit in Stripe is the hard stop.
+- While `enabled` is true, Checkout for FanMind 99 shows Stripe's code field. A
+  customer without a valid code pays the displayed 99 EUR.
+- A start-price customer can cancel and continue. Package changes stay closed
+  while the discount runs.
+
+Still open:
+
+- prove first invoice, renewal and month 13 with a Stripe test clock;
+- add the voucher price and its end to the payment terms and order overview;
 - remind customers before the price rises;
-- decide what happens to the start price when a customer cancels and returns or
-  changes the package.
-
-While the offer is enabled, Checkout reads the coupon from Stripe and accepts
-only that exact amount, duration, limit and product. If it is missing, full or
-different, nothing is sold. Customers with the start price can cancel and
-continue; package changes stay closed for them while the discount runs.
+- decide what happens when a customer cancels and returns. A used code does not
+  work again, but the Owner could issue a new one.
 
 New Starter checkouts are refused unless a Stripe test key is configured outside
 the live site. The live site is recognised by its runtime name or its address.
