@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import styles from "../billing/adminBilling.module.css";
 
 type NotificationActionsProps = {
-  item: { id: string; title: string; read_at: string | null; acknowledged_at: string | null };
+  item: { id: string; title: string; updated_at: string; read_at: string | null; acknowledged_at: string | null };
   /** Also loads a list that the page itself does not hold, such as the menu. */
   onUpdated?: () => Promise<void>;
 };
@@ -13,24 +13,26 @@ type NotificationActionsProps = {
 export function NotificationActions({ item, onUpdated }: NotificationActionsProps) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [problem, setProblem] = useState<"failed" | "changed" | null>(null);
 
   async function update(acknowledge: boolean) {
     setBusy(true);
-    setFailed(false);
+    setProblem(null);
     try {
       const response = await fetch(`/api/admin/notifications/${item.id}/read`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ acknowledge }),
+        body: JSON.stringify({ acknowledge, seenUntil: item.updated_at }),
       });
-      if (!response.ok) throw new Error("notification_update_failed");
+      // It changed meanwhile: nothing was confirmed, show the new state.
+      if (response.status === 409) setProblem("changed");
+      else if (!response.ok) throw new Error("notification_update_failed");
     } catch {
-      setFailed(true);
+      setProblem("failed");
       setBusy(false);
       return;
     }
-    // Saved. A failed reload of the list is not a failed confirmation.
+    // A failed reload of the list is not a failed confirmation.
     if (onUpdated) await onUpdated().catch(() => undefined);
     router.refresh();
     setBusy(false);
@@ -44,8 +46,8 @@ export function NotificationActions({ item, onUpdated }: NotificationActionsProp
       <button type="button" className={styles.buttonPrimary} onClick={() => update(true)} disabled={busy || Boolean(item.acknowledged_at)}>
         {item.acknowledged_at ? "Quittiert" : "Quittieren"}
       </button>
-      {failed ? (
-        <p role="alert" className={styles.badgeBad}>Nicht gespeichert. Bitte versuche es noch einmal.</p>
+      {problem ? (
+        <p role="alert" className={styles.badgeBad}>{problem === "changed" ? "Nicht gespeichert. Die Meldung hat sich geändert oder wurde schon quittiert. Hier steht jetzt der neue Stand." : "Nicht gespeichert. Bitte versuche es noch einmal."}</p>
       ) : null}
     </div>
   );

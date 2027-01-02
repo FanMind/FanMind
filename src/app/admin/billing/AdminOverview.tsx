@@ -35,11 +35,14 @@ export async function AdminOverview({
   error,
   waitingUsers,
   moreUsers,
+  customerCount,
 }: {
   workspaces: AdminBillingWorkspace[];
   error: string | null;
   waitingUsers: number | null;
   moreUsers: boolean;
+  /** The same rows as in the customer list; `null` means "could not be read". */
+  customerCount: string | null;
 }) {
   const [inquiries, warnings, switchProblem] = await Promise.all([
     listPilotInquiries().catch(() => ({ inquiries: [], error: "unavailable" })),
@@ -55,7 +58,7 @@ export async function AdminOverview({
       more: moreUsers,
       one: "Konto wartet auf Freischaltung",
       many: "Konten warten auf Freischaltung",
-      href: "/admin/billing?tab=customers",
+      href: "/admin/billing?tab=customers&status=waiting",
       action: "Freischalten",
     },
     {
@@ -133,7 +136,7 @@ export async function AdminOverview({
       <section className={`${styles.card} ${styles.wide}`} aria-labelledby="admin-newest">
         <div className={styles.head}>
           <h2 id="admin-newest">Neueste Kunden</h2>
-          <Link href="/admin/billing?tab=customers">{error ? "Zur Kundenliste" : `Zur Kundenliste (${workspaces.length})`}</Link>
+          <Link href="/admin/billing?tab=customers">{customerCount === null ? "Zur Kundenliste" : `Zur Kundenliste (${customerCount})`}</Link>
         </div>
         {error ? <p role="status">{error}</p> : newest.length ? (
           <ul className={styles.customers}>
