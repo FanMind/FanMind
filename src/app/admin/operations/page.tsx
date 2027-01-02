@@ -1,4 +1,5 @@
 import { requirePlatformAdmin } from "@/lib/admin";
+import { auditActorLabel } from "@/lib/auditActorLabel.mjs";
 import {
   getOpenAdminWarnings,
   getOperationsOverviewData,
@@ -315,7 +316,7 @@ export default async function AdminOperationsPage({ searchParams }: AdminOperati
                   <span>
                     {String(entry.action ?? "operation")}
                     <small>
-                      {String(entry.actor_email ?? (entry.actor_user_id ? "Nutzer" : "System"))} · {formatDate(entry.created_at)}
+                      {auditActorLabel(entry)} · {formatDate(entry.created_at)}
                     </small>
                   </span>
                   <span className={badge(String(entry.outcome ?? "unknown"))}>

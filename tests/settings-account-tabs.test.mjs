@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { auditActorLabel } from "../src/lib/auditActorLabel.mjs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
@@ -251,7 +252,7 @@ test("the log of a cancellation never stores the customer's email address", asyn
   const requests = [];
   const exports = {};
   const workspace = { id: "workspace", owner_user_id: "user", stripe_subscription_id: "sub_Synthetic", subscription_cancel_requested_at: "2027-01-01T00:00:00Z" };
-  let stripeError = null;
+  let stripeError = null, logFails = false;
   const modules = {
     "@/lib/capacityBillingTarget.mjs": { isCapacityCheckoutWorkspace: () => false },
     "next/navigation": { redirect(url) { throw new Error(url); } },
@@ -266,7 +267,7 @@ test("the log of a cancellation never stores the customer's email address", asyn
   runInNewContext(ts.transpileModule(await readFile("src/app/settings/actions.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, {
     exports, AbortSignal, process: { env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic" } },
     require: (name) => modules[name] ?? {},
-    fetch: async (url, init) => { requests.push({ url, body: init.body }); return new Response(null, { status: 201 }); },
+    fetch: async (url, init) => { requests.push({ url, body: init.body, signal: init.signal }); if (logFails && url === "operations_audit_log") throw new Error("log"); return new Response(null, { status: 201 }); },
   });
   for (stripeError of [null, new Error("stripe")]) for (const action of ["requestSubscriptionCancellation", "revokeSubscriptionCancellation"]) {
     workspace.subscription_cancel_requested_at = action.startsWith("revoke") ? "2027-01-01T00:00:00Z" : null;
@@ -274,5 +275,16 @@ test("the log of a cancellation never stores the customer's email address", asyn
   }
   const entries = requests.filter(({ url }) => url === "operations_audit_log");
   assert.deepEqual(entries.map(({ body }) => [JSON.parse(body).actor_user_id, JSON.parse(body).outcome]), [["user", "success"], ["user", "success"], ["user", "failure"], ["user", "failure"]]);
-  for (const { body } of requests) assert.doesNotMatch(body, /customer@example|actor_email/u);
+  for (const { body } of requests) assert.doesNotMatch(body, /customer@example|actor_email|sub_Synthetic/u);
+  for (const { signal } of entries) assert.ok(signal instanceof AbortSignal, "the log never holds the customer back");
+  [logFails, stripeError] = [true, null];
+  workspace.subscription_cancel_requested_at = null;
+  await assert.rejects(exports.requestSubscriptionCancellation(), /cancel_saved/u, "a failed log entry does not undo the cancellation");
+});
+
+test("the admin log names the customer without an address and still tells an admin apart", () => {
+  assert.equal(auditActorLabel({ actor_email: "admin@example.test", actor_user_id: "admin" }), "admin@example.test");
+  assert.equal(auditActorLabel({ actor_user_id: "user", action: "subscription_cancellation_request" }), "Nutzer");
+  assert.equal(auditActorLabel({ actor_user_id: "admin", action: "free_access_ai_limit_changed" }), "Admin");
+  assert.equal(auditActorLabel({ actor_email: null, actor_user_id: null }), "System");
 });
