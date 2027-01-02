@@ -4,6 +4,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import * as executionPolicy from "./aiExecutionPolicy.mjs";
+import * as clientIpPolicy from "./clientIpPolicy.mjs";
 import * as capacityPolicy from "./workspaceAiCapacityPolicy.mjs";
 import * as freeAccessCodePolicy from "./freeAccessCodePolicy.mjs";
 import * as replyQualityPolicy from "./replyQualityPolicy.mjs";
@@ -193,7 +194,7 @@ function websiteChat() {
   return {
     "next/server": { NextResponse: { json: (body, init) => Response.json(body, init) } },
     "@/lib/freeAccessCodePolicy.mjs": freeAccessCodePolicy, "@/lib/websiteChatUnanswered.mjs": {}, "@/lib/websiteChatOpenQuestions": {},
-    "@/lib/rateLimit": { getClientIp: () => "192.0.2.1" },
+    "@/lib/clientIpPolicy.mjs": clientIpPolicy, "@/lib/rateLimit": { getClientIp: () => "2001:db8:1:2::9" },
     "@/lib/httpMutationPolicy.mjs": { readBoundedJsonRequest: async () => ({ ok: true, value: { clientMessageId: "m1" } }) },
     "@/lib/workspaceAiPrompts": { getWorkspaceAiPromptContext: async () => ({}) },
     "@/lib/websiteChatAiPolicy.mjs": { buildWebsiteChatAiIdentity: () => ({ claimSubject: "m1" }), selectWebsiteChatAiAction: () => ({ action: "generate" }) },
@@ -233,7 +234,7 @@ test("the website chat stops per visitor and per Workspace before any AI call", 
 });
 
 test("visitors may use only a small daily share of a free customer's AI", async () => {
-  for (const [flags, maximum] of [[null, 200], [{ capacity_checkout: "public" }, 200], [{ admin_crm_access: true }, 30], [{ billing_disabled: true }, 30]]) {
+  for (const [flags, visitor, workspace] of [[null, 40, 200], [{ capacity_checkout: "public" }, 40, 200], [{ admin_crm_access: true }, 10, 30], [{ billing_disabled: true }, 10, 30]]) {
     const scopes = [];
     const chat = websiteChat();
     const installation = { ...(await chat["@/lib/websiteChat"].resolveWebsiteChatInstallation()), workspace: { id: "workspace-1", test_access_flags: flags } };
@@ -243,7 +244,10 @@ test("visitors may use only a small daily share of a free customer's AI", async 
       "@/lib/sharedRateLimit": { consumeSharedRateLimit: async (input) => { scopes.push(input); return { allowed: input.scope !== "website_chat_ai_workspace_day" }; } },
     }, { FANMIND_WEBSITE_CHAT_AI_ENABLED: "true" });
     await exports.POST({ headers: new Headers({ "content-type": "application/json", authorization: "Bearer token" }) });
-    assert.equal(scopes.at(-1).maxRequests, maximum, JSON.stringify(flags));
+    assert.deepEqual(scopes.slice(-2).map(({ scope, subject, maxRequests, windowMs }) => [scope, subject, maxRequests, windowMs]), [
+      ["website_chat_ai_visitor_day", "workspace-1:2001:db8:1:2::/64", visitor, 86_400_000],
+      ["website_chat_ai_workspace_day", "workspace-1", workspace, 86_400_000],
+    ], JSON.stringify(flags));
   }
 });
 

@@ -84,3 +84,41 @@ test("creating a start-price voucher says that it only works once sales open", (
   assert.match(page, /Er gilt erst, wenn der Verkauf geöffnet ist/u);
   assert.match(page, /Ein neuer Gutschein gilt erst, wenn der Verkauf geöffnet ist/u);
 });
+
+test("a payment is recorded only when the Workspace can be read, and the admin sees a failure", async () => {
+  const source = readFileSync("src/app/api/admin/billing/workspaces/[workspaceId]/mark-paid/route.ts", "utf8");
+  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const post = async (read, saved = { ok: true, status: 200 }) => {
+    const exported = {}, updates = [], redirects = [];
+    const form = new FormData();
+    form.set("payment_source", "bank_transfer");
+    const dependencies = {
+      "next/server": { NextResponse: { json: (body, init) => Response.json(body, init) } },
+      "@/lib/admin": { requirePlatformAdmin: async () => ({ id: "admin" }) },
+      "@/lib/adminBilling": { getAdminBillingWorkspace: async () => read, updateAdminBillingWorkspace: async (...args) => { updates.push(args[2]); return saved; } },
+      "@/lib/adminRedirects": { redirectAdminHtml: (_, path) => { redirects.push(path); return null; } },
+      "@/lib/freeAccessCodePolicy.mjs": policy,
+      "@/lib/httpMutationPolicy.mjs": { isTrustedFanMindMutationRequest: () => true, readBoundedFormDataRequest: async () => ({ ok: true, value: form }) },
+    };
+    runInNewContext(code, { exports: exported, require: (name) => dependencies[name], Date, Object, encodeURIComponent });
+    const response = await exported.POST({}, { params: Promise.resolve({ workspaceId: "w1" }) });
+    return { status: response.status, updates, path: redirects[0] };
+  };
+  const failed = "/admin/billing/workspaces/w1?result=payment-failed";
+  assert.deepEqual(await post({ workspace: null, error: "unreachable" }), { status: 503, updates: [], path: failed });
+  assert.deepEqual(await post({ workspace: null, error: null }), { status: 404, updates: [], path: failed });
+  const paid = await post({ workspace: { test_access_flags: { test: true, billing_disabled: true } }, error: null });
+  assert.equal(paid.updates[0].test_access_flags.billing_disabled, false);
+  assert.deepEqual([paid.status, paid.path], [200, "/admin/billing/workspaces/w1"]);
+  assert.equal((await post({ workspace: { test_access_flags: null }, error: null }, { ok: false, status: 502 })).path, failed);
+  const page = readFileSync("src/app/admin/billing/workspaces/[workspaceId]/page.tsx", "utf8");
+  assert.match(page, /=== "payment-failed"/u);
+  assert.match(page, /Die Zahlung wurde nicht verbucht/u);
+});
+
+test("the admin page names the reason next to a closed Daily button", () => {
+  const page = readFileSync("src/app/admin/billing/workspaces/[workspaceId]/page.tsx", "utf8");
+  assert.match(page, /isLegacyCheckoutClosed\(process\.env, INTERNAL_DAILY_TEST_OPTION\)\s*\? "Daily ist bis zum Verkaufsstart gesperrt\."/u);
+  assert.match(page, /disabled=\{dailyBlockedReason !== null\}>1-€-Live-Testabo starten/u);
+  assert.match(page, /1-€-Live-Testabo: \{dailyBlockedReason\}/u);
+});

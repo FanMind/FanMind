@@ -30,13 +30,15 @@ test('usage storage notices a failure, tries once more without the contact and n
   const exported={},bodies=[],log=[];
   const dependencies={'@/lib/supabase/config':{getSupabaseHeaders:()=>({}),getSupabaseRestUrl:()=>'x'},'@/lib/aiUsageProviderMetrics.mjs':{normalizeOpenAiResponseUsage:()=>null}};
   runInNewContext(code,{exports:exported,AbortSignal,process:{env},console:{error:(...parts)=>log.push(parts.join(' '))},require:name=>dependencies[name],
-   fetch:async(_,init)=>{bodies.push(JSON.parse(init.body));const status=replies.shift();if(!status)throw Error('private detail');return new Response(null,{status});}});
+   fetch:async(_,init)=>{bodies.push(JSON.parse(init.body));const [status,code]=[replies.shift()].flat();if(!status)throw Error('private detail');return new Response(code?JSON.stringify({code}):null,{status});}});
   await exported.recordAiUsageEvent({workspaceId,contactId:c,feature:'reply_suggestions',model:'synthetic',inputChars:100,status:'ok',...extra});
   return {contacts:bodies.map(body=>body.contact_id),log};
  };
  assert.deepEqual(await record([201]),{contacts:[c],log:[]});
  assert.deepEqual(await record([409,201]),{contacts:[c,null],log:[]});
- assert.deepEqual(await record([0,409],undefined,{eventId:id}),{contacts:[c,null],log:[]},'the first try was stored after all');
+ assert.deepEqual(await record([0,[409,'23505']],undefined,{eventId:id}),{contacts:[c,null],log:[]},'the first try was stored after all');
+ assert.deepEqual(await record([[409,'23503'],201],undefined,{eventId:id}),{contacts:[c,null],log:[]},'a deleted contact is not a stored event');
+ for(const reply of [[409,'23503'],409])assert.deepEqual(await record([500,reply],undefined,{eventId:id}),{contacts:[c,null],log:['AI usage event not stored status_409']});
  assert.deepEqual(await record([500,0]),{contacts:[c,null],log:['AI usage event not stored unreachable']});
  assert.deepEqual(await record([500,409]),{contacts:[c,null],log:['AI usage event not stored status_409']});
  assert.deepEqual(await record([],{}),{contacts:[],log:['AI usage event not stored service_role_missing']});

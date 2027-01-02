@@ -102,8 +102,13 @@ export async function recordAiUsageEvent(input: RecordAiUsageEventInput): Promis
         cache: "no-store",
         signal: AbortSignal.timeout(USAGE_TIMEOUT_MS),
       });
-      // A conflict on the event's own ID means that it is already stored.
-      if (response.ok || (response.status === 409 && failure && input.eventId)) return;
+      if (response.ok) return;
+      // Only a duplicate of the event's own ID means that it is already stored.
+      // A missing contact or Workspace answers 409 as well.
+      if (response.status === 409 && input.eventId) {
+        const conflict = (await response.json().catch(() => null)) as { code?: unknown } | null;
+        if (conflict?.code === "23505") return;
+      }
       failure = `status_${response.status}`;
     } catch {
       failure = "unreachable";

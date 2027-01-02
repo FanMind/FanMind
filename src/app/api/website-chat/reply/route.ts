@@ -3,6 +3,7 @@ import { classifyWebsiteChatUnanswered } from "@/lib/websiteChatUnanswered.mjs";
 import { persistWebsiteChatOpenQuestionCandidate } from "@/lib/websiteChatOpenQuestions";
 
 import { getFanMindAiModel, recordAiUsageEvent } from "@/lib/aiUsage";
+import { visitorNetwork } from "@/lib/clientIpPolicy.mjs";
 import { getClientIp } from "@/lib/rateLimit";
 import { beginWorkspaceAiAttempt } from "@/lib/workspaceAiCapacity";
 import { AiCapacityUnavailableError } from "@/lib/workspaceAiCapacityPolicy.mjs";
@@ -34,13 +35,13 @@ const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 const RATE_WINDOW_MS = 10 * 60 * 1000;
 const RATE_MAXIMUM = 20;
 // Anyone can open new chat sessions, so a session limit alone would let visitors
-// use up the owner's credit. These two cap one visitor address and the Workspace.
+// use up the owner's credit. These cap one visitor and the Workspace per UTC day.
+// Free customers have a small monthly AI amount, so visitors get a smaller share.
+// One visitor always stays well below the Workspace's share; otherwise a single
+// person could switch the chat off for everyone else that day.
 const DAY_MS = 24 * 60 * 60 * 1000;
-const VISITOR_DAILY_MAXIMUM = 40;
-const WORKSPACE_DAILY_MAXIMUM = 200;
-// Free customers have a small monthly AI amount. Visitors may use less than
-// half of the default, so that the customer can still work with the rest.
-const FREE_WORKSPACE_DAILY_MAXIMUM = 30;
+const DAILY_MAXIMUM = { visitor: 40, workspace: 200 };
+const FREE_DAILY_MAXIMUM = { visitor: 10, workspace: 30 };
 const MESSAGE_CLAIM_WINDOW_MS = 30_000;
 const TIMEOUT_MS = 20_000;
 
@@ -199,12 +200,14 @@ export async function POST(request: NextRequest) {
     return response({ ok: false, code: "AI_IN_PROGRESS" }, 409, resolved.origin);
   }
 
-  // Only answers that really start a provider call count here. The visitor comes
-  // first, so a blocked visitor cannot keep using up the Workspace's share.
+  // Every attempt at a new answer counts here, also one that the credit check
+  // refuses below. Stored answers are returned above and do not count. The visitor
+  // comes first, so a blocked visitor cannot keep using up the Workspace's share.
+  const daily = isFreeAiWorkspace(resolved.workspace.test_access_flags) ? FREE_DAILY_MAXIMUM : DAILY_MAXIMUM;
   try {
     for (const limit of [
-      { scope: "website_chat_ai_visitor_day", subject: `${context.workspaceId}:${getClientIp(request)}`, maxRequests: VISITOR_DAILY_MAXIMUM },
-      { scope: "website_chat_ai_workspace_day", subject: context.workspaceId, maxRequests: isFreeAiWorkspace(resolved.workspace.test_access_flags) ? FREE_WORKSPACE_DAILY_MAXIMUM : WORKSPACE_DAILY_MAXIMUM },
+      { scope: "website_chat_ai_visitor_day", subject: `${context.workspaceId}:${visitorNetwork(getClientIp(request))}`, maxRequests: daily.visitor },
+      { scope: "website_chat_ai_workspace_day", subject: context.workspaceId, maxRequests: daily.workspace },
     ]) {
       if (!(await consumeSharedRateLimit({ ...limit, windowMs: DAY_MS })).allowed) {
         return response({ ok: false, code: "RATE_LIMITED" }, 429, resolved.origin);

@@ -21,8 +21,8 @@ suggestions, fan analysis, the website assistant and the signed-in support chat.
   and there is no free reserve and no silent downgrade.
 - All capacity customers use the `balanced` mode until a selection exists.
 - Website visitors only see that the assistant is unavailable. At most 40 AI
-  answers per visitor address and 200 per Workspace in 24 hours reach the
-  provider, so visitors cannot drain the owner's credit.
+  answers per visitor and 200 per Workspace start per UTC day, so visitors
+  cannot drain the owner's credit. An IPv6 visitor counts by /64 network.
 - Leaving while the credit is being reserved frees it. Once a request was sent,
   its cost is unknown and the amount stays held. Ledger calls stop waiting after
   8 seconds; a reservation that succeeds later is freed.
@@ -128,6 +128,7 @@ a chosen time or permanently. Source only; off unless
   `AI usage event not stored` with a fixed code.
 - Website visitors can start 30 AI answers a day for a free customer, about 2 USD
   a month at most, and 200 for any other Workspace, over all its installations.
+  One visitor gets at most 10 or 40 of them.
 - Our own Workspaces are exempt: the limit does not apply when the confirmed
   owner is listed in `FANMIND_ADMIN_EMAILS`. Any doubt keeps the limit.
 - When temporary free access has ended, the customer can choose a package on the
