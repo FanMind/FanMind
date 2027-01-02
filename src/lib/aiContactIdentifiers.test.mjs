@@ -219,7 +219,7 @@ test("the website chat without credit sends nothing and tells visitors no reason
 });
 
 test("the website chat stops per visitor and per Workspace before any AI call", async () => {
-  for (const blocked of ["website_chat_ai_visitor_day", "website_chat_ai_workspace_day"]) {
+  for (const blocked of ["website_chat_ai_visitor_day", "website_chat_ai_site_day", "website_chat_ai_workspace_day"]) {
     const scopes = [];
     const { exports, calls } = load("src/app/api/website-chat/reply/route.ts", {
       ...websiteChat(),
@@ -234,7 +234,7 @@ test("the website chat stops per visitor and per Workspace before any AI call", 
 });
 
 test("visitors may use only a small daily share of a free customer's AI", async () => {
-  for (const [flags, visitor, workspace] of [[null, 40, 200], [{ capacity_checkout: "public" }, 40, 200], [{ admin_crm_access: true }, 10, 30], [{ billing_disabled: true }, 10, 30]]) {
+  for (const [flags, visitor, site, workspace] of [[null, 40, 80, 200], [{ capacity_checkout: "public" }, 40, 80, 200], [{ admin_crm_access: true }, 10, 15, 30], [{ billing_disabled: true }, 10, 15, 30]]) {
     const scopes = [];
     const chat = websiteChat();
     const installation = { ...(await chat["@/lib/websiteChat"].resolveWebsiteChatInstallation()), workspace: { id: "workspace-1", test_access_flags: flags } };
@@ -244,8 +244,9 @@ test("visitors may use only a small daily share of a free customer's AI", async 
       "@/lib/sharedRateLimit": { consumeSharedRateLimit: async (input) => { scopes.push(input); return { allowed: input.scope !== "website_chat_ai_workspace_day" }; } },
     }, { FANMIND_WEBSITE_CHAT_AI_ENABLED: "true" });
     await exports.POST({ headers: new Headers({ "content-type": "application/json", authorization: "Bearer token" }) });
-    assert.deepEqual(scopes.slice(-2).map(({ scope, subject, maxRequests, windowMs }) => [scope, subject, maxRequests, windowMs]), [
+    assert.deepEqual(scopes.slice(-3).map(({ scope, subject, maxRequests, windowMs }) => [scope, subject, maxRequests, windowMs]), [
       ["website_chat_ai_visitor_day", "workspace-1:2001:db8:1:2::/64", visitor, 86_400_000],
+      ["website_chat_ai_site_day", "workspace-1:2001:db8:1:0::/56", site, 86_400_000],
       ["website_chat_ai_workspace_day", "workspace-1", workspace, 86_400_000],
     ], JSON.stringify(flags));
   }

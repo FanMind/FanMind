@@ -50,8 +50,19 @@ test("every admin page checks for the platform admin", async () => {
 
 test("every admin server action checks for the platform admin first", async () => {
   const gate = /^\s*(?:const \w+ = )?await requirePlatformAdmin\(\);/u;
-  const files = await filesNamed("src/app/admin", "actions.ts");
-  assert.ok(files.length > 1);
+  // Found by the directive, not by the file name, so that no action file is missed.
+  const sources = (await readdir("src/app/admin", { recursive: true })).filter((path) => /\.[cm]?[jt]sx?$/u.test(path)).map((path) => `src/app/admin/${path.replaceAll("\\", "/")}`);
+  const files = [];
+  for (const path of sources) {
+    const source = await read(path);
+    const directives = source.match(/^\s*["']use server["']/gmu)?.length ?? 0;
+    const wholeFile = /^\s*["']use server["']/u.test(source.replace(/\/\*[^]*?\*\//gu, "").replace(/^\s*\/\/.*$/gmu, ""));
+    if (wholeFile) files.push(path);
+    // The only action inside a component is the sign-out, which everybody may use.
+    else if (directives) assert.deepEqual([path, directives, /async function logout\(\) \{\s*"use server";/u.test(source)], ["src/app/admin/billing/AdminBillingShell.tsx", 1, true], path);
+  }
+  assert.ok(files.includes("src/app/admin/billing/paymentAlertActions.ts"));
+  assert.ok(files.length > 2);
   for (const path of files) {
     const source = await read(path);
     const bodies = new Map(source.split(/^(?:export )?async function /mu).slice(1).map((part) => [part.split("(")[0], part.slice(part.indexOf("{\n") + 1)]));

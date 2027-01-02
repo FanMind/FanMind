@@ -77,7 +77,7 @@ export async function setFreeAccessAiLimitAction(formData: FormData) {
   const workspaceId = String(formData.get("workspaceId") ?? "");
   if (formData.get("view") === "workspace" && /^[0-9a-f-]{36}$/u.test(workspaceId)) {
     revalidatePath(`/admin/billing/workspaces/${workspaceId}`);
-    redirect(`/admin/billing/workspaces/${workspaceId}`);
+    redirect(`/admin/billing/workspaces/${workspaceId}?result=${saved ? "ai-limit-saved" : "ai-limit-failed"}`);
   }
   const page = Number(formData.get("usersPage"));
   revalidatePath("/admin/billing");

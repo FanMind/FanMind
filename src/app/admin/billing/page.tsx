@@ -11,6 +11,7 @@ import { getCommercialOptionLabel } from "@/lib/dashboardFeatures";
 import { AdminBillingShell } from "./AdminBillingShell";
 import { AdminOverview } from "./AdminOverview";
 import { AdminTabs } from "./AdminTabs";
+import { PaymentAlerts } from "./PaymentAlerts";
 import styles from "./adminBilling.module.css";
 
 const suspendedStatuses = new Set(["suspended", "manual_suspended"]);
@@ -362,6 +363,7 @@ export default async function AdminBillingPage({ searchParams }: AdminBillingPag
     <AdminBillingShell user={user} title="Adminbereich" subtitle="Kunden, Geld, Einstellungen und Technik an einem Ort.">
       <div className={styles.adminStack}>
         <AdminTabs activeTab={activeTab} />
+        {activeTab === "overview" ? <PaymentAlerts workspaces={workspaces} failed={getSingleParam(params.payment_alert) === "failed"} /> : null}
         {crmAccessStatus === "updated" ? <p className={styles.badgeOk}>CRM-Zugang wurde gespeichert und protokolliert.</p> : crmAccessStatus === "failed" ? <p className={styles.badgeBad}>CRM-Zugang konnte nicht vollständig gespeichert werden. Bitte prüfe den Nutzerstatus und versuche es erneut.</p> : null}
         {activeTab === "customers" ? <CustomersContent workspaces={workspaces} registeredUserWorkspaces={registeredUserWorkspaces} members={members} registeredUsers={registeredUserResult.users} registeredUsersPage={registeredUserResult.page} registeredUsersHasNext={registeredUserResult.hasNext} registeredUsersTotal={registeredUserResult.total} contactCounts={contactCounts} selectedWorkspaceId={selectedWorkspaceId} error={error} memberError={memberError} registeredUsersError={registeredUserResult.error ?? registeredUserWorkspaceError} /> : activeTab === "packages" ? <PackagesContent /> : activeTab === "payments" ? <PaymentsContent workspaces={workspaces} members={members} selectedWorkspaceId={selectedWorkspaceId} error={error} /> : <AdminOverview workspaces={workspaces} error={error} waitingUsers={registeredUserResult.error || registeredUserWorkspaceError ? null : waitingUsers} moreUsers={registeredUserResult.hasNext} />}
       </div>

@@ -313,11 +313,11 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     const event = { id:'evt_SandboxCheckout', type:'checkout.session.completed', livemode:false, created:seconds-10,
       data:{object:{id:'cs_test_Sandbox',customer:'cus_Sandbox',subscription:'sub_Sandbox',metadata:{workspace_id:w},client_reference_id:w}} };
     const input = {event, projection:{billing_status:'active',workspace_access_mode:'active',stripe_customer_id:'cus_Sandbox',stripe_subscription_id:'sub_Sandbox',stripe_checkout_session_id:'cs_test_Sandbox'},signedEventVerified:true};
-    const subscription = {object:'subscription', id:'sub_Sandbox', customer:'cus_Sandbox', created:seconds-10, livemode:false, status:'active',
+    const subscription = {object:'subscription', id:'sub_Sandbox', customer:'cus_Sandbox', created:seconds-10, livemode:false, status:'active',discounts:[],
       metadata:{workspace_id:w}, pending_update:null,pause_collection:null, cancel_at_period_end:false,cancel_at:null,canceled_at:null,ended_at:null,
-      items:{object:'list',has_more:false,data:[{id:'si_Sandbox',subscription:'sub_Sandbox',quantity:1,price:{object:'price',id:'price_Sandbox99',livemode:false},current_period_start:seconds-60,current_period_end:seconds+86400}]},
-      latest_invoice:{object:'invoice',id:'in_Sandbox',livemode:false,customer:'cus_Sandbox',parent:{subscription_details:{subscription:'sub_Sandbox'}},
-        status:'paid',amount_remaining:0,amount_due:9900,amount_paid:9900,created:seconds-10,attempt_count:1,next_payment_attempt:null,
+      items:{object:'list',has_more:false,data:[{id:'si_Sandbox',subscription:'sub_Sandbox',quantity:1,discounts:[],price:{object:'price',id:'price_Sandbox99',livemode:false},current_period_start:seconds-60,current_period_end:seconds+86400}]},
+      latest_invoice:{object:'invoice',id:'in_Sandbox',livemode:false,discounts:[],total_discount_amounts:[],customer:'cus_Sandbox',parent:{subscription_details:{subscription:'sub_Sandbox'}},
+        status:'paid',amount_remaining:0,amount_due:9900,amount_paid:9900,currency:'eur',created:seconds-10,attempt_count:1,next_payment_attempt:null,
         status_transitions:{paid_at:seconds-9},hosted_invoice_url:'https://invoice.example.invalid/test',invoice_pdf:null},lastResponse:{requestId:'req_Sandbox'}};
     let finishes=0;
     let forceGrantRollback=true;
@@ -327,7 +327,9 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
       data:[{id:subscription.id,customer:subscription.customer,livemode:false}]})},invoices:{
       listLineItems:async()=>({object:'list',has_more:false,data:[renewalLine]}),
     }};
+    const alerts = [];
     const adapters = {
+      reportForeignDiscount: async alert => { alerts.push(alert); },
       stripe, testSecretKey:'sk_test_synthetic', clock:()=>now, finishAllowed:()=>true,
       rpc: async (name, values) => {
         if (name==='finish_capacity_sandbox_billing') {
@@ -359,6 +361,26 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     assert.deepEqual(await processCapacitySandboxBilling(input,{...adapters,finishAllowed:()=>false}),{status:'retry'});
     assert.equal(sql('select count(*) from public.ai_capacity_grants'), '0');
     assert.equal(sql(`select billing_status='active' from public.workspaces where id='${w}'`),'f');
+    const discount = coupon => ({object:'discount',source:{type:'coupon',coupon}});
+    const start = discount('FanMindStartpreis'), foreign = discount('Foreign');
+    for (const [ongoing, invoiced, position=[], applied=[]] of [[[foreign],[foreign]], [[],[foreign]], [[start,foreign],[start]], [['di_Unexpanded'],[]], [undefined,[]],
+      [[],[],[foreign]], [[],[],[],[foreign]], [[start],[start],[],[start,foreign]], [[],[],[],['di_Unexpanded']], [[],[],null]]) {
+      subscription.items.data[0].discounts = position ?? undefined;
+      subscription.latest_invoice.total_discount_amounts = applied.map(item => ({amount:100,discount:item}));
+      subscription.discounts = ongoing;
+      subscription.latest_invoice.discounts = invoiced;
+      assert.deepEqual(await processCapacitySandboxBilling(input,{...adapters,reportForeignDiscount:async()=>{throw new Error('down');}}),{status:'retry'});
+      alerts.length = 0;
+      assert.deepEqual(await processCapacitySandboxBilling(input,adapters),{status:'handled'});
+      assert.deepEqual(alerts,[{workspaceId:w,invoiceId:'in_Sandbox',amountPaid:9900,currency:'eur',livemode:false}]);
+      assert.equal(finishes,0,'a foreign discount never activates a package');
+    }
+    assert.equal(sql(`select billing_status='active' from public.workspaces where id='${w}'`),'f');
+    subscription.discounts = [start];
+    subscription.latest_invoice.discounts = [start];
+    subscription.items.data[0].discounts = [];
+    subscription.latest_invoice.total_discount_amounts = [{amount:4910,discount:start}];
+    alerts.length = 0;
     assert.deepEqual(await processCapacitySandboxBilling(input,adapters),{status:'retry'});
     assert.equal(sql(`select billing_status='active' from public.workspaces where id='${w}'`),'f');
     assert.equal(sql('select count(*) from public.ai_capacity_workspace_entitlements'), '0');
@@ -366,6 +388,7 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     assert.deepEqual(await processCapacitySandboxBilling(input,adapters),{status:'handled'});
     assert.deepEqual(await processCapacitySandboxBilling(input,adapters),{status:'handled'});
     assert.equal(finishes,2);
+    assert.deepEqual(alerts,[],'the start price raises no alert');
     assert.equal(sql(`select billing_status||':'||last_invoice_id from public.workspaces where id='${w}'`),'active:in_Sandbox');
     assert.equal(evaluateWorkspaceProcessingEntitlement(currentWorkspace()).allowed,true);
     assert.equal(sql(`select package_id||':'||active from public.ai_capacity_workspace_entitlements where workspace_id='${w}'`),'capacity_99:true');
@@ -606,7 +629,7 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     const paidAt=Math.floor(Date.now()/1000)-20;
     Object.assign(subscription,{id:'sub_Public',customer:'cus_Public',livemode:true,status:'active',schedule:null,created:paidAt,
       metadata:{workspace_id:account},cancel_at_period_end:false,canceled_at:null,ended_at:null,
-      items:{object:'list',has_more:false,data:[{id:'si_Public',subscription:'sub_Public',quantity:1,
+      items:{object:'list',has_more:false,data:[{id:'si_Public',subscription:'sub_Public',quantity:1,discounts:[],
         price:{object:'price',id:'price_Sandbox312',livemode:true},current_period_start:paidAt,current_period_end:paidAt+30*86400}]},
       latest_invoice:{...paidInvoice,id:'in_Public',livemode:true,customer:'cus_Public',parent:{subscription_details:{subscription:'sub_Public'}},
         amount_due:31200,amount_paid:31200,created:paidAt,status_transitions:{paid_at:paidAt+1}},lastResponse:{requestId:'req_Public'}});
