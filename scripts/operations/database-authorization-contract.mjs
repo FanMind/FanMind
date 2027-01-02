@@ -1610,6 +1610,46 @@ export const REVIEWED_ACCOUNT_WORKSPACE_DEFINER_PROFILE = Object.freeze(
 ]
 );
 
+// Workspace member data boundary (20260816120000). The function gives a member
+// five safe Workspace fields and takes the identity from the JWT only. It is
+// executable by authenticated, so it does not raise the restricted count.
+// Accepted only absent or exactly attested.
+export const REVIEWED_WORKSPACE_MEMBER_DEFINER_PROFILE = Object.freeze(
+[
+  {
+    "name": "get_current_workspace_member_safe_dashboard",
+    "identity_arguments": "",
+    "result": "TABLE(workspace_id uuid, workspace_name text, plan_id text, membership_role text, member_processing_allowed boolean)",
+    "owner": "postgres",
+    "config": [
+      "search_path=pg_catalog, public, pg_temp",
+      "row_security=on"
+    ],
+    "executors": [
+      "authenticated",
+      "postgres"
+    ],
+    "language": "plpgsql",
+    "volatility": "s",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": true,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": true,
+    "service_role_execute": false,
+    "body_sha256": [
+      "0611c327b6a56685386c231c39fa495e5380d602e27523a47ad48802ab236b15",
+      "a918884297266071d5f4f01cace7e1aaa3b6b250404ab7abafd8cbc2f31443f3"
+    ],
+    "source": "supabase/controlled/20260816120000_workspace_member_data_boundary.sql"
+  }
+]
+);
+
 const SCHEMA_VERSION = 2;
 const CANONICALIZATION = "postgresql-17-acl-json-array-hex-v2";
 const SHA256 = /^[0-9a-f]{64}$/u;
@@ -4631,6 +4671,62 @@ account_workspace_definer_contract as (
         and p.proname in (select name from reviewed_account_workspace_definers)) as function_count,
     (select count(*)::integer from account_workspace_definer_matches) as match_count
 ),
+reviewed_workspace_member_definers as (
+  select * from pg_catalog.jsonb_to_recordset(
+    '${JSON.stringify(REVIEWED_WORKSPACE_MEMBER_DEFINER_PROFILE).replaceAll("'", "''")}'::jsonb
+  ) as expected(
+    name text, identity_arguments text, result text, owner text,
+    config text[], executors text[], language text, volatility text,
+    strict boolean, leakproof boolean, parallel text, kind text,
+    returns_set boolean, default_count integer, defaults text,
+    anon_execute boolean, authenticated_execute boolean,
+    service_role_execute boolean, body_sha256 text[], source text
+  )
+),
+workspace_member_definer_matches as (
+  select expected.name
+  from reviewed_workspace_member_definers expected
+  join pg_catalog.pg_proc p
+    on p.pronamespace='public'::pg_catalog.regnamespace
+   and p.proname=expected.name
+   and pg_catalog.pg_get_function_identity_arguments(p.oid)=expected.identity_arguments
+  join pg_catalog.pg_language language on language.oid=p.prolang
+  where p.prosecdef
+    and pg_catalog.pg_get_userbyid(p.proowner)=expected.owner
+    and pg_catalog.pg_get_function_result(p.oid)=expected.result
+    and p.proconfig is not distinct from expected.config
+    and language.lanname=expected.language
+    and p.provolatile::text=expected.volatility
+    and p.proisstrict=expected.strict
+    and p.proleakproof=expected.leakproof
+    and p.proparallel::text=expected.parallel
+    and p.prokind::text=expected.kind
+    and p.proretset=expected.returns_set
+    and p.pronargdefaults=expected.default_count
+    and pg_catalog.pg_get_expr(p.proargdefaults, 0) is not distinct from expected.defaults
+    and p.prosupport = 0 and p.probin is null and p.prosqlbody is null
+    and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc, 'UTF8')), 'hex')=any(expected.body_sha256)
+    and coalesce(pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE'),false)=expected.anon_execute
+    and coalesce(pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE'),false)=expected.authenticated_execute
+    and coalesce(pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE'),false)=expected.service_role_execute
+    and (
+      select pg_catalog.array_agg(
+        case when a.grantee=0 then 'PUBLIC' else pg_catalog.pg_get_userbyid(a.grantee)::text end
+        order by (case when a.grantee=0 then 'PUBLIC' else pg_catalog.pg_get_userbyid(a.grantee)::text end) collate "C"
+      ) from pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f'::"char",p.proowner))) a
+    ) = expected.executors
+    and not exists (
+      select 1 from pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f'::"char",p.proowner))) a
+      where a.privilege_type<>'EXECUTE' or a.is_grantable or a.grantor<>p.proowner
+    )
+),
+workspace_member_definer_contract as (
+  select
+    (select count(*)::integer from pg_catalog.pg_proc as p
+      where p.pronamespace='public'::pg_catalog.regnamespace
+        and p.proname in (select name from reviewed_workspace_member_definers)) as function_count,
+    (select count(*)::integer from workspace_member_definer_matches) as match_count
+),
 approved_additional_security_definers as (
   select *
   from (values
@@ -4972,6 +5068,8 @@ authorization_result as (
     'whatsapp_trigger_match_count', whatsapp_functions.trigger_match_count,
     'account_workspace_function_count', account_workspace_functions.function_count,
     'account_workspace_match_count', account_workspace_functions.match_count,
+    'workspace_member_function_count', workspace_member_functions.function_count,
+    'workspace_member_match_count', workspace_member_functions.match_count,
     'account_deletion_function_count', deletion_functions.function_count,
     'account_deletion_match_count', deletion_functions.match_count,
     'account_deletion_trigger_count', deletion_functions.trigger_count,
@@ -5010,6 +5108,7 @@ authorization_result as (
   cross join whatsapp_definer_contract as whatsapp_functions
   cross join account_deletion_definer_contract as deletion_functions
   cross join account_workspace_definer_contract as account_workspace_functions
+  cross join workspace_member_definer_contract as workspace_member_functions
   cross join public_security_definer_totals as security_definer_totals
   cross join restricted_security_definers as restricted_functions
   cross join additional_security_definer_contract as additional_security_definers
@@ -5691,11 +5790,19 @@ function contractFromDatabasePayload(value) {
   if (!workspaceCohort) {
     throw fixedError("authorization_security_definer_boundary_invalid");
   }
+  // Workspace member boundary: absent, or its one function. It is executable by
+  // authenticated and therefore not part of the restricted count.
+  const memberTotal = value.workspace_member_function_count ?? 0;
+  if (![0, 1].includes(memberTotal) ||
+      (value.workspace_member_match_count ?? 0) !== memberTotal) {
+    throw fixedError("authorization_security_definer_boundary_invalid");
+  }
   const withoutCohorts = (count, delta) =>
     delta === 0 ? count : Number.isInteger(count) ? count - delta : Number.NaN;
   const publicBaseCount = withoutCohorts(
     value.public_security_definer_function_count,
-    whatsappCohort.total + deletionCohort.total + workspaceCohort.total);
+    whatsappCohort.total + deletionCohort.total + workspaceCohort.total +
+      memberTotal);
   const restrictedBaseCount = withoutCohorts(
     value.restricted_security_definer_function_count,
     whatsappCohort.restricted + deletionCohort.restricted +

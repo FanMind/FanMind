@@ -1160,3 +1160,34 @@ test("accepts only the complete account workspace pair, on top of every other co
     await assert.rejects(capture({...good,...change}),/authorization_security_definer_boundary_invalid/u,JSON.stringify(change));
   }
 });
+
+test("accepts the member boundary function only absent or exact, on top of every other cohort", async()=>{
+  const capture=(payload)=>{
+    const options=connectionOptions();
+    options.env.FAKE_AUTHORIZATION_PAYLOAD=JSON.stringify(payload);
+    return captureDatabaseAuthorizationContract(options);
+  };
+  const withMember=(base)=>({
+    ...base,
+    workspace_member_function_count:1,
+    workspace_member_match_count:1,
+    public_security_definer_function_count:base.public_security_definer_function_count+1,
+  });
+  for(const whatsapp of WHATSAPP_STATES){
+    for(const deletion of [[0,0,0,0,0,0],[4,4,3,3,4,1]]){
+      const base=deletionState(withWhatsApp(AUTHORIZATION_PAYLOAD,whatsapp),deletion);
+      const before=await capture(base);
+      const after=await capture(withMember(base));
+      assert.equal(after.restrictedSecurityDefinerFunctionCount,before.restrictedSecurityDefinerFunctionCount);
+    }
+  }
+  const good=withMember(AUTHORIZATION_PAYLOAD);
+  for(const change of [
+    {workspace_member_function_count:0},{workspace_member_function_count:2},{workspace_member_function_count:"1"},
+    {workspace_member_match_count:0},{workspace_member_match_count:2},
+    {public_security_definer_function_count:good.public_security_definer_function_count-1},
+    {restricted_security_definer_function_count:good.restricted_security_definer_function_count+1},
+  ]){
+    await assert.rejects(capture({...good,...change}),/authorization_security_definer_boundary_invalid/u,JSON.stringify(change));
+  }
+});

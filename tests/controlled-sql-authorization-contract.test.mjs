@@ -12,6 +12,7 @@ import {
   REVIEWED_ACCOUNT_WORKSPACE_DEFINER_PROFILE,
   REVIEWED_SECURITY_DEFINER_PROFILE,
   REVIEWED_WHATSAPP_DEFINER_PROFILE,
+  REVIEWED_WORKSPACE_MEMBER_DEFINER_PROFILE,
 } from "../scripts/operations/database-authorization-contract.mjs";
 
 // Existing files whose functions the reviewed profile does not list by name.
@@ -20,7 +21,6 @@ import {
 const NOT_IN_PROFILE = {
   "supabase/controlled/20260808230102_internal_daily_test_workspace_provisioning.sql": ["ensure_internal_daily_test_workspace", "internal_daily_test_workspace_provisioning_ready"],
   "supabase/controlled/20260811230000_meta_conversation_catchup_queue.sql": ["claim_meta_conversation_catchup_job", "enqueue_meta_conversation_catchup", "finish_meta_conversation_catchup_job"],
-  "supabase/controlled/20260816120000_workspace_member_data_boundary.sql": ["get_current_workspace_member_safe_dashboard"],
   "supabase/controlled/20260816190000_workspace_ai_tier_stripe_event_ledger.sql": ["apply_workspace_ai_tier_stripe_event", "reconcile_workspace_ai_tier_stripe_subscription"],
   "supabase/controlled/20260816210000_workspace_stripe_billing_event_ledger.sql": ["apply_workspace_stripe_billing_event", "apply_workspace_stripe_billing_projection", "mark_workspace_stripe_billing_reconciliation", "reconcile_workspace_stripe_billing_projection"],
   "supabase/controlled/20260904120000_website_chat_handoff.sql": ["website_chat_processing_allowed"],
@@ -53,6 +53,7 @@ const profile = new Map([
   ...REVIEWED_ACCOUNT_DELETION_DEFINER_PROFILE,
   ...REVIEWED_ACCOUNT_WORKSPACE_DEFINER_PROFILE,
   ...REVIEWED_WHATSAPP_DEFINER_PROFILE,
+  ...REVIEWED_WORKSPACE_MEMBER_DEFINER_PROFILE,
 ].map((entry) => [entry.name, entry]));
 
 // Splits SQL into statements. Comments are dropped; literals are set aside so

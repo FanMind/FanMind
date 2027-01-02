@@ -2573,7 +2573,36 @@ grant execute on function public.persist_chat_admin_confirmed_reply(uuid,uuid,uu
     await expectRejected(`grant execute on function ${link} to authenticated;`, `revoke execute on function ${link} from authenticated;`);
     await expectRejected(`alter function ${link} security invoker;`, `alter function ${link} security definer;`);
     await expectRestricted(36);
-    context.diagnostic("PG17 39/29 with 116: workspace, account deletion and WhatsApp sets accepted; drift rejected.");
+
+    // Member boundary function on top of the state production has: accepted
+    // before and after, every drift rejected. Only its statements are applied.
+    const memberSql = await repositorySql("controlled/20260816120000_workspace_member_data_boundary.sql");
+    const memberName = "get_current_workspace_member_safe_dashboard";
+    const member = `public.${memberName}()`;
+    const memberFunction = "set check_function_bodies=off;\n" + [
+      memberSql.match(new RegExp(`^create or replace function public\\.${memberName}\\(\\)[\\s\\S]*?\\$function\\$;`, "m"))[0],
+      ...[...memberSql.matchAll(/^(?:revoke all|grant execute) on function [^;]*;/gm)]
+        .map((match) => match[0]).filter((statement) => statement.includes(memberName)),
+    ].join("\n");
+    for (const source of [memberFunction, memberFunction.replaceAll("\n", "\r\n")]) {
+      await sql116(source);
+      await expectRestricted(36);
+      for (const drift of [
+        `grant execute on function ${member} to anon;`,
+        `grant execute on function ${member} to service_role;`,
+        `revoke execute on function ${member} from authenticated;`,
+        `alter function ${member} security invoker;`,
+        `alter function ${member} reset row_security;`,
+        `alter function ${member} volatile;`,
+        `create function public.${memberName}(integer) returns integer language sql as 'select 1';`,
+      ]) {
+        await expectRejected(drift, `drop function if exists public.${memberName}(integer); drop function ${member}; ${source}`);
+      }
+      await expectRestricted(36);
+      await sql116(`drop function ${member};`);
+      await expectRestricted(36);
+    }
+    context.diagnostic("PG17 39/29 with 116: member boundary, workspace, account deletion and WhatsApp sets accepted; drift rejected.");
 
 
   },
