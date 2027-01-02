@@ -57,6 +57,7 @@ function billing() {
     "@/lib/runtimeProductSettings": { getPublicDailyTestPlanEnabled: async () => true },
     "@/lib/internalDailyTestReadinessPolicy.mjs": { isInternalDailyTestBillingRuntimeReady: () => true },
     "@/lib/stripeBillingWriteFreeze.mjs": { isStripeBillingWriteFrozen: () => false },
+    "@/lib/capacityBillingTarget.mjs": { isLegacyCheckoutClosed: () => false },
     "@/lib/stripeClient": { getStripeClient: () => { providerReads++; return null; } },
     "@/lib/stripeTaxPolicy.mjs": { evaluateStripeTaxConfiguration: () => ({ ready: false }) },
   });

@@ -1,5 +1,5 @@
 import "server-only";
-import { capacityChainLivemode, capacitySandboxCustomerChainEnabled } from "@/lib/stripeCapacityCheckout";
+import { canSellCapacityPackage, capacityChainLivemode, capacitySandboxCustomerChainEnabled } from "@/lib/stripeCapacityCheckout";
 import { STAGING_CAPACITY_PRICE_CONTRACTS } from "@/lib/stagingStripeCatalogPolicy.mjs";
 import { getSupabaseApiKeyHeaders, getSupabaseRestUrl } from "@/lib/supabase/config";
 import type { SupabaseServerUser } from "@/lib/supabase/server";
@@ -40,7 +40,7 @@ export async function prepareCapacitySandboxWorkspace(user: SupabaseServerUser, 
   if (!stripe.readyForWebhook || !stripe.readyForTax || !stripe.hasAppUrl) return false;
   const slot = STAGING_CAPACITY_PRICE_CONTRACTS.find(({ slot }) => slot === input.planId);
   const price = slot && process.env[slot.environmentName];
-  if (!slot || !price || !/^price_[A-Za-z0-9]+$/u.test(price) ||
+  if (!slot || !canSellCapacityPackage(slot.slot) || !price || !/^price_[A-Za-z0-9]+$/u.test(price) ||
     STAGING_CAPACITY_PRICE_CONTRACTS.filter(contract => process.env[contract.environmentName] === price).length !== 1 ||
     price === process.env.STRIPE_PRICE_STARTER_MONTHLY || price === process.env.STRIPE_PRICE_INTERNAL_DAILY_TEST) return false;
   const organization = user.user_metadata?.organization;

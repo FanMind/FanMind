@@ -244,7 +244,12 @@ export async function resolveWebsiteChatInstallation(input: {
   } catch {
     throw new WebsiteChatServiceError("origin_forbidden");
   }
-  return { installation, origin, publicInstallationId: publicId };
+  return {
+    installation,
+    origin,
+    publicInstallationId: publicId,
+    workspace: { id: installation.workspace_id, test_access_flags: workspaces[0]?.test_access_flags ?? null },
+  };
 }
 
 export async function createWebsiteChatVisitorSession(input: {

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
+import * as capacityGatePolicy from "../src/lib/workspaceAiCapacityPolicy.mjs";
 import ts from "typescript";
 import * as creatorPolicy from "../src/lib/creatorIntelligencePolicy.mjs";
 import * as executionPolicy from "../src/lib/aiExecutionPolicy.mjs";
@@ -31,10 +32,17 @@ function context() {
     voice: { ...bundle.voice, tone: "Warm and playful", avoidedPhrases: ["forbidden phrase"] }, playbook: bundle.playbook,
     strategy: creatorPolicy.deriveCreatorStrategy({ playbook: bundle.playbook }) };
 }
-function harness({ accessError = null, denied = false, owner = true, changed = false, summaryMismatch = false, enabled = true, creator = true, outputs = null, history = null, abortController = null, revokeAfterFirst = false, retryRateLimited = false } = {}) {
-  const calls = { promptModes: [], ai: [], voices: 0, memories: 0, contexts: 0, saves: [], signals: [], usage: [], rateLimitCalls: 0 };
+function harness({ accessError = null, denied = false, owner = true, changed = false, summaryMismatch = false, enabled = true, creator = true, outputs = null, history = null, abortController = null, revokeAfterFirst = false, retryRateLimited = false, creditLimit = Infinity } = {}) {
+  const calls = { promptModes: [], ai: [], voices: 0, memories: 0, contexts: 0, saves: [], signals: [], usage: [], rateLimitCalls: 0, credit: [] };
   const dependencies = {
     "@/lib/replyQualityPolicy.mjs": replyQualityPolicy,
+    "@/lib/workspaceAiCapacityPolicy.mjs": capacityGatePolicy,
+    "@/lib/workspaceAiCapacity": { beginWorkspaceAiAttempt: async ({ workspace, feature, request }) => {
+      assert.equal(workspace.id, workspaceId); assert.equal(feature, "reply_suggestions");
+      if (calls.credit.length >= creditLimit) throw new capacityGatePolicy.AiCapacityUnavailableError("exhausted", "2027-02-01T08:00:00Z");
+      const entry = []; calls.credit.push(entry);
+      return { request, answered: async result => { entry.push(result); }, unanswered: async () => { entry.push("unanswered"); } };
+    } },
     "next/server": { NextResponse: { json: (body, init) => Response.json(body, init) } },
     "@/lib/creatorIntelligencePolicy.mjs": creatorPolicy,
     "@/lib/aiExecutionPolicy.mjs": executionPolicy,
@@ -265,4 +273,23 @@ test("general correction must obtain a second rate-limit slot before a second bi
  const h=harness({retryRateLimited:true,outputs:[duplicateQualityReplies,variedQualityReplies]});
  const response=await h.reply.POST(post("/api/ai/reply-suggestions",{contactId}));
  assert.equal(response.status,429); assert.equal(h.calls.ai.length,1); assert.equal(h.calls.rateLimitCalls,2); assert.equal(h.calls.usage.length,1);
+});
+
+test("empty AI credit answers with the plain message and never reaches the provider", async () => {
+  const h = harness({ creditLimit: 0 });
+  const response = await h.reply.POST(post("/api/ai/reply-suggestions", { contactId }));
+  assert.equal(response.status, 402);
+  assert.match((await response.json()).error, /KI-Guthaben .*1\. Februar 2027/u);
+  assert.equal(h.calls.ai.length, 0);
+  assert.equal(h.calls.usage.length, 0);
+});
+
+test("a quality retry needs its own credit and every provider answer is booked once", async () => {
+  const normal = harness({ outputs: [duplicateQualityReplies, undefined] });
+  assert.equal((await normal.reply.POST(post("/api/ai/reply-suggestions", { contactId }))).status, 200);
+  assert.equal(normal.calls.ai.length, 2);
+  assert.deepEqual(normal.calls.credit.map(entry => entry.map(result => [result.ok, result.usage.total_tokens])), [[[true, 1100]], [[true, 1100]]]);
+  const second = harness({ outputs: [duplicateQualityReplies, undefined], creditLimit: 1 });
+  assert.equal((await second.reply.POST(post("/api/ai/reply-suggestions", { contactId }))).status, 402);
+  assert.equal(second.calls.ai.length, 1);
 });

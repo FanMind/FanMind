@@ -39,20 +39,34 @@ export async function POST(request:NextRequest){
    if(retained.some(turn=>turn.request_id===body.requestId))return NextResponse.json({scope:identity.scope,turns:retained,answerMode:"stored"},{headers});
    const {isPublicSupportPricingQuestion,publicSupportPricingReply}=await import("@/lib/publicSupportPolicy.mjs");
    if(isPublicSupportPricingQuestion(body.question)){response={answer:publicSupportPricingReply(language),unanswered:false};}else{
-    const {POST:answerQuestion}=await import("../../public-support/route");
-    const forwarded=new Headers(request.headers);forwarded.delete("content-length");forwarded.set("Content-Type","application/json");
-    const generated=await answerQuestion(new NextRequest(new URL("/api/public-support",request.url),{
-     method:"POST",headers:forwarded,signal:request.signal,
-     body:JSON.stringify({question:body.question,history:retained.filter(turn=>!isRetiredCreatorSupportTurn(turn.question)).slice(-2).flatMap(turn=>[{role:"user",text:turn.question},{role:"assistant",text:turn.answer}]),consent:true,language}),
-    }));
+    const history=retained.filter(turn=>!isRetiredCreatorSupportTurn(turn.question)).slice(-2).flatMap(turn=>[{role:"user" as const,text:turn.question},{role:"assistant" as const,text:turn.answer}]);
+    let generated:{status:number;reply?:unknown;credit?:string};
+    if(identity.capacityFlags){
+     const {answerCreatorSupport}=await import("@/lib/creatorSupportReply");
+     generated=await answerCreatorSupport({actor:identity.actor,workspace:{id:identity.workspace,test_access_flags:identity.capacityFlags},requestId:body.requestId,question:body.question,history,language,stillAllowed:async()=>{
+      const [now,latest]=await Promise.all([supportCustomer(),consent?readSupportAIConsent(identity.actor):null]);
+      return !request.signal.aborted&&now?.scope===identity.scope&&(!consent||(latest?.granted===true&&latest.revision===consent.revision));
+     }});
+    }else{
+     const {POST:answerQuestion}=await import("../../public-support/route");
+     const forwarded=new Headers(request.headers);forwarded.delete("content-length");forwarded.set("Content-Type","application/json");
+     const forwardedReply=await answerQuestion(new NextRequest(new URL("/api/public-support",request.url),{
+      method:"POST",headers:forwarded,signal:request.signal,
+      body:JSON.stringify({question:body.question,history,consent:true,language}),
+     }));
+     generated={status:forwardedReply.status,reply:forwardedReply.ok?(await forwardedReply.json()).reply:undefined};
+    }
     if(consent){const latest=await readSupportAIConsent(identity.actor);if(!latest.granted||latest.revision!==consent.revision)return fail(409);}
-    if(!generated.ok)return fail(generated.status===429?429:503);
-    const result=await generated.json();
-    if(typeof result.reply!=="string"||!result.reply.trim()||result.reply.length>2000||request.signal.aborted)return fail(503);
+    // Without credit the customer still gets the local help answer, and is told why.
+    if(generated.credit){answerMode=generated.credit;}else{
+     if(generated.status!==200)return fail(generated.status===429||generated.status===409?generated.status:503);
+     if(typeof generated.reply!=="string"||!generated.reply.trim()||generated.reply.length>2000)return fail(503);
+     response={answer:generated.reply,unanswered:false};answerMode="ai";
+    }
+    if(request.signal.aborted)return fail(503);
     const current=await supportCustomer();
     if(!current||current.scope!==identity.scope)return fail(409);
     if(request.signal.aborted)return fail(503);
-    response={answer:result.reply,unanswered:false};answerMode="ai";
    }
   }
   await supportCentreDatabase("rpc/support_chat_send",{p_actor:identity.actor,p_workspace:identity.workspace,p_request:body.requestId,p_question:body.question,p_answer:response.answer,p_context:body.context,p_unanswered:response.unanswered});

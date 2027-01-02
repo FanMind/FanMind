@@ -7,7 +7,7 @@ const required = process.env.FANMIND_WORKSPACE_ACL_PG17_REQUIRED === "true";
 const container = process.env.FANMIND_CREATOR_PG17_CONTAINER_ID ?? "";
 const database = "fanmind_account_workspace_ci";
 const id = (digit) => `${String(digit).repeat(8)}-0000-4000-8000-000000000001`;
-const [fresh, unconfirmed, demo, member, paid, admin] = [1, 2, 3, 4, 5, 6].map(id);
+const [fresh, unconfirmed, demo, member, paid, admin, second] = [1, 2, 3, 4, 5, 6, 7].map(id);
 const migration = (name) => readFileSync(`supabase/migrations/${name}.sql`, "utf8");
 
 function sql(input, db = database) {
@@ -49,6 +49,7 @@ test("a confirmed account gets one closed unpaid Workspace and can still receive
       alter table public.workspaces enable row level security; alter table public.workspace_members enable row level security;
       insert into auth.users values ('${fresh}','fresh@example.invalid',now(),null,'{}'),('${unconfirmed}','open@example.invalid',null,null,'{}'),
         ('${demo}','demo@example.invalid',now(),null,'{"fanmind_demo":true}'),('${member}','member@example.invalid',now(),null,'{}'),
+        ('${second}','second@example.invalid',now(),null,'{}'),
         ('${paid}','paid@example.invalid',now(),null,'{}'),('${admin}','admin@example.invalid',now(),null,'{}');
       insert into public.workspaces(id,name,owner_user_id,plan_id,commercial_option,billing_status,stripe_customer_id)
         values('${paid}','Paid','${paid}','starter','starter_paid_setup','active','cus_Synthetic');
@@ -89,6 +90,80 @@ test("a confirmed account gets one closed unpaid Workspace and can still receive
     assert.equal(grant(fresh), first.workspace_id);
     assert.equal(sql(`select public.admin_crm_read_allowed('${first.workspace_id}')`), "t");
     assert.equal(convert(fresh), "f");
+
+    // Free access codes reuse exactly this grant, once per code.
+    const controlled = (name) => readFileSync(`supabase/controlled/${name}.sql`, "utf8");
+    // Supabase lets the service role read past RLS; this fixture needs it spelled out.
+    sql(`grant select, update on public.workspaces to service_role; grant insert on public.operations_audit_log to service_role;
+      create policy fixture_service_read on public.workspaces to service_role using (true);`);
+    const codes = controlled("20270102090000_free_access_codes");
+    for (const earlier of ["prepare_account_workspace_for_admin_crm(uuid)", "admin_set_registered_user_crm_access(uuid,uuid,text,text,timestamptz)"]) {
+      denied(() => sql(codes.replace(/^begin;/mu, `begin; drop function public.${earlier};`)), "free_access_codes_predecessor_missing");
+    }
+    sql(codes);
+    sql(`grant usage on schema public to service_role;
+      create policy fixture_service_codes on public.free_access_codes to service_role using (true) with check (true);`);
+    const code = (letter) => `FM${`-${letter.repeat(4)}`.repeat(4)}`;
+    const create = (letter, days) => as("service_role", admin,
+      `insert into public.free_access_codes(code,access_days,created_by) values('${code(letter)}',${days},'${admin}')`);
+    const redeem = (user, letter) => as("service_role", admin, `select public.redeem_free_access_code('${user}','${code(letter)}')`);
+    for (const [letter, days] of [["A", 14], ["B", "null"], ["C", 7]]) create(letter, days);
+    denied(() => create("D", 0), "violates check constraint");
+    for (const role of ["anon", "authenticated"]) {
+      denied(() => as(role, second, "select code from public.free_access_codes"), "permission denied");
+      denied(() => as(role, second, `select public.redeem_free_access_code('${second}','${code("A")}')`), "permission denied");
+    }
+    denied(() => as("service_role", admin, "update public.free_access_codes set access_days=null"), "permission denied");
+    denied(() => as("service_role", admin, "delete from public.free_access_codes"), "permission denied");
+    as("service_role", admin, `update public.free_access_codes set revoked_at=now() where code='${code("C")}'`);
+    denied(() => redeem(second, "C"), "free_access_code_invalid");
+    denied(() => redeem(second, "E"), "free_access_code_invalid");
+    // Paid, already free and foreign accounts are refused and the code stays open.
+    for (const user of [paid, fresh]) denied(() => redeem(user, "A"), "free_access_code_account_not_eligible");
+    denied(() => redeem(member, "A"), "admin_crm_access_existing_membership");
+    denied(() => redeem(unconfirmed, "A"), "admin_crm_access_email_unconfirmed");
+    const own = ensure(second);
+    assert.equal(redeem(second, "A"), own.workspace_id);
+    assert.equal(sql(`select public.admin_crm_read_allowed('${own.workspace_id}')`), "t");
+    assert.equal(sql(`select (test_access_flags->>'temporary_processing_access_expires_at')::timestamptz between now()+interval '13 days 23 hours' and now()+interval '14 days'
+        from public.workspaces where id='${own.workspace_id}'`), "t");
+    assert.equal(sql(`select redeemed_by from public.free_access_codes where code='${code("A")}'`), second);
+    denied(() => redeem(second, "A"), "free_access_code_invalid");
+    denied(() => redeem(second, "B"), "free_access_code_account_not_eligible");
+    // After the free time the customer may choose a package; never before.
+    const release = (user) => as("service_role", admin, `select public.release_expired_free_workspace('${user}')`);
+    denied(() => as("authenticated", second, `select public.release_expired_free_workspace('${second}')`), "permission denied");
+    for (const user of [second, fresh, paid]) assert.equal(release(user), "f");
+    const limit = (role, user, usd) => as(role, admin, `select public.set_free_access_ai_limit('${admin}',(select id from public.workspaces where owner_user_id='${user}'),${usd})`);
+    assert.equal(limit("service_role", second, 15), "t");
+    assert.equal(sql(`select test_access_flags->>'free_ai_monthly_usd' from public.workspaces where owner_user_id='${second}'`), "15");
+    denied(() => limit("service_role", second, 101), "free_access_ai_limit_invalid");
+    denied(() => limit("authenticated", second, 20), "permission denied");
+    assert.equal(limit("service_role", paid, 15), "f", "only Workspaces with free access");
+    sql(`begin; update public.workspaces set test_access_flags='{"billing_disabled":true}' where owner_user_id='${paid}'; commit;`);
+    assert.equal(limit("service_role", paid, 15), "t", "an internal test access is free as well");
+    sql(`begin; update public.workspaces set test_access_flags='{}' where owner_user_id='${paid}'; commit;`);
+    const shape = (user) => sql(`select to_jsonb(w)-'id'-'name'-'owner_user_id'-'created_at'-'billing_updated_at'-'billing_updated_by_user_id'-'billing_retry_count'
+      from public.workspaces w where owner_user_id='${user}'`);
+    sql(`begin; update public.workspaces set test_access_flags=test_access_flags||jsonb_build_object('temporary_processing_access_expires_at',now()-interval '1 minute') where owner_user_id='${second}'; commit;`);
+    const reference = id(8);
+    sql(`insert into auth.users values ('${reference}','reference@example.invalid',now(),null,'{}')`);
+    ensure(reference);
+    assert.equal(release(second), "t");
+    assert.equal(shape(second), shape(reference), "exactly an ordinary unpaid account again, ready for Checkout");
+    assert.equal(release(second), "f");
+    assert.equal(sql("select count(*) from public.operations_audit_log where action='free_access_ended_for_package'"), "1");
+    assert.equal(convert(second), "t");
+    // A blocked customer cannot use a code to get back in.
+    as("service_role", admin, `select public.admin_set_registered_user_crm_access('${second}','${admin}',null,'blocked')`);
+    denied(() => redeem(second, "B"), "free_access_code_account_not_eligible");
+    // Without a Workspace the grant creates one; permanent codes never expire.
+    sql(`delete from public.workspace_members where user_id='${member}'`);
+    redeem(member, "B");
+    assert.equal(sql(`select billing_manual_override||':'||(test_access_flags->>'no_expiry') from public.workspaces where owner_user_id='${member}'`), "true:true");
+    sql(controlled("20270102090000_free_access_codes_rollback"));
+    assert.equal(sql("select to_regclass('public.free_access_codes') is null and to_regproc('public.redeem_free_access_code') is null"), "t");
+    assert.equal(sql(`select public.admin_crm_read_allowed(id) from public.workspaces where owner_user_id='${member}'`), "t");
   } finally {
     sql(`drop database if exists ${database} with(force);`, "postgres");
   }

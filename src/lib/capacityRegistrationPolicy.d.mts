@@ -15,3 +15,7 @@ export function capacityLandingPlans(language?: string): Array<{
 
 export function capacityDataPackages(language?: string): Array<{id: string; name: string; price: string; type: string}>;
 export function capacityPricingKnowledge(): string;
+export function capacityStartPriceNotice(packageId: string, language?: string, offer?: {
+  enabled: boolean; packageId: string; monthlyPriceCents: number; months: number; maximumCustomers: number;
+}): string | null;
+export function capacityPackageComingNotice(packageId: string, language?: string): string | null;

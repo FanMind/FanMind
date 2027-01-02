@@ -53,6 +53,8 @@ const workspaceTranslations: Record<string, string> = {
   "Historischer Creator-Staging-Test (deaktiviert)": "Historical creator staging test (disabled)",
   "Antwort nicht bestätigt. Die Wiederholung verwendet dieselbe Anfragekennung.": "Answer not confirmed. The retry uses the same request ID.",
   "KI-Antwort gespeichert. KI kann Fehler machen.": "AI answer saved. AI can make mistakes.",
+  "Dein KI-Guthaben reicht gerade nicht. Diese Antwort kommt aus der gespeicherten Hilfe.": "Your AI credit is not enough right now. This answer comes from the saved help.",
+  "Die KI ist gerade nicht verfügbar. Diese Antwort kommt aus der gespeicherten Hilfe.": "AI is not available right now. This answer comes from the saved help.",
   "Datenschutz und Support-Übergabe": "Privacy and support handover",
   "Deine Datenauskunft findest du unter Profil & Konto → DSGVO.": "You can find your data access export under Profile & account → GDPR.",
   "Zum Datenschutzbereich im Profil": "Go to the privacy section in your profile",

@@ -42,7 +42,8 @@ import {
   recordCapacityCheckoutSession,
   type CapacityCheckoutPlan,
 } from "@/lib/stripeCapacityCheckout";
-import { isCapacityCheckoutWorkspace } from "@/lib/capacityBillingTarget.mjs";
+import { CAPACITY_START_PRICE } from "@/config/aiCapacityPackages.mjs";
+import { isCapacityCheckoutWorkspace, isLegacyCheckoutClosed } from "@/lib/capacityBillingTarget.mjs";
 import { createStripeRetryableIntegrationIdentifier } from "@/lib/stripeIntegrationIdentifierPolicy.mjs";
 import { hasCurrentWorkspacePaymentTermsEvidence } from "@/lib/paymentTermsServerEvidence";
 import { STAGING_CAPACITY_PRICE_CONTRACTS, validateStripeTestPrice } from "@/lib/stagingStripeCatalogPolicy.mjs";
@@ -269,6 +270,11 @@ export async function createStripeCheckoutSession(input: {
       code: STRIPE_BILLING_WRITE_FREEZE_CODE,
     };
   }
+  // The former Starter is no longer sold, and Daily waits for the sales opening.
+  // Without this boundary only a missing setting would keep them closed.
+  if (input.plan.billingContract !== "capacity_v2" && isLegacyCheckoutClosed(process.env, input.plan.commercialOption)) {
+    return { error: "Dieses Paket wird nicht mehr angeboten.", code: "legacy_plan_closed" };
+  }
   const stripe = getStripeClient();
   const appUrl = getAppUrl();
   const stripeConfig = getStripeConfigStatus();
@@ -344,6 +350,9 @@ export async function createStripeCheckoutSession(input: {
       tax_id_collection: { enabled: true },
       automatic_tax: { enabled: true },
       line_items: plan.priceIds.map((price) => ({ price, quantity: 1 })),
+      // The customer types the code on Stripe's page; Stripe checks and counts it.
+      ...(plan.billingContract === "capacity_v2" && CAPACITY_START_PRICE.enabled &&
+        plan.planId === CAPACITY_START_PRICE.packageId ? { allow_promotion_codes: true } : {}),
       metadata,
       integration_identifier: idempotencyKey
         ? createStripeRetryableIntegrationIdentifier(idempotencyKey)

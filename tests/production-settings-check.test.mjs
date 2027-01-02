@@ -175,6 +175,20 @@ test("information switches are shown but never turn the run red", async () => {
   }
 });
 
+test("payment setup is shown as states without values and never turns the run red", async () => {
+  const states = (result) => Object.fromEntries([...result.output.matchAll(/^PRODUCTION_SETTING_PAYMENT=([a-z0-9_]+)\|([a-z]+)$/gmu)].map((match) => match.slice(1)));
+  const empty = states(await run(SAFE));
+  assert.equal(Object.keys(empty).length, 5);
+  for (const state of Object.values(empty)) assert.equal(state, "missing");
+  const live = await run(`${SAFE}\nSTRIPE_SECRET_KEY=sk_live_${SECRET}\nSTRIPE_WEBHOOK_SECRET="whsec_${SECRET}"\nSTRIPE_PRICE_CAPACITY_99=price_1ULRNOAOA7p70TO9Y8Vf6J3d\nSTRIPE_PRICE_CAPACITY_199=price_${SECRET}\n`);
+  assert.equal(live.status, 0, live.output);
+  assert.equal(live.output.includes(SECRET), false);
+  assert.deepEqual(states(live), { stripe_secret_key: "live", stripe_webhook_secret: "set", stripe_price_capacity_99: "expected",
+    stripe_price_capacity_199: "other", stripe_price_capacity_312: "missing" });
+  assert.equal(states(await run(`${SAFE}\nSTRIPE_SECRET_KEY=rk_test_${SECRET}\n`)).stripe_secret_key, "test");
+  assert.equal(states(await run(`${SAFE}\nSTRIPE_SECRET_KEY=sk_test_a\nSTRIPE_SECRET_KEY=sk_live_a\n`)).stripe_secret_key, "unclear");
+});
+
 test("duplicates are reported and the last assignment decides", async () => {
   const name = "FANMIND_FACEBOOK_ENABLED";
   const on = await run(`${SAFE}\n${name}=false\n${name}=true\n`);
@@ -328,7 +342,8 @@ test("no value from the file ever reaches the output", async () => {
     const result = await run(content);
     assert.equal(result.output.includes("invented"), false, result.output);
     for (const line of result.output.trim().split(/\r?\n/u)) {
-      assert.match(line, /^PRODUCTION_SETTING(?:S_BLOCKING|S_RESULT|S_ERROR)?=[A-Za-z_|]+$/u);
+      assert.match(line.replace(/^PRODUCTION_SETTING_PAYMENT=stripe_price_capacity_(?:99|199|312)/u, "PRODUCTION_SETTING_PAYMENT=price"),
+        /^PRODUCTION_SETTING(?:_PAYMENT|S_BLOCKING|S_RESULT|S_ERROR)?=[A-Za-z_|]+$/u);
     }
   }
   const missing = await run(null);

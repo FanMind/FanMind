@@ -4,6 +4,7 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import * as executionPolicy from "./aiExecutionPolicy.mjs";
+import * as capacityPolicy from "./workspaceAiCapacityPolicy.mjs";
 import * as replyQualityPolicy from "./replyQualityPolicy.mjs";
 
 // The real AI paths and the real context policy run here. Identity, storage
@@ -39,7 +40,7 @@ const message = {
   created_at: "2026-11-13T09:00:00.000Z",
 };
 
-function load(path, dependencies) {
+function load(path, dependencies, env = {}) {
   const calls = [];
   const exports = {};
   const code = ts.transpileModule(readFileSync(path, "utf8"), {
@@ -48,6 +49,8 @@ function load(path, dependencies) {
   const shared = {
     "@/lib/aiExecutionPolicy.mjs": executionPolicy,
     "@/config/aiTiers.mjs": { getAiTierConfig: () => ({ contextMessageLimit: 50 }) },
+    "@/lib/workspaceAiCapacity": { beginWorkspaceAiAttempt: async ({ request }) => ({ request, answered: async () => {}, unanswered: async () => {} }) },
+    "@/lib/workspaceAiCapacityPolicy.mjs": { AiCapacityUnavailableError: class extends Error {}, aiCapacityMessage: () => "" },
     "@/lib/aiUsage": { getFanMindAiModel: () => "synthetic", recordAiUsageEvent: async () => {} },
     "@/lib/sharedRateLimit": { consumeSharedRateLimit: async () => ({ allowed: true }) },
     "@/lib/subscriptionCancellation": { isWorkspaceArchivedAfterSubscriptionEnd: () => false },
@@ -64,7 +67,7 @@ function load(path, dependencies) {
   };
   runInNewContext(code, {
     exports, URL, Date, AbortSignal, console,
-    process: { env: { OPENAI_API_KEY: "synthetic-no-provider" } },
+    process: { env: { OPENAI_API_KEY: "synthetic-no-provider", ...env } },
     fetch: async (_url, options) => {
       calls.push(options.body);
       return Response.json({}, { status: 500 });
@@ -112,6 +115,51 @@ test("reply suggestions send name and platform but never the contact handle", as
   assert.equal(sent.displayName, "Test Kontakt");
   assert.equal(sent.sourcePlatform, "whatsapp");
   assert.equal(sent.handle ?? null, null);
+});
+
+const emptyCredit = () => ({
+  "@/lib/workspaceAiCapacity": { beginWorkspaceAiAttempt: async () => { throw new capacityPolicy.AiCapacityUnavailableError("exhausted", "2027-02-01T08:00:00Z"); } },
+  "@/lib/workspaceAiCapacityPolicy.mjs": capacityPolicy,
+});
+
+test("fan analysis without credit names the reason and sends nothing", async () => {
+  const { exports, calls } = load("src/app/fans/[id]/analysisActions.ts", {
+    "next/cache": { revalidatePath() {} },
+    "@/lib/supabase/server": {
+      getWorkspaceAnalysisCapabilityStatus: async () => ({ enabled: true, error: null }),
+      getRecentContactConversationMessages: async () => ({ messages: [message], error: null }),
+      getRecentContactMemories: async () => ({ memories: [], error: null }),
+    },
+    ...emptyCredit(),
+  });
+  const form = new FormData();
+  form.set("contact_id", contact.id);
+  const result = await exports.analyzeFanCommunication({ ok: false, message: "" }, form);
+  assert.deepEqual([result.ok, result.failure_reason, calls.length], [false, "ai_credit_exhausted", 0]);
+  assert.match(result.message, /KI-Guthaben.*1\. Februar 2027/u);
+});
+
+test("the website chat without credit sends nothing and tells visitors no reason", async () => {
+  const installation = { installation: { id: "installation-1" }, origin: "https://creator.invalid", workspace: { id: "workspace-1" } };
+  const { exports, calls } = load("src/app/api/website-chat/reply/route.ts", {
+    "next/server": { NextResponse: { json: (body, init) => Response.json(body, init) } },
+    "@/lib/websiteChatUnanswered.mjs": {}, "@/lib/websiteChatOpenQuestions": {},
+    "@/lib/rateLimit": { getClientIp: () => "192.0.2.1" },
+    "@/lib/httpMutationPolicy.mjs": { readBoundedJsonRequest: async () => ({ ok: true, value: { clientMessageId: "m1" } }) },
+    "@/lib/workspaceAiPrompts": { getWorkspaceAiPromptContext: async () => ({}) },
+    "@/lib/websiteChatAiPolicy.mjs": { buildWebsiteChatAiIdentity: () => ({ claimSubject: "m1" }), selectWebsiteChatAiAction: () => ({ action: "generate" }) },
+    "@/lib/websiteChatPolicy.mjs": { hashWebsiteChatSessionToken: () => "hash", MAX_BODY_BYTES: 1_000, WEBSITE_CHAT_INSTALLATION_HEADER: "x-installation" },
+    "@/lib/websiteChat": {
+      resolveWebsiteChatInstallation: async () => installation, findExistingWebsiteChatAssistantReply: async () => null,
+      resolveWebsiteChatAssistantContext: async () => ({ workspaceId: "workspace-1", contactId: contact.id, messages: [message] }),
+      WebsiteChatServiceError: class extends Error {},
+    },
+    ...emptyCredit(),
+  }, { FANMIND_WEBSITE_CHAT_AI_ENABLED: "true" });
+  const response = await exports.POST({ headers: new Headers({ "content-type": "application/json", authorization: "Bearer token" }) });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { ok: false, code: "AI_UNAVAILABLE" });
+  assert.equal(calls.length, 0);
 });
 
 test("fan analysis sends neither the handle nor identifiers kept in merge notes", async () => {

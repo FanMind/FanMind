@@ -10,3 +10,6 @@ export function isPublicSupportPricingQuestion(question:string):boolean;
 export function publicSupportReplyWorkflow(language?: "de"|"en"):string;
 
 export function publicSupportFacebookGuidance(language?: string): string;
+
+export function publicSupportProviderRequest(input:PublicSupportInput,model:string):{model:string;store:false;max_output_tokens:number;input:Array<{role:"system"|"user";content:string}>};
+export function publicSupportProviderText(data:unknown):string;
