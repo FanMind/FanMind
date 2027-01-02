@@ -88,7 +88,7 @@ test("every outcome of an admin decision has its own honest message", async () =
   assert.deepEqual([...messages.keys()].sort(), ["failed", "activated", "activation_failed", ...outcomes.map((name) => `repurchase_${name}`)].sort());
   assert.equal(new Set(messages.values()).size, messages.size);
   // "Erledigt" and a removed discount must not read as an activation or a refund.
-  assert.match(alerts, /„Erledigt“ blendet nur diese Meldung aus\. Es schaltet nichts frei und erstattet nichts\./u);
+  assert.match(alerts, /„Erledigt“ blendet diese Meldung samt allen Knöpfen dauerhaft aus\. Es schaltet nichts frei und erstattet nichts\. Soll der Kunde neu kaufen können, klicke zuerst auf „Neuen Kauf erlauben“\./u);
   assert.match(alerts, /erst mit der nächsten bezahlten Rechnung ohne fremden Rabatt, nicht sofort/u);
 
   const workspace = await read("src/app/admin/billing/workspaces/[workspaceId]/page.tsx");

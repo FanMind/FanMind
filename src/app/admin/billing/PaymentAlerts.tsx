@@ -32,7 +32,7 @@ export async function PaymentAlerts({ workspaces, result }: { workspaces: AdminB
         <li>Bei Stripe den Rabatt vom Abo entfernen. Freigeschaltet wird erst mit der nächsten bezahlten Rechnung ohne fremden Rabatt, nicht sofort.</li>
         <li>Bei Stripe das Abo kündigen und bezahltes Geld erstatten. Danach „Neuen Kauf erlauben“, dann kann der Kunde neu kaufen.</li>
       </ul>
-      <p>„Erledigt“ blendet nur diese Meldung aus. Es schaltet nichts frei und erstattet nichts.</p>
+      <p>„Erledigt“ blendet diese Meldung samt allen Knöpfen dauerhaft aus. Es schaltet nichts frei und erstattet nichts. Soll der Kunde neu kaufen können, klicke zuerst auf „Neuen Kauf erlauben“.</p>
       {message ? <p role={result === "activated" || result === "repurchase_released" ? "status" : "alert"}>{message}</p> : null}
       <ul className={styles.cases}>
         {data.map(readForeignDiscountAlert).map((alert) => {
