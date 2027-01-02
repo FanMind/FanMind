@@ -179,6 +179,12 @@ export async function recordForeignDiscountAlert(details: Parameters<typeof buil
   if (result.error) throw new Error("payment_alert_not_stored");
 }
 export async function getOpenPaymentAlerts() { return rest<PaymentAlertRow[]>("admin_notifications", `?select=id,created_at,technical_reference,metadata&source=eq.${PAYMENT_ALERT_SOURCE}&acknowledged_at=is.null&order=created_at.asc&limit=50`, { signal: timeoutSignal(5000) }); }
+export async function getOpenPaymentAlert(id: string) { return (await rest<PaymentAlertRow[]>("admin_notifications", `?select=id,created_at,technical_reference,metadata&source=eq.${PAYMENT_ALERT_SOURCE}&acknowledged_at=is.null&id=eq.${encodeURIComponent(id)}`, { signal: timeoutSignal(5000) })).data?.[0] ?? null; }
+/** Who let a purchase with a foreign discount through. Written before the activation, which stops if this fails. */
+export async function recordPaymentAlertDecision(input: { admin: { id: string; email?: string | null }; workspaceId: string; invoiceId: string; action: string }) {
+  const result = await rest("operations_audit_log", "", { method:"POST", body: JSON.stringify({ actor_user_id: input.admin.id, actor_email: input.admin.email ?? null, action: input.action, target_table: "workspaces", target_id: input.workspaceId, severity: "warning", outcome: "success", technical_reference: input.invoiceId, metadata: { stage: "requested" } }), signal: timeoutSignal(5000) });
+  if (result.error) throw new Error("payment_alert_decision_not_stored");
+}
 export async function settlePaymentAlert(id: string, userId: string) { return (await markAdminNotificationRead(id, userId, true)).data?.length === 1; }
 const SWITCH_CHANGED = "admin_setting_changed";
 export const SWITCHES_CONFIRMED = "all";

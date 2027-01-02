@@ -13,3 +13,12 @@ export function processCapacitySandboxBilling(input: {
   reportForeignDiscount: (details: { workspaceId: string; invoiceId: string; amountPaid: number; currency: string; livemode: boolean }) => Promise<void>;
   clock?: () => number;
 }): Promise<{ status: 'unhandled' | 'handled' | 'retry' }>;
+/** `not_possible` changed nothing. An invoice without any payment never activates a package. */
+export function activateForeignDiscountPurchase(purchase: { workspaceId: string; invoiceId: string }, adapters: {
+  rpc: (name: string, values: object) => Promise<unknown>;
+  stripe: unknown;
+  testSecretKey: string | undefined;
+  livemode: boolean;
+  finishAllowed: () => boolean;
+  clock?: () => number;
+}): Promise<{ status: 'activated' | 'already_active' | 'not_possible' }>;

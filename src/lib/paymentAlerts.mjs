@@ -34,6 +34,8 @@ export function readForeignDiscountAlert(row) {
     amount: currency && Number.isSafeInteger(metadata.amount_paid) && metadata.amount_paid >= 0
       ? new Intl.NumberFormat("de-AT", { style: "currency", currency }).format(metadata.amount_paid / 100)
       : null,
+    // FanMind cannot activate a package for an invoice without a payment.
+    canActivate: Boolean(invoiceId) && UUID.test(metadata.workspace_id ?? "") && Number.isSafeInteger(metadata.amount_paid) && metadata.amount_paid > 0,
     stripeUrl: invoiceId ? `https://dashboard.stripe.com/${metadata.livemode === true ? "" : "test/"}invoices/${invoiceId}` : null,
   };
 }

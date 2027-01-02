@@ -214,8 +214,12 @@ Owner creates voucher codes in the admin area and passes them on.
   the log shows `foreign_discount`.
   The first invoice keeps its discount for good. Removing the discount from the
   subscription therefore activates nothing at once, only the next paid invoice
-  without a foreign discount does. After a cancellation, with or without a refund,
-  the customer currently cannot buy again in the same Workspace. Both need a
+  without a foreign discount does. An admin can accept one invoice with
+  "Trotzdem freischalten": the same checks run again and only the discount is
+  ignored, so the package and its credit start at once. The decision is written to
+  the audit log first. The foreign discount keeps running at Stripe. An invoice
+  without a payment cannot be accepted. After a cancellation, with or without a refund,
+  the customer currently cannot buy again in the same Workspace. That needs a
   solution before sales start.
   The overview in `/admin/billing` shows customer, amount and a Stripe link until
   an admin marks it as done, which only hides the alert. If this alert cannot be stored, the webhook asks

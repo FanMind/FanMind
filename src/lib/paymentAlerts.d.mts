@@ -11,4 +11,4 @@ export function readForeignDiscountAlert(row: {
   created_at: string;
   technical_reference: string | null;
   metadata: Record<string, unknown> | null;
-}): { id: string; createdAt: string; workspaceId: string | null; amount: string | null; stripeUrl: string | null };
+}): { id: string; createdAt: string; workspaceId: string | null; amount: string | null; canActivate: boolean; stripeUrl: string | null };
