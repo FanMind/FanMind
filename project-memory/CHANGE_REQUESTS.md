@@ -1161,3 +1161,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: critical warnings stay on the admin overview until acknowledged, other warnings until read; both come from one query for open warnings, whatever their age, and the operations page lists them with their buttons and reports a failed confirmation; the operations page names which parts of the Stripe setup are missing, without values; the admin gate test covers every server action and runs on Windows paths.
 - Boundary: no permission, API route, database, switch or environment change; no deployment.
 - Recovery: revert the merge commit.
+
+## FM-CR-ADMIN-QUICK-SWITCHES-20270102 — Quick switches on the admin settings page
+- Date: 2027-01-02
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Bernd, "Der admin sollte generell etwas schnell Einstellungen und umstellen können".
+- Risk: R2 (a platform admin can stop AI, visitor help and new demos for everyone).
+- Scope: `/admin/settings` starts with switches for AI, visitor help and the free demo and with the AI cost warning amount; every switch asks before it changes anything for customers. `src/lib/featureSwitches.ts` stores the choice next to the runtime settings file. Channels and sales are shown with their state only. The "Betrieb" menu takes its color from the worst open warning of all, a cut-off warning count shows "+", and blocked buttons look blocked.
+- Boundary: a switch adds a stop and never overrides a server setting; without a saved choice nothing changes; a file that cannot be read keeps the last known choice and blocks saving, and only without a known choice everything is off. Each change is written to the existing `operations_audit_log`; a failed entry never stops it. Staging keeps its own file, which both deploy copies and the release recovery leave alone. No database schema change, no environment change, no deployment, no sales or channel activation.
+- Recovery: turn the switch back or revert the merge commit.

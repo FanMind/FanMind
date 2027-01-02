@@ -208,3 +208,8 @@ pm2 save
 ```
 
 Der Cleanup-Timer bleibt aktiv, damit bereits erzeugte temporäre Demos weiter entfernt werden.
+
+Zusätzlich zu `FANMIND_PUBLIC_DEMO_ENABLED=true` muss der Schalter „Kostenlose Demo“
+unter `/admin/settings` an sein. Ohne gespeicherte Auswahl ist er an. Geht die
+Schalterdatei verloren, ist die Demo nach einem Neustart also wieder an; die
+Adminübersicht warnt davor (siehe `docs/AI_COST_MONITORING.md`).

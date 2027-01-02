@@ -1,7 +1,7 @@
 import { AI_CAPACITY_PACKAGE_IDS } from "../config/aiCapacityPackages.mjs";
 
 export class AiCapacityUnavailableError extends Error {
-  /** @param {"exhausted" | "unavailable"} reason @param {string | null} [periodEnd] @param {boolean} [freeAccess] */
+  /** @param {"exhausted" | "unavailable" | "paused"} reason @param {string | null} [periodEnd] @param {boolean} [freeAccess] */
   constructor(reason, periodEnd = null, freeAccess = false) {
     super(`ai_capacity_${reason}`);
     this.name = "AiCapacityUnavailableError";
@@ -16,6 +16,11 @@ export class AiCapacityUnavailableError extends Error {
 /** @param {{ reason: string, periodEnd: string | null, freeAccess?: boolean }} error */
 export function aiCapacityMessage(error, language = "de") {
   const english = language === "en";
+  if (error.reason === "paused") {
+    return english
+      ? "The AI is paused for all customers right now. You can keep writing replies yourself, and everything else in FanMind keeps working."
+      : "Die KI ist gerade für alle Kunden angehalten. Antworten kannst du weiter selbst schreiben, und alles andere in FanMind funktioniert weiter.";
+  }
   if (error.reason !== "exhausted") {
     return english
       ? "Your AI credit cannot be checked right now. Please try again in a few minutes. Everything else in FanMind keeps working."

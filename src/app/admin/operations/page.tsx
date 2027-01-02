@@ -1,5 +1,6 @@
 import { requirePlatformAdmin } from "@/lib/admin";
 import {
+  formatOpenWarningCount,
   getOpenAdminWarnings,
   getOperationsOverviewData,
   runOperationsHealthChecks,
@@ -106,7 +107,7 @@ export default async function AdminOperationsPage() {
         <section className={styles.card} aria-labelledby="open-warnings">
           <div className={styles.cardHeader}>
             <h2 id="open-warnings">Offene Warnungen</h2>
-            {warnings.data ? <span className={warnings.data.length ? styles.badgeWarn : styles.badgeOk}>{warnings.data.length}</span> : null}
+            {warnings.data ? <span className={warnings.data.length ? styles.badgeWarn : styles.badgeOk}>{formatOpenWarningCount(warnings.data.length)}</span> : null}
           </div>
           {warnings.data?.length ? (
             warnings.data.map((warning) => (

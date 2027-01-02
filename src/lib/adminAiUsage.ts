@@ -1,3 +1,4 @@
+import { getAdminNumber } from "@/lib/featureSwitches";
 import { getSupabaseHeaders, getSupabaseRestUrl } from "@/lib/supabase/config";
 import {
   calculateAiCostPerContactMetrics,
@@ -178,10 +179,10 @@ export async function getAdminAiUsageSummary(days = 30, now = new Date()): Promi
   const previousPeriodStart = new Date(
     periodStart.getTime() - selectedDays * 24 * 60 * 60 * 1000,
   );
-  const monthlyBudgetCents = positiveNumber(
-    process.env.FANMIND_AI_ADMIN_MONTHLY_BUDGET_CENTS,
-    null,
-  );
+  const savedWarningUsd = getAdminNumber("aiMonthlyWarningUsd");
+  const monthlyBudgetCents = savedWarningUsd === null
+    ? positiveNumber(process.env.FANMIND_AI_ADMIN_MONTHLY_BUDGET_CENTS, null)
+    : savedWarningUsd * 100;
   try {
     const [currentPeriod, previousPeriod, monthlyPeriod] = await Promise.all([
       loadAdminUsageEvents(
