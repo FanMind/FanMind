@@ -15,6 +15,12 @@ export const dynamic = "force-dynamic";
 
 const messages: Record<string, { text: string; ok?: true }> = {
   created: { text: "Der Gutschein ist erstellt. Du kannst ihn jetzt kopieren und weitergeben.", ok: true },
+  "start-created": {
+    text: CAPACITY_START_PRICE.enabled
+      ? "Der Gutschein ist erstellt. Du kannst ihn jetzt kopieren und weitergeben."
+      : "Der Gutschein ist erstellt. Er gilt erst, wenn der Verkauf geöffnet ist. Sag das bitte dazu, wenn du ihn weitergibst.",
+    ok: true,
+  },
   revoked: { text: "Der Gutschein ist gesperrt.", ok: true },
   limit: { text: "Alle 20 Plätze sind vergeben. Sperre einen offenen Gutschein, um einen neuen zu erstellen." },
   used: { text: "Dieser Gutschein ist schon eingelöst und lässt sich nicht mehr sperren." },
@@ -71,7 +77,7 @@ export default async function AdminStartCodesPage({ searchParams }: { searchPara
             </p>
           ) : null}
           {CAPACITY_START_PRICE.enabled ? null : (
-            <p className={styles.muted}>Der Verkauf ist noch gesperrt. Gutscheine lassen sich erst einlösen, wenn er geöffnet ist.</p>
+            <p className={styles.badgeWarn}>Der Verkauf ist noch gesperrt. Ein neuer Gutschein gilt erst, wenn der Verkauf geöffnet ist.</p>
           )}
           <form action={createStartCodeAction}>
             <input type="hidden" name="requestId" value={randomUUID()} />

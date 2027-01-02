@@ -30,7 +30,7 @@ async function run(done: string, change: (stripe: NonNullable<ReturnType<typeof 
 }
 
 export async function createStartCodeAction(formData: FormData) {
-  await run("created", (stripe) => createStartCode(stripe, {
+  await run("start-created", (stripe) => createStartCode(stripe, {
     requestId: String(formData.get("requestId") ?? ""),
     priceId: process.env.STRIPE_PRICE_CAPACITY_99?.trim(),
     livemode: getStripeSecretKeyMode(process.env.STRIPE_SECRET_KEY) === "live",

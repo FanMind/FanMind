@@ -75,3 +75,12 @@ test("recording a payment ends the free AI limit of an internal test access only
   assert.match(route, /flagsAfterRecordedPayment\(workspace\?\.test_access_flags, paymentSource\)/u);
   assert.match(route, /values\.test_access_flags = paidFlags/u);
 });
+
+test("creating a start-price voucher says that it only works once sales open", () => {
+  const page = readFileSync("src/app/admin/gutscheine/page.tsx", "utf8");
+  const actions = readFileSync("src/app/admin/gutscheine/actions.ts", "utf8");
+  assert.match(actions, /run\("start-created", \(stripe\) => createStartCode/u);
+  assert.match(page, /"start-created": \{\s*text: CAPACITY_START_PRICE\.enabled/u);
+  assert.match(page, /Er gilt erst, wenn der Verkauf geöffnet ist/u);
+  assert.match(page, /Ein neuer Gutschein gilt erst, wenn der Verkauf geöffnet ist/u);
+});
