@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePlatformAdmin } from "@/lib/admin";
-import { accessState, isAccessLocked } from "@/lib/adminAccessLock";
-import { getAdminBillingWorkspace, updateAdminBillingWorkspace } from "@/lib/adminBilling";
+import { ACCESS_CHANGED, SEEN_ACCESS_FIELD, accessReached, accessState, accessUnchanged, isAccessLocked } from "@/lib/adminAccessLock";
+import { getAdminBillingWorkspace, updateAdminBillingWorkspace, type AdminBillingWorkspace } from "@/lib/adminBilling";
 import { redirectAdminHtml } from "@/lib/adminRedirects";
 import { flagsAfterRecordedPayment } from "@/lib/freeAccessCodePolicy.mjs";
 import {
@@ -58,11 +58,19 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/admin/b
   }
   const paidFlags = flagsAfterRecordedPayment(workspace?.test_access_flags, paymentSource);
   if (paidFlags) values.test_access_flags = paidFlags;
-  const result = workspace
-    ? await updateAdminBillingWorkspace(workspaceId, admin, values, accessState(workspace))
-    : { ok: false, status: error ? 503 : 404 };
+  const seen = form.get(SEEN_ACCESS_FIELD);
+  // A payment ends an internal test access, so it must not end one that the admin did not see.
+  const changed = { ok: false, status: 409, error: ACCESS_CHANGED as string | null };
+  let result = !workspace ? { ok: false, status: error ? 503 : 404, error }
+    : typeof seen === "string" && !accessUnchanged(workspace, seen) ? changed
+      : await updateAdminBillingWorkspace(workspaceId, admin, values, accessState(workspace));
+  if (result.error === ACCESS_CHANGED) {
+    // After a double click the same payment is already recorded.
+    const recorded = (row: AdminBillingWorkspace | null) => row !== null && row.billing_admin_note === values.billing_admin_note && accessReached(row, values);
+    if (recorded(workspace) || recorded((await getAdminBillingWorkspace(workspaceId)).workspace)) result = { ok: true, status: 200, error: null };
+  }
   const stillLocked = workspace !== null && isAccessLocked({ ...workspace, ...values });
-  const htmlRedirect = redirectAdminHtml(request, `/admin/billing/workspaces/${encodeURIComponent(workspaceId)}?result=${!result.ok ? "payment-failed" : stillLocked ? "payment-saved-locked" : "payment-saved"}`);
+  const htmlRedirect = redirectAdminHtml(request, `/admin/billing/workspaces/${encodeURIComponent(workspaceId)}?result=${!result.ok ? result.error === ACCESS_CHANGED ? "changed" : "payment-failed" : stillLocked ? "payment-saved-locked" : "payment-saved"}`);
   if (htmlRedirect) return htmlRedirect;
   return NextResponse.json(result.ok ? { ok: true } : { error: "billing_payment_update_failed" }, { status: result.status });
 }

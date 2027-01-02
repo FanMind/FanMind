@@ -473,6 +473,19 @@ test("a page loaded earlier never overwrites an access its admin did not see", a
   assert.equal((await race.api.updateAdminBillingWorkspace(uuid(1), admin, { billing_status: "active" }, lock.accessState(open))).error, "access_changed");
 });
 
+test("every part of the access counts in the comparison", () => {
+  const base = { billing_status: "demo_free", billing_suspended_at: null, test_access_flags: { temporary_processing_access: true, temporary_processing_access_expires_at: "2028-08-31T21:59:59.999Z" } };
+  const flags = (extra) => ({ ...base, test_access_flags: { ...base.test_access_flags, ...extra } });
+  const others = {
+    status: { ...base, billing_status: "active" }, lock: { ...base, billing_suspended_at: "2027-01-02T10:00:00Z" },
+    permanent: flags({ no_expiry: true }), temporary: flags({ temporary_processing_access: false }), expiry: flags({ temporary_processing_access_expires_at: "2028-09-01T21:59:59.999Z" }),
+    "AI limit": flags({ free_ai_monthly_usd: 20 }), internal: flags({ internal: true }), "free access": flags({ admin_crm_access: true }), "without payment": flags({ billing_disabled: true }),
+  };
+  for (const [name, other] of Object.entries(others)) assert.equal(lock.accessUnchanged(other, lock.accessState(base)), false, name);
+  assert.equal(new Set(Object.values(others).map(lock.accessState)).size, Object.keys(others).length);
+  assert.equal(lock.accessUnchanged(flags({ temporary_processing_access_expires_at: "2028-08-31T21:59:59.999+00:00" }), lock.accessState(base)), true, "the same moment written differently");
+});
+
 test("the AI limit is not saved over a change the admin did not see", async () => {
   const run = async (row, { seen, usd = "20", view, works = true } = {}) => {
     const limits = [];
@@ -555,7 +568,7 @@ test("both customer pages send the access they show", async () => {
   assert.deepEqual(grants.map(({ mode, seen }) => [mode, seen]), [["permanent", lock.accessState(managed)], ["temporary", lock.accessState(managed)]]);
   const item = workspace("w", "a", { billing_status: "manual_suspended", billing_suspended_at: at });
   const detail = await customerDetail(item, "changed");
-  assert.deepEqual(forms(detail).filter((form) => "seen" in form).map(({ action, seen }) => [action.split("/").at(-1), seen]), [["unsuspend", lock.accessState(item)], ["internal-test", lock.accessState(item)]]);
+  assert.deepEqual(forms(detail).filter((form) => "seen" in form).map(({ action, seen }) => [action.split("/").at(-1), seen]), ["unsuspend", "internal-test", "mark-paid"].map((action) => [action, lock.accessState(item)]));
   assert.match(detail, /role="alert"[^>]*>Nicht gespeichert\. Der Zugang wurde inzwischen geändert\./u);
   assert.match(await customerDetail(item, "payment-saved"), /role="status"[^>]*>Die Zahlung ist verbucht\.</u);
   assert.match(await customerDetail(item, "payment-saved-locked"), /role="status"[^>]*>Die Zahlung ist verbucht\. Die Sperre bleibt/u);

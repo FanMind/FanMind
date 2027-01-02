@@ -1206,7 +1206,7 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
 - Source: security review of the admin area. "Sperren" stored `billing_manual_override = true`, and the processing rule let an override through before it looked at the lock. Reproduced in tests: website chat and write access stayed open.
 - Risk: R3 (access to customer Workspaces).
-- Scope: the shared processing rule refuses `manual_suspended` before temporary access, grace and overrides; "Sperren" stores the override as `false`, so that the existing database rules also recognise the lock. Workspaces that were locked earlier are covered by the shared rule.
+- Scope: the shared processing rule refuses `manual_suspended` before temporary access, grace and overrides; "Sperren" stores the override as `false`, so that the existing database rules also recognise the lock. Workspaces that were locked earlier are covered by the shared rule. Recording a payment also sends the access the page showed, so that it never ends an internal test access unnoticed; the same payment sent twice is reported as recorded.
 - Boundary: no database, permission, package, environment or live change; `suspended` after a failed payment keeps its rules. Workspaces locked earlier keep the stored override, so database rules that run on their own recognise them only after the next "Sperren".
 - Recovery: revert the merge commit.
 
