@@ -1142,3 +1142,13 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: renew Instagram Login tokens within 30 days of expiry, checked twice a day by the server process; expiry date and reconnect notice on the channel page. The indexes Production lacks are in `20270101120000_production_instagram_receive.sql`, a separate change.
 - Boundary: source only; no SQL, no deployment, no Meta setting changed, App Review not submitted. Renewal is not tested against Meta.
 - Recovery: revert the merge commit; renewed tokens stay valid.
+
+## FM-CR-PRODUCTION-WHATSAPP-SCHEMA-20270102 — One prepared database step for WhatsApp in Production
+- Date: 2027-01-02
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Bernd wants the WhatsApp database package ready so that it can be applied after one approval, together with the Facebook/Instagram reply log.
+- Risk: R4 (Production database, message channel, tenant rights, backups).
+- Scope: `20270102120000_production_whatsapp.sql` with rollback (reviewed drafts P2, P3, W4 and W5 in one transaction, target bound, aborting precondition checks), operator guide `docs/operations/PRODUCTION_WHATSAPP_SCHEMA.md` covering the unchanged `20261231130000_meta_reply_send_requests.sql` as step 1, and a PostgreSQL 17 proof of the chain and of the way back in CI.
+- Preconditions to apply: Owner approval, a backup worker that runs a contract knowing the WhatsApp functions, a verified backup not older than 60 minutes.
+- Boundary: source only; no workflow run, deployment, provider or database change. Nothing is switched on.
+- Recovery: the guide's way back in reverse order; before applying, revert the merge commit.
