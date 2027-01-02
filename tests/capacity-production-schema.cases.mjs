@@ -197,8 +197,10 @@ test("the production install runs in one transaction on an empty Supabase-like P
 
     await context.test("a backup job that starts during an apply waits until the apply has ended", async () => {
       const args = ["--host=unix:///var/run/docker.sock", "exec", "-i", container, "psql", "-X", "-qAt", "-U", "postgres", "-d", database, "-v", "ON_ERROR_STOP=1"];
+      const children = [];
       const start = (input) => {
         const child = spawn("docker", args, { stdio: ["pipe", "ignore", "pipe"] });
+        children.push(child);
         child.stdin.write(`${input}\n`);
         const closed = new Promise((done) => child.on("close", done));
         return () => { child.stdin.end(); return closed; };
@@ -216,16 +218,21 @@ test("the production install runs in one transaction on an empty Supabase-like P
       const at = purchase.apply.indexOf('SET LOCAL search_path="$user"');
       assert.ok(at > 0);
       backup("5 minutes");
-      const holder = start("select pg_advisory_lock(4242);");
-      await wait("exists(select from pg_locks where locktype='advisory' and objid=4242 and granted)");
-      const apply = start(`${purchase.apply.slice(0, at)} set local lock_timeout='60s'; select pg_advisory_xact_lock(4242); ROLLBACK;`);
-      await wait(`exists(select from pg_locks where ${jobs} and mode='ShareLock' and granted)`);
-      const worker = start("insert into public.admin_operation_jobs values('claimed');");
-      await wait(`exists(select from pg_locks where ${jobs} and mode='RowExclusiveLock' and not granted)`);
-      assert.equal(sql("select count(*) from public.admin_operation_jobs where status='claimed';"), "0");
-      assert.deepEqual([await holder(), await apply(), await worker()], [0, 0, 0]);
-      assert.equal(sql("select count(*) from public.admin_operation_jobs where status='claimed';"), "1");
-      sql("delete from public.admin_operation_jobs where status='claimed';");
+      try {
+        const holder = start("select pg_advisory_lock(4242);");
+        await wait("exists(select from pg_locks where locktype='advisory' and objid=4242 and granted)");
+        const apply = start(`${purchase.apply.slice(0, at)} set local lock_timeout='60s'; select pg_advisory_xact_lock(4242); ROLLBACK;`);
+        await wait(`exists(select from pg_locks where ${jobs} and mode='ShareLock' and granted)`);
+        const worker = start("insert into public.admin_operation_jobs values('claimed');");
+        await wait(`exists(select from pg_locks where ${jobs} and mode='RowExclusiveLock' and not granted)`);
+        assert.equal(sql("select count(*) from public.admin_operation_jobs where status='claimed';"), "0");
+        assert.deepEqual([await holder(), await apply(), await worker()], [0, 0, 0]);
+        assert.equal(sql("select count(*) from public.admin_operation_jobs where status='claimed';"), "1");
+        sql("delete from public.admin_operation_jobs where status='claimed';");
+      } finally {
+        // A failed check must not leave the open sessions and the test hanging.
+        for (const child of children) child.kill();
+      }
     });
 
     await context.test("the purchase stage installs empty and switched off on top, or leaves nothing behind", () => {

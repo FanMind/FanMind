@@ -641,11 +641,16 @@ test("memory guard exempts routine presentation work and requires durable record
 test("every job on the production runner waits for the deployment, except read-only checks and Staging setup", async () => {
   const directory = new URL("../.github/workflows/", import.meta.url);
   const independent = [];
+  const unqueued = [];
   for (const file of (await readdir(directory)).filter(name => /\.ya?ml$/u.test(name)).sort()) {
     const source = await readText(new URL(file, directory));
+    // Without the queue GitHub keeps one waiting run: the scheduled Support run
+    // would cancel a waiting deployment, or a manual run the daily cleanup.
+    if (/group: fanmind-production-deploy$/mu.test(source) && !/group: fanmind-production-deploy\n +cancel-in-progress: false\n +queue: max$/mu.test(source)) unqueued.push(file);
     if (!/^\s+runs-on:[^\n]*\bfanmind-prod\b/mu.test(source) && !/^\s+- fanmind-prod$/mu.test(source)) continue;
     if (!/^ *concurrency:\n +group: fanmind-production-deploy\n +cancel-in-progress: false$/mu.test(source)) independent.push(file);
   }
+  assert.deepEqual(unqueued, []);
   assert.deepEqual(independent, [
     // Staging setup on the shared host keeps the Staging groups.
     "enable-staging-tls.yml", "enable-staging-webhook-log-boundary.yml",

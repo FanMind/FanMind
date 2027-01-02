@@ -37,6 +37,7 @@ permissions:
 concurrency:
   group: fanmind-production-deploy
   cancel-in-progress: false
+  queue: max
 
 jobs:
   control:

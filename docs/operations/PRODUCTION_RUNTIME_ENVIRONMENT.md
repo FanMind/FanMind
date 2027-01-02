@@ -19,9 +19,9 @@ concurrency group as `Deploy FanMind`.
 | `apply_run_id` | `rollback` only: run id of the `apply` run; otherwise empty |
 
 The operations monitor and server error controls rewrite the same file and share
-this concurrency group, so they cannot run at the same time. GitHub keeps only
-one waiting run per group and cancels an older waiting one: start the next run
-only after the current one has finished.
+this concurrency group, so they cannot run at the same time. Waiting
+runs of this group, including the scheduled Support control, run one after the
+other (`queue: max`); none cancels another.
 
 ## Actions
 
