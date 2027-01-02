@@ -2,6 +2,7 @@
 // All side effects are injected, so tests run with fakes and never reach Meta.
 import { createHash } from "node:crypto";
 
+import { isOnlyWorkspace, isTestRuntime } from "./channelAvailability.mjs";
 import { META_GRAPH_API_VERSION } from "./metaIntegrationPolicy.mjs";
 
 export const WHATSAPP_REPLY_WINDOW_MILLISECONDS = 24 * 60 * 60 * 1000;
@@ -16,12 +17,16 @@ const META_ID = /^[1-9][0-9]{5,31}$/u;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
 /**
- * Master switch, off by default. FANMIND_WHATSAPP_WORKSPACE_ID optionally
- * limits connect, card and reply to one workspace.
+ * Master switch, off by default. FANMIND_WHATSAPP_WORKSPACE_ID limits connect,
+ * card and reply to one workspace. Production admits nobody without a valid ID;
+ * test systems stay open to every workspace without it.
  */
 export function isWhatsAppEnabledForWorkspace(environment = {}, workspaceId) {
   if (String(environment.FANMIND_WHATSAPP_ENABLED ?? "").trim() !== "true") {
     return false;
+  }
+  if (!isTestRuntime(environment)) {
+    return isOnlyWorkspace(environment.FANMIND_WHATSAPP_WORKSPACE_ID, workspaceId);
   }
   const only = String(environment.FANMIND_WHATSAPP_WORKSPACE_ID ?? "").trim();
   return !only || only === workspaceId;

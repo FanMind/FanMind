@@ -1142,3 +1142,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: renew Instagram Login tokens within 30 days of expiry, checked twice a day by the server process; expiry date and reconnect notice on the channel page. The indexes Production lacks are in `20270101120000_production_instagram_receive.sql`, a separate change.
 - Boundary: source only; no SQL, no deployment, no Meta setting changed, App Review not submitted. Renewal is not tested against Meta.
 - Recovery: revert the merge commit; renewed tokens stay valid.
+
+## FM-CR-FACEBOOK-SINGLE-WORKSPACE-20270102 — Facebook in Production for exactly one workspace
+- Date: 2027-01-02
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner request to be able to switch on Facebook (and later Instagram and WhatsApp) on fanmind.ch.
+- Risk: R4 (channel access, incoming customer messages, Production controller and deployment gate).
+- Scope: `FANMIND_FACEBOOK_WORKSPACE_ID` limits channel page, connect, Page selection, fetching, post texts, webhook activation, reply and incoming webhooks; controller actions `enable-facebook` and `disable-facebook` with variable `FANMIND_PRODUCTION_FACEBOOK_WORKSPACE_ID`; deployment gate and settings check know Facebook; the settings check accepts WhatsApp with one workspace ID. In Production a missing or invalid WhatsApp workspace ID now admits nobody instead of everyone.
+- Boundary: source only; no workflow run, deployment, provider or database change. No automatic sending. Staging, test and development are unchanged. Existing Production Facebook connections are not fetched or stored until `enable-facebook`.
+- Recovery: `disable-facebook` first, then revert the merge commit and deploy.

@@ -712,3 +712,42 @@ test("with Instagram on the automatic rollback still returns to a release withou
   assert.doesNotMatch(failed.stderr, /INSTAGRAM_LIMIT_GATE/u);
   assert.equal(await readlink(currentLink), join(releaseRoot, firstCommit));
 }));
+
+test("Facebook on blocks a release without its limit or without one workspace, without any switch", async (t) => withIsolatedReleaseHarness(t, async ({ seed, source, currentLink, pm2State, pm2Actions, deployScript, oldRelease, baseEnv, firstCommit }) => {
+  const environment = join(source, ".env.production");
+  const deploy = (commit) => spawnSync("bash", [deployScript, commit], { env: baseEnv, encoding: "utf8" });
+  const assertRefused = async (commit, code) => {
+    const result = deploy(commit);
+    assert.notEqual(result.status, 0);
+    assert.ok(result.stderr.includes(`[fanmind-release] ERROR: FACEBOOK_LIMIT_GATE=${code}\n`), result.stderr);
+    assert.ok(!(result.stdout + result.stderr).includes(gateWorkspace));
+    assert.equal(await readlink(currentLink), oldRelease);
+    assert.doesNotMatch(await readFile(pm2Actions, "utf8"), switching);
+  };
+  const on = "FANMIND_SUPPORT_CENTRE_ENABLED=true\nFANMIND_FACEBOOK_ENABLED=true\n";
+  const limit = `FANMIND_FACEBOOK_WORKSPACE_ID=${gateWorkspace}\n`;
+
+  await writeFile(environment, on);
+  await assertRefused(firstCommit, "facebook_workspace_missing");
+  await writeFile(environment, on + limit);
+  await assertRefused(firstCommit, "facebook_limit_missing_in_release");
+
+  // Off in the file, but still carried by the running process.
+  await writeFile(environment, "FANMIND_SUPPORT_CENTRE_ENABLED=true\n");
+  const originalState = await readFile(pm2State, "utf8");
+  const carried = JSON.parse(originalState);
+  carried.processes[0].pm2_env.FANMIND_FACEBOOK_ENABLED = "true";
+  await writeFile(pm2State, JSON.stringify(carried));
+  await assertRefused(firstCommit, "facebook_workspace_missing");
+  await writeFile(pm2State, originalState);
+
+  await writeFile(environment, on + limit);
+  const limited = await commitRelease(seed, {
+    "src/lib/channelAvailability.mjs": "export function isFacebookWorkspaceAllowed(",
+    "src/lib/metaWebhook.ts": "isFacebookDataAccessAllowed(process.env, ",
+    "src/app/channels/facebookWebhookActions.ts": "isFacebookDataAccessAllowed(process.env, ",
+  }, "facebook limit");
+  const passed = deploy(limited);
+  assert.equal(passed.status, 0, passed.stdout + passed.stderr);
+  assert.notEqual(await readlink(currentLink), oldRelease);
+}));

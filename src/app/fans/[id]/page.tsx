@@ -81,7 +81,10 @@ import {
   evaluateMetaReplyWindow,
   selectMetaReplyBoxes,
 } from "@/lib/metaReplyPolicy.mjs";
-import { isMetaChannelEnabledForWorkspace } from "@/lib/channelAvailability.mjs";
+import {
+  isFacebookDataAccessAllowed,
+  isMetaChannelEnabledForWorkspace,
+} from "@/lib/channelAvailability.mjs";
 import { commentPostIds, loadFacebookPostTexts } from "@/lib/facebookPostTextPolicy.mjs";
 import { decryptToken } from "@/lib/facebookIntegration";
 import { WhatsAppPhoneBox } from "./WhatsAppPhoneBox";
@@ -151,6 +154,7 @@ type FanDetailWorkspaceProps = {
   facebookMessengerLastSyncedAt?: string | null;
   instagramMessengerLastSyncedAt?: string | null;
   instagramAvailable: boolean;
+  facebookAvailable: boolean;
   facebookReplyTarget: ContactReplyTargetRow | null;
   facebookReplyTargetError?: string;
   facebookDirectLinkDiagnosis: FacebookDirectLinkSourceDiagnosis | null;
@@ -231,6 +235,7 @@ function FanDetailWorkspace({
   notice,
   instagramPausedUntil,
   instagramAvailable,
+  facebookAvailable,
   syncCounts,
   fanAnalysisReport,
   fanAnalysisReportError,
@@ -348,6 +353,7 @@ function FanDetailWorkspace({
             facebookMessengerLastSyncedAt={facebookMessengerLastSyncedAt}
             instagramMessengerLastSyncedAt={instagramMessengerLastSyncedAt}
             instagramAvailable={instagramAvailable}
+            facebookAvailable={facebookAvailable}
             facebookReplyTarget={facebookReplyTarget}
             facebookReplyTargetError={facebookReplyTargetError}
             facebookDirectLinkDiagnosis={facebookDirectLinkDiagnosis}
@@ -389,6 +395,7 @@ function FanDetailContent({
   facebookMessengerLastSyncedAt,
   instagramMessengerLastSyncedAt,
   instagramAvailable,
+  facebookAvailable,
   facebookReplyTarget,
   facebookReplyTargetError,
   facebookDirectLinkDiagnosis,
@@ -423,6 +430,7 @@ function FanDetailContent({
   facebookMessengerLastSyncedAt?: string | null;
   instagramMessengerLastSyncedAt?: string | null;
   instagramAvailable: boolean;
+  facebookAvailable: boolean;
   facebookReplyTarget: ContactReplyTargetRow | null;
   facebookReplyTargetError?: string;
   facebookDirectLinkDiagnosis: FacebookDirectLinkSourceDiagnosis | null;
@@ -828,6 +836,8 @@ function FanDetailContent({
                       type="button"
                       disabled
                     >{wt(locale, "Demo-Modus: Facebook-Chat aktualisieren blockiert")}</button>
+                  ) : !facebookAvailable ? (
+                    <p className={styles.syncHint}>{wt(locale, "Facebook ist derzeit nicht verfügbar")}</p>
                   ) : (
                     <form
                       action={syncFacebookChatForContact.bind(null, contact.id)}
@@ -2421,6 +2431,7 @@ export default async function FanDetailPage({
   const facebookPostIds =
     workspaceOwner &&
     !areDemoConnectionsDisabled(user, workspace) &&
+    isFacebookDataAccessAllowed(process.env, workspace.id) &&
     workspaceProcessingAllowed &&
     facebookConnection?.scopes?.includes("pages_read_engagement")
       ? commentPostIds(messagesResult?.messages ?? [], facebookConnection.page_id)
@@ -2506,6 +2517,7 @@ export default async function FanDetailPage({
         instagramPausedUntil={instagramRateLimiter.workspacePausedUntil(
           workspace.id,
         )}
+        facebookAvailable={isFacebookDataAccessAllowed(process.env, workspace.id)}
         instagramAvailable={isMetaChannelEnabledForWorkspace(
           process.env,
           "instagram",

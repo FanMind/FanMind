@@ -1,6 +1,9 @@
 import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
-import { isMetaChannelEnabled } from "@/lib/channelAvailability.mjs";
+import {
+  isMetaChannelEnabled,
+  isMetaChannelEnabledForWorkspace,
+} from "@/lib/channelAvailability.mjs";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
 import { completeFacebookOAuthConnection } from "@/lib/facebookConnectionFlow";
 import { verifyPendingFacebookPageSelection } from "@/lib/facebookIntegration";
@@ -39,6 +42,8 @@ export async function POST(request: NextRequest) {
     );
   }
   const workspace = activeContext.workspace;
+  if (!isMetaChannelEnabledForWorkspace(process.env, "facebook", workspace.id))
+    return clearAndRedirect(request, "/channels?facebook_error=channel_unavailable");
   if (activeContext.user.id !== data.user.id)
     return clearAndRedirect(request, "/channels?facebook_error=workspace");
   if (!canManageMetaConnections(workspace.role))

@@ -8,6 +8,7 @@ import {
   isInstagramWorkspaceAllowed,
   isMetaChannelEnabled,
   isMetaChannelEnabledForWorkspace,
+  isFacebookDataAccessAllowed,
 } from "../src/lib/channelAvailability.mjs";
 import { selectMetaReplyBoxes } from "../src/lib/metaReplyPolicy.mjs";
 import { instagramReviewState } from "../scripts/operations/channel-runtime-policy.mjs";
@@ -38,7 +39,8 @@ for (const [channel, name] of Object.entries(channels)) {
 
 test("WhatsApp keeps its own switch, off without it", () => {
   assert.equal(isWhatsAppEnabledForWorkspace({ FANMIND_RUNTIME_ENVIRONMENT: "production" }, "w"), false);
-  assert.equal(isWhatsAppEnabledForWorkspace({ FANMIND_WHATSAPP_ENABLED: "true" }, "w"), true);
+  assert.equal(isWhatsAppEnabledForWorkspace({ FANMIND_RUNTIME_ENVIRONMENT: "staging", FANMIND_WHATSAPP_ENABLED: "true" }, "w"), true);
+  assert.equal(isWhatsAppEnabledForWorkspace({ FANMIND_WHATSAPP_ENABLED: "true" }, "w"), false, "Production needs a workspace");
   assert.equal(isMetaChannelEnabled({ FANMIND_RUNTIME_ENVIRONMENT: "staging" }, "whatsapp"), false);
 });
 
@@ -76,7 +78,7 @@ async function load(path, imports) {
 }
 
 async function withEnvironment(values, run) {
-  const names = ["FANMIND_RUNTIME_ENVIRONMENT", "FANMIND_WHATSAPP_ENABLED", "FANMIND_WHATSAPP_WORKSPACE_ID", "FANMIND_INSTAGRAM_WORKSPACE_ID", "FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID", "FANMIND_INSTAGRAM_REVIEW_UNTIL", ...Object.values(channels)];
+  const names = ["FANMIND_RUNTIME_ENVIRONMENT", "FANMIND_WHATSAPP_ENABLED", "FANMIND_WHATSAPP_WORKSPACE_ID", "FANMIND_FACEBOOK_WORKSPACE_ID", "FANMIND_INSTAGRAM_WORKSPACE_ID", "FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID", "FANMIND_INSTAGRAM_REVIEW_UNTIL", ...Object.values(channels)];
   const before = names.map((name) => [name, process.env[name]]);
   for (const name of names) delete process.env[name];
   Object.assign(process.env, values);
@@ -90,7 +92,8 @@ async function withEnvironment(values, run) {
   }
 }
 
-const authorized = { user: { id: "user-1" }, workspace: { id: "workspace-1", role: "owner" } };
+const AUTHORIZED_WORKSPACE = "33333333-3333-4333-8333-333333333333";
+const authorized = { user: { id: "user-1" }, workspace: { id: AUTHORIZED_WORKSPACE, role: "owner" } };
 
 for (const [route, action] of [["connect", "connectWhatsAppNumber"], ["send", "sendWhatsAppReply"]]) {
   test(`the WhatsApp ${route} route does nothing while the switch is off`, async () => {
@@ -116,7 +119,12 @@ for (const [route, action] of [["connect", "connectWhatsAppNumber"], ["send", "s
       assert.equal((await call()).status, 404);
       assert.deepEqual(calls, []);
     });
+    // Production without a workspace setting stays closed.
     await withEnvironment({ FANMIND_WHATSAPP_ENABLED: "true" }, async () => {
+      await call().catch((error) => assert.match(error.message, /^redirect:/u));
+      assert.deepEqual(calls, []);
+    });
+    await withEnvironment({ FANMIND_WHATSAPP_ENABLED: "true", FANMIND_WHATSAPP_WORKSPACE_ID: AUTHORIZED_WORKSPACE }, async () => {
       await call().catch((error) => assert.match(error.message, /^redirect:/u));
       assert.deepEqual(calls, [action]);
     });
@@ -129,7 +137,7 @@ async function pageProps() {
   const empty = async () => ({ connections: [], contacts: [], events: [], messages: [], error: null });
   const page = await load("src/app/channels/page.tsx", {
     "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "fragment" },
-    "@/lib/channelAvailability.mjs": { isInstagramCommentsOffered, isMetaChannelEnabled, isMetaChannelEnabledForWorkspace },
+    "@/lib/channelAvailability.mjs": { isFacebookDataAccessAllowed, isInstagramCommentsOffered, isMetaChannelEnabled, isMetaChannelEnabledForWorkspace },
     "@/lib/whatsappCloudSendPolicy.mjs": { isWhatsAppEnabledForWorkspace },
     "@/lib/socialProviderPolicy.mjs": { isSocialPilotEnabled },
     "@/lib/facebookStagingIngressPolicy.mjs": { stagingFacebookIngressEnabled: () => false },
@@ -165,15 +173,18 @@ async function pageProps() {
 test("the channels page hands each switch to the view as the server reads it", async () => {
   for (const [environment, facebook, instagram, whatsapp] of [
     [{ FANMIND_RUNTIME_ENVIRONMENT: "production" }, false, false, false],
-    [{ FANMIND_RUNTIME_ENVIRONMENT: "production", FANMIND_FACEBOOK_ENABLED: "true" }, true, false, false],
+    // Facebook and WhatsApp on without their one workspace stay closed.
+    [{ FANMIND_RUNTIME_ENVIRONMENT: "production", FANMIND_FACEBOOK_ENABLED: "true" }, false, false, false],
+    [{ FANMIND_RUNTIME_ENVIRONMENT: "production", FANMIND_FACEBOOK_ENABLED: "true", FANMIND_FACEBOOK_WORKSPACE_ID: AUTHORIZED_WORKSPACE }, true, false, false],
     // On without a stated scope is blocked; "all" switches it on.
     [{ FANMIND_RUNTIME_ENVIRONMENT: "production", FANMIND_INSTAGRAM_ENABLED: "true" }, false, false, false],
     [{ FANMIND_RUNTIME_ENVIRONMENT: "production", FANMIND_INSTAGRAM_ENABLED: "true", FANMIND_INSTAGRAM_WORKSPACE_ID: "all" }, false, true, false],
-    [{ FANMIND_RUNTIME_ENVIRONMENT: "production", FANMIND_WHATSAPP_ENABLED: "true" }, false, false, true],
+    [{ FANMIND_RUNTIME_ENVIRONMENT: "production", FANMIND_WHATSAPP_ENABLED: "true" }, false, false, false],
+    [{ FANMIND_RUNTIME_ENVIRONMENT: "production", FANMIND_WHATSAPP_ENABLED: "true", FANMIND_WHATSAPP_WORKSPACE_ID: AUTHORIZED_WORKSPACE }, false, false, true],
   ]) {
     await withEnvironment(environment, async () => {
       const props = await pageProps();
-      assert.deepEqual(props.metaChannelsEnabled, { facebook, instagram });
+      assert.deepEqual(props.metaChannelsEnabled, { facebook, facebookAccess: facebook, instagram });
       assert.equal(props.whatsappEnabled, whatsapp);
       assert.equal(props.threadsEnabled, false);
     });
@@ -190,7 +201,11 @@ test("the contact page offers a reply box only for a switched on channel", async
   ).map(({ platform }) => platform);
   const reply = { FANMIND_META_REPLY_ENABLED: "true" };
   assert.deepEqual(boxes(reply), []);
-  assert.deepEqual(boxes({ ...reply, FANMIND_FACEBOOK_ENABLED: "true" }), ["facebook"]);
+  assert.deepEqual(boxes({ ...reply, FANMIND_FACEBOOK_ENABLED: "true" }), [], "Facebook needs its workspace");
+  const facebookOwn = "44444444-4444-4444-8444-444444444444";
+  assert.deepEqual(selectMetaReplyBoxes(
+    { ...reply, FANMIND_FACEBOOK_ENABLED: "true", FANMIND_FACEBOOK_WORKSPACE_ID: facebookOwn }, facebookOwn, messages,
+  ).map(({ platform }) => platform), ["facebook"]);
   const instagram = { ...reply, FANMIND_INSTAGRAM_ENABLED: "true" };
   assert.deepEqual(boxes(instagram), [], "Production without a stated scope admits nobody");
   assert.deepEqual(boxes({ ...instagram, FANMIND_INSTAGRAM_WORKSPACE_ID: "all" }), ["instagram"]);
@@ -230,7 +245,8 @@ test("the Instagram workspace limit admits exactly one workspace and fails close
     }
   }
   assert.equal(isMetaChannelEnabledForWorkspace({ ...LIMITED, FANMIND_INSTAGRAM_ENABLED: "false" }, "instagram", OWN), false);
-  assert.equal(isMetaChannelEnabledForWorkspace({ ...LIMITED, FANMIND_FACEBOOK_ENABLED: "true" }, "facebook", FOREIGN), true);
+  // The Instagram limit does not decide about Facebook.
+  assert.equal(isMetaChannelEnabledForWorkspace({ ...LIMITED, FANMIND_FACEBOOK_ENABLED: "true", FANMIND_FACEBOOK_WORKSPACE_ID: FOREIGN }, "facebook", FOREIGN), true);
 });
 
 /** Runs the real Instagram start, callback or send route for one workspace. */

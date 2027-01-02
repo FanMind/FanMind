@@ -335,6 +335,57 @@ disconnected or deleted. `disable-instagram`, `open-instagram-for-all` and
 Replying is not part of this access. It stays bound to
 `FANMIND_META_REPLY_ENABLED` and `FANMIND_META_REPLY_WORKSPACE_ID`.
 
+## Facebook for one own workspace
+
+`FANMIND_FACEBOOK_WORKSPACE_ID` limits Facebook on Production to exactly one
+workspace: channel page, login start, Meta callback, Page selection, fetching
+messages and comments (including the internal catch-up worker and the first
+import), post texts, Page webhook activation, reply and incoming webhooks.
+**Without one valid workspace ID Facebook is closed to everyone on Production.**
+There is no `all` and no review access. Staging, test and development ignore the
+variable and behave as before. Incoming events for another workspace, or while
+Facebook is off, are answered with 200 and not stored. Disconnecting stays
+possible. Nothing is sent automatically.
+
+**Before this release goes live:** an existing Facebook connection on Production
+is no longer fetched and its incoming messages are not stored until
+`enable-facebook` ran for its workspace.
+
+### Order on Production
+
+Each step needs its own Owner approval. Controller actions run with the
+confirmation `production-meta-<action>`. Stop at the first step that fails.
+
+| Step | Do | Way back |
+| --- | --- | --- |
+| 1 | Deploy the release that contains the limit. | Return to the earlier release. After step 4, run `disable-facebook` first. |
+| 2 | `inspect`. Every value of `PRODUCTION_META_READINESS` must be `true`; with gaps `configure` first. | Nothing changes. |
+| 3 | Set the GitHub variable `FANMIND_PRODUCTION_FACEBOOK_WORKSPACE_ID` to the own workspace ID. | Remove the variable. |
+| 4 | `enable-facebook`. | `disable-facebook`. |
+| 5 | Webhook log boundary (next section): `inspect`, `apply`, `inspect`. Then `subscribe-webhook` for the app. | See the notes of both actions. |
+| 6 | `inspect`: `PRODUCTION_FACEBOOK_CHANNEL` shows `enabled`, `workspace` and `nginxLogBoundary` as `true`. | Nothing changes. |
+| 7 | Connect the Page on the Channels page of the own workspace (Messenger), then send a test message from another account. | Disconnect there. |
+
+`enable-facebook` needs `FANMIND_TOKEN_ENCRYPTION_KEY`,
+`SUPABASE_SERVICE_ROLE_KEY`, `FACEBOOK_APP_ID` of the Production app, its
+secret, callback and webhook verify token, the workspace variable and a live
+release with the limit (`facebook_limit_missing_in_release` otherwise). It
+writes `FANMIND_FACEBOOK_ENABLED=true` and the workspace ID, never replaces
+another stored ID (`facebook_channel_configuration_conflict`), keeps a snapshot
+and restores the file if the health check fails. `disable-facebook` removes both
+values; login settings, stored connections and the Meta subscription stay.
+`inspect` prints booleans only.
+
+The deployment gate refuses a release while `FANMIND_FACEBOOK_ENABLED=true` and
+there is no single valid workspace ID
+(`FACEBOOK_LIMIT_GATE=facebook_workspace_missing`) or the release has no limit
+(`facebook_limit_missing_in_release`). The settings check is red for Facebook or
+WhatsApp switched on without one valid workspace ID.
+
+**Before going back to a release without the limit, run `disable-facebook`
+first.** Such code ignores the workspace ID but obeys
+`FANMIND_FACEBOOK_ENABLED=true`. The automatic rollback is not checked.
+
 ## Webhook log boundary on Production
 
 Meta sends `hub.verify_token` in the query string. The manual workflow

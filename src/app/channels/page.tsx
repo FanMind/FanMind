@@ -44,7 +44,7 @@ import {
 import { isWhatsAppEnabledForWorkspace } from "@/lib/whatsappCloudSendPolicy.mjs";
 import {
   isInstagramCommentsOffered,
-  isMetaChannelEnabled,
+  isFacebookDataAccessAllowed,
   isMetaChannelEnabledForWorkspace,
 } from "@/lib/channelAvailability.mjs";
 import type { WhatsAppConnection } from "./WhatsAppConnectionBox";
@@ -96,7 +96,7 @@ type ChannelsWorkspaceProps = {
   instagramConnection: SafeInstagramConnection | null;
   instagramError?: string | null;
   instagramOAuthConfigured: boolean;
-  metaChannelsEnabled: { facebook: boolean; instagram: boolean };
+  metaChannelsEnabled: { facebook: boolean; instagram: boolean; facebookAccess?: boolean };
   instagramCommentsOffered: boolean;
   metaWebhookEvents: MetaWebhookEventRow[];
   metaWebhookError?: string | null;
@@ -378,7 +378,9 @@ export default async function ChannelsPage({
           instagramOAuthConfigured={isInstagramOAuthConfigured() && isTokenEncryptionConfigured()}
           instagramCommentsOffered={isInstagramCommentsOffered(process.env)}
           metaChannelsEnabled={{
-            facebook: isMetaChannelEnabled(process.env, "facebook"),
+            facebook: isMetaChannelEnabledForWorkspace(process.env, "facebook", workspace.id),
+            // Fetching an existing connection; on test systems also while switched off.
+            facebookAccess: isFacebookDataAccessAllowed(process.env, workspace.id),
             instagram: isMetaChannelEnabledForWorkspace(process.env, "instagram", workspace.id),
           }}
           metaWebhookEvents={metaWebhookEventsResult?.events ?? []}

@@ -1,5 +1,8 @@
 import { redirect } from "next/navigation";
-import { isMetaChannelEnabled } from "@/lib/channelAvailability.mjs";
+import {
+  isMetaChannelEnabled,
+  isMetaChannelEnabledForWorkspace,
+} from "@/lib/channelAvailability.mjs";
 import {
   createFacebookOAuthState,
   getFacebookOAuthUrl,
@@ -42,6 +45,8 @@ export async function GET(request: Request) {
     redirect("/channels?facebook_error=workspace_inactive");
   }
   const workspace = activeContext.workspace;
+  if (!isMetaChannelEnabledForWorkspace(process.env, "facebook", workspace.id))
+    redirect("/channels?facebook_error=channel_unavailable");
   if (activeContext.user.id !== data.user.id)
     redirect("/channels?facebook_error=workspace");
   if (!canManageMetaConnections(workspace.role))

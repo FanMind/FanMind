@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as policy from '../src/lib/facebookStagingIngressPolicy.mjs';
+import * as channelAvailability from '../src/lib/channelAvailability.mjs';
 import { OPERATOR_USER, OPERATOR_WORKSPACE } from '../src/lib/stagingOperatorIdentity.mjs';
 const env = {FANMIND_RUNTIME_ENVIRONMENT:'staging',NEXT_PUBLIC_APP_URL:'https://staging.fanmind.ch',NEXT_PUBLIC_SUPABASE_URL:'https://vshyhvgcmrlagvfnvomc.supabase.co',FANMIND_STAGING_OPERATOR_SESSION_ENABLED:'true',FACEBOOK_APP_ID:policy.STAGING_INGRESS_APP,FACEBOOK_REDIRECT_URI:'https://staging.fanmind.ch/api/integrations/facebook/callback'};
 const state={userId:OPERATOR_USER,workspaceId:OPERATOR_WORKSPACE,connectionType:'facebook_messages'};
@@ -24,7 +25,7 @@ test('Strict-cookie bridge renders only the dedicated Staging Operator callback;
 test('actual callback performs no exchange on unauthenticated bridge or wrong-user retry; authenticated continuation rechecks workspace',async()=>{
  let user=null,exchanges=0,completed=0,workspace=OPERATOR_WORKSPACE;
  const api=load('src/app/api/integrations/facebook/callback/route.ts',{
-  '@/lib/channelAvailability.mjs':{isMetaChannelEnabled:()=>true},
+  '@/lib/channelAvailability.mjs':{isMetaChannelEnabled:()=>true,isMetaChannelEnabledForWorkspace:()=>true},
   '@/lib/facebookStagingIngressPolicy.mjs':policy,
   'next/navigation':{redirect:()=>{throw Error('login');}},'next/cache':{revalidatePath(){}},
   '@/lib/demoMode':{areDemoConnectionsDisabled:()=>false},
@@ -44,7 +45,7 @@ function actionHarness({connection=target,allowed=true,active=true,saved=true,en
  const calls=[];const status={subscribedAppsStatus:'active',fields:{messages:active?'active':'missing',feed:active?'active':'missing'}};
  const server={getSupabaseServerUser:async()=>({data:{user:{id:OPERATOR_USER}}}),getUserWorkspaceDashboard:async()=>({workspace:{id:OPERATOR_WORKSPACE,role:'owner'}}),getWorkspaceProcessingEntitlement:async()=>({allowed:true}),getWorkspaceSocialConnectionsServer:async()=>({connections:[connection]}),updateFacebookWebhookSubscribed:async(id,value)=>{calls.push(['save',id,value]);return {error:saved?null:{}};}};
  const api=load('src/app/channels/facebookWebhookActions.ts',{
-  '@/lib/facebookStagingIngressPolicy.mjs':policy,'@/lib/facebookScopes':{FACEBOOK_MESSAGES_OAUTH_SCOPES:['pages_messaging'],FACEBOOK_COMMENT_FEED_SCOPES:['pages_read_user_content']},'next/cache':{revalidatePath(){}},
+  '@/lib/channelAvailability.mjs':channelAvailability,'@/lib/facebookStagingIngressPolicy.mjs':policy,'@/lib/facebookScopes':{FACEBOOK_MESSAGES_OAUTH_SCOPES:['pages_messaging'],FACEBOOK_COMMENT_FEED_SCOPES:['pages_read_user_content']},'next/cache':{revalidatePath(){}},
   '@/lib/demoMode':{areDemoConnectionsDisabled:()=>false},'@/lib/metaIntegrationPolicy.mjs':{canManageMetaConnections:()=>true},'@/lib/supabase/server':server,
   '@/lib/facebookIntegration':{decryptToken:()=> 'private-token',fetchFacebookTokenDiagnostics:async()=>{calls.push(['diagnostics']);return {};},hasFacebookPageAuthorization:()=>allowed,verifyFacebookPageTokenIdentity:async()=>allowed,subscribeFacebookPage:async(id,token,fields)=>{calls.push(['subscribe',id,...fields]);return status;},fetchFacebookPageWebhookStatus:async()=>{calls.push(['read']);return status;}}
  },environment,mutate);return {api,calls};

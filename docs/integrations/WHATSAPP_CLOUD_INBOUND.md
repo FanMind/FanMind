@@ -265,6 +265,10 @@ Production-Release), `app_id=2214477125984114` und
 Die Aussagen oben, Production sei technisch gesperrt, beschreiben den Stand vom
 17. August. Heute öffnet `FANMIND_WHATSAPP_ENABLED=true` den Endpoint auch in
 Production; das setzt `configure-whatsapp`.
+`FANMIND_WHATSAPP_WORKSPACE_ID` nennt den einzigen Workspace, der verbinden,
+empfangen und antworten darf. In Production ist ohne gültige Workspace-ID
+niemand zugelassen. Staging, Test und Entwicklung bleiben ohne die Variable
+offen.
 
 Vor jedem Provider-Aufruf müssen erfüllt sein, sonst Abbruch ohne Änderung:
 WhatsApp eingeschaltet und Readiness vollständig, WhatsApp- und

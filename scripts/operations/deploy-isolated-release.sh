@@ -307,6 +307,68 @@ verify_instagram_limit() {
     'src/app/channels/instagramWebhookActions.ts' 'isMetaChannelEnabledForWorkspace(process.env, "instagram", '
 }
 
+# The same for Facebook: on requires one valid FANMIND_FACEBOOK_WORKSPACE_ID and
+# a release that enforces it. Markers as in assertProductionFacebookLimit.
+# Only called before the switch and prints nothing. Exit 10: the limit is missing
+# in the release. Exit 11: on without one valid workspace ID.
+verify_facebook_limit() {
+  local release_dir="$1"
+  { pm2 jlist 2>/dev/null || true; } | node -e '
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const [release, ...limit] = process.argv.slice(1);
+    let body = "";
+    process.stdin.on("data", chunk => body += chunk);
+    process.stdin.on("end", () => {
+      const read = raw => {
+        const value = raw.trim();
+        const end = /^[\x22\x27\x60]/.test(value) ? value.indexOf(value[0], 1) : -1;
+        return (end > 0 ? value.slice(1, end) : value.split("#")[0]).trim();
+      };
+      const switches = [], workspaces = [];
+      for (const name of [".env", ".env.production", ".env.local", ".env.production.local"]) {
+        let text;
+        try {
+          text = fs.readFileSync(path.join(release, name), "utf8");
+        } catch (error) {
+          if (error.code === "ENOENT") continue;
+          process.exit(1);
+        }
+        const lines = text.matchAll(/^\s*(?:export\s+)?(FANMIND_FACEBOOK_ENABLED|FANMIND_FACEBOOK_WORKSPACE_ID)(?:[ \t]*=|:[ \t])(.*)$/gm);
+        for (const line of lines) (line[1] === "FANMIND_FACEBOOK_ENABLED" ? switches : workspaces).push(read(line[2]));
+      }
+      // A value the running process already carries wins over the files.
+      try {
+        for (const item of JSON.parse(body)) {
+          if (item?.name !== process.env.FANMIND_PM2_APP_NAME) continue;
+          const on = item.pm2_env?.FANMIND_FACEBOOK_ENABLED, only = item.pm2_env?.FANMIND_FACEBOOK_WORKSPACE_ID;
+          if (on !== undefined) switches.push(String(on).trim());
+          if (only !== undefined) workspaces.push(String(only).trim());
+        }
+      } catch {
+        // No readable process list: the environment files decide.
+      }
+      // A reference to another variable is not resolved and counts as on.
+      if (!switches.some(value => value === "true" || value.includes("$"))) process.exit(0);
+      const id = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      if (!workspaces.length || !workspaces.every(value =>
+        id.test(value) && value.toLowerCase() === workspaces[0].toLowerCase())) process.exit(11);
+      for (let index = 0; index < limit.length; index += 2) {
+        try {
+          if (fs.readFileSync(path.join(release, limit[index]), "utf8").includes(limit[index + 1])) continue;
+        } catch {
+          // A missing file means a missing limit.
+        }
+        process.exit(10);
+      }
+      process.exit(0);
+    });
+  ' "$release_dir" \
+    'src/lib/channelAvailability.mjs' 'export function isFacebookWorkspaceAllowed(' \
+    'src/lib/metaWebhook.ts' 'isFacebookDataAccessAllowed(process.env, ' \
+    'src/app/channels/facebookWebhookActions.ts' 'isFacebookDataAccessAllowed(process.env, '
+}
+
 rollback() {
   local reason="$1"
   SWITCHED=0
@@ -509,6 +571,15 @@ case "$INSTAGRAM_LIMIT_STATUS" in
   0) ;;
   10) fail "INSTAGRAM_LIMIT_GATE=instagram_limit_missing_in_release" ;;
   *) fail "INSTAGRAM_LIMIT_GATE=instagram_limit_check_failed" ;;
+esac
+
+FACEBOOK_LIMIT_STATUS=0
+verify_facebook_limit "$RELEASE_DIR" || FACEBOOK_LIMIT_STATUS=$?
+case "$FACEBOOK_LIMIT_STATUS" in
+  0) ;;
+  10) fail "FACEBOOK_LIMIT_GATE=facebook_limit_missing_in_release" ;;
+  11) fail "FACEBOOK_LIMIT_GATE=facebook_workspace_missing" ;;
+  *) fail "FACEBOOK_LIMIT_GATE=facebook_limit_check_failed" ;;
 esac
 
 start_availability_probe

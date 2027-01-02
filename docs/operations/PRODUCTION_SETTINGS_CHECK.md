@@ -38,7 +38,12 @@ The run is red (`PRODUCTION_SETTINGS_BLOCKING=<name>|<reason>`) when:
   `FANMIND_ENABLE_REFERRAL_BILLING`, `FANMIND_ENABLE_GROWTH_AGENCY_BILLING` or
   `FANMIND_ENABLE_TELEGRAM_SEND`
   is effectively `true` (also for a `duplicate`; `missing` is fine).
-  The one exception: `FANMIND_INSTAGRAM_ENABLED` may be `true` while
+  Exceptions: `FANMIND_FACEBOOK_ENABLED` and `FANMIND_WHATSAPP_ENABLED` may be
+  `true` while `FANMIND_FACEBOOK_WORKSPACE_ID` or
+  `FANMIND_WHATSAPP_WORKSPACE_ID` is set exactly once to one workspace ID
+  (`PRODUCTION_SETTINGS_FACEBOOK=one_workspace` or
+  `PRODUCTION_SETTINGS_WHATSAPP=one_workspace`; `all` is not accepted).
+  `FANMIND_INSTAGRAM_ENABLED` may be `true` while
   `FANMIND_INSTAGRAM_WORKSPACE_ID` is set exactly once to one workspace ID or
   exactly to `all` (see `META_PRODUCTION_OAUTH.md`). The run then shows
   `PRODUCTION_SETTINGS_INSTAGRAM=one_workspace` or `all_workspaces`. The ID is
