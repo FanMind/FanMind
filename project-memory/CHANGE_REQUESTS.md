@@ -1176,7 +1176,7 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
 - Source: Bernd, "Denn sie ist unübersichtlich" and "Der admin sollte generell etwas schnell Einstellungen und umstellen können".
 - Risk: R2 (platform admin page; the existing access actions move to another place on the page).
-- Scope: `/admin/billing?tab=customers` shows accounts and Workspaces once each with a working search, a status filter and the actions of the opened customer, instead of three lists. Blocking and the internal test access ask first. All accounts are loaded (up to 1,000) instead of pages of 50; an incomplete list is named as such.
+- Scope: `/admin/billing?tab=customers` shows accounts and Workspaces once each with a working search, a status filter and the actions of the opened customer, instead of three lists. Blocking and the internal test access ask first. All accounts are loaded (up to 1,000) instead of pages of 50; an incomplete list is named as such. Confirming a single admin message is refused when it changed since it was shown.
 - Boundary: the same protected routes, server action and platform-admin check as before. No database, access rule, billing, environment or deployment change; search terms stay in the browser and never enter a URL.
 - Recovery: revert the merge commit.
 

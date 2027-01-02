@@ -28,8 +28,11 @@ export async function POST(request: Request, context: Context) {
       { status: parsedBody.reason === "payload_too_large" ? 413 : 400 },
     );
   }
-  const payload = parsedBody.value as { acknowledge?: unknown } | null;
-  const result = await markAdminNotificationRead(id, data.user.id, payload?.acknowledge === true);
+  const payload = parsedBody.value as { acknowledge?: unknown; seenUntil?: unknown } | null;
+  if (typeof payload?.seenUntil !== "string") return NextResponse.json({ error: "invalid_request" }, { status: 400 });
+  const result = await markAdminNotificationRead(id, data.user.id, payload.acknowledge === true, payload.seenUntil);
+  if (result.error === "admin_notification_changed") return NextResponse.json({ error: "notification_changed" }, { status: 409 });
+  if (result.error === "admin_notification_invalid") return NextResponse.json({ error: "invalid_request" }, { status: 400 });
   if (result.error) return NextResponse.json({ error: "notification_update_failed" }, { status: 503 });
   return NextResponse.json({ ok: true });
 }
