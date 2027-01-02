@@ -53,3 +53,15 @@ test("the in-app help flag is fixed at build time so server and client agree", a
     else process.env[name] = previous;
   }
 });
+
+test("the Codespaces origin is trusted only in development", async () => {
+  const code = ts.transpileModule(await source(), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+  for (const [mode, trusted] of [["development", true], ["production", false], [undefined, false]]) {
+    const exports = {};
+    new Function("exports", "process", code)(exports, { env: { NODE_ENV: mode } });
+    for (const list of [exports.default.allowedDevOrigins, exports.default.experimental.serverActions.allowedOrigins]) {
+      assert.equal(list.includes("*.app.github.dev"), trusted);
+      assert.ok(list.includes("localhost:3000"));
+    }
+  }
+});

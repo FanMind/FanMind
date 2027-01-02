@@ -90,6 +90,9 @@ test("every outcome of an admin decision has its own honest message", async () =
   assert.ok(outcomes.length === 6, outcomes.join());
   assert.deepEqual([...messages.keys()].sort(), ["failed", "activated", "activation_failed", "activation_not_intact", ...outcomes.map((name) => `repurchase_${name}`)].sort());
   assert.equal(new Set(messages.values()).size, messages.size);
+  const reversal = [...alerts.split("const REVERSAL_RESULTS")[1].split("\n};")[0].matchAll(/^ {2}(\w+): "/gmu)].map((match) => match[1]);
+  const states = (await read("src/lib/capacitySandboxBilling.d.mts")).split("resolveReversedPurchase")[1].match(/status: ('[^}]+)/u)[1].match(/\w+/gu);
+  assert.deepEqual(reversal.sort(), states.map((name) => `reversal_${name}`).sort());
   // "Erledigt" and a removed discount must not read as an activation or a refund.
   assert.match(alerts, /„Erledigt“ blendet diese Meldung samt allen Knöpfen dauerhaft aus\. Es schaltet nichts frei und erstattet nichts\. Soll der Kunde neu kaufen können, klicke zuerst auf „Neuen Kauf erlauben“\./u);
   assert.match(alerts, /erst mit der nächsten bezahlten Rechnung ohne fremden Rabatt, nicht sofort/u);
