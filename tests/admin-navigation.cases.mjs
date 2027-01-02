@@ -56,7 +56,7 @@ test("every admin server action checks for the platform admin first", async () =
   for (const path of sources) {
     const source = await read(path);
     const directives = source.match(/^\s*["']use server["']/gmu)?.length ?? 0;
-    const wholeFile = /^(?:\s|\/\/.*|\/\*[^]*?\*\/)*["']use server["']/u.test(source);
+    const wholeFile = /^\s*["']use server["']/u.test(source.replace(/\/\*[^]*?\*\//gu, "").replace(/^\s*\/\/.*$/gmu, ""));
     if (wholeFile) files.push(path);
     // The only action inside a component is the sign-out, which everybody may use.
     else if (directives) assert.deepEqual([path, directives, /async function logout\(\) \{\s*"use server";/u.test(source)], ["src/app/admin/billing/AdminBillingShell.tsx", 1, true], path);
