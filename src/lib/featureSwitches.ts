@@ -83,7 +83,7 @@ export const adminNumbers = {
 export type FeatureKey = keyof typeof featureSwitches;
 export type AdminNumberKey = keyof typeof adminNumbers;
 type Saved = { updatedAt: string; updatedBy: string };
-type SavedSwitches = Partial<Record<FeatureKey, Saved & { enabled: boolean }> & Record<AdminNumberKey, Saved & { value: number }>>;
+type SavedSwitches = Partial<Record<FeatureKey, Saved & { enabled: boolean }> & Record<AdminNumberKey, Saved & { value: number | null }>>;
 
 export function isFeatureKey(value: unknown): value is FeatureKey {
   return typeof value === "string" && Object.hasOwn(featureSwitches, value);
@@ -108,8 +108,10 @@ export type SwitchFileProblem = "unreadable" | "damaged" | "lost";
 type SwitchFile = { exists: boolean; saved: SavedSwitches | null; problem: SwitchFileProblem | null };
 
 // The last good content, shared by all parts of this server process.
-const memory = ((globalThis as Record<symbol, unknown>)[Symbol.for("fanmind.feature-switches")] ??= { saved: {}, problem: {} }) as {
+const memory = ((globalThis as Record<symbol, unknown>)[Symbol.for("fanmind.feature-switches")] ??= { saved: {}, problem: {}, heldOff: new Set() }) as {
   saved: Record<string, SavedSwitches | undefined>;
+  /** Turned off although saving failed: off until a save works or a restart. */
+  heldOff: Set<FeatureKey>;
   problem: Record<string, SwitchFileProblem | null | undefined>;
 };
 
@@ -166,8 +168,17 @@ function startsOn(key: FeatureKey): boolean {
   return (featureSwitches[key] as FeatureSwitch).startsOn === true;
 }
 
+export function isHeldOff(key: FeatureKey): boolean {
+  return memory.heldOff.has(key);
+}
+
+export function hasUnsavedSwitches(): boolean {
+  return memory.heldOff.size > 0;
+}
+
 /** Without a saved choice the start value counts. Never readable means off. */
 export function isFeatureOn(key: FeatureKey): boolean {
+  if (memory.heldOff.has(key)) return false;
   const saved = getSavedSwitches();
   if (!saved) return false;
   return Object.hasOwn(saved, key) ? saved[key]?.enabled === true : startsOn(key);
@@ -204,6 +215,7 @@ function save(change: SavedSwitches, updatedBy: string, replacesDamaged: boolean
       (Object.keys(featureSwitches) as FeatureKey[]).filter(startsOn)
         .map((key) => [key, { enabled: false, updatedAt: new Date().toISOString(), updatedBy }]),
     )),
+    ...Object.fromEntries([...memory.heldOff].map((key) => [key, { enabled: false, updatedAt: new Date().toISOString(), updatedBy }])),
     ...change,
   };
   const target = switchesPath();
@@ -212,13 +224,39 @@ function save(change: SavedSwitches, updatedBy: string, replacesDamaged: boolean
     writeFileSync(/* turbopackIgnore: true */ temporary, `${JSON.stringify(switches, null, 2)}\n`, { flag: "wx", mode: 0o600 });
     renameSync(/* turbopackIgnore: true */ temporary, target);
     memory.saved[target] = switches;
+    memory.heldOff.clear();
   } finally {
     rmSync(/* turbopackIgnore: true */ temporary, { force: true });
   }
 }
 
-export function saveFeatureSwitch(key: FeatureKey, enabled: boolean, updatedBy: string): void {
-  save({ [key]: { enabled, updatedAt: new Date().toISOString(), updatedBy } }, updatedBy, true);
+/** Turning off always works: if it cannot be saved, it holds until a restart. */
+export function saveFeatureSwitch(key: FeatureKey, enabled: boolean, updatedBy: string): "saved" | "until_restart" {
+  try {
+    save({ [key]: { enabled, updatedAt: new Date().toISOString(), updatedBy } }, updatedBy, true);
+    return "saved";
+  } catch (error) {
+    if (enabled) throw error;
+    memory.heldOff.add(key);
+    console.error("feature_switch_off_not_saved");
+    return "until_restart";
+  }
+}
+
+/** What counts right now, as the admin sees it. */
+export function currentSwitchState(): Record<FeatureKey | AdminNumberKey, boolean | number | null> {
+  return Object.fromEntries([
+    ...(Object.keys(featureSwitches) as FeatureKey[]).map((key) => [key, isFeatureOn(key)]),
+    ...(Object.keys(adminNumbers) as AdminNumberKey[]).map((key) => [key, getAdminNumber(key)]),
+  ]);
+}
+
+/** Writes down what counts right now, so that nothing is left to a start value. */
+export function confirmSwitches(updatedBy: string): void {
+  const saved = getSavedSwitches() ?? {};
+  const entry = { updatedAt: new Date().toISOString(), updatedBy };
+  save(Object.fromEntries(Object.entries(currentSwitchState()).filter(([key]) => !Object.hasOwn(saved, key))
+    .map(([key, value]) => [key, typeof value === "boolean" ? { enabled: value, ...entry } : { value, ...entry }])), updatedBy, true);
 }
 
 export function saveAdminNumber(key: AdminNumberKey, value: number, updatedBy: string): void {
