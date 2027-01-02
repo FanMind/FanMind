@@ -40,6 +40,7 @@ const withFlags = (showUnfinished) => ({
   "./FanMindFunctionIcon": icons,
   "@/lib/workspaceCopy": copy,
   "@/lib/unfinishedFeatures": { showUnfinished },
+  "@/lib/featureSwitches": { isFeatureOn: () => false },
   "@/lib/admin": { isPlatformAdminEmail: () => false },
   "next/image": { default: ({ alt }) => React.createElement("img", { alt }) },
 });

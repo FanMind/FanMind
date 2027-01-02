@@ -260,6 +260,8 @@ const SECTION_LABELS: Record<
   contacts_full: { de: "Kontakte – vollständige Datensätze", en: "Contacts - complete records" },
   memories: { de: "Fan-Gedächtnis / Memories", en: "Fan memory / memories" },
   followups: { de: "Follow-ups", en: "Follow-ups" },
+  campaigns: { de: "Kampagnen", en: "Campaigns" },
+  campaign_recipients: { de: "Kampagnen: ausgewählte Fans", en: "Campaigns: selected fans" },
   conversations: { de: "Conversations", en: "Conversations" },
   messages: { de: "Gespeicherte Nachrichten aller Kanäle", en: "Stored messages from all channels" },
   conversation_summaries: { de: "Conversation Summaries", en: "Conversation summaries" },

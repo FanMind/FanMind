@@ -3661,6 +3661,31 @@ export async function updateContactTopFanMarkServer(input: {
   return { contact: contactResult.data, error: null };
 }
 
+/** Changes the tags only, with the session of the user. */
+export async function updateWorkspaceContactTags(input: {
+  workspaceId: string;
+  contactId: string;
+  tags: string[];
+}): Promise<ContactUpdateResult> {
+  const accessToken = await getAccessToken();
+  if (!accessToken) {
+    return contactUpdateError("Keine aktive Supabase-Session gefunden. Bitte melde dich erneut an.");
+  }
+  const result = await postgrestUpdate<ContactRow>(
+    "contacts",
+    { tags: input.tags },
+    accessToken,
+    [
+      ["workspace_id", input.workspaceId],
+      ["id", input.contactId],
+    ],
+    { select: CONTACT_COLUMNS, single: true },
+  );
+  return result.error
+    ? contactUpdateError("Tags konnten nicht gespeichert werden.")
+    : { contact: result.data, error: null };
+}
+
 export async function updateWorkspaceContact(
   input: UpdateContactInput,
 ): Promise<ContactUpdateResult> {

@@ -77,6 +77,7 @@ test("every term has an icon and no icon stands for two terms", () => {
 test("the navigation uses exactly the icon of each term", async () => {
   const { getWorkspaceNavigation } = run(await read("src/lib/workspaceNavigation.ts"), {
     "@/lib/admin": { isPlatformAdminEmail: () => false },
+    "@/lib/featureSwitches": { isFeatureOn: () => false },
     "@/lib/unfinishedFeatures": { showUnfinished: { reactivationNavigation: true } },
     "@/lib/workspaceCopy": { wt: (_, text) => text },
   });

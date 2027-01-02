@@ -344,6 +344,12 @@ RLS-Erwartung:
 - Nur Follow-ups des eigenen Workspaces lesen/schreiben.
 - Offene Follow-ups im Dashboard und in Kontaktliste dürfen nur workspace-scoped erscheinen.
 
+### `workspace_campaigns` und `workspace_campaign_recipients` (vorbereitet, nirgends angewendet)
+
+Zweck: Kampagnen-Entwürfe und die dafür freigegebenen Fans. FanMind sendet nichts. Quelle: `supabase/controlled/workspace_campaigns.sql`; die Funktion ist aus, bis ein Platform-Admin sie unter `/admin/settings` einschaltet (erst möglich, wenn beide Tabellen da sind).
+
+RLS: Nur der Owner des Workspaces liest und schreibt. Fans lassen sich nur einem Entwurf hinzufügen und müssen aus demselben Workspace sein; nach der Freigabe bleiben Text und Fans unverändert.
+
 ## 4. Conversations / Messages
 
 ### `conversations`

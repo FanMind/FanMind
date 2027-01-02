@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { CREATOR_EVENT_LIMIT, summarizeCreatorEvents } from "../src/lib/creatorPurchaseSummary.mjs";
 import { buildCreatorReplyContext, defaultCreatorBundle, deriveCreatorStrategy, normalizeCreatorFanReview, normalizeCreatorBundle, validateCreatorReplyOptions } from "../src/lib/creatorIntelligencePolicy.mjs";
 import { buildBoundedReplySuggestionContext } from "../src/lib/aiExecutionPolicy.mjs";
 
@@ -186,4 +187,26 @@ test("commercial entry requires explicit confirmation, evidence, bounded scores 
 test("stale commercial reviews cannot authorize a fresh sales offer", () => {
   const result = deriveCreatorStrategy({ playbook: { ...bundle().playbook, offers: [offer()] }, commercial: { ...reviewed, reviewedAt: "2026-09-01T00:00:00Z" }, now });
   assert.equal(result.sellNow, false); assert.equal(result.purchaseIntent, null);
+});
+
+test("the purchase summary adds up confirmed purchases per currency and nothing else", () => {
+  const event = (kind, occurred_at, amount_minor = null, currency = null) => ({ kind, occurred_at, amount_minor, currency });
+  assert.deepEqual(summarizeCreatorEvents([
+    event("purchase", "2026-12-01T10:00:00+00:00", 2500, "EUR"),
+    event("purchase", "2026-12-20T10:00:00+01:00", 1000, "EUR"),
+    event("purchase", "2026-11-01T10:00:00+00:00", 900, "CHF"),
+    event("offer", "2026-12-28T10:00:00+00:00", 9900, "EUR"),
+    event("offer_declined", "2026-12-29T10:00:00+00:00"),
+    event("something_else", "2026-12-30T10:00:00+00:00", 1, "EUR"),
+  ]), {
+    purchases: [
+      { currency: "EUR", purchases: 2, totalMinor: 3500, averageMinor: 1750 },
+      { currency: "CHF", purchases: 1, totalMinor: 900, averageMinor: 900 },
+    ],
+    lastPurchaseAt: "2026-12-20T10:00:00+01:00",
+    lastOfferAt: "2026-12-28T10:00:00+00:00",
+    offers: 1, declined: 1, truncated: false,
+  });
+  assert.deepEqual(summarizeCreatorEvents([]).purchases, []);
+  assert.equal(summarizeCreatorEvents(Array(CREATOR_EVENT_LIMIT).fill(event("offer", "2026-12-28T10:00:00+00:00"))).truncated, true);
 });

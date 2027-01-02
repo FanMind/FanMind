@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { CreatorFanReview as Review } from "@/lib/creatorIntelligencePolicy.mjs";
+import type { CreatorEventSummary } from "@/lib/creatorPurchaseSummary.mjs";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
 import styles from "../../settings/ai-usage/AiPromptSettings.module.css";
 
@@ -9,6 +10,7 @@ type FanData = {
   available: boolean; configured?: boolean; canManage?: boolean;
   commercial?: Partial<Review["commercial"]>;
   events?: Array<{ kind: string; occurred_at: string; amount_minor: number | null; currency: string | null; evidence_reference: string }>;
+  summary?: CreatorEventSummary;
   offers?: Array<{ id: string; name: string }>;
 };
 const empty: Review["commercial"] = {
@@ -62,11 +64,27 @@ export function CreatorFanReview({ contactId, locale }: { contactId: string; loc
     finally { setSaving(false); }
   }
 
+  const money = (minor: number, code: string) => new Intl.NumberFormat(locale === "en" ? "en-GB" : "de-DE", { style: "currency", currency: code }).format(minor / 100);
+  const day = (value: string) => new Date(value).toLocaleDateString(locale === "en" ? "en-GB" : "de-DE");
+  const eventName = (value: string) => value === "purchase" ? t("Kauf", "Purchase") : value === "offer" ? t("Angebot gesendet", "Offer sent") : value === "offer_declined" ? t("Angebot abgelehnt", "Offer declined") : value;
+  const summary = data?.summary;
+  const hasSummary = Boolean(summary && (summary.purchases.length || summary.offers || summary.declined));
+
   if (data && (!data.available || !data.configured)) return null;
   if (!data) return error ? <p role="alert">{error}</p> : null;
   return <details className={styles.profileCard}>
     <summary>{t("Creator-Fanwissen und bestätigte Käufe", "Creator fan knowledge and confirmed purchases")}</summary>
     <p>{t("Unbekannte Werte bleiben leer. Einschätzungen brauchen eine Quelle; ein kopierter Entwurf oder geöffneter Kanal ist kein Versand- oder Kaufbeleg.", "Leave unknown values empty. Assessments need a source; copying a draft or opening a channel is not proof of sending or purchasing.")}</p>
+    {summary && hasSummary ? <section aria-label={t("Käufe im Überblick", "Purchases at a glance")} style={{ margin: "12px 0" }}>
+      <strong>{t("Käufe im Überblick", "Purchases at a glance")}</strong>
+      <ul style={{ margin: "6px 0", paddingLeft: 20 }}>
+        {summary.purchases.map((total) => <li key={total.currency}>{total.purchases === 1 ? t("1 Kauf", "1 purchase") : t(`${total.purchases} Käufe`, `${total.purchases} purchases`)} · {t("zusammen", "total")} {money(total.totalMinor, total.currency)} · {t("im Schnitt", "average")} {money(total.averageMinor, total.currency)}</li>)}
+        {summary.lastPurchaseAt ? <li>{t("Letzter Kauf", "Last purchase")}: {day(summary.lastPurchaseAt)}</li> : null}
+        {summary.lastOfferAt ? <li>{t("Letztes Angebot", "Last offer")}: {day(summary.lastOfferAt)}</li> : null}
+        {summary.declined ? <li>{t("Abgelehnte Angebote", "Declined offers")}: {summary.declined}</li> : null}
+      </ul>
+      <small>{summary.truncated ? t("Gezählt sind nur die neuesten Einträge.", "Only the latest entries are counted.") : t("Gezählt ist nur, was hier bestätigt wurde.", "Only what was confirmed here is counted.")}</small>
+    </section> : null}
     <fieldset disabled={!data.canManage || saving} onChange={() => { setConfirmed(false); setNotice(""); }} className={styles.profileCard}>
       <legend>{t("Geprüfte Einschätzung", "Reviewed assessment")}</legend>
       <label className={styles.field}><span>{t("Fan-Phase", "Fan stage")}</span><select value={commercial.fanStage} onChange={(event) => edit({ fanStage: event.target.value as Review["commercial"]["fanStage"] })}>
@@ -92,7 +110,7 @@ export function CreatorFanReview({ contactId, locale }: { contactId: string; loc
       <label><input type="checkbox" disabled={saving} checked={confirmed} onChange={(event) => { setCommercial((current) => ({ ...current, preferredContent: current.preferredContent.map((line) => line.trim()).filter(Boolean) })); setConfirmed(event.target.checked); }} /> {t("Ich habe diese Angaben anhand der genannten Quelle geprüft.", "I have checked these details against the stated source.")}</label>
       <button className={styles.primaryButton} type="button" disabled={!confirmed || saving} onClick={() => void save()}>{saving ? t("Speichert …", "Saving…") : t("Geprüfte Fandaten speichern", "Save reviewed fan data")}</button>
     </> : null}
-    {data.events?.length ? <ul>{data.events.map((event) => <li key={`${event.kind}:${event.evidence_reference}`}>{event.kind} · {new Date(event.occurred_at).toLocaleString(locale === "en" ? "en-GB" : "de-DE")} · {event.amount_minor !== null && event.currency ? new Intl.NumberFormat(locale === "en" ? "en-GB" : "de-DE", { style: "currency", currency: event.currency }).format(event.amount_minor / 100) : "—"}</li>)}</ul> : null}
+    {data.events?.length ? <ul>{data.events.map((event) => <li key={`${event.kind}:${event.evidence_reference}`}>{eventName(event.kind)} · {new Date(event.occurred_at).toLocaleString(locale === "en" ? "en-GB" : "de-DE")} · {event.amount_minor !== null && event.currency ? money(event.amount_minor, event.currency) : "—"}</li>)}</ul> : null}
     {notice ? <p className={styles.success} role="status">{notice}</p> : null}
     {error ? <p className={styles.error} role="alert">{error}</p> : null}
   </details>;

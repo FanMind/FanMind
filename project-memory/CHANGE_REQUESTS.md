@@ -1134,6 +1134,32 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: only reading and display; no stored data is changed. Server push delivery and the website are unchanged. Not built or tested on a device; the filters were not run against a real database.
 - Recovery: revert the commit.
 
+## FM-CR-OWN-ANALYTICS-20270101 — Figures from the own fan data, switched off
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: owner request to prepare roadmap work that goes live only after the launch.
+- Risk: R2 (read-only page); no database, permission, provider or AI change.
+- Scope: `/reach` shows received messages and comments, fans who wrote, new fans and stored replies for 7, 30 or 90 days with the previous period, a trend and a table per channel. It replaces the invented demo figures. Rows are read with the session of the user (RLS), without message texts; above 20,000 rows the page says that the figures are incomplete, and an error is never shown as zero.
+- Boundary: The switch "own analytics" on `/admin/settings` is off: customers see no menu entry and no figures, only platform admins can open the page. Views and reach of posts are not available and are named as missing.
+- Recovery: keep the switch off or revert the merge commit.
+
+## FM-CR-FAN-LISTS-20270101 — Ready-made fan lists and tagging several fans, switched off
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: owner request to prepare roadmap work that goes live only after the launch.
+- Risk: R3 (writes contact tags on the click of the Workspace owner); no database, permission, provider, sending or AI change.
+- Scope: `/fans` offers five lists with counts (waiting for a reply, follow-up due, new, not heard from, top fans), combinable with channel, tag and search. "Not heard from" leaves out fans marked "Nicht drängen" or "Pausiert" and is not offered when the loaded messages do not reach back 30 days. The owner can put the selected fans on an own list or take them off; an own list is a tag. Only the tags are written, with the session of the user; archived or foreign entries are never written and an incomplete save is reported.
+- Boundary: The switch "fan lists" on `/admin/settings` is off: nothing is shown and the action refuses to write. Freely saved filter combinations need a table and are not part of this change.
+- Recovery: keep the switch off or revert the commit; added tags can be taken off in the same form.
+
+## FM-CR-CREATOR-PURCHASE-SUMMARY-20270101 — Purchases of a fan at a glance
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: preparing roadmap point 7 (creator profiles) without costs, new access or a database change.
+- Risk: R1; read only, hidden as long as FANMIND_CREATOR_INTELLIGENCE_ENABLED is not "true".
+- Scope: the creator area of a fan shows number, sum and average of the confirmed purchases per currency, the last purchase, the last offer and declined offers. Currencies are never mixed and nothing is estimated. At most the 500 latest events are read.
+- Recovery: revert the commit.
+
 ## FM-CR-INSTAGRAM-CUSTOMER-ACCESS-20270101 — Instagram token renewal
 - Date: 2027-01-01
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
@@ -1142,6 +1168,24 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: renew Instagram Login tokens within 30 days of expiry, checked twice a day by the server process; expiry date and reconnect notice on the channel page. The indexes Production lacks are in `20270101120000_production_instagram_receive.sql`, a separate change.
 - Boundary: source only; no SQL, no deployment, no Meta setting changed, App Review not submitted. Renewal is not tested against Meta.
 - Recovery: revert the merge commit; renewed tokens stay valid.
+
+## FM-CR-CAMPAIGNS-20270102 — Campaigns without sending, switched off
+- Date: 2027-01-02
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: owner request to prepare roadmap work that goes live only after the launch.
+- Risk: R3 (two new tables, writes of the Workspace owner); no provider, sending or AI change.
+- Scope: `/campaigns` holds drafts with a name, one text and one group of fans (all, new, not heard from, top fans or a tag). Fans marked "Nicht drängen" or "Pausiert" are left out. The owner checks text and fans and releases them; the release is refused if either has changed since. After that the owner copies each text, sends it in the channel and marks the fan as sent or skipped. An earlier campaign serves as a template. The data export contains both tables.
+- Boundary: FanMind sends nothing. The switch "campaigns" on `/admin/settings` is off: no menu entry, the page is not found and the actions refuse to write. `supabase/controlled/workspace_campaigns.sql` is not applied anywhere; switching on needs it on the target first, with the owner's approval.
+- Recovery: keep the switch off or revert the commit; `workspace_campaigns_rollback.sql` removes the tables and all campaigns.
+
+## FM-CR-FEATURE-SWITCHES-20270102 — Switches for new parts in the admin area
+- Date: 2027-01-02
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: owner decision that the admin can change settings quickly.
+- Risk: R2 (three more entries in the existing admin switches); no database, provider or AI change.
+- Scope: `/admin/settings` turns fan lists, analytics and campaigns on and off for all customers at once, in the group "Neue Bereiche für Kunden".
+- Boundary: all three are off until an admin turns them on, also without a saved file. Campaigns can only be turned on once their two tables exist. Turning off deletes nothing.
+- Recovery: turn the switch off or revert the commit.
 
 ## FM-CR-ADMIN-FIVE-AREAS-20270102 — Admin area in five areas with open tasks first
 - Date: 2027-01-02

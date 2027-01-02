@@ -22,6 +22,7 @@ import {
   getWorkspaceConversations,
   updateWorkspaceContactServer,
   updateWorkspaceContactStatusServer,
+  updateWorkspaceContactTags,
   updateContactTopFanMarkServer,
   updateContactInternalNotesServer,
   upsertContactReplyTarget,
@@ -48,6 +49,8 @@ import {
 } from "@/lib/manualEntry.mjs";
 import { freshAddress } from "@/lib/freshAddress";
 import { isAllowedManualFacebookThreadUrl } from "@/lib/sourceContext";
+import { isFeatureOn } from "@/lib/featureSwitches";
+import { parseListTag } from "./fanLists.mjs";
 import { FAN_STATUS_LABELS, isProviderHandle, normalizeFanTag } from "./filtering.mjs";
 import { runManualSave, type ManualSaveState } from "./manualSave";
 
@@ -682,6 +685,50 @@ export async function archiveFan(formData: FormData) {
   revalidatePath("/dashboard");
   revalidatePath("/inbox");
   redirect(freshAddress(`/fans?notice=${notice}#fans-list`));
+}
+
+/** Puts fans on an own list or takes them off; an own list is a tag. */
+export async function tagFans(formData: FormData) {
+  const workspace = await getCurrentWorkspaceOrThrow();
+  const returnTo = sanitizeFanReturnTo(formValue(formData, "return_to"));
+  const tag = parseListTag(formValue(formData, "tag"));
+  const adds = formValue(formData, "intent") !== "remove";
+  const selected = new Set(formData.getAll("contact_id").filter((id) => typeof id === "string" && id));
+  if (!isFeatureOn("fanLists") || !tag || !selected.size) {
+    redirect(withQuery(returnTo, "notice=fan_list_input_failed"));
+  }
+
+  let notice = adds ? "fan_list_added" : "fan_list_removed";
+  const { contacts, error } = await getWorkspaceContacts(workspace.id);
+  const key = normalizeFanTag(tag);
+  const hasTag = (contact: ContactRow) => (contact.tags ?? []).some((entry) => normalizeFanTag(entry) === key);
+  const active = contacts.filter((contact) => !isArchived(contact));
+  const known = indexContacts(active);
+  const chosen = active.filter(({ id }) => selected.has(id));
+  if (error || chosen.length !== selected.size) notice = "fan_list_failed";
+  for (const contact of chosen) {
+    // The list shows the tags of all channel entries of a fan.
+    const fan = getFanGroupKey(contact, known);
+    const entries = active.filter((entry) => getFanGroupKey(entry, known) === fan);
+    if (adds && (entries.some(hasTag))) continue;
+    if (adds && (contact.tags?.length ?? 0) >= 50) {
+      notice = "fan_list_failed";
+      continue;
+    }
+    for (const entry of adds ? [contact] : entries.filter(hasTag)) {
+      const tags = entry.tags ?? [];
+      const result = await updateWorkspaceContactTags({
+        workspaceId: workspace.id,
+        contactId: entry.id,
+        tags: adds ? [...tags, tag] : tags.filter((value) => normalizeFanTag(value) !== key),
+      });
+      if (result.error) notice = "fan_list_failed";
+    }
+  }
+  if (notice === "fan_list_failed") console.error("Fan-Liste unvollständig gespeichert.", { code: notice });
+  revalidatePath("/fans");
+  revalidatePath("/top-fans");
+  redirect(withQuery(returnTo, `notice=${notice}`));
 }
 
 export async function restoreFan(formData: FormData) {

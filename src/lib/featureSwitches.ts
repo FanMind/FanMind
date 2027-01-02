@@ -45,6 +45,28 @@ export const featureSwitches = {
     tables: [],
     startsOn: true,
   },
+  fanLists: {
+    name: "Fan-Listen",
+    description: "Fertige Listen auf der Fan-Seite, zum Beispiel neue oder lange stille Fans, und eigene Listen für mehrere Fans auf einmal.",
+    whenOn: "Alle Kunden sehen die Listen auf der Fan-Seite.",
+    whenOff: "Kein Kunde sieht die Listen mehr. Tags, die schon vergeben sind, bleiben erhalten.",
+    tables: [],
+  },
+  ownAnalytics: {
+    name: "Auswertungen",
+    description: "Zahlen und Verläufe aus den eigenen Fans, Nachrichten und Follow-ups.",
+    whenOn: "Alle Kunden sehen die Auswertungen im Menü.",
+    whenOff: "Kein Kunde sieht die Auswertungen mehr. Es geht nichts verloren.",
+    tables: [],
+  },
+  campaigns: {
+    name: "Kampagnen",
+    description: "Ein Text für eine Gruppe von Fans. FanMind sendet nichts, der Kunde verschickt jede Nachricht selbst.",
+    whenOn: "Alle Kunden sehen die Kampagnen im Menü und können eigene anlegen.",
+    whenOff: "Kein Kunde kann Kampagnen mehr öffnen oder anlegen. Gespeicherte Kampagnen bleiben erhalten.",
+    // supabase/controlled/workspace_campaigns.sql
+    tables: ["workspace_campaigns", "workspace_campaign_recipients"],
+  },
 } as const satisfies Record<string, FeatureSwitch>;
 
 /** Amounts a platform admin changes on /admin/settings, in whole units. */

@@ -1,6 +1,7 @@
 import { type WorkspaceNavLink } from "@/components/WorkspaceShell";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
 import { isPlatformAdminEmail } from "@/lib/admin";
+import { isFeatureOn } from "@/lib/featureSwitches";
 import { showUnfinished } from "@/lib/unfinishedFeatures";
 import { wt } from "@/lib/workspaceCopy";
 
@@ -10,6 +11,7 @@ export type WorkspaceRouteKey =
   | "inbox"
   | "channels"
   | "reach"
+  | "campaigns"
   | "onboarding"
   | "settings"
   | "aiUsage"
@@ -134,6 +136,26 @@ export function getWorkspaceNavigation(
             icon: "topFans",
             active: activeRoute === "top-fans",
           },
+          ...(isFeatureOn("campaigns")
+            ? [
+                {
+                  label: wt(locale, "Kampagnen"),
+                  href: "/campaigns",
+                  icon: "campaigns" as const,
+                  active: activeRoute === "campaigns",
+                },
+              ]
+            : []),
+          ...(isFeatureOn("ownAnalytics")
+            ? [
+                {
+                  label: wt(locale, "Auswertungen"),
+                  href: localizedWorkspaceHref("/reach", locale),
+                  icon: "analytics" as const,
+                  active: activeRoute === "reach",
+                },
+              ]
+            : []),
           ...(showUnfinished.reactivationNavigation
             ? [
                 {

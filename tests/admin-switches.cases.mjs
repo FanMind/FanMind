@@ -369,6 +369,6 @@ test("a switch only adds a stop: the server settings stay in charge", () => {
   assert.ok(help.indexOf('FANMIND_SUPPORT_CENTRE_ENABLED!=="true"') < help.indexOf("!isAiHelpOn(request)"));
   assert.ok(help.indexOf("!isAiHelpOn(request)") < help.indexOf("api.openai.com"));
   // Channels and sales have no switch here.
-  assert.deepEqual(keys, ["aiReplies", "publicHelp", "publicDemo"]);
+  assert.deepEqual(keys, ["aiReplies", "publicHelp", "publicDemo", "fanLists", "ownAnalytics", "campaigns"]);
   assert.doesNotMatch(read("src/app/admin/settings/actions.ts"), /instagram|facebook|whatsapp|stripe|capacity/iu);
 });

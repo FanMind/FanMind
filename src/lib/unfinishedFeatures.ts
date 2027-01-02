@@ -3,6 +3,7 @@
  *
  * This is the only place to change: set an entry to true and the part is shown
  * again exactly as before. The code behind each entry is kept on purpose.
+ * Finished parts that an admin turns on and off are in featureSwitches.ts.
  */
 export const showUnfinished: Record<
   | "activeFansKpi"

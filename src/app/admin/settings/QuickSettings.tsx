@@ -42,6 +42,7 @@ const problems: Record<SwitchProblem, string> = {
 const groups: Array<{ title: string; switches: FeatureKey[]; numbers: AdminNumberKey[] }> = [
   { title: "KI", switches: ["aiReplies", "publicHelp"], numbers: ["aiMonthlyWarningUsd"] },
   { title: "Anmeldung", switches: ["publicDemo"], numbers: [] },
+  { title: "Neue Bereiche für Kunden", switches: ["fanLists", "ownAnalytics", "campaigns"], numbers: [] },
 ];
 
 const changedAt = new Intl.DateTimeFormat("de-AT", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Vienna" });
