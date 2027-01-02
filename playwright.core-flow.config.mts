@@ -80,6 +80,8 @@ export default defineConfig({
         FANMIND_INSTAGRAM_ENABLED: "true",
         // Synthetic local Workspaces only; the production build admits nobody without this value.
         FANMIND_INSTAGRAM_WORKSPACE_ID: "all",
+        // The fixture Workspace; Facebook knows no "all".
+        FANMIND_FACEBOOK_WORKSPACE_ID: "20000000-0000-4000-8000-000000000001",
         META_APP_ID: "123456789012345",
         META_APP_SECRET: "fanmind-synthetic-meta-secret",
         INSTAGRAM_REDIRECT_URI: `${APP_ORIGIN}/api/integrations/instagram/callback`,

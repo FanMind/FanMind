@@ -58,6 +58,7 @@ import {
   extractSelectedItemIdFromMetaUrl,
 } from "@/lib/sourceContext";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
+import { isFacebookDataAccessAllowed } from "@/lib/channelAvailability.mjs";
 import { canManageMetaConnections } from "@/lib/metaIntegrationPolicy.mjs";
 import {
   META_INCREMENTAL_CHAT_FETCH_LIMIT,
@@ -83,6 +84,9 @@ export type FacebookCommentFetchResult = {
   tokenScopes?: string[];
   continuationPending?: boolean;
 };
+
+const FACEBOOK_UNAVAILABLE =
+  "Facebook ist für diesen Workspace derzeit nicht verfügbar.";
 
 const FACEBOOK_MESSENGER_INCREMENTAL_CONVERSATION_LIMIT = 10;
 const FACEBOOK_MESSENGER_INITIAL_CONVERSATION_LIMIT = 25;
@@ -672,7 +676,9 @@ export async function diagnoseFacebookDirectLinkSource(input: {
   contactHandle?: string | null;
   limit?: number;
 }): Promise<FacebookDirectLinkSourceDiagnosis> {
-  const token = input.connection.page_access_token_encrypted
+  // Outside the limit the stored token is not even read.
+  const token = isFacebookDataAccessAllowed(process.env, input.connection.workspace_id) &&
+      input.connection.page_access_token_encrypted
     ? decryptToken(input.connection.page_access_token_encrypted)
     : null;
 
@@ -775,6 +781,9 @@ async function syncFacebookMessengerHistoryForConnection(
   },
 ): Promise<FacebookMessengerSyncResult> {
   const { syncedAt } = input;
+  // The catch-up worker and the first import pass a connection directly.
+  if (!isFacebookDataAccessAllowed(process.env, connection.workspace_id))
+    return syncError(syncedAt, FACEBOOK_UNAVAILABLE);
   const executionDeadlineMs =
     Date.now() + META_CONVERSATION_SYNC_EXECUTION_BUDGET_MS;
   const shouldPersistConnectionStatus =
@@ -1320,6 +1329,9 @@ async function getCurrentFacebookConnection(expectedConnectionId?: string) {
       connection: null,
       error: "Nur Workspace-Owner oder -Admins dürfen externe Konten verwalten.",
     };
+  }
+  if (!isFacebookDataAccessAllowed(process.env, workspaceResult.workspace.id)) {
+    return { connection: null, error: FACEBOOK_UNAVAILABLE };
   }
   const entitlement = await getWorkspaceProcessingEntitlement(
     workspaceResult.workspace.id,

@@ -32,9 +32,23 @@ test("production needs a verify token and app secret of at least 24 characters",
 });
 
 test("the workspace limit applies to incoming messages before anything is written", async () => {
-  assert.equal(isWhatsAppCloudWorkspaceAllowed({}, "a"), true);
-  assert.equal(isWhatsAppCloudWorkspaceAllowed({ FANMIND_WHATSAPP_WORKSPACE_ID: "a" }, "a"), true);
-  assert.equal(isWhatsAppCloudWorkspaceAllowed({ FANMIND_WHATSAPP_WORKSPACE_ID: "a" }, "b"), false);
+  const staging = { FANMIND_RUNTIME_ENVIRONMENT: "staging" };
+  assert.equal(isWhatsAppCloudWorkspaceAllowed(staging, "a"), true);
+  assert.equal(isWhatsAppCloudWorkspaceAllowed({ ...staging, FANMIND_WHATSAPP_WORKSPACE_ID: "a" }, "a"), true);
+  assert.equal(isWhatsAppCloudWorkspaceAllowed({ ...staging, FANMIND_WHATSAPP_WORKSPACE_ID: "a" }, "b"), false);
+  // Production, also without a runtime name: only one valid ID admits anybody.
+  const own = "11111111-1111-4111-8111-111111111111";
+  for (const production of [{}, { FANMIND_RUNTIME_ENVIRONMENT: "production" }]) {
+    for (const value of [undefined, "", "a", "all", `${own},${own}`]) {
+      const environment = { ...production, FANMIND_WHATSAPP_WORKSPACE_ID: value };
+      for (const asked of [own, value]) {
+        assert.equal(isWhatsAppCloudWorkspaceAllowed(environment, asked), false, String(value));
+      }
+    }
+    const limited = { ...production, FANMIND_WHATSAPP_WORKSPACE_ID: own };
+    assert.equal(isWhatsAppCloudWorkspaceAllowed(limited, own), true);
+    assert.equal(isWhatsAppCloudWorkspaceAllowed(limited, "22222222-2222-4222-8222-222222222222"), false);
+  }
   const source = await readFile("src/lib/whatsappWebhook.ts", "utf8");
   const check = source.indexOf("!isWhatsAppCloudWorkspaceAllowed(");
   assert.ok(check > 0 && check < source.indexOf("await linkWhatsAppCloudContactThread("));

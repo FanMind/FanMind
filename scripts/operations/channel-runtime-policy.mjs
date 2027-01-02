@@ -9,6 +9,9 @@ export const CHANNEL_ACTIONS = ['configure-instagram-login','remove-instagram-lo
 export const INSTAGRAM_CHANNEL_FIELDS = ['FANMIND_INSTAGRAM_ENABLED','FANMIND_INSTAGRAM_WORKSPACE_ID'];
 // Production only: on Staging the channel is on without a setting.
 export const INSTAGRAM_SWITCH_ACTIONS = ['enable-instagram','disable-instagram','open-instagram-for-all','limit-instagram-to-one-workspace','allow-instagram-review-workspace','remove-instagram-review-workspace'];
+export const FACEBOOK_CHANNEL_FIELDS = ['FANMIND_FACEBOOK_ENABLED','FANMIND_FACEBOOK_WORKSPACE_ID'];
+// Production only, always one workspace: Facebook has no "all" and no review access.
+export const FACEBOOK_SWITCH_ACTIONS = ['enable-facebook','disable-facebook'];
 export const INSTAGRAM_REVIEW_FIELDS = ['FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID','FANMIND_INSTAGRAM_REVIEW_UNTIL'];
 export const INSTAGRAM_REVIEW_MAX_DAYS = 60;
 const STAGING_UNIFIED_APP = '1547928503809961';
@@ -28,6 +31,17 @@ export function whatsappReadiness(values) {
     workspace: UUID.test(values.FANMIND_WHATSAPP_WORKSPACE_ID ?? ''),
     appSecret: SECRET.test(values.WHATSAPP_CLOUD_APP_SECRET ?? ''),
     webhook: TOKEN.test(values.WHATSAPP_CLOUD_WEBHOOK_VERIFY_TOKEN ?? '') };
+}
+
+export function facebookLoginReadiness(values, origin) {
+  return { appId: APP_ID.test(values.FACEBOOK_APP_ID ?? ''),
+    appSecret: SECRET.test(values.FACEBOOK_APP_SECRET ?? ''),
+    callback: values.FACEBOOK_REDIRECT_URI === origin + '/api/integrations/facebook/callback',
+    webhook: TOKEN.test(values.FACEBOOK_WEBHOOK_VERIFY_TOKEN ?? '') };
+}
+export function facebookChannelReadiness(values) {
+  return { enabled: values.FANMIND_FACEBOOK_ENABLED === 'true',
+    workspace: UUID.test(values.FANMIND_FACEBOOK_WORKSPACE_ID ?? '') };
 }
 
 // Same rule as src/lib/channelAvailability.mjs; a test keeps both together.
@@ -64,6 +78,7 @@ export function channelPlan(action, values, input, { origin, replaceUnified = fa
   if (action === 'disable-whatsapp') return Object.fromEntries(WHATSAPP_FIELDS.map(n => [n, undefined]));
   // Switching off needs no prerequisite. Login settings and connections stay.
   if (action === 'disable-instagram') return { ...Object.fromEntries(INSTAGRAM_CHANNEL_FIELDS.map(n => [n, undefined])), ...clearedReview(values) };
+  if (action === 'disable-facebook') return Object.fromEntries(FACEBOOK_CHANNEL_FIELDS.map(n => [n, undefined]));
   if (action === 'remove-instagram-review-workspace') return Object.fromEntries(INSTAGRAM_REVIEW_FIELDS.map(n => [n, undefined]));
   // The way back from "all" only narrows, so it needs no key or login setting.
   // It never switches the channel on and never replaces another workspace.
@@ -80,12 +95,18 @@ export function channelPlan(action, values, input, { origin, replaceUnified = fa
     if (values.INSTAGRAM_LOGIN_MODE) fail('instagram_unified_active');
     return Object.fromEntries(INSTAGRAM_LOGIN_FIELDS.map(n => [n, undefined]));
   }
-  if (![...CHANNEL_ACTIONS, ...INSTAGRAM_SWITCH_ACTIONS].includes(action)) fail('channel_action_invalid');
+  if (![...CHANNEL_ACTIONS, ...INSTAGRAM_SWITCH_ACTIONS, ...FACEBOOK_SWITCH_ACTIONS].includes(action)) fail('channel_action_invalid');
   // Both channels store encrypted tokens. Never generate or replace the key here.
   if (encryptionValid !== true) fail('encryption_key_missing');
   if (!values.SUPABASE_SERVICE_ROLE_KEY) fail('service_key_missing');
   let desired;
-  if (action === 'enable-instagram') {
+  if (action === 'enable-facebook') {
+    if (!Object.values(facebookLoginReadiness(values, origin)).every(Boolean)) fail('facebook_login_incomplete');
+    if (!UUID.test(input.facebookWorkspaceId ?? '')) fail('channel_input_invalid');
+    // Always exactly one workspace; another stored one is never replaced.
+    desired = { FANMIND_FACEBOOK_ENABLED: 'true', FANMIND_FACEBOOK_WORKSPACE_ID: input.facebookWorkspaceId };
+    if (values.FANMIND_FACEBOOK_WORKSPACE_ID && values.FANMIND_FACEBOOK_WORKSPACE_ID !== input.facebookWorkspaceId) fail('facebook_channel_configuration_conflict');
+  } else if (action === 'enable-instagram') {
     if (values.INSTAGRAM_LOGIN_MODE) fail('instagram_unified_active');
     if (!Object.values(instagramReadiness(values, origin)).every(Boolean)) fail('instagram_login_incomplete');
     if (!UUID.test(input.instagramWorkspaceId ?? '')) fail('channel_input_invalid');
@@ -219,6 +240,7 @@ export function metaReplyPlan(action, values, input, { encryptionValid } = {}) {
 export function channelInput(control) {
   return { instagramAppId: control.CHANNEL_INSTAGRAM_APP_ID, instagramAppSecret: control.CHANNEL_INSTAGRAM_APP_SECRET,
     instagramWorkspaceId: control.CHANNEL_INSTAGRAM_WORKSPACE_ID,
+    facebookWorkspaceId: control.CHANNEL_FACEBOOK_WORKSPACE_ID,
     instagramReviewWorkspaceId: control.CHANNEL_INSTAGRAM_REVIEW_WORKSPACE_ID,
     instagramReviewUntil: control.CHANNEL_INSTAGRAM_REVIEW_UNTIL,
     whatsappVerifyToken: control.CHANNEL_WHATSAPP_VERIFY_TOKEN, whatsappWorkspaceId: control.CHANNEL_WHATSAPP_WORKSPACE_ID,

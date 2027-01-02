@@ -80,9 +80,16 @@ const ok = { body: { messages: [{ id: "wamid.out-1" }] } };
 test("switch is off by default and can be limited to one workspace", () => {
   assert.equal(isWhatsAppEnabledForWorkspace({}, "w"), false);
   assert.equal(isWhatsAppEnabledForWorkspace({ FANMIND_WHATSAPP_ENABLED: "1" }, "w"), false);
-  assert.equal(isWhatsAppEnabledForWorkspace({ FANMIND_WHATSAPP_ENABLED: "true" }, "w"), true);
-  const limited = { FANMIND_WHATSAPP_ENABLED: "true", FANMIND_WHATSAPP_WORKSPACE_ID: "w" };
+  const staging = { FANMIND_RUNTIME_ENVIRONMENT: "staging", FANMIND_WHATSAPP_ENABLED: "true" };
+  assert.equal(isWhatsAppEnabledForWorkspace(staging, "w"), true);
+  const limited = { ...staging, FANMIND_WHATSAPP_WORKSPACE_ID: "w" };
+  assert.equal(isWhatsAppEnabledForWorkspace(limited, "w"), true);
   assert.equal(isWhatsAppEnabledForWorkspace(limited, "other"), false);
+  // Production, also without a runtime name: no valid ID, nobody.
+  const own = "11111111-1111-4111-8111-111111111111";
+  assert.equal(isWhatsAppEnabledForWorkspace({ FANMIND_WHATSAPP_ENABLED: "true" }, own), false);
+  assert.equal(isWhatsAppEnabledForWorkspace({ FANMIND_WHATSAPP_ENABLED: "true", FANMIND_WHATSAPP_WORKSPACE_ID: "w" }, "w"), false);
+  assert.equal(isWhatsAppEnabledForWorkspace({ FANMIND_WHATSAPP_ENABLED: "true", FANMIND_WHATSAPP_WORKSPACE_ID: own }, own), true);
   const production = { FANMIND_RUNTIME_ENVIRONMENT: "production" };
   assert.equal(evaluateWhatsAppCloudInboundRuntime(production).enabled, false);
   assert.equal(

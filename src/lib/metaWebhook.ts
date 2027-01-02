@@ -12,6 +12,8 @@ import {
   type ConversationMessageAttachment,
 } from "@/lib/supabase/server";
 import {
+  isFacebookDataAccessAllowed,
+  isFacebookReceptionConfigured,
   isMetaChannelEnabled,
   isMetaChannelEnabledForWorkspace,
 } from "@/lib/channelAvailability.mjs";
@@ -235,6 +237,9 @@ export async function processMetaWebhookPayload(
     // Instagram switched off: nothing is looked up or stored. Meta still gets 200.
     if (event.sourcePlatform === "instagram" &&
         !isMetaChannelEnabled(process.env, "instagram")) { skipped += 1; continue; }
+    // Facebook off or without a valid workspace in Production: likewise.
+    if (event.sourcePlatform === "facebook" &&
+        !isFacebookReceptionConfigured(process.env)) { skipped += 1; continue; }
     const receivedAt = new Date().toISOString();
     const connection = event.pageId
       ? await findMetaSocialConnectionByPageId(
@@ -254,6 +259,13 @@ export async function processMetaWebhookPayload(
     if (connection.connection && event.sourcePlatform === "instagram" &&
         !isMetaChannelEnabledForWorkspace(
           process.env, "instagram", connection.connection.workspace_id)) {
+      skipped += 1;
+      continue;
+    }
+
+    // Facebook in Production belongs to one workspace: others store nothing.
+    if (connection.connection && event.sourcePlatform === "facebook" &&
+        !isFacebookDataAccessAllowed(process.env, connection.connection.workspace_id)) {
       skipped += 1;
       continue;
     }

@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { renderMetaConfiguration, validMetaKey } from './staging-meta-runtime.mjs';
 import { changeStagingRuntime, waitForStagingRelease } from './staging-support-media-runtime.mjs';
-import { CHANNEL_ACTIONS, INSTAGRAM_SWITCH_ACTIONS, channelInput, channelPlan, instagramChannelReadiness, instagramReadiness, nginxMetaLogBoundary, nginxWhatsappLogBoundary, renderChannelConfiguration, whatsappReadiness } from './channel-runtime-policy.mjs';
+import { CHANNEL_ACTIONS, FACEBOOK_SWITCH_ACTIONS, INSTAGRAM_SWITCH_ACTIONS, channelInput, channelPlan, facebookChannelReadiness, instagramChannelReadiness, instagramReadiness, nginxMetaLogBoundary, nginxWhatsappLogBoundary, renderChannelConfiguration, whatsappReadiness } from './channel-runtime-policy.mjs';
 import { buildSupabaseApiKeyHeaders } from '../../src/lib/supabase/apiKeyPolicy.mjs';
 import { META_GRAPH_API_VERSION } from '../../src/lib/metaIntegrationPolicy.mjs';
 export const APP = '2214477125984114';
@@ -18,7 +18,7 @@ const PROJECT = 'drqkpdvtbbrrdwmtrodz';
 const FIELDS = ['FACEBOOK_APP_ID','FACEBOOK_APP_SECRET','FACEBOOK_REDIRECT_URI','FANMIND_TOKEN_ENCRYPTION_KEY','FACEBOOK_WEBHOOK_VERIFY_TOKEN'];
 const PM2_OWNED_FLAGS = ['FANMIND_SUPPORT_CENTRE_ENABLED'];
 const SHA = /^[a-f0-9]{40}$/u;
-const ACTIONS = ['inspect','configure','subscribe-webhook','subscribe-instagram-webhook','subscribe-whatsapp-webhook',...CHANNEL_ACTIONS,...INSTAGRAM_SWITCH_ACTIONS];
+const ACTIONS = ['inspect','configure','subscribe-webhook','subscribe-instagram-webhook','subscribe-whatsapp-webhook',...CHANNEL_ACTIONS,...INSTAGRAM_SWITCH_ACTIONS,...FACEBOOK_SWITCH_ACTIONS];
 const fail = code => { throw new Error(code); };
 export function assertProductionMetaTarget(values, control, action) {
   if (!ACTIONS.includes(action) || control.GITHUB_REPOSITORY !== 'FanMind/FanMind' ||
@@ -170,6 +170,20 @@ export function assertProductionInstagramLimit(readReleaseFile) {
     if(typeof text!=='string'||!text.includes(marker))fail('instagram_limit_missing_in_release');
   }
 }
+// Same reason as for Instagram: older code obeys FANMIND_FACEBOOK_ENABLED but
+// ignores FANMIND_FACEBOOK_WORKSPACE_ID.
+export const FACEBOOK_LIMIT_MARKERS = Object.freeze({
+  'src/lib/channelAvailability.mjs': 'export function isFacebookWorkspaceAllowed(',
+  'src/lib/metaWebhook.ts': 'isFacebookDataAccessAllowed(process.env, ',
+  'src/app/channels/facebookWebhookActions.ts': 'isFacebookDataAccessAllowed(process.env, ',
+});
+export function assertProductionFacebookLimit(readReleaseFile) {
+  for(const [path,marker] of Object.entries(FACEBOOK_LIMIT_MARKERS)) {
+    let text;
+    try{text=readReleaseFile(path);}catch{fail('facebook_limit_missing_in_release');}
+    if(typeof text!=='string'||!text.includes(marker))fail('facebook_limit_missing_in_release');
+  }
+}
 // A release without this state reads "all" as unusable and admits nobody.
 export function assertProductionInstagramOpenState(readReleaseFile) {
   let text;
@@ -209,7 +223,7 @@ export async function runProductionMeta(action,control=process.env) {
   const initial=processes(), baseline=processEnv(initial);
   assertProductionRuntimeConsistency(values,baseline,control.LIVE_COMMIT,initial.pm2_env);
   // Next loads .env after process creation; inherited values must never override it.
-  const channel=CHANNEL_ACTIONS.includes(action)||INSTAGRAM_SWITCH_ACTIONS.includes(action);
+  const channel=CHANNEL_ACTIONS.includes(action)||INSTAGRAM_SWITCH_ACTIONS.includes(action)||FACEBOOK_SWITCH_ACTIONS.includes(action);
   for(const name of FIELDS)if(baseline[name]!==undefined && baseline[name]!==values[name])fail('inherited_configuration_conflict');
   const live=async()=>{let v;try{v=await json(ORIGIN+'/api/version');}catch{fail('target_read_failed');}if(v.application!=='fanmind'||v.runtimeEnvironment!=='production'||v.releaseCommit!==control.LIVE_COMMIT)fail('live_release_mismatch');};
   await live();
@@ -219,6 +233,7 @@ export async function runProductionMeta(action,control=process.env) {
     console.log(`PRODUCTION_META_READINESS=${JSON.stringify(productionMetaReadiness(values))}`);
     console.log(`PRODUCTION_INSTAGRAM_LOGIN_READINESS=${JSON.stringify(instagramReadiness(values,ORIGIN))}`);
     console.log(`PRODUCTION_INSTAGRAM_CHANNEL=${JSON.stringify({...instagramChannelReadiness(values),nginxLogBoundary:nginxMetaLogBoundary(nginxConfiguration(),'fanmind.ch')})}`);
+    console.log(`PRODUCTION_FACEBOOK_CHANNEL=${JSON.stringify({...facebookChannelReadiness(values),nginxLogBoundary:nginxMetaLogBoundary(nginxConfiguration(),'fanmind.ch')})}`);
     console.log(`PRODUCTION_WHATSAPP_READINESS=${JSON.stringify({...whatsappReadiness(values),nginxLogBoundary:logBoundary()})}`);
     return;
   }
@@ -226,6 +241,10 @@ export async function runProductionMeta(action,control=process.env) {
   if(action==='subscribe-instagram-webhook'){await subscribeProductionInstagramWebhook(values,nginxConfiguration(),fetch,{saveSnapshot:inventory=>durableSnapshot(ENV+'.meta-subscription-before-'+control.GITHUB_RUN_ID,JSON.stringify({appId:APP,inventory}))});console.log('PRODUCTION_INSTAGRAM_SUBSCRIPTION=PASS');return;}
   if(action==='subscribe-whatsapp-webhook'){await subscribeProductionWhatsAppWebhook(values,nginxConfiguration(),fetch,{saveSnapshot:inventory=>durableSnapshot(ENV+'.meta-subscription-before-'+control.GITHUB_RUN_ID,JSON.stringify({appId:APP,inventory}))});console.log('PRODUCTION_WHATSAPP_APP_SUBSCRIPTION=PASS');return;}
   // CURRENT was matched to LIVE_COMMIT above. Checked before any change.
+  if(action==='enable-facebook'){
+    assertProductionFacebookLimit(path=>readFileSync(CURRENT+'/'+path,'utf8'));
+    if(values.FACEBOOK_APP_ID!==APP)fail('app_conflict');
+  }
   if(action==='enable-instagram')assertProductionInstagramLimit(path=>readFileSync(CURRENT+'/'+path,'utf8'));
   if(action==='open-instagram-for-all'||action==='limit-instagram-to-one-workspace')assertProductionInstagramLimit(path=>readFileSync(CURRENT+'/'+path,'utf8'));
   if(action==='open-instagram-for-all'){
@@ -284,6 +303,7 @@ export async function runProductionMeta(action,control=process.env) {
   if(channel){
     console.log(`PRODUCTION_INSTAGRAM_LOGIN_READINESS=${JSON.stringify(instagramReadiness(desired,ORIGIN))}`);
     console.log(`PRODUCTION_INSTAGRAM_CHANNEL=${JSON.stringify(instagramChannelReadiness(desired))}`);
+    console.log(`PRODUCTION_FACEBOOK_CHANNEL=${JSON.stringify(facebookChannelReadiness(desired))}`);
     console.log(`PRODUCTION_WHATSAPP_READINESS=${JSON.stringify(whatsappReadiness(desired))}`);
   }
 }
@@ -291,6 +311,7 @@ function lstatExists(p){try{return Boolean(lstatSync(p));}catch{return false;}}
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
   try{await runProductionMeta(process.argv[2]);}catch(error){
     const allowed=['control_binding','target_binding','app_origin_mismatch','database_target_mismatch','environment_target_mismatch','process_environment_mismatch','process_release_mismatch','startup_environment_conflict','startup_release_conflict','app_conflict','private_file_invalid','private_file_changed','release_link_mismatch','unmanaged_env_override','environment_link_mismatch','pm2_missing','process_contract','inherited_configuration_conflict','live_release_mismatch','secret_alias_conflict','token_inventory_invalid','input_invalid','existing_tokens_require_key_recovery','configuration_incomplete','subscription_conflict','provider_request_failed','host_command_failed','unrelated_process_drift','support_drift','health_failed','app_secret_identity_invalid',
+      'facebook_login_incomplete','facebook_limit_missing_in_release','facebook_channel_configuration_conflict',
       'instagram_unified_active','instagram_login_incomplete','instagram_limit_missing_in_release','instagram_open_state_missing_in_release','instagram_not_limited_to_one_workspace','instagram_not_enabled','instagram_open_reply_not_limited','instagram_review_missing_in_release','instagram_review_workspace_is_own','instagram_review_until_invalid','instagram_review_reply_not_limited','instagram_review_configuration_conflict','instagram_channel_configuration_conflict','channel_action_invalid','encryption_key_missing','service_key_missing','channel_input_invalid','instagram_existing_configuration_conflict','facebook_app_secret_missing','whatsapp_existing_configuration_conflict','ambiguous_configuration','override_conflict','nginx_log_boundary_missing',
       'subscription_identity_invalid','whatsapp_readiness_incomplete','whatsapp_identity_invalid','subscription_inventory_invalid','subscription_snapshot_required','subscription_unconfirmed','subscription_readback_failed','response_too_large'];
     console.error('PRODUCTION_META_CONFIGURATION=FAIL');console.error('PRODUCTION_META_CODE='+ (allowed.includes(error.message)?error.message:'operation_failed'));process.exitCode=1;

@@ -138,6 +138,33 @@ test("Instagram may be on only together with one valid workspace ID", async () =
   }
 });
 
+for (const channel of ["FACEBOOK", "WHATSAPP"]) {
+  test(`${channel} may be on only together with one valid workspace ID`, async () => {
+    const id = "0f8b7c1e-1111-4222-8333-123456789abc";
+    const on = `FANMIND_${channel}_ENABLED=true`;
+    const name = `FANMIND_${channel}_WORKSPACE_ID`;
+    for (const line of [`${name}="${id}"`, `${name}=${id}`]) {
+      const allowed = await run(`${SAFE}\n${on}\n${line}\n`);
+      assert.equal(allowed.status, 0, allowed.output);
+      assert.match(allowed.output, new RegExp(`^PRODUCTION_SETTINGS_${channel}=one_workspace$`, "mu"));
+      assert.equal(allowed.output.includes(id), false);
+    }
+    for (const lines of [
+      "", `${name}=`, `${name}=all`, `${name}=${id},${id}`, `#${name}=${id}`, `${name}=${id}\n${name}=${id}`,
+      `A=${id}\n${name}='$A'`, `FANMIND_INSTAGRAM_WORKSPACE_ID=${id}`,
+    ]) {
+      const result = await run(`${SAFE}\n${on}\n${lines}\n`);
+      assert.equal(result.status, 1, lines);
+      assert.ok(result.output.includes(`PRODUCTION_SETTINGS_BLOCKING=FANMIND_${channel}_ENABLED|true`), lines);
+    }
+    // The ID releases nothing else, and a switched off channel reports no scope.
+    for (const other of BLOCKING_SWITCHES.filter((entry) => entry !== `FANMIND_${channel}_ENABLED`)) {
+      assert.equal((await run(`${SAFE}\n${on}\n${name}=${id}\n${other}=true\n`)).status, 1, other);
+    }
+    assert.doesNotMatch((await run(`${SAFE}\n${name}=${id}\n`)).output, new RegExp(`PRODUCTION_SETTINGS_${channel}=`, "u"));
+  });
+}
+
 test("the review workspace is shown as a state, never as an ID, and invalid values are red", async () => {
   const own = "0f8b7c1e-1111-4222-8333-123456789abc";
   const extra = "9a8b7c6d-2222-4333-8444-abcdef012345";

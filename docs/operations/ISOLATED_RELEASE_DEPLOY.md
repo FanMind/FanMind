@@ -103,6 +103,9 @@ NEXT_DEPLOYMENT_ID="$RELEASE_COMMIT" npm run build
   off first to deploy such a release. The automatic rollback is not affected.
   The workflow runs the script of the target commit, so a target older than this
   check is not protected by it.
+- While Facebook is on (`FANMIND_FACEBOOK_ENABLED=true`), the switch is refused
+  without one valid `FANMIND_FACEBOOK_WORKSPACE_ID` or with a release that lacks
+  the limit (`FACEBOOK_LIMIT_GATE=...`), see `META_PRODUCTION_OAUTH.md`.
 - The new PM2 process starts only from a completed release directory.
 - Login and public route checks must succeed before the release is accepted.
 - Unexpected failures after the PM2 switch trigger rollback through the EXIT trap.

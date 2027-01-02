@@ -1,3 +1,4 @@
+import { isOnlyWorkspace, isTestRuntime } from "./channelAvailability.mjs";
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 
 export const WHATSAPP_CLOUD_MAX_BODY_BYTES = 256 * 1024;
@@ -145,8 +146,14 @@ export function whatsappCloudMinimumSecretLength(environment = {}) {
   return runtime === "production" ? 24 : 1;
 }
 
-/** FANMIND_WHATSAPP_WORKSPACE_ID, if set, is the only workspace that receives. */
+/**
+ * FANMIND_WHATSAPP_WORKSPACE_ID names the only workspace that receives.
+ * Production admits nobody without a valid ID; test systems stay open without it.
+ */
 export function isWhatsAppCloudWorkspaceAllowed(environment = {}, workspaceId) {
+  if (!isTestRuntime(environment)) {
+    return isOnlyWorkspace(environment.FANMIND_WHATSAPP_WORKSPACE_ID, workspaceId);
+  }
   const only = clean(environment.FANMIND_WHATSAPP_WORKSPACE_ID);
   return !only || only === workspaceId;
 }

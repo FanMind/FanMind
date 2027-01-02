@@ -2,7 +2,10 @@ import { stagingFacebookOAuthContinuation } from "@/lib/facebookStagingIngressPo
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { redirect } from "next/navigation";
-import { isMetaChannelEnabled } from "@/lib/channelAvailability.mjs";
+import {
+  isMetaChannelEnabled,
+  isMetaChannelEnabledForWorkspace,
+} from "@/lib/channelAvailability.mjs";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
 import {
   createPendingFacebookPageSelection,
@@ -37,19 +40,7 @@ export async function GET(request: Request) {
     redirect("/login");
   }
   if (!isMetaChannelEnabled(process.env, "facebook")) {
-    // Nothing can be picked any more, so the pending Page selection goes too.
-    const response = NextResponse.redirect(
-      new URL("/channels?facebook_error=channel_unavailable", appOrigin),
-      302,
-    );
-    response.cookies.set(FACEBOOK_PAGE_SELECTION_COOKIE, "", {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: appOrigin.startsWith("https://"),
-      path: "/",
-      maxAge: 0,
-    });
-    return response;
+    return refuseUnavailableChannel(appOrigin);
   }
   if (!code || !state || state.userId !== data.user.id) {
     return redirectToChannels(appOrigin, "facebook_error=oauth");
@@ -62,6 +53,9 @@ export async function GET(request: Request) {
     return redirectToChannels(appOrigin, "facebook_error=workspace_inactive");
   }
   const workspace = activeContext.workspace;
+  if (!isMetaChannelEnabledForWorkspace(process.env, "facebook", workspace.id)) {
+    return refuseUnavailableChannel(appOrigin);
+  }
   if (
     activeContext.user.id !== data.user.id ||
     workspace.id !== state.workspaceId
@@ -135,6 +129,22 @@ export async function GET(request: Request) {
     });
     return redirectToChannels(appOrigin, "facebook_error=callback");
   }
+}
+
+// Nothing can be picked any more, so the pending Page selection goes too.
+function refuseUnavailableChannel(appOrigin: string): NextResponse {
+  const response = NextResponse.redirect(
+    new URL("/channels?facebook_error=channel_unavailable", appOrigin),
+    302,
+  );
+  response.cookies.set(FACEBOOK_PAGE_SELECTION_COOKIE, "", {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: appOrigin.startsWith("https://"),
+    path: "/",
+    maxAge: 0,
+  });
+  return response;
 }
 
 function redirectToChannels(appOrigin: string, query: string): Response {

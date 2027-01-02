@@ -3,6 +3,8 @@
 // WhatsApp has its own switch, see whatsappCloudSendPolicy.mjs.
 // FANMIND_INSTAGRAM_WORKSPACE_ID names who may use Instagram: one workspace or
 // the explicit state "all". In Production a missing value admits nobody.
+// FANMIND_FACEBOOK_WORKSPACE_ID names the one workspace that may use Facebook in
+// Production. There is no "all" and no review access. Test systems ignore it.
 
 const SWITCHES = Object.freeze({
   facebook: "FANMIND_FACEBOOK_ENABLED",
@@ -13,7 +15,8 @@ const SWITCHES = Object.freeze({
 const TEST_RUNTIMES = new Set(["staging", "test", "development"]);
 const WORKSPACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
-function isTestRuntime(environment) {
+/** Staging, test or development. Anything else, also no name, is Production. */
+export function isTestRuntime(environment = {}) {
   return TEST_RUNTIMES.has(
     String(environment.FANMIND_RUNTIME_ENVIRONMENT ?? "").trim().toLowerCase(),
   );
@@ -63,10 +66,43 @@ export function isInstagramWorkspaceAllowed(environment = {}, workspaceId, now =
   return value === asked || isInstagramReviewWorkspace(environment, value, asked, now);
 }
 
-/** Channel switch and, for Instagram, the workspace limit. */
+/** True only if the stored setting is one valid workspace ID and it is this one. */
+export function isOnlyWorkspace(setting, workspaceId) {
+  const value = String(setting ?? "").trim().toLowerCase();
+  return WORKSPACE_ID.test(value) && value === String(workspaceId ?? "").toLowerCase();
+}
+
+/**
+ * Only the workspace limit, not the channel switch. Production admits exactly the
+ * configured workspace and nobody without a valid one. Test systems admit all.
+ */
+export function isFacebookWorkspaceAllowed(environment = {}, workspaceId) {
+  return isTestRuntime(environment) ||
+    isOnlyWorkspace(environment.FANMIND_FACEBOOK_WORKSPACE_ID, workspaceId);
+}
+
+/** Channel switch and the workspace limit of the channel. */
 export function isMetaChannelEnabledForWorkspace(environment = {}, channel, workspaceId) {
-  return isMetaChannelEnabled(environment, channel) &&
-    (channel !== "instagram" || isInstagramWorkspaceAllowed(environment, workspaceId));
+  if (!isMetaChannelEnabled(environment, channel)) return false;
+  return channel === "instagram"
+    ? isInstagramWorkspaceAllowed(environment, workspaceId)
+    : isFacebookWorkspaceAllowed(environment, workspaceId);
+}
+
+/**
+ * Whether Facebook data may be read or stored: in Production only with the
+ * switch on and for the one workspace. On test systems reading and receiving
+ * were never bound to the switch and stay that way.
+ */
+export function isFacebookDataAccessAllowed(environment = {}, workspaceId) {
+  return isTestRuntime(environment) ||
+    isMetaChannelEnabledForWorkspace(environment, "facebook", workspaceId);
+}
+
+/** False if no workspace at all could receive, so nothing is even looked up. */
+export function isFacebookReceptionConfigured(environment = {}) {
+  const only = String(environment.FANMIND_FACEBOOK_WORKSPACE_ID ?? "").trim().toLowerCase();
+  return isFacebookDataAccessAllowed(environment, only);
 }
 
 /**

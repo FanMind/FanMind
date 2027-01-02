@@ -21,3 +21,26 @@ export function isInstagramCommentsOffered(
 ): boolean;
 
 export const INSTAGRAM_REVIEW_MAX_DAYS: 60;
+
+export function isTestRuntime(
+  environment: Record<string, string | undefined> | undefined,
+): boolean;
+
+export function isOnlyWorkspace(
+  setting: string | undefined,
+  workspaceId: string | undefined,
+): boolean;
+
+export function isFacebookWorkspaceAllowed(
+  environment: Record<string, string | undefined> | undefined,
+  workspaceId: string | undefined,
+): boolean;
+
+export function isFacebookDataAccessAllowed(
+  environment: Record<string, string | undefined> | undefined,
+  workspaceId: string | undefined,
+): boolean;
+
+export function isFacebookReceptionConfigured(
+  environment: Record<string, string | undefined> | undefined,
+): boolean;

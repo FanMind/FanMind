@@ -91,6 +91,11 @@ jobs:
           // Instagram alone may be on: limited to one workspace, or explicitly "all".
           const INSTAGRAM = 'FANMIND_INSTAGRAM_ENABLED';
           const INSTAGRAM_WORKSPACE = 'FANMIND_INSTAGRAM_WORKSPACE_ID';
+          // Facebook and WhatsApp may be on only for exactly one workspace.
+          const ONE_WORKSPACE = [
+            ['FACEBOOK', 'FANMIND_FACEBOOK_ENABLED', 'FANMIND_FACEBOOK_WORKSPACE_ID'],
+            ['WHATSAPP', 'FANMIND_WHATSAPP_ENABLED', 'FANMIND_WHATSAPP_WORKSPACE_ID'],
+          ];
           const WORKSPACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
           // One extra workspace during Meta's app review, shown only as a state.
           const REVIEW_WORKSPACE = 'FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID';
@@ -192,6 +197,18 @@ jobs:
             else if (usable && only.every(entry => WORKSPACE_ID.test(entry.value.trim()))) instagramScope = 'one_workspace';
             let instagramOn = false;
 
+            const limited = new Map();
+            for (const [channel, name, setting] of ONE_WORKSPACE) {
+              const host = processor.get(setting) ?? [], web = app.get(setting) ?? [];
+              const all = [...host, ...web];
+              if (web.length === 1 && host.length <= 1 && all.every(entry => !entry.expands &&
+                WORKSPACE_ID.test(entry.value.trim()) &&
+                entry.value.trim().toLowerCase() === web[0].value.trim().toLowerCase())) {
+                limited.set(name, channel);
+              }
+            }
+            const limitedOn = [];
+
             for (const name of NAMES) {
               const host = processor.get(name) ?? [];
               const web = app.get(name) ?? [];
@@ -220,13 +237,16 @@ jobs:
               if (web.some(entry => entry.expands)) blocking.push(`${name}|unevaluable_reference`);
               if (name === RUNTIME && state !== 'production') blocking.push(`${name}|not_production`);
               if (name === INSTAGRAM) instagramOn = isTrue;
-              if (MUST_BE_OFF.includes(name) && isTrue && !(name === INSTAGRAM && instagramScope)) {
+              if (isTrue && limited.has(name)) limitedOn.push(limited.get(name));
+              if (MUST_BE_OFF.includes(name) && isTrue && !(name === INSTAGRAM && instagramScope) &&
+                !limited.has(name)) {
                 blocking.push(`${name}|true`);
               }
             }
 
             for (const line of states) console.log(line);
             if (instagramOn && instagramScope) console.log(`PRODUCTION_SETTINGS_INSTAGRAM=${instagramScope}`);
+            for (const channel of limitedOn) console.log(`PRODUCTION_SETTINGS_${channel}=one_workspace`);
             const review = reviewState(processor, app, instagramScope, instagramOn);
             if (review === 'invalid') blocking.push('review_workspace|invalid');
             console.log(`PRODUCTION_SETTING=review_workspace|${review === 'invalid' ? 'none' : review}`);

@@ -732,7 +732,7 @@ export function ChannelsGrid({
   instagramError?: string | null;
   instagramOAuthConfigured: boolean;
   /** Which Meta channels take new connections. The server routes enforce it. */
-  metaChannelsEnabled?: { facebook: boolean; instagram: boolean };
+  metaChannelsEnabled?: { facebook: boolean; instagram: boolean; facebookAccess?: boolean };
   /** False where comments are not subscribed, as on Production. */
   instagramCommentsOffered?: boolean;
   connectedSocialChannels?: string[];
@@ -1068,7 +1068,9 @@ export function ChannelsGrid({
                       {metaChannelsEnabled.facebook ? (
                         <ChannelConnectionSteps name="Facebook" locale={locale} />
                       ) : (
-                        <p role="status">{facebookConnection
+                        <p role="status">{facebookConnection && metaChannelsEnabled.facebookAccess === false
+                          ? wt(locale, "Deine Verbindung besteht weiter. Neue Verbindungen sind derzeit nicht möglich.")
+                          : facebookConnection
                           ? wt(locale, "Neue Verbindungen und erneute Freigaben sind derzeit nicht verfügbar. Deine bestehende Verbindung kannst du weiter abgleichen und trennen.")
                           : wt(locale, "Derzeit nicht verfügbar. Eine neue Verbindung ist noch nicht möglich.")}</p>
                       )}
@@ -1121,7 +1123,8 @@ export function ChannelsGrid({
                           {facebookLiveSetupStatus.stagingIngressEnabled && facebookConnection.page_id === "1208778912321696" ? <StagingFacebookIngressControls locale={locale} /> : null}
                           <div className={styles.connectionCardActions}>
                             <form action={syncFacebookMessengerHistoryFromChannelPage}>
-                              <button type="submit" disabled={demoConnectionsDisabled}>{wt(locale, "Facebook-DMs jetzt synchronisieren")}</button>
+                              {/* The server refuses to fetch while Facebook is closed for this workspace. */}
+                              <button type="submit" disabled={demoConnectionsDisabled || metaChannelsEnabled.facebookAccess === false}>{wt(locale, "Facebook-DMs jetzt synchronisieren")}</button>
                             </form>
                             {metaChannelsEnabled.facebook ? (
                               <>
@@ -1132,7 +1135,7 @@ export function ChannelsGrid({
                               </>
                             ) : null}
                             <FacebookCommentSyncForm
-                              disabled={demoConnectionsDisabled}
+                              disabled={demoConnectionsDisabled || metaChannelsEnabled.facebookAccess === false}
                               authorized={facebookCommentsAuthorized}
                               locale={locale}
                             />

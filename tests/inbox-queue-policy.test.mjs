@@ -88,7 +88,7 @@ function load(path, dependencies) {
   const code = ts.transpileModule(readFileSync(path, "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
-  runInNewContext(code, { exports, URL, Date, console: { error() {} }, require(name) {
+  runInNewContext(code, { exports, URL, Date, console: { error() {} }, process: { env: { FANMIND_RUNTIME_ENVIRONMENT: "test" } }, require(name) {
     assert.ok(Object.hasOwn(dependencies, name), `Unexpected import ${name}`);
     return dependencies[name];
   } });
