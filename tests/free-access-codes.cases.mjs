@@ -145,6 +145,9 @@ test("a payment is recorded only when the Workspace can be read, and the admin s
   // Sent twice: the first request already recorded this payment.
   const after = { ...internal, ...ended.updates[0] };
   assert.deepEqual(await post({ workspace: after, error: null }, undefined, { shown: internal }), { status: 200, updates: [], path: savedPath });
+  for (const other of [{ ...after, billing_admin_note: "Zahlung verbucht: andere" }, { ...internal, billing_admin_note: after.billing_admin_note }]) {
+    assert.equal((await post({ workspace: other, error: null }, undefined, { shown: before })).path, changedPath, "only the same payment with its access counts as sent twice");
+  }
   const raced = { ok: false, status: 409, error: "access_changed" };
   assert.equal((await post({ workspace: internal, error: null }, raced, { shown: internal, later: after })).path, savedPath);
   assert.equal((await post({ workspace: internal, error: null }, raced, { shown: internal, later: { ...internal, billing_status: "manual_suspended" } })).path, changedPath);

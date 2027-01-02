@@ -2,18 +2,20 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import ts from "typescript";
+import { createRequire } from "node:module";
 import * as chatPolicy from "../src/lib/websiteChatPolicy.mjs";
 import * as codes from "../src/lib/freeAccessCodePolicy.mjs";
 import * as authorizationPolicy from "../src/lib/workspaceAuthorizationPolicy.mjs";
 import * as processing from "../src/lib/workspaceProcessingPolicy.mjs";
 
 async function load(path, deps, globals = {}) {
-  const { outputText } = ts.transpileModule(await readFile(path, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+  const { outputText } = ts.transpileModule(await readFile(path, "utf8"), { compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
   const exports = {};
   new Function("exports", "require", ...Object.keys(globals), outputText)(exports, (name) => deps[name] ?? {}, ...Object.values(globals));
   return exports;
 }
 
+const require = createRequire(import.meta.url);
 const id = "11111111-1111-4111-8111-111111111111";
 const open = { id, role: "owner", workspace_access_mode: "active", billing_status: "active", billing_manual_override: false, billing_suspended_at: null, billing_suspended_reason: null, billing_grace_until: null, subscription_effective_end_at: null, test_access_flags: {} };
 
@@ -135,4 +137,28 @@ test("a locked customer cannot save master data or start a purchase", async () =
   assert.equal(plans, 1, "an unpaid customer can still pay");
   assert.match(await readFile("src/app/api/billing/topup/route.ts", "utf8"), /isWorkspaceManuallyLocked\(workspace\)/u);
   assert.match(await readFile("src/app/onboarding/page.tsx", "utf8"), /isWorkspaceManuallyLocked\(workspaceResult\.workspace\)\) \{\s*redirect\(/u);
+});
+
+test("a locked customer reads the real reason and sees no payment button", async () => {
+  const { createElement } = require("react");
+  const { renderToStaticMarkup } = require("react-dom/server");
+  const page = async (billing_status) => {
+    const { default: Page } = await load("src/app/billing/suspended/page.tsx", {
+      "react/jsx-runtime": require("react/jsx-runtime"),
+      "next/link": { __esModule: true, default: ({ prefetch, ...props }) => createElement("a", { ...props, "data-prefetch": prefetch }) },
+      "next/navigation": { redirect: (path) => { throw new Error(path); } },
+      "@/components/BillingCheckoutButton": { BillingCheckoutButton: () => createElement("button", null, "Bezahlen") },
+      "@/lib/billing": { isWorkspaceBillingSuspended: () => true, isWorkspaceManuallyLocked: (workspace) => workspace.billing_status === "manual_suspended" },
+      "@/lib/adminCrmAccessPolicy.mjs": { isAdminCrmAccessWorkspace: () => false },
+      "@/lib/supabase/server": { getSupabaseServerUser: async () => ({ data: { user: { id: "owner" } } }), getUserWorkspaceDashboard: async () => ({ workspace: { ...open, billing_status } }) },
+    });
+    return renderToStaticMarkup(await Page());
+  };
+  const locked = await page("manual_suspended");
+  assert.match(locked, /vom FanMind-Team gesperrt/u);
+  assert.match(locked, /href="mailto:fanmind@fanmind\.ch[^]*href="\/support"/u);
+  assert.doesNotMatch(locked, /<button|Zahlung|automatisch/u);
+  const unpaid = await page("suspended");
+  assert.match(unpaid, /<button>Bezahlen[^]*/u);
+  assert.match(unpaid, /Zahlung nicht abgeschlossen/u);
 });

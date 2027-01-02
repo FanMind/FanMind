@@ -66,7 +66,7 @@ export async function POST(request: NextRequest) {
   const workspaceResult = await getUserWorkspaceDashboard(data.user);
   if (!workspaceResult.workspace) return NextResponse.json({ error: "Workspace konnte nicht geladen werden.", code: "workspace_unavailable" }, { status: 400 });
   if (isWorkspaceManuallyLocked(workspaceResult.workspace)) {
-    return NextResponse.json({ error: "Dein Zugang ist pausiert. Bitte kontaktiere FanMind.", code: "workspace_locked" }, { status: 403 });
+    return NextResponse.json({ error: "Dein Zugang wurde vom FanMind-Team gesperrt. Bitte melde dich bei uns.", code: "workspace_locked" }, { status: 403 });
   }
   if (isAdminCrmAccessWorkspace(workspaceResult.workspace)) {
     return NextResponse.json(
