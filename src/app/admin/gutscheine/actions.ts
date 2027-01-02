@@ -74,6 +74,11 @@ export async function setFreeAccessAiLimitAction(formData: FormData) {
   const usd = parseFreeAccessMonthlyAiUsd(formData.get("usd"));
   const saved = isFreeAccessCodesEnabled() && usd !== null &&
     await setFreeAccessAiLimit(admin.id, String(formData.get("workspaceId") ?? ""), usd).catch(() => false);
+  const workspaceId = String(formData.get("workspaceId") ?? "");
+  if (formData.get("view") === "workspace" && /^[0-9a-f-]{36}$/u.test(workspaceId)) {
+    revalidatePath(`/admin/billing/workspaces/${workspaceId}`);
+    redirect(`/admin/billing/workspaces/${workspaceId}`);
+  }
   const page = Number(formData.get("usersPage"));
   revalidatePath("/admin/billing");
   redirect(`/admin/billing?tab=customers&users_page=${Number.isInteger(page) && page > 0 ? page : 1}&crm_access=${saved ? "updated" : "failed"}`);

@@ -15,13 +15,31 @@ test('usage storage preserves a server-generated event ID and leaves generic cal
   '@/lib/supabase/config':{getSupabaseHeaders:()=>({}),getSupabaseRestUrl:()=> 'https://database.invalid/ai_usage_events'},
   '@/lib/aiUsageProviderMetrics.mjs':{normalizeOpenAiResponseUsage:()=>null},
  };
- runInNewContext(storageCode,{exports:exported,process:{env:{SUPABASE_SERVICE_ROLE_KEY:'synthetic-no-network'}},require(name){assert.ok(Object.hasOwn(dependencies,name),name);return dependencies[name];},fetch:async(url,init)=>{assert.equal(url,'https://database.invalid/ai_usage_events');bodies.push(JSON.parse(init.body));return new Response(null,{status:201});}});
+ runInNewContext(storageCode,{exports:exported,AbortSignal,process:{env:{SUPABASE_SERVICE_ROLE_KEY:'synthetic-no-network'}},require(name){assert.ok(Object.hasOwn(dependencies,name),name);return dependencies[name];},fetch:async(url,init)=>{assert.equal(url,'https://database.invalid/ai_usage_events');bodies.push(JSON.parse(init.body));return new Response(null,{status:201});}});
  const input={workspaceId,userId,feature:'reply_suggestions',model:'synthetic',inputChars:100,status:'ok'};
  const eventId='ce000000-1111-4111-8111-111111111111';
  await exported.recordAiUsageEvent({...input,eventId});assert.equal(bodies[0].id,eventId);
  assert.equal(bodies[0].estimated_cost_cents,0);assert.equal(bodies[0].currency,'USD');
  await exported.recordAiUsageEvent(input);assert.equal(Object.hasOwn(bodies[1],'id'),false);
  await exported.recordAiUsageEvent({...input,eventId:"'; private"});assert.equal(bodies.length,2);
+});
+
+test('usage storage notices a failure, tries once more without the contact and never throws',async()=>{
+ const code=ts.transpileModule(readFileSync('src/lib/aiUsage.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+ const record=async(replies,env={SUPABASE_SERVICE_ROLE_KEY:'synthetic-no-network'},extra={})=>{
+  const exported={},bodies=[],log=[];
+  const dependencies={'@/lib/supabase/config':{getSupabaseHeaders:()=>({}),getSupabaseRestUrl:()=>'x'},'@/lib/aiUsageProviderMetrics.mjs':{normalizeOpenAiResponseUsage:()=>null}};
+  runInNewContext(code,{exports:exported,AbortSignal,process:{env},console:{error:(...parts)=>log.push(parts.join(' '))},require:name=>dependencies[name],
+   fetch:async(_,init)=>{bodies.push(JSON.parse(init.body));const status=replies.shift();if(!status)throw Error('private detail');return new Response(null,{status});}});
+  await exported.recordAiUsageEvent({workspaceId,contactId:c,feature:'reply_suggestions',model:'synthetic',inputChars:100,status:'ok',...extra});
+  return {contacts:bodies.map(body=>body.contact_id),log};
+ };
+ assert.deepEqual(await record([201]),{contacts:[c],log:[]});
+ assert.deepEqual(await record([409,201]),{contacts:[c,null],log:[]});
+ assert.deepEqual(await record([0,409],undefined,{eventId:id}),{contacts:[c,null],log:[]},'the first try was stored after all');
+ assert.deepEqual(await record([500,0]),{contacts:[c,null],log:['AI usage event not stored unreachable']});
+ assert.deepEqual(await record([500,409]),{contacts:[c,null],log:['AI usage event not stored status_409']});
+ assert.deepEqual(await record([],{}),{contacts:[],log:['AI usage event not stored service_role_missing']});
 });
 
 test("account deletion requires exact owned metadata, physical absence and fails closed before removing metadata",async()=>{

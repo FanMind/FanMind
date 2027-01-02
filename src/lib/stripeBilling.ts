@@ -43,6 +43,7 @@ import {
   type CapacityCheckoutPlan,
 } from "@/lib/stripeCapacityCheckout";
 import { CAPACITY_START_PRICE } from "@/config/aiCapacityPackages.mjs";
+import { hasOnlyStartCodes } from "@/lib/capacityStartCodes.mjs";
 import { isCapacityCheckoutWorkspace, isLegacyCheckoutClosed } from "@/lib/capacityBillingTarget.mjs";
 import { createStripeRetryableIntegrationIdentifier } from "@/lib/stripeIntegrationIdentifierPolicy.mjs";
 import { hasCurrentWorkspacePaymentTermsEvidence } from "@/lib/paymentTermsServerEvidence";
@@ -300,6 +301,7 @@ export async function createStripeCheckoutSession(input: {
     let idempotencyKey: string | undefined;
     let expiresAt: number | undefined;
     let capacityLivemode = false;
+    let acceptsStartCode = false;
     if (plan.billingContract === "capacity_v2") {
       const decision = await readCapacityCheckoutPlan(input.workspaceId, input.userId, plan.syntheticChain === true);
       if (decision.kind !== "capacity" || decision.plan.planId !== plan.planId ||
@@ -319,6 +321,12 @@ export async function createStripeCheckoutSession(input: {
         return { error: "Das Paket ist derzeit nicht buchbar." };
       }
       capacityLivemode = plan.livemode === true;
+      acceptsStartCode = CAPACITY_START_PRICE.enabled && plan.planId === CAPACITY_START_PRICE.packageId;
+      if (acceptsStartCode && !(await hasOnlyStartCodes(stripe))) {
+        // Stripe would accept the foreign code as well. Nobody pays until it is gone.
+        console.error("Stripe checkout", "foreign_promotion_code_active");
+        return { error: "Das Paket ist derzeit nicht buchbar." };
+      }
       idempotencyKey = `fanmind:capacity-v2:initial:${input.workspaceId}`;
       if (plan.admittedUntil) {
         // One session per admission. It closes an hour earlier, so a payment
@@ -356,8 +364,7 @@ export async function createStripeCheckoutSession(input: {
       automatic_tax: { enabled: true },
       line_items: plan.priceIds.map((price) => ({ price, quantity: 1 })),
       // The customer types the code on Stripe's page; Stripe checks and counts it.
-      ...(plan.billingContract === "capacity_v2" && CAPACITY_START_PRICE.enabled &&
-        plan.planId === CAPACITY_START_PRICE.packageId ? { allow_promotion_codes: true } : {}),
+      ...(acceptsStartCode ? { allow_promotion_codes: true } : {}),
       metadata,
       integration_identifier: idempotencyKey
         ? createStripeRetryableIntegrationIdentifier(idempotencyKey)

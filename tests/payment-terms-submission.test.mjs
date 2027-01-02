@@ -748,6 +748,7 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
   const recorded = [];
   const offer = { packageId: "capacity_99", enabled: false };
   let recordedSession = null;
+  let onlyStartCodes = true;
   let session = { id: "cs_test_Example", livemode: false };
   const selections = [];
   const deps = {
@@ -773,6 +774,7 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
     "@/lib/stripeTaxPolicy.mjs": { evaluateStripeTaxConfiguration: () => ({ ready: true }) },
     "@/lib/capacityBillingTarget.mjs": billingTarget,
     "@/config/aiCapacityPackages.mjs": { CAPACITY_START_PRICE: offer },
+    "@/lib/capacityStartCodes.mjs": { hasOnlyStartCodes: async () => onlyStartCodes },
     "@/lib/stripeKeyPolicy.mjs": await import("../src/lib/stripeKeyPolicy.mjs"),
     "@/lib/stripeCapacityCheckout": {
       recordCapacityCheckoutSession: async (...args) => { recorded.push(args); return recordedSession ?? args[2]; },
@@ -869,6 +871,10 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
   assert.equal((await start(startPlan)).id,"cs_test_Example");
   assert.equal(created.at(-1).params.allow_promotion_codes,true);
   assert.equal("discounts" in created.at(-1).params,false);
+  onlyStartCodes = false;
+  const before = created.length;
+  assert.equal((await start(startPlan)).url,undefined,"another active code in the account closes this purchase");
+  assert.equal(created.length,before);
   assert.deepEqual(created.at(-1).params.line_items,[{price:"price_Package99",quantity:1}]);
   mapping = {kind:"capacity",plan};
   Object.assign(price,{id:"price_Package199",unit_amount:19900});

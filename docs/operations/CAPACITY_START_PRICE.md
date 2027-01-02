@@ -120,6 +120,12 @@ a chosen time or permanently. Source only; off unless
   model price, 10 USD per million tokens are assumed.
 - An admin can set another limit for one customer, 0 to 100 US dollars, on the
   admin customer list. Changing the access itself resets it to the default.
+- Internal test access has the same field on the admin page of that Workspace.
+- The limit adds up `ai_usage_events`. A row that cannot be stored is tried once
+  more without the contact; a second failure is logged as
+  `AI usage event not stored` with a fixed code.
+- Website visitors can start 30 AI answers a day for a free customer, about 2 USD
+  a month at most, and 200 for any other Workspace, over all its installations.
 - Our own Workspaces are exempt: the limit does not apply when the confirmed
   owner is listed in `FANMIND_ADMIN_EMAILS`. Any doubt keeps the limit.
 - When temporary free access has ended, the customer can choose a package on the
@@ -178,6 +184,9 @@ Owner creates voucher codes in the admin area and passes them on.
   limit in Stripe is the hard stop.
 - While `enabled` is true, Checkout for FanMind 99 shows Stripe's code field. A
   customer without a valid code pays the displayed 99 EUR.
+- Stripe's field accepts every active code of the account. So no Checkout for
+  FanMind 99 starts while any active code belongs to another coupon, and
+  `/admin/gutscheine` shows a warning. Create no other codes while it is on sale.
 - A referral discount never replaces the start price. It is skipped while any
   other discount runs and applied by a later reconciliation.
 - A start-price customer can cancel and continue. Package changes stay closed

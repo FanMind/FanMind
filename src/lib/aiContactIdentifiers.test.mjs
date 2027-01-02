@@ -5,6 +5,7 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import * as executionPolicy from "./aiExecutionPolicy.mjs";
 import * as capacityPolicy from "./workspaceAiCapacityPolicy.mjs";
+import * as freeAccessCodePolicy from "./freeAccessCodePolicy.mjs";
 import * as replyQualityPolicy from "./replyQualityPolicy.mjs";
 
 // The real AI paths and the real context policy run here. Identity, storage
@@ -191,7 +192,7 @@ function websiteChat() {
   const installation = { installation: { id: "installation-1" }, origin: "https://creator.invalid", workspace: { id: "workspace-1" } };
   return {
     "next/server": { NextResponse: { json: (body, init) => Response.json(body, init) } },
-    "@/lib/websiteChatUnanswered.mjs": {}, "@/lib/websiteChatOpenQuestions": {},
+    "@/lib/freeAccessCodePolicy.mjs": freeAccessCodePolicy, "@/lib/websiteChatUnanswered.mjs": {}, "@/lib/websiteChatOpenQuestions": {},
     "@/lib/rateLimit": { getClientIp: () => "192.0.2.1" },
     "@/lib/httpMutationPolicy.mjs": { readBoundedJsonRequest: async () => ({ ok: true, value: { clientMessageId: "m1" } }) },
     "@/lib/workspaceAiPrompts": { getWorkspaceAiPromptContext: async () => ({}) },
@@ -228,6 +229,21 @@ test("the website chat stops per visitor and per Workspace before any AI call", 
     assert.equal(scopes.at(-1).scope, blocked);
     assert.ok(scopes.at(-1).subject.startsWith("workspace-1"));
     assert.equal(calls.length, 0);
+  }
+});
+
+test("visitors may use only a small daily share of a free customer's AI", async () => {
+  for (const [flags, maximum] of [[null, 200], [{ capacity_checkout: "public" }, 200], [{ admin_crm_access: true }, 30], [{ billing_disabled: true }, 30]]) {
+    const scopes = [];
+    const chat = websiteChat();
+    const installation = { ...(await chat["@/lib/websiteChat"].resolveWebsiteChatInstallation()), workspace: { id: "workspace-1", test_access_flags: flags } };
+    const { exports } = load("src/app/api/website-chat/reply/route.ts", {
+      ...chat,
+      "@/lib/websiteChat": { ...chat["@/lib/websiteChat"], resolveWebsiteChatInstallation: async () => installation },
+      "@/lib/sharedRateLimit": { consumeSharedRateLimit: async (input) => { scopes.push(input); return { allowed: input.scope !== "website_chat_ai_workspace_day" }; } },
+    }, { FANMIND_WEBSITE_CHAT_AI_ENABLED: "true" });
+    await exports.POST({ headers: new Headers({ "content-type": "application/json", authorization: "Bearer token" }) });
+    assert.equal(scopes.at(-1).maxRequests, maximum, JSON.stringify(flags));
   }
 });
 

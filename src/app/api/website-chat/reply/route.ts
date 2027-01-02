@@ -6,6 +6,7 @@ import { getFanMindAiModel, recordAiUsageEvent } from "@/lib/aiUsage";
 import { getClientIp } from "@/lib/rateLimit";
 import { beginWorkspaceAiAttempt } from "@/lib/workspaceAiCapacity";
 import { AiCapacityUnavailableError } from "@/lib/workspaceAiCapacityPolicy.mjs";
+import { isFreeAiWorkspace } from "@/lib/freeAccessCodePolicy.mjs";
 import { consumeSharedRateLimit } from "@/lib/sharedRateLimit";
 import { readBoundedJsonRequest } from "@/lib/httpMutationPolicy.mjs";
 import { getWorkspaceAiPromptContext } from "@/lib/workspaceAiPrompts";
@@ -37,6 +38,9 @@ const RATE_MAXIMUM = 20;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const VISITOR_DAILY_MAXIMUM = 40;
 const WORKSPACE_DAILY_MAXIMUM = 200;
+// Free customers have a small monthly AI amount. Visitors may use less than
+// half of the default, so that the customer can still work with the rest.
+const FREE_WORKSPACE_DAILY_MAXIMUM = 30;
 const MESSAGE_CLAIM_WINDOW_MS = 30_000;
 const TIMEOUT_MS = 20_000;
 
@@ -200,7 +204,7 @@ export async function POST(request: NextRequest) {
   try {
     for (const limit of [
       { scope: "website_chat_ai_visitor_day", subject: `${context.workspaceId}:${getClientIp(request)}`, maxRequests: VISITOR_DAILY_MAXIMUM },
-      { scope: "website_chat_ai_workspace_day", subject: context.workspaceId, maxRequests: WORKSPACE_DAILY_MAXIMUM },
+      { scope: "website_chat_ai_workspace_day", subject: context.workspaceId, maxRequests: isFreeAiWorkspace(resolved.workspace.test_access_flags) ? FREE_WORKSPACE_DAILY_MAXIMUM : WORKSPACE_DAILY_MAXIMUM },
     ]) {
       if (!(await consumeSharedRateLimit({ ...limit, windowMs: DAY_MS })).allowed) {
         return response({ ok: false, code: "RATE_LIMITED" }, 429, resolved.origin);
