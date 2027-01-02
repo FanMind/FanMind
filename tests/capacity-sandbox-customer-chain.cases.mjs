@@ -41,6 +41,8 @@ create table public.workspaces (
 );
 create table public.workspace_members (workspace_id uuid references public.workspaces, user_id uuid references auth.users, role text, unique (workspace_id,user_id));
 create table public.demo_start_sessions (workspace_id uuid references public.workspaces);
+create table public.admin_notifications (id uuid primary key default gen_random_uuid(), created_at timestamptz not null default now(), source text, metadata jsonb not null default '{}');
+create table public.operations_audit_log (id uuid primary key default gen_random_uuid(), created_at timestamptz not null default now(), action text not null, target_id uuid, technical_reference text);
 create schema supabase_migrations;
 create table supabase_migrations.schema_migrations(version text primary key,name text,statements text[]);
 insert into auth.users values ('${owner}','sandbox-owner@example.invalid',now(),null,'{"capacity_checkout_synthetic":true}'),
@@ -275,8 +277,12 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     assert.throws(() => sql(install));
     sql(file('20270102120000_capacity_repurchase.sql'));
     assert.equal(state(),'EXACT','the chain check still accepts the schema');
+    sql(file('20270102140000_released_purchase_retention.sql'));
+    assert.equal(state(),'EXACT','also with the retention file');
+    sql(file('20270102140000_released_purchase_retention_rollback.sql'));
     sql(file('20270102120000_capacity_repurchase_rollback.sql'));
     assert.equal(state(),'EXACT');
+    assert.throws(()=>sql(file('20270102140000_released_purchase_retention.sql')),/released_purchase_retention_predecessor_missing/u);
     sql('DROP FUNCTION public.finish_capacity_sandbox_billing(text,text);');
     assert.equal(state(),'BLOCK');
     assert.throws(() => sql(schema.apply('CHECKOUT_ONLY')));
@@ -637,6 +643,7 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     // A stopped purchase, canceled and refunded at Stripe, frees the Workspace again.
     assert.throws(()=>sql(service(`select public.release_refunded_capacity_purchase('${account}','cus_Old','sub_Old')`)));
     sql(file('20270102120000_capacity_repurchase.sql'));
+    sql(file('20270102140000_released_purchase_retention.sql'));
     const oldPurchase={...adapters,testSecretKey:'sk_live_synthetic',livemode:true};
     const oldEvent=(id,type,object)=>{capturedInput={event:{id,type,livemode:true,created:seconds,data:{object}},projection:{billing_status:'active'},signedEventVerified:true};return capturedInput;};
     const oldCheckout=oldEvent('evt_OldCheckout','checkout.session.completed',{id:'cs_live_Old',customer:'cus_Old',subscription:'sub_Old',metadata:{workspace_id:account},client_reference_id:account});
@@ -712,6 +719,41 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
       assert.equal(read(),beforeLate,moment);
     };
     await lateEvents('Released');
+
+    // Stripe IDs of a released purchase go with the Workspace, all others stay.
+    const released=()=>sql(`select string_agg(workspace_id||':'||stripe_customer_id||':'||stripe_subscription_id,',') from public.workspace_released_capacity_purchases`);
+    assert.equal(released(),`${account}:cus_Old:sub_Old`,'late events add nothing');
+    assert.throws(()=>sql(file('20270102140000_released_purchase_retention_rollback.sql')),/released_purchase_retention_in_use/u);
+    const oldEvents=`(select count(*) from public.workspace_stripe_billing_events where stripe_customer_id='cus_Old' or stripe_subscription_id='sub_Old')`;
+    const otherEvents=`(select count(*) from public.workspace_stripe_billing_events where stripe_customer_id is distinct from 'cus_Old')`;
+    const others=sql(`select ${otherEvents}`);
+    assert.ok(Number(sql(`select ${oldEvents}`))>=6&&Number(others)>0);
+    const gone=sql(`begin;delete from public.workspace_members where workspace_id='${account}';delete from public.workspaces where id='${account}';
+      select 'left:'||${oldEvents}||':'||(select count(*) from public.workspace_released_capacity_purchases)||':'||${otherEvents};rollback;`);
+    assert.ok(gone.includes(`left:0:0:${others}`),gone);
+
+    // Expired references without a Workspace are cleared with the next stored event.
+    const missing='99999999-9999-4999-8999-999999999999';
+    const storedEvent=(id,customer,age,candidate='null')=>`insert into public.workspace_stripe_billing_events(event_id,event_created_at,event_type,event_stream,binding_mode,
+      workspace_id_candidate,workspace_candidate_conflict,stripe_customer_id,payload_fingerprint,processing_state,processing_reason,signature_verified_at,processed_at)
+      values('${id}',1,'invoice.paid','lifecycle','customer_transaction',${candidate},false,'${customer}','${'a'.repeat(64)}','unresolved','tenant_binding_missing',now()-interval '${age} days',now());`;
+    const expiry=(change='',check="select 'kept:'||(select string_agg(event_id,',' order by event_id) from public.workspace_stripe_billing_events where event_id like 'evt_Age%')")=>sql(`begin;
+      ${storedEvent('evt_AgeDeleted','cus_Gone',91,`'${missing}'`)}${storedEvent('evt_AgeFresh','cus_Gone',89)}${storedEvent('evt_AgeExisting','cus_Else',400,`'${account}'`)}
+      ${storedEvent('evt_AgeBound','cus_Sandbox',400)}${storedEvent('evt_AgeReleased','cus_Old',400)}
+      insert into public.admin_notifications(source,created_at,metadata) select s,now()-make_interval(days=>d),jsonb_build_object('workspace_id',x) from
+        (values('capacity_foreign_discount',366,'${missing}'),('capacity_foreign_discount',364,'${missing}'),('capacity_foreign_discount',900,'${account}'),('other',900,'${missing}')) v(s,d,x);
+      insert into public.operations_audit_log(action,created_at,target_id,technical_reference) select a,now()-make_interval(days=>d),x::uuid,'in_'||n from
+        (values('allow_capacity_repurchase',366,'${missing}','Gone'),('allow_capacity_repurchase',364,'${missing}','Fresh'),('activate_foreign_discount_purchase',900,'${account}','Existing'),('other',900,'${missing}','Other')) v(a,d,x,n);
+      ${change}${storedEvent('evt_AgeTrigger','cus_New',0)}${check};rollback;`);
+    assert.match(expiry(),/kept:evt_AgeBound,evt_AgeExisting,evt_AgeFresh,evt_AgeReleased,evt_AgeTrigger/u);
+    assert.match(expiry('update public.billing_retention_settings set ownerless_event_days=30;'),/kept:evt_AgeBound,evt_AgeExisting,evt_AgeReleased,evt_AgeTrigger/u,'the period is a setting');
+    assert.match(expiry('',`select 'admin:'||(select count(*) from public.admin_notifications)||':'||(select count(*)||':'||string_agg(technical_reference,',' order by technical_reference) from public.operations_audit_log)`),/admin:3:4:in_Existing,in_Fresh,in_Other/u);
+    assert.match(expiry('drop table public.operations_audit_log;'),/kept:[^\n]*evt_AgeTrigger/u,'a failed cleanup never stops an event');
+    assert.throws(()=>sql('update public.billing_retention_settings set ownerless_event_days=1'),/check constraint/u);
+    assert.throws(()=>sql('insert into public.billing_retention_settings default values'),/duplicate key/u);
+    for(const role of ['anon','authenticated']) assert.throws(()=>sql(`begin;set local role ${role};select * from public.billing_retention_settings;rollback;`),/permission denied/u);
+    assert.throws(()=>sql(service('select * from public.workspace_released_capacity_purchases')),/permission denied/u);
+    sql(service('update public.billing_retention_settings set admin_reference_days=365'));
     assert.equal(checkoutSession(),'');
     assert.equal(choose(312),account);
     assert.equal(context().bound,false);

@@ -1,6 +1,6 @@
 # Vorschlag: Stripe-Nummern gelöster Käufe beim Löschen eines Kontos
 
-Stand: 2. Jänner 2027. Vorschlag, nicht entschieden und nicht gebaut. Keine
+Stand: 2. Jänner 2027. Vorschlag, Fristen nicht entschieden, als Entwurf gebaut. Keine
 Rechtsberatung. Muss vor dem Verkaufsstart geregelt sein.
 
 ## Das Problem
@@ -39,21 +39,33 @@ erkennt die Datenbank späte Meldungen des alten Kaufs.
    Vorschlag. Ausgenommen sind gelöste Käufe bestehender Arbeitsbereiche.
 4. **Meldungen und Protokoll im Adminbereich** zum gelöschten Arbeitsbereich
    enthalten ebenfalls Rechnungsnummern (`admin_notifications`,
-   `operations_audit_log`). Für sie ist eine eigene Frist festzulegen.
+   `operations_audit_log`). Vorschlag: nach 365 Tagen entfernen, wenn der
+   Arbeitsbereich nicht mehr besteht.
 5. Datenschutzerklärung und `RETENTION_REGISTER.md` nennen danach dieselben Fristen.
 
-## Umsetzung
+## Umsetzung (Entwurf, nicht eingespielt)
 
-Die abgenommene Neukauf-Datei bleibt unverändert. Eine weitere kontrollierte
-Datei kommt direkt danach, bevor der erste Kauf gelöst wird:
+`supabase/controlled/20270102140000_released_purchase_retention.sql` samt
+Rückweg. Die abgenommene Neukauf-Datei bleibt unverändert. Die neue Datei:
 
-- eine kleine Tabelle „gelöster Kauf“ mit Arbeitsbereich und Abo-Nummer, die beim
-  Lösen automatisch gefüllt wird. Ohne sie ist die Zuordnung verloren;
-- beim Löschen des Arbeitsbereichs entfernt sie auch die gelösten Ereignisse;
-- der Löschlauf aus Punkt 3.
+- merkt sich beim Lösen, zu welchem Arbeitsbereich der Kauf gehörte, und löscht
+  die gelösten Ereignisse zusammen mit dem Arbeitsbereich;
+- löscht abgelaufene Ereignisse ohne Arbeitsbereich und abgelaufene Meldungen zu
+  fremden Rabatten. Im Protokoll bleibt die Entscheidung des Admins stehen, nur
+  die Rechnungsnummer verschwindet;
+- räumt bei jeder neuen Stripe-Meldung auf, höchstens 100 Einträge je Art. Kommt
+  länger keine Meldung, verschiebt sich das Löschen bis zur nächsten. Ein Fehler
+  beim Aufräumen hält keine Zahlung auf.
 
-Die Sicherung muss neue Funktionen vorher kennen. Nötig sind ein Test mit lokaler
-Datenbank und ein eigener geprüfter Einspielweg.
+Beide Fristen stehen in einer Zeile der Tabelle `billing_retention_settings` und
+lassen sich ohne neue Version ändern (30 bis 3650 Tage):
+`ownerless_event_days` (90) und `admin_reference_days` (365, ab Eintrag).
+
+Einspielen direkt nach der Neukauf-Datei und vor dem ersten gelösten Kauf, sonst
+bricht die Datei ab. Der Rückweg bricht ab, sobald ein Kauf gelöst wurde. Ein
+geprüfter Einspielweg fehlt noch: Der Weg für die Neukauf-Datei duldet keine
+weiteren Auslöser an der Ereignistabelle und muss beide Dateien zusammen kennen.
+Der Vertrag der Sicherung braucht keine Änderung, lokal geprüft.
 
 ## Offen
 

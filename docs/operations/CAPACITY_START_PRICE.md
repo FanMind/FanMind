@@ -241,8 +241,9 @@ Owner creates voucher codes in the admin area and passes them on.
   block the Workspace as well. The button is gone once the alert is marked as
   done, so allow the new purchase first.
   The events of a released purchase keep their Stripe IDs when the account is
-  deleted. The proposal is in `docs/legal/RELEASED_PURCHASE_RETENTION.md`; it has
-  to be decided and built before sales start.
+  deleted. `20270102140000_released_purchase_retention.sql` ends that and is not
+  applied either. It must follow the repurchase file before the first release. Its
+  periods are open, see `docs/legal/RELEASED_PURCHASE_RETENTION.md`.
   The overview in `/admin/billing` shows customer, amount and a Stripe link until
   an admin marks it as done, which only hides the alert and its buttons for good. If this alert cannot be stored, the webhook asks
   Stripe to send the event again. FanMind never refunds on its own.
