@@ -217,6 +217,17 @@ test('Capacity cancellation and continuation mutate only the verified Stripe tes
   await setCapacityCancellation({...input,desired:false});
   await setCapacityCancellation({...input,desired:false});
   assert.deepEqual(writes,['release_previous','cancel','continue']);
+  // A start-price customer can cancel too, but only with exactly that discount.
+  const discount=coupon=>({object:'discount',source:{type:'coupon',coupon}});
+  subscription.discounts=[discount('FanMindStart')];
+  await assert.rejects(setCapacityCancellation({...input,desired:false}),/unavailable/u);
+  target.startPriceCoupon='FanMindStart';
+  await setCapacityCancellation({...input,desired:false});
+  for(const discounts of [[discount('Other')],['di_Unexpanded'],[discount('FanMindStart'),discount('FanMindStart')]]) {
+    subscription.discounts=discounts;
+    await assert.rejects(setCapacityCancellation({...input,desired:false}),/unavailable/u);
+  }
+  subscription.discounts=[];
   subscription.status='canceled';
   await assert.rejects(setCapacityCancellation({...input,desired:false}),/unavailable/u);
   subscription.status='active';

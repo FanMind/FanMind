@@ -1,0 +1,140 @@
+# AI credit gate, start price and package readiness
+
+Status 2027-01-01: source only. No database change, no Stripe object, no
+deployment. Package sales stay locked (`CAPACITY_COMMERCIAL_TERMS_VERSION = null`).
+
+## AI credit gate
+
+`src/lib/workspaceAiCapacity.ts` runs directly before the provider call in reply
+suggestions, fan analysis, the website assistant and the signed-in support chat.
+
+- It applies when `workspaces.test_access_flags.capacity_checkout` is
+  `synthetic` or `public`, the flag every capacity buyer has. Other workspaces
+  keep their request, model and behaviour, without an extra query.
+- Each provider attempt, including a quality retry, gets its own reservation.
+  The reservation covers the full request size and the allowed output.
+- Real usage is settled. A proven rejection (400, 401, 403, 404, 422, 429)
+  releases the amount. Timeouts and server errors keep it held for
+  reconciliation, because the provider may have charged for them.
+- Insufficient credit returns 402 with the renewal date. A missing entitlement,
+  exchange rate or policy returns 503. Neither sends anything to the provider,
+  and there is no free reserve and no silent downgrade.
+- All capacity customers use the `balanced` mode until a selection exists.
+- Website visitors only see that the assistant is unavailable.
+
+### Signed-in support chat
+
+`src/lib/creatorSupportReply.ts` pays support AI for capacity customers from
+their own credit. It takes over what still fits from draft PR #1500: one
+shared provider request with the public chat, a second consent and account check
+directly before the call, and one reservation per `requestId`.
+
+- A repeated request never starts a second paid call. If the first answer was
+  paid but could not be stored, the repeat gets the local help answer.
+- Without credit, or when credit cannot be checked, the customer gets the local
+  help answer and a short notice. Help itself never stops.
+- Leaving the page does not abort the provider call, so it can be settled.
+- Workspaces without a capacity package and anonymous visitors keep the existing
+  path, paid by the platform. PR #1500 would have stopped support AI for them.
+
+### Exchange rate
+
+`src/lib/aiCapacityFx.ts` loads the public ECB reference rate (USD per EUR). The
+request carries no customer data. A valid rate is renewed in the background
+every six hours and retried after five minutes on failure. A rate counts for
+seven days from its date, which covers weekends, Easter and Christmas.
+`FANMIND_AI_CAPACITY_FX_SNAPSHOT` is only the manual fallback. Without any valid
+rate the AI call stops; there is no default rate.
+
+The rate lives in the memory of the server process. After a restart during an
+ECB outage only the manual fallback helps. The production server must be able to
+reach `www.ecb.europa.eu`; this has not been tested there.
+
+### What the database needs (description only, nothing applied)
+
+Install the existing reviewed SQL from `supabase/controlled/` in this order.
+No new table is needed for the gate, the support chat or the exchange rate.
+
+| Step | File | Purpose |
+|---|---|---|
+| 1 | `ai_capacity_billing_v2.sql` | Admin policy, credit grants, reservations, ledger |
+| 2 | `ai_capacity_billing_v2_activation_gates.sql` | Keeps the switches locked until each gate is confirmed |
+| 3 | `ai_capacity_reserve_settle.sql` | Active package per workspace; functions to grant, reserve, settle, release and hold |
+| 4 | `ai_capacity_entitlement_writer.sql` | Derives the active package from confirmed billing |
+| 5 | `ai_capacity_checkout_contracts.sql` | Package assignment before payment |
+| 6 | `ai_capacity_sandbox_customer_chain.sql` | Checkout, package change and the monthly credit grant |
+
+- Steps 1 to 4 have a protected install workflow, for Staging only
+  (`CAPACITY_STAGING_INSTALL_1350_20261114.md`). Staging already has the tables
+  of steps 1 and 2. Its last check reported
+  `RECONCILIATION_REQUIRED_RUNTIME_OFF`, so it must not be applied blindly.
+- Each write needs a fresh Staging backup and a proven restore first.
+- The monthly included credit is granted only by
+  `finish_capacity_sandbox_billing` in step 6. Without it customers have a
+  package but no credit. Its Production use needs its own review.
+- Production has a drafted install path, never run: workflow
+  `capacity-schema-production.yml` with
+  `scripts/operations/capacity-production-schema.mjs`. In one transaction it
+  installs the billing event ledger and steps 1 to 5, with all switches off.
+  `verify` only reads and reports `ABSENT`, `EXACT` or an error. `apply` also needs green checks,
+  a successful database restore drill from the last 30 days, a full database
+  backup from the last 60 minutes and the Owner's separate approval. Anything
+  partial or different stops it without a change. Step 6 is left out on purpose:
+  the release control still requires it to be absent in Production.
+- Afterwards an admin enables usage and the balanced mode and lifts the spend
+  freeze. Package sales stay a separate switch.
+
+### Needed before the first sale
+
+1. The database steps above, accepted on Staging and then in Production.
+2. Check that the production server reaches the ECB rate.
+3. Reconcile held amounts regularly; no tool for this exists yet. Measure how
+   often `balanced` exceeds the 25-second limit, since every timeout keeps
+   credit held.
+
+## Start price
+
+Owner decision of 2027-01-01: the first 20 customers pay 49.90 EUR net per month
+for 12 months, with the same content as FanMind 99, then 99 EUR.
+
+`CAPACITY_START_PRICE` in `src/config/aiCapacityPackages.mjs` holds the values
+with `enabled: false`. The notice always names the later price. Switching it on
+shows the offer and makes Checkout verify the coupon and apply it to FanMind 99;
+without a matching coupon no Checkout starts. It must not happen before the
+coupon, its limit and the payment terms are ready.
+
+Implementation: keep the 99 EUR price and apply a Stripe coupon with
+`amount_off` 4910 EUR cents, `duration=repeating`, `duration_in_months=12` and
+`max_redemptions=20`. Stripe documents that such a coupon covers the first 12
+monthly invoices and counts redemptions across all customers
+(https://docs.stripe.com/billing/subscriptions/coupons). Still open:
+
+- create the coupon, in the Sandbox first, limited to the FanMind 99 product,
+  without a promotion code, and set its ID as `STRIPE_COUPON_CAPACITY_START`;
+- prove the discounted first invoice, a renewal and month 13 with a Stripe test
+  clock;
+- hide the notice as soon as the 20 places are taken;
+- add the start price and its end to the payment terms and order overview;
+- remind customers before the price rises;
+- decide what happens to the start price when a customer cancels and returns or
+  changes the package.
+
+While the offer is enabled, Checkout reads the coupon from Stripe and accepts
+only that exact amount, duration, limit and product. If it is missing, full or
+different, nothing is sold. Customers with the start price can cancel and
+continue; package changes stay closed for them while the discount runs.
+
+New Starter checkouts are refused unless a Stripe test key is configured outside
+the live site. The live site is recognised by its runtime name or its address.
+New Daily checkouts on the live site stay closed until the package sales open;
+afterwards Daily keeps its own admission. Existing subscriptions are unaffected.
+
+## Package readiness
+
+`isCapacityPackageReadyForSale` lists what each package needs. With live keys,
+workspace preparation, checkout and package changes refuse unfinished packages
+even if the admin sales switch is on. The test site keeps testing all three.
+
+- FanMind 99: ready in this list; all other sales gates still apply.
+- FanMind 199: needs detailed analytics and campaigns.
+- FanMind 312: no decided content of its own, so it is not for sale.

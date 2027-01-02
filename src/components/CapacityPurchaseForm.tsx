@@ -12,7 +12,7 @@ export function CapacityPurchaseForm({ action, buttonClassName, language, live, 
 }) {
   const english = language === "en";
   return <form action={action}>
-    <CapacityPackageSelection language={language} preference={preference} purchasable />
+    <CapacityPackageSelection language={language} preference={preference} purchasable realSale={live} />
     <input type="hidden" name="paymentTermsVersion" value={CURRENT_PAYMENT_TERMS_VERSION} />
     <PaidOrderConsent language={language} />
     <button type="submit" className={buttonClassName}>{live

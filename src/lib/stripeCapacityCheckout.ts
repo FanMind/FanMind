@@ -1,6 +1,6 @@
 import "server-only";
 
-import { AI_CAPACITY_PUBLIC_PACKAGES } from "@/config/aiCapacityPackages.mjs";
+import { AI_CAPACITY_PUBLIC_PACKAGES, isCapacityPackageReadyForSale } from "@/config/aiCapacityPackages.mjs";
 import { getAiCapacityAdminState } from "@/lib/aiCapacityAdmin";
 import { STAGING_CAPACITY_PRICE_CONTRACTS } from "@/lib/stagingStripeCatalogPolicy.mjs";
 import { isStripeBillingEventLedgerCaptureEnabled, isStripeBillingEventLedgerEnabled } from "@/lib/stripeBillingEventLedger.mjs";
@@ -53,6 +53,11 @@ export function capacityChainLivemode(): boolean {
   return capacityBillingTarget()?.livemode === true;
 }
 
+/** Real money only for finished packages. The test site keeps testing all three. */
+export function canSellCapacityPackage(packageId: string): boolean {
+  return !capacityChainLivemode() || isCapacityPackageReadyForSale(packageId);
+}
+
 type Decision = { kind: "legacy" | "blocked" } | { kind: "capacity"; plan: CapacityCheckoutPlan };
 
 async function readCheckoutEvidence(key: string, rpc: string, values: object): Promise<unknown> {
@@ -87,7 +92,7 @@ export async function readCapacityCheckoutPlan(workspaceId: string, userId: stri
 
     const row = rows[0];
     const packageId: unknown = row?.package_id;
-    if (!isCapacityPackage(packageId) || row?.eligible !== true) return { kind: "blocked" };
+    if (!isCapacityPackage(packageId) || row?.eligible !== true || !canSellCapacityPackage(packageId)) return { kind: "blocked" };
     const priceId: unknown = row.price_id;
     const slot = STAGING_CAPACITY_PRICE_CONTRACTS.find(contract => contract.slot === packageId);
     if (!slot || typeof priceId !== "string" || !/^price_[A-Za-z0-9]+$/u.test(priceId) ||

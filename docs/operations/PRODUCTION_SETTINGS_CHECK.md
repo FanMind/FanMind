@@ -57,8 +57,14 @@ Information only, never red: `FANMIND_STRIPE_BILLING_WRITE_FREEZE`,
 `FANMIND_AI_TIER_STRIPE_PERSISTENCE_ENABLED` and
 `FANMIND_STRIPE_BILLING_EVENT_LEDGER_ENABLED`.
 
-A `pass` does not prove that payment is closed. The Starter checkout has no
-on-switch of its own; only the write freeze (`true`) closes it by setting.
+`PRODUCTION_SETTING_PAYMENT=<name>|<state>` shows the Stripe setup, also never
+red and never a value: secret key `live`, `test`, `other`; webhook secret and
+start-price coupon `set`; package prices `expected` (the live catalog ID) or
+`other`; each also `missing` or `unclear` (duplicate or `$` reference).
+
+A `pass` does not prove that payment is closed. New Starter checkouts are
+refused in code unless a Stripe test key is configured. That applies only to a
+release containing this change; the write freeze (`true`) also closes them.
 
 Only a regular file of at most 1 MiB is read. A symbolic link, device or larger
 file ends with `PRODUCTION_SETTINGS_ERROR=file_unreadable`.

@@ -1,3 +1,5 @@
+import { hasOnlyCapacityStartPriceDiscount } from './capacityStartPricePolicy.mjs';
+
 const deny = () => { throw Error('capacity_package_change_unavailable'); };
 const id = value => typeof value === 'string' ? value : value?.id;
 const scheduleId = value => typeof value === 'string' && /^sub_sched_[A-Za-z0-9_]+$/u.test(value);
@@ -17,7 +19,10 @@ function exactSubscription(subscription, target, change, allowCancellation = fal
     subscription.currency !== 'eur' || subscription.items?.has_more !== false || subscription.items.data.length !== 1 ||
     item.quantity !== 1 || id(item.price) !== change.fromPrice || item.price?.livemode !== (target.livemode ?? false) ||
     item.current_period_start !== change.startsAt || item.current_period_end !== change.effectiveAt ||
-    !noValues(subscription.discounts) || !noValues(subscription.default_tax_rates) ||
+    // A start-price customer can always cancel. A package change would carry the
+    // discount into another package, so it stays closed while the discount runs.
+    !hasOnlyCapacityStartPriceDiscount(subscription.discounts, allowCancellation ? target.startPriceCoupon : null) ||
+    !noValues(subscription.default_tax_rates) ||
     subscription.transfer_data || subscription.on_behalf_of || subscription.application_fee_percent ||
     !noValues(item.discounts) || !noValues(item.tax_rates) || item.billing_thresholds ||
     subscription.automatic_tax?.enabled !== true || !selfTax(subscription.automatic_tax.liability)) deny();
@@ -154,7 +159,7 @@ export async function setCapacityCancellation({ stripe, target, desired, allowed
   const canWrite = () => allowed() && Math.floor(clock()/1000)+120<intent.effectiveAt;
   if (!intent || intent.desired!==desired || !canWrite()) deny();
   const change={...intent,fromPrice:target.currentPrice};
-  const read = async () => exactSubscription(await stripe.subscriptions.retrieve(target.subscriptionId),target,change,true);
+  const read = async () => exactSubscription(await stripe.subscriptions.retrieve(target.subscriptionId,{expand:['discounts']}),target,change,true);
   let subscription=await read();
   if (subscription.schedule && id(subscription.schedule)!==target.previousScheduleId) deny();
   if (subscription.cancel_at_period_end===desired) return;
