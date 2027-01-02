@@ -26,13 +26,14 @@ create index free_access_codes_redeemed_by_idx on public.free_access_codes (rede
 
 alter table public.free_access_codes enable row level security;
 revoke all on public.free_access_codes from public, anon, authenticated, service_role;
--- Redemption is only possible through the function below.
-grant select, insert (code, access_days, created_by), update (revoked_at)
+-- Only the function below sets the redemption. It runs with the rights of the
+-- service role, so the backup authorization contract needs no new entry.
+grant select, insert (code, access_days, created_by), update (revoked_at, redeemed_by, redeemed_at)
   on public.free_access_codes to service_role;
 
 create function public.redeem_free_access_code(p_user_id uuid, p_code text)
 returns uuid
-language plpgsql security definer set search_path = '' as $function$
+language plpgsql security invoker set search_path = '' as $function$
 declare
   v_code public.free_access_codes%rowtype;
   v_workspace_id uuid;

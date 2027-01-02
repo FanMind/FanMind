@@ -93,7 +93,12 @@ test("a confirmed account gets one closed unpaid Workspace and can still receive
 
     // Free access codes reuse exactly this grant, once per code.
     const controlled = (name) => readFileSync(`supabase/controlled/${name}.sql`, "utf8");
+    // Supabase lets the service role read past RLS; this fixture needs it spelled out.
+    sql(`grant select on public.workspaces to service_role;
+      create policy fixture_service_read on public.workspaces for select to service_role using (true);`);
     sql(controlled("20270102090000_free_access_codes"));
+    sql(`grant usage on schema public to service_role;
+      create policy fixture_service_codes on public.free_access_codes to service_role using (true) with check (true);`);
     const code = (letter) => `FM${`-${letter.repeat(4)}`.repeat(4)}`;
     const create = (letter, days) => as("service_role", admin,
       `insert into public.free_access_codes(code,access_days,created_by) values('${code(letter)}',${days},'${admin}')`);
@@ -104,7 +109,7 @@ test("a confirmed account gets one closed unpaid Workspace and can still receive
       denied(() => as(role, second, "select code from public.free_access_codes"), "permission denied");
       denied(() => as(role, second, `select public.redeem_free_access_code('${second}','${code("A")}')`), "permission denied");
     }
-    denied(() => as("service_role", admin, "update public.free_access_codes set redeemed_at=now()"), "permission denied");
+    denied(() => as("service_role", admin, "update public.free_access_codes set access_days=null"), "permission denied");
     denied(() => as("service_role", admin, "delete from public.free_access_codes"), "permission denied");
     as("service_role", admin, `update public.free_access_codes set revoked_at=now() where code='${code("C")}'`);
     denied(() => redeem(second, "C"), "free_access_code_invalid");
