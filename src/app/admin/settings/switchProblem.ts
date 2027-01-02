@@ -1,9 +1,9 @@
 import "server-only";
 
-import { adminNumbers, featureSwitches, getSavedSwitches, getSwitchFileState, hasUnsavedSwitches, type SwitchFileProblem } from "@/lib/featureSwitches";
-import { getChangedSettings } from "@/lib/operations";
+import { adminNumbers, featureSwitches, getSavedSwitches, getSwitchFileState, hasUnsavedSwitches, isFeatureKey, isFeatureOn, type SwitchFileProblem } from "@/lib/featureSwitches";
+import { getLatestSwitchChanges } from "@/lib/operations";
 
-export type SwitchProblem = SwitchFileProblem | "unsaved";
+export type SwitchProblem = SwitchFileProblem | "unsaved" | "on_again";
 
 /**
  * After a restart only the history still knows what was once chosen. Until each
@@ -14,7 +14,10 @@ export async function findSwitchProblem(): Promise<SwitchProblem | null> {
   if (problem) return problem;
   if (hasUnsavedSwitches()) return "unsaved";
   const saved = getSavedSwitches() ?? {};
-  const lost = (await getChangedSettings()).some((key) =>
-    (Object.hasOwn(featureSwitches, key) || Object.hasOwn(adminNumbers, key)) && !Object.hasOwn(saved, key));
-  return lost ? "lost" : null;
+  const changes = await getLatestSwitchChanges();
+  const lost = changes.some(({ setting }) =>
+    (Object.hasOwn(featureSwitches, setting) || Object.hasOwn(adminNumbers, setting)) && !Object.hasOwn(saved, setting));
+  // An "off" that could not be saved and ended with the restart.
+  const onAgain = changes.some(({ setting, saved: kept }) => kept === false && isFeatureKey(setting) && isFeatureOn(setting));
+  return onAgain ? "on_again" : lost ? "lost" : null;
 }

@@ -98,7 +98,8 @@ test("every admin API method checks for the platform admin", async () => {
 });
 
 // Runs the real query functions; the database answers by applying the sent filter.
-async function operations(rows) {
+async function operations(rows, failFrom = Infinity) {
+  let changes = 0;
   const { outputText } = ts.transpileModule(await read("src/lib/operations.ts"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
@@ -116,8 +117,13 @@ async function operations(rows) {
     const query = new URL(url).searchParams;
     if (method === "PATCH" && query.get("id").startsWith("in.")) {
       assert.ok(url.length < 6_000, "the address stays short");
-      const ids = query.get("id").slice(4, -1).split(",");
-      const found = rows.filter((row) => ids.includes(row.id) && isOpen(row, query) &&
+      // PostgREST 12 and 13 refuse `or` on a change that returns other columns.
+      if (query.has("or") || ++changes >= failFrom) return new Response("", { status: 400 });
+      const list = (name) => query.get(name).match(/^(?:not\.)?in\.\((.*)\)$/u)[1].split(",");
+      const openColumn = { "eq.critical": "acknowledged_at", "eq.warning": "read_at" }[query.get("severity")];
+      assert.equal(query.get(openColumn), "is.null");
+      const found = rows.filter((row) => list("id").includes(row.id) && !list("status").includes(row.status) &&
+        list("source").includes(row.source) && row[openColumn] === null &&
         `eq.${row.severity}` === query.get("severity") && row.updated_at <= query.get("updated_at").slice(4));
       found.forEach((row) => Object.assign(row, JSON.parse(body)));
       return Response.json(found.map(({ id }) => ({ id })));
@@ -205,6 +211,54 @@ test("equal warnings are one row, and confirming it touches only what the row sh
   for (const bad of [{ ids: [] }, { ids: ["x"] }, { ids: [`${id(1)}),id.not.is.null`] }, { severity: "info" }, { seenUntil: "" }, { seenUntil: "now()" }]) {
     assert.deepEqual(await acknowledgeOpenWarnings({ ...seen, ...bad }, "admin"), { acknowledged: 0, error: "admin_warnings_invalid" }, JSON.stringify(bad));
   }
+
+  // A warning counts as open until it is read.
+  const warnings = [row(1, { severity: "warning" }), row(2, { severity: "warning", read_at: "2026-12-30T00:00:00.000Z" })];
+  const second = await operations(warnings);
+  assert.deepEqual(await second.acknowledgeOpenWarnings({ ...seen, severity: "warning" }, "admin"), { acknowledged: 1, error: null });
+
+  // The third package fails: what was saved before is counted, the rest stays open.
+  const failing = Array.from({ length: 300 }, (_, index) => row(index));
+  const partly = await (await operations(failing, 3)).acknowledgeOpenWarnings({ ...seen, ids: failing.map((item) => item.id) }, "admin");
+  assert.deepEqual(partly, { acknowledged: 200, error: "admin_notifications returned 400" });
+  assert.equal(failing.filter((item) => item.acknowledged_at === null).length, 100);
+});
+
+test("cases of different customers are never one row and never confirmed together", async () => {
+  const id = (number) => `${String(number).padStart(8, "0")}-1111-4111-8111-111111111111`;
+  const at = "2026-12-30T00:00:00.000Z";
+  const rows = ["stripe_payment_alert", "operations_monitor", null].flatMap((source, index) => [0, 1].map((number) => (
+    { id: id(index * 2 + number), severity: "critical", source, title: "Gekauft, aber nicht freigeschaltet", message: "Bitte prüfen.", status: "open", created_at: at, updated_at: at, read_at: null, acknowledged_at: null })));
+  const { groupOpenWarnings, getOpenAdminWarnings, acknowledgeOpenWarnings } = await operations(rows);
+  assert.deepEqual(groupOpenWarnings((await getOpenAdminWarnings()).data).groups.map((group) => group.ids.length), [1, 1, 1, 1, 1, 1]);
+  const forged = { ids: rows.map((row) => row.id), severity: "critical", seenUntil: at };
+  assert.deepEqual(await acknowledgeOpenWarnings(forged, "admin"), { acknowledged: 0, error: null });
+  assert.ok(rows.every((row) => row.acknowledged_at === null));
+});
+
+test("confirming a row needs the answer to the question and reports a partial failure", async () => {
+  const calls = [];
+  const press = async (fields, result = { acknowledged: 2, error: null }) => {
+    const { outputText } = ts.transpileModule(await read("src/app/admin/operations/actions.ts"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+    const exports = {};
+    const stop = (to) => { throw new Error(to); };
+    new Function("exports", "require", outputText)(exports, (name) => ({
+      "next/cache": { revalidatePath() {} }, "next/navigation": { redirect: stop },
+      "@/lib/admin": { requirePlatformAdmin: async () => ({ id: "admin" }) },
+      "@/lib/operations": { acknowledgeOpenWarnings: async (seen) => { calls.push(seen); return result; } },
+    })[name]);
+    const form = new FormData();
+    for (const [name, value] of Object.entries({ ids: "a,b", severity: "critical", seenUntil: "now", ...fields })) form.set(name, value);
+    return exports.acknowledgeWarningsAction(form).then(() => assert.fail("no redirect"), (error) => error.message);
+  };
+  for (const fields of [{}, { confirmed: "" }, { confirmed: "true" }]) assert.equal(await press(fields), "/admin/operations?acknowledged=0&failed=1");
+  assert.equal(calls.length, 0);
+  assert.equal(await press({ confirmed: "yes" }), "/admin/operations?acknowledged=2");
+  assert.equal(await press({ confirmed: "yes" }, { acknowledged: 1, error: "x" }), "/admin/operations?acknowledged=1&failed=1");
+  assert.deepEqual(calls[0], { ids: ["a", "b"], severity: "critical", seenUntil: "now" });
+  const group = await read("src/app/admin/operations/AcknowledgeGroup.tsx");
+  assert.match(group, /disabled=\{pending\}/u);
+  assert.match(group, /Abbrechen/u);
 });
 
 test("the overview counts and the operations page lists the same open warnings", async () => {
