@@ -91,10 +91,11 @@ jobs:
           // Instagram alone may be on: limited to one workspace, or explicitly "all".
           const INSTAGRAM = 'FANMIND_INSTAGRAM_ENABLED';
           const INSTAGRAM_WORKSPACE = 'FANMIND_INSTAGRAM_WORKSPACE_ID';
-          // Facebook and WhatsApp may be on only for exactly one workspace.
+          // Facebook, WhatsApp and replying may be on only for exactly one workspace.
           const ONE_WORKSPACE = [
             ['FACEBOOK', 'FANMIND_FACEBOOK_ENABLED', 'FANMIND_FACEBOOK_WORKSPACE_ID'],
             ['WHATSAPP', 'FANMIND_WHATSAPP_ENABLED', 'FANMIND_WHATSAPP_WORKSPACE_ID'],
+            ['META_REPLY', 'FANMIND_META_REPLY_ENABLED', 'FANMIND_META_REPLY_WORKSPACE_ID'],
           ];
           const WORKSPACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
           // One extra workspace during Meta's app review, shown only as a state.
@@ -145,7 +146,8 @@ jobs:
           }
 
           // Same rule as src/lib/channelAvailability.mjs: through the named UTC day.
-          function reviewState(processor, app, scope, instagramOn) {
+          function reviewState(processor, app, scope, channelOn, ownName = INSTAGRAM_WORKSPACE,
+            idName = REVIEW_WORKSPACE, untilName = REVIEW_UNTIL) {
             const read = name => {
               const host = processor.get(name) ?? [], web = app.get(name) ?? [];
               if (!host.length && !web.length) return null;
@@ -154,16 +156,16 @@ jobs:
                 !entry.expands && entry.value.trim() === web[0].value.trim());
               return usable ? web[0].value.trim().toLowerCase() : '';
             };
-            const id = read(REVIEW_WORKSPACE), until = read(REVIEW_UNTIL);
+            const id = read(idName), until = read(untilName);
             if (id === null && until === null) return 'none';
-            const own = (app.get(INSTAGRAM_WORKSPACE)?.at(-1)?.value ?? '').trim().toLowerCase();
+            const own = (app.get(ownName)?.at(-1)?.value ?? '').trim().toLowerCase();
             const end = /^\d{4}-\d{2}-\d{2}$/u.test(until ?? '') ? Date.parse(`${until}T00:00:00Z`) : NaN;
             if (!WORKSPACE_ID.test(id ?? '') || id === own || !Number.isFinite(end) ||
               new Date(end).toISOString().slice(0, 10) !== until) return 'invalid';
             const days = (end - Math.floor(Date.now() / 86400000) * 86400000) / 86400000;
             if (days < 0) return 'expired';
             if (days > REVIEW_MAX_DAYS) return 'invalid';
-            return instagramOn && scope === 'one_workspace' ? 'active' : 'none';
+            return channelOn && scope === 'one_workspace' ? 'active' : 'none';
           }
 
           // Only a regular file itself, never a symbolic link or a device.
@@ -250,6 +252,11 @@ jobs:
             const review = reviewState(processor, app, instagramScope, instagramOn);
             if (review === 'invalid') blocking.push('review_workspace|invalid');
             console.log(`PRODUCTION_SETTING=review_workspace|${review === 'invalid' ? 'none' : review}`);
+            const replyReview = reviewState(processor, app,
+              limited.has('FANMIND_META_REPLY_ENABLED') ? 'one_workspace' : null, limitedOn.includes('META_REPLY'),
+              'FANMIND_META_REPLY_WORKSPACE_ID', 'FANMIND_META_REPLY_REVIEW_WORKSPACE_ID', 'FANMIND_META_REPLY_REVIEW_UNTIL');
+            if (replyReview === 'invalid') blocking.push('meta_reply_review_workspace|invalid');
+            console.log(`PRODUCTION_SETTING=meta_reply_review_workspace|${replyReview === 'invalid' ? 'none' : replyReview}`);
             for (const reason of blocking) console.log(`PRODUCTION_SETTINGS_BLOCKING=${reason}`);
             console.log(`PRODUCTION_SETTINGS_RESULT=${blocking.length ? 'fail' : 'pass'}`);
             process.exitCode = blocking.length ? 1 : 0;

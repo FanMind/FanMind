@@ -42,7 +42,11 @@ The run is red (`PRODUCTION_SETTINGS_BLOCKING=<name>|<reason>`) when:
   `true` while `FANMIND_FACEBOOK_WORKSPACE_ID` or
   `FANMIND_WHATSAPP_WORKSPACE_ID` is set exactly once to one workspace ID
   (`PRODUCTION_SETTINGS_FACEBOOK=one_workspace` or
-  `PRODUCTION_SETTINGS_WHATSAPP=one_workspace`; `all` is not accepted).
+  `PRODUCTION_SETTINGS_WHATSAPP=one_workspace`; `all` is not accepted). The same
+  for `FANMIND_META_REPLY_ENABLED` with `FANMIND_META_REPLY_WORKSPACE_ID`
+  (`PRODUCTION_SETTINGS_META_REPLY=one_workspace`). Its review entry is shown as
+  `meta_reply_review_workspace|active`, `expired` or `none`; an unusable entry
+  is red.
   `FANMIND_INSTAGRAM_ENABLED` may be `true` while
   `FANMIND_INSTAGRAM_WORKSPACE_ID` is set exactly once to one workspace ID or
   exactly to `all` (see `META_PRODUCTION_OAUTH.md`). The run then shows

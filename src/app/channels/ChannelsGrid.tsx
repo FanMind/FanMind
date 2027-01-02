@@ -714,6 +714,7 @@ export function ChannelsGrid({
   instagramOAuthConfigured,
   metaChannelsEnabled = { facebook: false, instagram: false },
   instagramCommentsOffered = true,
+  facebookCommentsOffered = true,
   demoConnectionsDisabled = false,
   locale,
   whatsappEnabled = false,
@@ -735,6 +736,7 @@ export function ChannelsGrid({
   metaChannelsEnabled?: { facebook: boolean; instagram: boolean; facebookAccess?: boolean };
   /** False where comments are not subscribed, as on Production. */
   instagramCommentsOffered?: boolean;
+  facebookCommentsOffered?: boolean;
   connectedSocialChannels?: string[];
   /** Switched on for this test account, or still connected. The server routes enforce it. */
   threadsEnabled?: boolean;
@@ -1129,16 +1131,18 @@ export function ChannelsGrid({
                             {metaChannelsEnabled.facebook ? (
                               <>
                                 <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("facebook", "messages")}>{wt(locale, "Messenger-Berechtigung prüfen")}</button>
-                                {facebookCommentsAuthorized ? null : (
+                                {facebookCommentsAuthorized || !facebookCommentsOffered ? null : (
                                   <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("facebook", "comments")}>{wt(locale, "Kommentare freigeben")}</button>
                                 )}
                               </>
                             ) : null}
-                            <FacebookCommentSyncForm
-                              disabled={demoConnectionsDisabled || metaChannelsEnabled.facebookAccess === false}
-                              authorized={facebookCommentsAuthorized}
-                              locale={locale}
-                            />
+                            {facebookCommentsOffered ? (
+                              <FacebookCommentSyncForm
+                                disabled={demoConnectionsDisabled || metaChannelsEnabled.facebookAccess === false}
+                                authorized={facebookCommentsAuthorized}
+                                locale={locale}
+                              />
+                            ) : null}
                             {showUnfinished.insightsPermissions && metaChannelsEnabled.facebook ? (
                               <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("facebook", "insights")}>{wt(locale, "Insights freigeben")}</button>
                             ) : null}

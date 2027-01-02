@@ -13,6 +13,7 @@ import ts from "typescript";
 
 import * as syncScope from "../src/lib/metaSyncScopePolicy.mjs";
 import * as paging from "../src/lib/metaConversationPaginationPolicy.mjs";
+import { commentPostIds } from "../src/lib/facebookPostTextPolicy.mjs";
 import * as availability from "../src/lib/channelAvailability.mjs";
 import * as dataPolicy from "../src/lib/metaDataHandlingPolicy.mjs";
 import { facebookCommentTarget } from "../src/lib/facebookCommentTarget.mjs";
@@ -114,7 +115,9 @@ test("the webhook stores nothing outside the limit and reports no error, so Meta
       assert.equal(result.errorCode, undefined);
       assert.equal(result.skipped, true);
     }
-    assert.ok((await receive(LIMITED, OWN, kind)).calls.includes("message"));
+    // Comments are never taken over in Production, also not for the own workspace.
+    if (kind === "comment") assert.deepEqual((await receive(LIMITED, OWN, kind)).calls, []);
+    else assert.ok((await receive(LIMITED, OWN, kind)).calls.includes("message"));
     const staging = { FANMIND_RUNTIME_ENVIRONMENT: "staging", FANMIND_FACEBOOK_ENABLED: "false" };
     assert.ok((await receive(staging, FOREIGN, kind)).calls.includes("message"));
   }
@@ -164,7 +167,8 @@ test("fetching, diagnosing and subscribing touch no token or provider outside th
     assert.deepEqual(calls, [], JSON.stringify([environment, workspaceId]));
   }
   for (const [environment, workspaceId] of [[LIMITED, OWN], [{ FANMIND_RUNTIME_ENVIRONMENT: "staging" }, FOREIGN]]) {
-    for (let index = 0; index < 7; index += 1) {
+    // Action 0 fetches comments, which Production does not offer at all.
+    for (let index = environment === LIMITED ? 1 : 0; index < 7; index += 1) {
       const { run, calls } = actions(environment, workspaceId);
       await run[index]().catch(() => {});
       assert.ok(calls.includes("decryptToken"), `action ${index}`);
@@ -173,7 +177,7 @@ test("fetching, diagnosing and subscribing touch no token or provider outside th
 });
 
 /** Runs the real start, callback, selection route or selection page. */
-async function visit(path, environment, workspaceId) {
+async function visit(path, environment, workspaceId, search = "?code=code&state=state") {
   const calls = [];
   const response = (location) => ({ location, cookies: { set: () => calls.push("cookie") } });
   function NextResponse(_body, init) { return response(init.headers.Location); }
@@ -213,7 +217,7 @@ async function visit(path, environment, workspaceId) {
     },
   }, environment);
   const handler = api.GET ?? api.POST ?? api.default;
-  const url = "https://fanmind.ch/api?code=code&state=state";
+  const url = `https://fanmind.ch/api${search}`;
   const request = { url, nextUrl: { protocol: "https:" }, cookies: { get: () => ({ value: "encrypted" }) } };
   try {
     const result = await handler(api.default ? {} : request);
@@ -239,6 +243,100 @@ test("connect start, callback and Page selection refuse other workspaces before 
     assert.doesNotMatch(own.location, /channel_unavailable/u, path);
     assert.ok(own.calls.length > 0, path);
   }
+});
+
+test("comments are offered, fetched and approved on test systems only", async () => {
+  assert.equal(availability.isFacebookCommentsOffered(LIMITED), false);
+  assert.equal(availability.isFacebookCommentsOffered({}), false);
+  assert.equal(availability.isFacebookCommentsOffered({ FANMIND_RUNTIME_ENVIRONMENT: "staging" }), true);
+  const own = actions(LIMITED, OWN);
+  assert.equal((await own.run[0]()).ok, false);
+  assert.deepEqual(own.calls, []);
+  const start = "src/app/api/integrations/facebook/start/route.ts";
+  const url = "?type=facebook_comments";
+  assert.equal((await visit(start, LIMITED, OWN, url)).location, "/channels");
+  assert.deepEqual((await visit(start, LIMITED, OWN, url)).calls, []);
+  assert.ok((await visit(start, { FANMIND_RUNTIME_ENVIRONMENT: "staging" }, OWN, url)).calls.includes("state"));
+  assert.match(source("src/app/channels/ChannelsGrid.tsx"), /facebookCommentsAuthorized \|\| !facebookCommentsOffered \? null/u);
+  assert.match(source("src/app/channels/ChannelsGrid.tsx"), /\{facebookCommentsOffered \? \(\s+<FacebookCommentSyncForm/u);
+  assert.match(source("src/app/channels/page.tsx"), /facebookCommentsOffered=\{isFacebookCommentsOffered\(process\.env\)\}/u);
+});
+
+test("every workspace ID of the Production workflow can be kept as a masked secret", () => {
+  const workflow = source(".github/workflows/production-meta-runtime.yml");
+  const lines = workflow.split("\n").filter((line) => /^\s*CHANNEL_[A-Z_]*WORKSPACE_ID: /u.test(line));
+  assert.equal(lines.length, 6);
+  for (const line of lines) {
+    assert.match(line, /\$\{\{ secrets\.(FANMIND_PRODUCTION_[A-Z_]+) \|\| vars\.\1 \}\}$/u, line);
+  }
+});
+
+/** Runs the post text block of the contact page as it stands there. */
+async function postTexts(environment, workspaceId) {
+  const page = source("src/app/fans/[id]/page.tsx");
+  const block = page.slice(page.indexOf("  const facebookPostIds ="), page.indexOf("  return (\n    <main", page.indexOf("  const facebookPostIds =")));
+  const { outputText } = ts.transpileModule(`async function run() {\n${block}\nreturn facebookPostTexts;\n}`,
+    { compilerOptions: { target: ts.ScriptTarget.ES2022 } });
+  const calls = [];
+  const context = {
+    process: { env: environment }, isFacebookDataAccessAllowed: availability.isFacebookDataAccessAllowed, commentPostIds,
+    workspaceOwner: true, workspaceProcessingAllowed: true, user: {}, workspace: { id: workspaceId },
+    areDemoConnectionsDisabled: () => false, fetch: () => {},
+    facebookConnection: { id: "c", page_id: "101", scopes: ["pages_read_engagement"] },
+    messagesResult: { messages: [{ source_platform: "facebook", message_type: "comment", external_post_id: "101_1" }] },
+    getFacebookPageTokenEncrypted: async () => { calls.push("token"); return "encrypted"; },
+    decryptToken: () => { calls.push("decrypt"); return "token"; },
+    loadFacebookPostTexts: async () => { calls.push("meta"); return { "101_1": "synthetic" }; },
+  };
+  const result = await runInNewContext(`${outputText}\nrun();`, context);
+  return { calls, result };
+}
+
+test("post texts read no token and ask Meta nothing outside the limit", async () => {
+  for (const [environment, workspaceId] of CLOSED) {
+    const { calls, result } = await postTexts(environment, workspaceId);
+    assert.deepEqual(calls, [], JSON.stringify([environment, workspaceId]));
+    assert.equal(Object.keys(result).length, 0);
+  }
+  assert.deepEqual((await postTexts(LIMITED, OWN)).calls, ["token", "decrypt", "meta"]);
+});
+
+/** Runs the real catch-up worker route for one claimed Facebook job. */
+async function catchup(environment, workspaceId, platform = "facebook") {
+  const calls = [];
+  const sync = async () => { calls.push("fetch"); return { ok: true }; };
+  const route = load("src/app/api/internal/meta-catchup/route.ts", {
+    "@/lib/channelAvailability.mjs": availability,
+    "@/app/channels/facebookWebhookActions": { syncFacebookMessengerConversationForContact: sync },
+    "@/app/channels/instagramWebhookActions": { syncInstagramMessengerConversationForContact: sync },
+    "@/lib/httpMutationPolicy.mjs": { readBoundedJsonRequest: async () => ({ ok: true, value: {} }) },
+    "@/lib/instagramRateLimitPolicy.mjs": { instagramRateLimiter: { pausedUntil: () => null } },
+    "@/lib/webhookSecurityPolicy.mjs": { timingSafeTextEqual: () => true },
+    "@/lib/metaCatchupQueuePolicy.mjs": {
+      isMetaCatchupQueueEnabled: () => true, META_CATCHUP_WORKER_SECRET_MIN_LENGTH: 1,
+      validateMetaCatchupWorkerRequestBody: () => ({ ok: true, value: {} }),
+    },
+    "@/lib/supabase/server": {
+      getClaimedMetaConversationCatchupJob: async () => ({ job: { workspace_id: workspaceId, social_connection_id: "c", platform } }),
+      getWorkspaceProcessingEntitlement: async () => ({ allowed: true }),
+      getWorkspaceSocialConnectionsServer: async () => {
+        calls.push("connections");
+        return { connections: [{ id: "c", workspace_id: workspaceId, platform, status: "connected" }] };
+      },
+    },
+  }, { ...environment, FANMIND_META_CATCHUP_WORKER_SECRET: "synthetic" });
+  const response = await route.POST(new Request("https://fanmind.invalid/api", { method: "POST", headers: { authorization: "Bearer synthetic" } }));
+  return { calls, body: await response.json() };
+}
+
+test("a catch-up job for closed Facebook is cancelled before any fetch, not repeated", async () => {
+  for (const [environment, workspaceId] of CLOSED) {
+    const { calls, body } = await catchup(environment, workspaceId);
+    assert.deepEqual(calls, [], JSON.stringify([environment, workspaceId]));
+    assert.equal(body.disposition, "cancelled");
+  }
+  assert.equal((await catchup(LIMITED, OWN)).body.disposition, "success");
+  assert.equal((await catchup(PRODUCTION, OWN, "instagram")).body.disposition, "success");
 });
 
 const login = {
@@ -284,7 +382,7 @@ test("the Production controller checks the live release before writing and repor
   assert.match(controller, /PRODUCTION_FACEBOOK_CHANNEL=\$\{JSON\.stringify\(\{\.\.\.facebookChannelReadiness\(values\)/u);
   assert.match(controller, /'facebook_limit_missing_in_release'/u);
   const workflow = source(".github/workflows/production-meta-runtime.yml");
-  assert.ok(workflow.includes("CHANNEL_FACEBOOK_WORKSPACE_ID: ${{ vars.FANMIND_PRODUCTION_FACEBOOK_WORKSPACE_ID }}"));
+  assert.ok(workflow.includes("CHANNEL_FACEBOOK_WORKSPACE_ID: ${{ secrets.FANMIND_PRODUCTION_FACEBOOK_WORKSPACE_ID || vars.FANMIND_PRODUCTION_FACEBOOK_WORKSPACE_ID }}"));
   assert.ok(/--preserve-env=\S*CHANNEL_FACEBOOK_WORKSPACE_ID/u.test(workflow));
   for (const action of FACEBOOK_SWITCH_ACTIONS) {
     assert.equal(workflow.split(action).length, 3, action);
@@ -298,15 +396,16 @@ const bash = process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" 
 test("the deployment gate refuses Facebook without one workspace or without the limit",
   { skip: process.platform === "win32" && !existsSync(bash) }, async () => {
     const script = source("scripts/operations/deploy-isolated-release.sh");
-    const gate = script.match(/\nverify_facebook_limit\(\) \{\n[\s\S]*?\n\}\n/u)[0];
-    for (const [path, marker] of Object.entries(FACEBOOK_LIMIT_MARKERS)) {
-      assert.ok(gate.includes(`'${path}' '${marker}'`), path);
-    }
-    assert.ok(script.indexOf('verify_facebook_limit "$RELEASE_DIR"') < script.indexOf('if ! switch_current_link "$RELEASE_DIR"'));
+    const gate = script.match(/\nverify_one_workspace_limit\(\) \{\n[\s\S]*?\n\}\n/u)[0];
+    const markers = Object.entries(FACEBOOK_LIMIT_MARKERS).map(([path, marker]) => `'${path}' '${marker}'`);
+    const call = script.indexOf('verify_one_workspace_limit "$RELEASE_DIR" FACEBOOK');
+    assert.ok(call > 0 && call < script.indexOf('if ! switch_current_link "$RELEASE_DIR"'));
+    for (const marker of markers) assert.ok(script.slice(call, call + 500).includes(marker), marker);
     const release = await mkdtemp(join(tmpdir(), "fanmind-facebook-gate-"));
     const run = async (settings, directory = release.replace(/\\/gu, "/")) => {
       await writeFile(join(release, ".env.production"), settings);
-      return spawnSync(bash, ["-s"], { input: `pm2() { return 0; }\n${gate}\nverify_facebook_limit "${directory}"\n`, encoding: "utf8" });
+      const input = `pm2() { return 0; }\n${gate}\nverify_one_workspace_limit "${directory}" FACEBOOK ${markers.join(" ")}\n`;
+      return spawnSync(bash, ["-s"], { input, encoding: "utf8" });
     };
     const on = "FANMIND_FACEBOOK_ENABLED=true\n";
     const limit = `FANMIND_FACEBOOK_WORKSPACE_ID="${OWN}"\n`;

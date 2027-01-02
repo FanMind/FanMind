@@ -1,3 +1,4 @@
+import * as availability from '../src/lib/channelAvailability.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
@@ -25,7 +26,7 @@ function harness(respond, extra = {}) {
   const api = load('src/lib/facebookIntegration.ts', {
     '@/lib/facebookScopes': scopes, '@/lib/metaIntegrationPolicy.mjs': { META_GRAPH_API_VERSION: 'v25.0' }, '@/lib/facebookGraphPagingPolicy.mjs': paging,
     '@/lib/metaConversationPaginationPolicy.mjs': conversationPaging, '@/lib/facebookPageSelectionPolicy.mjs': selection, '@/lib/metaProviderErrorPolicy.mjs': providerError,
-    '@/lib/metaRuntimeConfigPolicy.mjs': runtime, 'node:crypto': crypto,
+    '@/lib/metaRuntimeConfigPolicy.mjs': runtime, 'node:crypto': crypto, '@/lib/channelAvailability.mjs': availability,
   }, { fetch: async (url, options) => { calls.push(String(url)); options?.signal?.throwIfAborted(); const result = await respond(new URL(url), options); return { ok: !result.error, status: result.error ? 403 : 200, json: async () => result }; }, ...extra });
   return { api, calls };
 }
@@ -313,12 +314,24 @@ test('inbound Messenger readiness does not require optional outbound echoes; fee
     assert.equal(status.ok,ready);assert.equal(status.fields.message_echoes,'missing');
   }
 });
-test('explicit Messenger subscription requests only inbound messages and preserves existing feed', async () => {
+async function subscribeOnPage(runtimeName, fields) {
   let posted;
   const h=harness((url,options)=>{
     if(options?.method==='POST'){posted=url.searchParams.get('subscribed_fields');return {success:true};}
     return {data:[{id:app,subscribed_fields:posted?.split(',')??['feed']}]};
-  });
-  const status=await h.api.subscribeFacebookPage('11','synthetic-token');
+  },{process:{env:{FACEBOOK_APP_ID:app,FANMIND_RUNTIME_ENVIRONMENT:runtimeName}}});
+  const status=await h.api.subscribeFacebookPage('11','synthetic-token',fields);
+  return {status,posted};
+}
+test('explicit Messenger subscription requests only inbound messages and preserves existing feed', async () => {
+  const {status,posted}=await subscribeOnPage('test');
   assert.equal(status.ok,true);assert.deepEqual(posted.split(',').sort(),['feed','messages']);
+});
+test('Production subscribes the Page for messages only and takes an earlier feed out', async () => {
+  for (const fields of [undefined, ['messages','feed']]) {
+    const {status,posted}=await subscribeOnPage('production',fields);
+    assert.equal(posted,'messages');assert.equal(status.ok,true);assert.equal(status.fields.feed,'missing');
+  }
+  // Asking for comments alone changes nothing at Meta.
+  assert.equal((await subscribeOnPage('production',['feed'])).posted,undefined);
 });

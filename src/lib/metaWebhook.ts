@@ -12,6 +12,7 @@ import {
   type ConversationMessageAttachment,
 } from "@/lib/supabase/server";
 import {
+  isFacebookCommentsOffered,
   isFacebookDataAccessAllowed,
   isFacebookReceptionConfigured,
   isMetaChannelEnabled,
@@ -237,6 +238,9 @@ export async function processMetaWebhookPayload(
     // Instagram switched off: nothing is looked up or stored. Meta still gets 200.
     if (event.sourcePlatform === "instagram" &&
         !isMetaChannelEnabled(process.env, "instagram")) { skipped += 1; continue; }
+    // Facebook comments are not taken over in Production, whatever Meta sends.
+    if (event.sourcePlatform === "facebook" && event.messageType === "comment" &&
+        !isFacebookCommentsOffered(process.env)) { skipped += 1; continue; }
     // Facebook off or without a valid workspace in Production: likewise.
     if (event.sourcePlatform === "facebook" &&
         !isFacebookReceptionConfigured(process.env)) { skipped += 1; continue; }

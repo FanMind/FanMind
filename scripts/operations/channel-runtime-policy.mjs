@@ -48,15 +48,19 @@ export function facebookChannelReadiness(values) {
 export function instagramReviewState(values, now = Date.now()) {
   const id = values.FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID, until = values.FANMIND_INSTAGRAM_REVIEW_UNTIL;
   if (id === undefined && until === undefined) return 'none';
-  const extra = String(id ?? '').trim().toLowerCase(), date = String(until ?? '').trim();
   const own = String(values.FANMIND_INSTAGRAM_WORKSPACE_ID ?? '').trim().toLowerCase();
+  return reviewPeriodState(id, until, own, values.FANMIND_INSTAGRAM_ENABLED === 'true', now);
+}
+// State of one review entry: at most INSTAGRAM_REVIEW_MAX_DAYS through the named UTC day.
+function reviewPeriodState(id, until, own, switchedOn, now) {
+  const extra = String(id ?? '').trim().toLowerCase(), date = String(until ?? '').trim();
   const end = /^\d{4}-\d{2}-\d{2}$/u.test(date) ? Date.parse(date + 'T00:00:00Z') : NaN;
   if (!UUID.test(extra) || extra === own || !Number.isFinite(end) || new Date(end).toISOString().slice(0, 10) !== date) return 'invalid';
   const days = (end - Math.floor(now / 86_400_000) * 86_400_000) / 86_400_000;
   if (days < 0) return 'expired';
   if (days > INSTAGRAM_REVIEW_MAX_DAYS) return 'invalid';
   // Without a switched-on channel limited to one workspace it has no effect.
-  return values.FANMIND_INSTAGRAM_ENABLED === 'true' && UUID.test(own) ? 'active' : 'none';
+  return switchedOn && UUID.test(own) ? 'active' : 'none';
 }
 // Only stored review names are cleared, so other plans stay as they were.
 const clearedReview = values => Object.fromEntries(INSTAGRAM_REVIEW_FIELDS.filter(n => values[n] !== undefined).map(n => [n, undefined]));
@@ -219,22 +223,50 @@ export function threadsPlan(action, values, input, { origin, project, connection
 // Replying by click, Staging only and always limited to one workspace.
 export const META_REPLY_ACTIONS = ['enable-meta-reply','disable-meta-reply'];
 export const META_REPLY_FIELDS = ['FANMIND_META_REPLY_ENABLED','FANMIND_META_REPLY_WORKSPACE_ID'];
+// Production only: one further workspace while Meta reviews the app.
+export const META_REPLY_REVIEW_ACTIONS = ['allow-meta-reply-review-workspace','remove-meta-reply-review-workspace'];
+export const META_REPLY_REVIEW_FIELDS = ['FANMIND_META_REPLY_REVIEW_WORKSPACE_ID','FANMIND_META_REPLY_REVIEW_UNTIL'];
+// Same rule as src/lib/metaReplyPolicy.mjs; a test keeps both together.
+export function metaReplyReviewState(values, now = Date.now()) {
+  const id = values.FANMIND_META_REPLY_REVIEW_WORKSPACE_ID, until = values.FANMIND_META_REPLY_REVIEW_UNTIL;
+  if (id === undefined && until === undefined) return 'none';
+  const own = String(values.FANMIND_META_REPLY_WORKSPACE_ID ?? '').trim().toLowerCase();
+  return reviewPeriodState(id, until, own, String(values.FANMIND_META_REPLY_ENABLED ?? '').trim() === 'true', now);
+}
+const clearedReplyReview = values => Object.fromEntries(META_REPLY_REVIEW_FIELDS.filter(n => values[n] !== undefined).map(n => [n, undefined]));
 export function metaReplyReadiness(values) {
   return { enabled: values.FANMIND_META_REPLY_ENABLED === 'true',
-    workspace: UUID.test(values.FANMIND_META_REPLY_WORKSPACE_ID ?? '') };
+    workspace: UUID.test(values.FANMIND_META_REPLY_WORKSPACE_ID ?? ''),
+    ...(metaReplyReviewState(values) !== 'none' ? { reviewWorkspace: metaReplyReviewState(values) } : {}) };
 }
-export function metaReplyPlan(action, values, input, { encryptionValid } = {}) {
+export function metaReplyPlan(action, values, input, { encryptionValid, now = Date.now() } = {}) {
   // Switching off needs no prerequisite. The send log and connections stay.
-  if (action === 'disable-meta-reply') return Object.fromEntries(META_REPLY_FIELDS.map(n => [n, undefined]));
-  if (action !== 'enable-meta-reply') fail('channel_action_invalid');
+  if (action === 'disable-meta-reply') return { ...Object.fromEntries(META_REPLY_FIELDS.map(n => [n, undefined])), ...clearedReplyReview(values) };
+  if (action === 'remove-meta-reply-review-workspace') return Object.fromEntries(META_REPLY_REVIEW_FIELDS.map(n => [n, undefined]));
+  if (action !== 'enable-meta-reply' && action !== 'allow-meta-reply-review-workspace') fail('channel_action_invalid');
   // Replies read the stored, encrypted tokens. Never generate a key here.
   if (encryptionValid !== true) fail('encryption_key_missing');
   if (!values.SUPABASE_SERVICE_ROLE_KEY) fail('service_key_missing');
+  if (action === 'allow-meta-reply-review-workspace') {
+    const own = String(values.FANMIND_META_REPLY_WORKSPACE_ID ?? '');
+    if (values.FANMIND_META_REPLY_ENABLED !== 'true' || !UUID.test(own)) fail('meta_reply_not_limited_to_one_workspace');
+    const id = input.metaReplyReviewWorkspaceId ?? '', until = input.metaReplyReviewUntil ?? '';
+    if (!UUID.test(id)) fail('channel_input_invalid');
+    if (id.toLowerCase() === own.toLowerCase()) fail('meta_reply_review_workspace_is_own');
+    const desired = { FANMIND_META_REPLY_REVIEW_WORKSPACE_ID: id, FANMIND_META_REPLY_REVIEW_UNTIL: until };
+    if (metaReplyReviewState({ ...values, ...desired }, now) !== 'active') fail('meta_reply_review_until_invalid');
+    // The date of the same workspace may change; another one has to be removed first.
+    const stored = values.FANMIND_META_REPLY_REVIEW_WORKSPACE_ID;
+    if (stored && stored !== id) fail('meta_reply_review_configuration_conflict');
+    return desired;
+  }
   const workspace = input.metaReplyWorkspaceId;
   // Without a workspace the application would allow every workspace.
   if (!UUID.test(workspace ?? '')) fail('channel_input_invalid');
   if (values.FANMIND_META_REPLY_WORKSPACE_ID && values.FANMIND_META_REPLY_WORKSPACE_ID !== workspace) fail('meta_reply_configuration_conflict');
-  return { FANMIND_META_REPLY_ENABLED: 'true', FANMIND_META_REPLY_WORKSPACE_ID: workspace };
+  // Switching on never revives a left-over review entry.
+  return { FANMIND_META_REPLY_ENABLED: 'true', FANMIND_META_REPLY_WORKSPACE_ID: workspace,
+    ...(values.FANMIND_META_REPLY_ENABLED !== 'true' ? clearedReplyReview(values) : {}) };
 }
 
 export function channelInput(control) {
@@ -245,7 +277,9 @@ export function channelInput(control) {
     instagramReviewUntil: control.CHANNEL_INSTAGRAM_REVIEW_UNTIL,
     whatsappVerifyToken: control.CHANNEL_WHATSAPP_VERIFY_TOKEN, whatsappWorkspaceId: control.CHANNEL_WHATSAPP_WORKSPACE_ID,
     threadsAppId: control.CHANNEL_THREADS_APP_ID, threadsAppSecret: control.CHANNEL_THREADS_APP_SECRET, threadsWorkspaceId: control.CHANNEL_THREADS_WORKSPACE_ID,
-    metaReplyWorkspaceId: control.CHANNEL_META_REPLY_WORKSPACE_ID };
+    metaReplyWorkspaceId: control.CHANNEL_META_REPLY_WORKSPACE_ID,
+    metaReplyReviewWorkspaceId: control.CHANNEL_META_REPLY_REVIEW_WORKSPACE_ID,
+    metaReplyReviewUntil: control.CHANNEL_META_REPLY_REVIEW_UNTIL };
 }
 
 // Meta sends the verify token in the query string. Every HTTPS server block of

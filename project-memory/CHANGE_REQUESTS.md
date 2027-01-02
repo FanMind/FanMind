@@ -1151,3 +1151,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: `FANMIND_FACEBOOK_WORKSPACE_ID` limits channel page, connect, Page selection, fetching, post texts, webhook activation, reply and incoming webhooks; controller actions `enable-facebook` and `disable-facebook` with variable `FANMIND_PRODUCTION_FACEBOOK_WORKSPACE_ID`; deployment gate and settings check know Facebook; the settings check accepts WhatsApp with one workspace ID. In Production a missing or invalid WhatsApp workspace ID now admits nobody instead of everyone.
 - Boundary: source only; no workflow run, deployment, provider or database change. No automatic sending. Staging, test and development are unchanged. Existing Production Facebook connections are not fetched or stored until `enable-facebook`.
 - Recovery: `disable-facebook` first, then revert the merge commit and deploy.
+
+## FM-CR-PRODUCTION-META-REPLY-20270102 — Replying by click on Production, no Facebook comments
+- Date: 2027-01-02
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner request to bring what is possible live; privacy draft says Facebook comments are not taken over.
+- Risk: R4 (outgoing messages to real people, Production controller and deployment gate, provider subscription).
+- Scope: controller actions `enable-meta-reply`, `disable-meta-reply`, `allow-meta-reply-review-workspace`, `remove-meta-reply-review-workspace` with table and release check; in Production a missing or invalid reply workspace admits nobody and there is no `all`; review access of at most 60 days; deployment gate and settings check know replying. Production offers, fetches, subscribes and stores no Facebook comments; `subscribe-webhook` requests `messages` only and removes an earlier `feed`.
+- Boundary: source only; no workflow run, deployment, SQL, provider change or message. Test systems are unchanged. Facebook has no review access.
+- Recovery: `disable-meta-reply` first, then revert the merge commit and deploy. A removed `feed` field returns only through a new subscription.

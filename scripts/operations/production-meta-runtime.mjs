@@ -8,7 +8,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { renderMetaConfiguration, validMetaKey } from './staging-meta-runtime.mjs';
 import { changeStagingRuntime, waitForStagingRelease } from './staging-support-media-runtime.mjs';
-import { CHANNEL_ACTIONS, FACEBOOK_SWITCH_ACTIONS, INSTAGRAM_SWITCH_ACTIONS, channelInput, channelPlan, facebookChannelReadiness, instagramChannelReadiness, instagramReadiness, nginxMetaLogBoundary, nginxWhatsappLogBoundary, renderChannelConfiguration, whatsappReadiness } from './channel-runtime-policy.mjs';
+import { CHANNEL_ACTIONS, FACEBOOK_SWITCH_ACTIONS, INSTAGRAM_SWITCH_ACTIONS, channelInput, channelPlan, facebookChannelReadiness, instagramChannelReadiness, instagramReadiness, META_REPLY_ACTIONS, META_REPLY_REVIEW_ACTIONS, metaReplyPlan, metaReplyReadiness, nginxMetaLogBoundary, nginxWhatsappLogBoundary, renderChannelConfiguration, whatsappReadiness } from './channel-runtime-policy.mjs';
 import { buildSupabaseApiKeyHeaders } from '../../src/lib/supabase/apiKeyPolicy.mjs';
 import { META_GRAPH_API_VERSION } from '../../src/lib/metaIntegrationPolicy.mjs';
 export const APP = '2214477125984114';
@@ -18,7 +18,7 @@ const PROJECT = 'drqkpdvtbbrrdwmtrodz';
 const FIELDS = ['FACEBOOK_APP_ID','FACEBOOK_APP_SECRET','FACEBOOK_REDIRECT_URI','FANMIND_TOKEN_ENCRYPTION_KEY','FACEBOOK_WEBHOOK_VERIFY_TOKEN'];
 const PM2_OWNED_FLAGS = ['FANMIND_SUPPORT_CENTRE_ENABLED'];
 const SHA = /^[a-f0-9]{40}$/u;
-const ACTIONS = ['inspect','configure','subscribe-webhook','subscribe-instagram-webhook','subscribe-whatsapp-webhook',...CHANNEL_ACTIONS,...INSTAGRAM_SWITCH_ACTIONS,...FACEBOOK_SWITCH_ACTIONS];
+const ACTIONS = ['inspect','configure','subscribe-webhook','subscribe-instagram-webhook','subscribe-whatsapp-webhook',...CHANNEL_ACTIONS,...INSTAGRAM_SWITCH_ACTIONS,...FACEBOOK_SWITCH_ACTIONS,...META_REPLY_ACTIONS,...META_REPLY_REVIEW_ACTIONS];
 const fail = code => { throw new Error(code); };
 export function assertProductionMetaTarget(values, control, action) {
   if (!ACTIONS.includes(action) || control.GITHUB_REPOSITORY !== 'FanMind/FanMind' ||
@@ -93,7 +93,7 @@ export async function verifyProductionAppSecret(secret,request=fetch) {
 }
 // Sets one app subscription of the pinned Production app. A subscription with
 // another callback or extra fields is a conflict and is never overwritten.
-async function ensureProductionSubscription({object,path,wanted,secret,verifyToken,write,request,saveSnapshot,keepOthers=false,tolerated=[]}) {
+async function ensureProductionSubscription({object,path,wanted,secret,verifyToken,write,request,saveSnapshot,keepOthers=false,tolerated=[],removable=[]}) {
   const url=`https://graph.facebook.com/${META_GRAPH_API_VERSION}/${APP}/subscriptions`;
   const headers={Authorization:`Bearer ${APP}|${secret}`};
   const callback=ORIGIN+path;
@@ -102,8 +102,8 @@ async function ensureProductionSubscription({object,path,wanted,secret,verifyTok
     const found=data.data.filter(x=>x.object===object);
     if(found.length>1)fail('subscription_inventory_invalid');
     const p=found[0];
-    if(p && (p.callback_url!==callback||!Array.isArray(p.fields)||p.fields.some(f=>!wanted.includes(f.name)&&!tolerated.includes(f.name))))fail('subscription_conflict');
-    return p?.active===true && wanted.every(name=>p.fields.some(f=>f.name===name));
+    if(p && (p.callback_url!==callback||!Array.isArray(p.fields)||p.fields.some(f=>!wanted.includes(f.name)&&!tolerated.includes(f.name)&&!removable.includes(f.name))))fail('subscription_conflict');
+    return p?.active===true && wanted.every(name=>p.fields.some(f=>f.name===name)) && !p.fields.some(f=>removable.includes(f.name));
   };
   // Meta does not promise an order, so compare the other subscriptions sorted.
   const others=data=>JSON.stringify(data.data.filter(x=>x.object!==object)
@@ -124,12 +124,13 @@ async function ensureProductionSubscription({object,path,wanted,secret,verifyTok
 export async function productionAppSubscription(values,write=false,request=fetch,{saveSnapshot,object='page'}={}) {
   // Instagram asks for direct messages only. An existing comments field from an
   // earlier run is accepted as it is, never added or removed here.
-  const wanted={page:['messages','feed'],instagram:['messages']}[object];
+  // The Page asks for messages only as well; an earlier "feed" is removed.
+  const wanted={page:['messages'],instagram:['messages']}[object];
   if(!wanted)fail('subscription_inventory_invalid');
   if(object==='instagram'&&!Object.values(instagramReadiness(values,ORIGIN)).every(Boolean))fail('configuration_incomplete');
   if(!Object.values(productionMetaReadiness(values)).every(Boolean)) fail('configuration_incomplete');
   return ensureProductionSubscription({object,path:'/api/webhooks/meta',wanted,secret:values.FACEBOOK_APP_SECRET,
-    verifyToken:values.FACEBOOK_WEBHOOK_VERIFY_TOKEN,write,request,saveSnapshot,tolerated:object==='instagram'?['comments']:[]});
+    verifyToken:values.FACEBOOK_WEBHOOK_VERIFY_TOKEN,write,request,saveSnapshot,tolerated:object==='instagram'?['comments']:[],removable:object==='page'?['feed']:[]});
 }
 // Meta verifies this callback with the verify token in the query string, so the
 // nginx log boundary is checked before the first provider call.
@@ -184,6 +185,29 @@ export function assertProductionFacebookLimit(readReleaseFile) {
     if(typeof text!=='string'||!text.includes(marker))fail('facebook_limit_missing_in_release');
   }
 }
+// Older code reads an empty reply workspace as "every workspace" and ignores the
+// review entry, so replying is switched on only for a release with the limit.
+export const META_REPLY_LIMIT_MARKERS = Object.freeze({
+  'src/lib/metaReplyPolicy.mjs': 'FANMIND_META_REPLY_REVIEW_WORKSPACE_ID',
+  'src/lib/channelAvailability.mjs': 'export function isFacebookWorkspaceAllowed(',
+});
+export function assertProductionMetaReplyLimit(readReleaseFile) {
+  for(const [path,marker] of Object.entries(META_REPLY_LIMIT_MARKERS)) {
+    let text;
+    try{text=readReleaseFile(path);}catch{fail('meta_reply_limit_missing_in_release');}
+    if(typeof text!=='string'||!text.includes(marker))fail('meta_reply_limit_missing_in_release');
+  }
+}
+// The same read-only query the send route depends on, with the server key that
+// is already on the host. Without the send log nothing could be sent anyway.
+export async function assertProductionMetaReplyStorage(values,request=fetch) {
+  let rows;
+  try{
+    rows=await json(`https://${PROJECT}.supabase.co/rest/v1/meta_reply_send_requests?select=id&limit=1`,
+      buildSupabaseApiKeyHeaders(values.SUPABASE_SERVICE_ROLE_KEY),{},request);
+  }catch{fail('meta_reply_table_unavailable');}
+  if(!Array.isArray(rows)||rows.length>1)fail('meta_reply_table_unavailable');
+}
 // A release without this state reads "all" as unusable and admits nobody.
 export function assertProductionInstagramOpenState(readReleaseFile) {
   let text;
@@ -224,6 +248,7 @@ export async function runProductionMeta(action,control=process.env) {
   assertProductionRuntimeConsistency(values,baseline,control.LIVE_COMMIT,initial.pm2_env);
   // Next loads .env after process creation; inherited values must never override it.
   const channel=CHANNEL_ACTIONS.includes(action)||INSTAGRAM_SWITCH_ACTIONS.includes(action)||FACEBOOK_SWITCH_ACTIONS.includes(action);
+  const reply=META_REPLY_ACTIONS.includes(action)||META_REPLY_REVIEW_ACTIONS.includes(action);
   for(const name of FIELDS)if(baseline[name]!==undefined && baseline[name]!==values[name])fail('inherited_configuration_conflict');
   const live=async()=>{let v;try{v=await json(ORIGIN+'/api/version');}catch{fail('target_read_failed');}if(v.application!=='fanmind'||v.runtimeEnvironment!=='production'||v.releaseCommit!==control.LIVE_COMMIT)fail('live_release_mismatch');};
   await live();
@@ -235,6 +260,7 @@ export async function runProductionMeta(action,control=process.env) {
     console.log(`PRODUCTION_INSTAGRAM_CHANNEL=${JSON.stringify({...instagramChannelReadiness(values),nginxLogBoundary:nginxMetaLogBoundary(nginxConfiguration(),'fanmind.ch')})}`);
     console.log(`PRODUCTION_FACEBOOK_CHANNEL=${JSON.stringify({...facebookChannelReadiness(values),nginxLogBoundary:nginxMetaLogBoundary(nginxConfiguration(),'fanmind.ch')})}`);
     console.log(`PRODUCTION_WHATSAPP_READINESS=${JSON.stringify({...whatsappReadiness(values),nginxLogBoundary:logBoundary()})}`);
+    console.log(`PRODUCTION_META_REPLY_READINESS=${JSON.stringify(metaReplyReadiness(values))}`);
     return;
   }
   if(action==='subscribe-webhook'){await subscribeProductionPageWebhook(values,nginxConfiguration(),fetch,{saveSnapshot:inventory=>durableSnapshot(ENV+'.meta-subscription-before-'+control.GITHUB_RUN_ID,JSON.stringify({appId:APP,inventory}))});console.log('PRODUCTION_META_APP_SUBSCRIPTION=PASS');return;}
@@ -255,8 +281,16 @@ export async function runProductionMeta(action,control=process.env) {
     assertProductionInstagramLimit(path=>readFileSync(CURRENT+'/'+path,'utf8'));
     assertProductionInstagramReview(path=>readFileSync(CURRENT+'/'+path,'utf8'));
   }
+  if(action==='enable-meta-reply'||action==='allow-meta-reply-review-workspace'){
+    assertProductionMetaReplyLimit(path=>readFileSync(CURRENT+'/'+path,'utf8'));
+    await assertProductionMetaReplyStorage(values);
+  }
   let after, managedNames=FIELDS;
-  if(channel){
+  if(reply){
+    const plan=metaReplyPlan(action,values,channelInput(control),{encryptionValid:validMetaKey(values.FANMIND_TOKEN_ENCRYPTION_KEY)});
+    managedNames=Object.keys(plan);
+    after=renderChannelConfiguration(before,[],plan);
+  } else if(channel){
     const plan=channelPlan(action,values,channelInput(control),{origin:ORIGIN,encryptionValid:validMetaKey(values.FANMIND_TOKEN_ENCRYPTION_KEY)});
     if(action==='configure-whatsapp'){
       if(values.FACEBOOK_APP_ID!==APP)fail('app_conflict');
@@ -300,6 +334,7 @@ export async function runProductionMeta(action,control=process.env) {
   await productionMetaTransaction({before,after,saveSnapshot,read:()=>privateFile(ENV,owner).text,write,restart,verify:()=>verify(desired),verifyRollback:()=>verify(values)});
   console.log('PRODUCTION_META_CONFIGURATION=PASS');
   console.log(`PRODUCTION_META_READINESS=${JSON.stringify(productionMetaReadiness(desired))}`);
+  if(reply)console.log(`PRODUCTION_META_REPLY_READINESS=${JSON.stringify(metaReplyReadiness(desired))}`);
   if(channel){
     console.log(`PRODUCTION_INSTAGRAM_LOGIN_READINESS=${JSON.stringify(instagramReadiness(desired,ORIGIN))}`);
     console.log(`PRODUCTION_INSTAGRAM_CHANNEL=${JSON.stringify(instagramChannelReadiness(desired))}`);
@@ -311,6 +346,7 @@ function lstatExists(p){try{return Boolean(lstatSync(p));}catch{return false;}}
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){
   try{await runProductionMeta(process.argv[2]);}catch(error){
     const allowed=['control_binding','target_binding','app_origin_mismatch','database_target_mismatch','environment_target_mismatch','process_environment_mismatch','process_release_mismatch','startup_environment_conflict','startup_release_conflict','app_conflict','private_file_invalid','private_file_changed','release_link_mismatch','unmanaged_env_override','environment_link_mismatch','pm2_missing','process_contract','inherited_configuration_conflict','live_release_mismatch','secret_alias_conflict','token_inventory_invalid','input_invalid','existing_tokens_require_key_recovery','configuration_incomplete','subscription_conflict','provider_request_failed','host_command_failed','unrelated_process_drift','support_drift','health_failed','app_secret_identity_invalid',
+      'meta_reply_limit_missing_in_release','meta_reply_table_unavailable','meta_reply_configuration_conflict','meta_reply_not_limited_to_one_workspace','meta_reply_review_workspace_is_own','meta_reply_review_until_invalid','meta_reply_review_configuration_conflict',
       'facebook_login_incomplete','facebook_limit_missing_in_release','facebook_channel_configuration_conflict',
       'instagram_unified_active','instagram_login_incomplete','instagram_limit_missing_in_release','instagram_open_state_missing_in_release','instagram_not_limited_to_one_workspace','instagram_not_enabled','instagram_open_reply_not_limited','instagram_review_missing_in_release','instagram_review_workspace_is_own','instagram_review_until_invalid','instagram_review_reply_not_limited','instagram_review_configuration_conflict','instagram_channel_configuration_conflict','channel_action_invalid','encryption_key_missing','service_key_missing','channel_input_invalid','instagram_existing_configuration_conflict','facebook_app_secret_missing','whatsapp_existing_configuration_conflict','ambiguous_configuration','override_conflict','nginx_log_boundary_missing',
       'subscription_identity_invalid','whatsapp_readiness_incomplete','whatsapp_identity_invalid','subscription_inventory_invalid','subscription_snapshot_required','subscription_unconfirmed','subscription_readback_failed','response_too_large'];

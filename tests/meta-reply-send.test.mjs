@@ -97,8 +97,16 @@ const input = (extra = {}) => ({
 test("the switch is off by default and can be limited to one workspace", () => {
   assert.equal(isMetaReplyEnabledForWorkspace({}, "ws"), false);
   assert.equal(isMetaReplyEnabledForWorkspace({ FANMIND_META_REPLY_ENABLED: "1" }, "ws"), false);
-  assert.equal(isMetaReplyEnabledForWorkspace({ FANMIND_META_REPLY_ENABLED: "true" }, "ws"), true);
-  const limited = { FANMIND_META_REPLY_ENABLED: "true", FANMIND_META_REPLY_WORKSPACE_ID: "other" };
+  const staging = { FANMIND_RUNTIME_ENVIRONMENT: "staging", FANMIND_META_REPLY_ENABLED: "true" };
+  assert.equal(isMetaReplyEnabledForWorkspace(staging, "ws"), true);
+  // Production, also without a runtime name: no valid ID, nobody. There is no "all".
+  const own = "11111111-1111-4111-8111-111111111111";
+  for (const value of [undefined, "", "all", "ws", `${own},${own}`]) {
+    const production = { FANMIND_META_REPLY_ENABLED: "true", FANMIND_META_REPLY_WORKSPACE_ID: value };
+    for (const asked of [own, value ?? "ws"]) assert.equal(isMetaReplyEnabledForWorkspace(production, asked), false, String(value));
+  }
+  assert.equal(isMetaReplyEnabledForWorkspace({ FANMIND_META_REPLY_ENABLED: "true", FANMIND_META_REPLY_WORKSPACE_ID: own }, own), true);
+  const limited = { ...staging, FANMIND_META_REPLY_WORKSPACE_ID: "other" };
   assert.equal(isMetaReplyEnabledForWorkspace(limited, "ws"), false);
   assert.equal(isMetaReplyEnabledForWorkspace(limited, "other"), true);
 });

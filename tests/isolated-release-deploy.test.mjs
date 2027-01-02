@@ -751,3 +751,27 @@ test("Facebook on blocks a release without its limit or without one workspace, w
   assert.equal(passed.status, 0, passed.stdout + passed.stderr);
   assert.notEqual(await readlink(currentLink), oldRelease);
 }));
+
+test("replying on blocks a release without one workspace or without the limit", async (t) => withIsolatedReleaseHarness(t, async ({ seed, source, currentLink, pm2Actions, deployScript, oldRelease, baseEnv, firstCommit }) => {
+  const environment = join(source, ".env.production");
+  const deploy = (commit) => spawnSync("bash", [deployScript, commit], { env: baseEnv, encoding: "utf8" });
+  const assertRefused = async (commit, code) => {
+    const result = deploy(commit);
+    assert.notEqual(result.status, 0);
+    assert.ok(result.stderr.includes(`[fanmind-release] ERROR: META_REPLY_LIMIT_GATE=${code}\n`), result.stderr);
+    assert.ok(!(result.stdout + result.stderr).includes(gateWorkspace));
+    assert.equal(await readlink(currentLink), oldRelease);
+    assert.doesNotMatch(await readFile(pm2Actions, "utf8"), switching);
+  };
+  const on = "FANMIND_SUPPORT_CENTRE_ENABLED=true\nFANMIND_META_REPLY_ENABLED=true\n";
+  await writeFile(environment, on);
+  await assertRefused(firstCommit, "meta_reply_workspace_missing");
+  await writeFile(environment, `${on}FANMIND_META_REPLY_WORKSPACE_ID=${gateWorkspace}\n`);
+  await assertRefused(firstCommit, "meta_reply_limit_missing_in_release");
+  const limited = await commitRelease(seed, {
+    "src/lib/metaReplyPolicy.mjs": "FANMIND_META_REPLY_REVIEW_WORKSPACE_ID",
+    "src/lib/channelAvailability.mjs": "export function isFacebookWorkspaceAllowed(",
+  }, "reply limit");
+  const passed = deploy(limited);
+  assert.equal(passed.status, 0, passed.stdout + passed.stderr);
+}));

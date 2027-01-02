@@ -34,7 +34,10 @@ was die eigene Seite verfasst hat. Nichts wird gespeichert oder protokolliert.
    Rückweg: `..._rollback.sql`. Voraussetzung: `20260803120000` oder, falls die Migration
    fehlt (Produktion, gelesen am 01.01.2027), vorher
    `supabase/controlled/20270101120000_production_instagram_receive.sql`.
-2. `FANMIND_META_REPLY_ENABLED=true`, optional `FANMIND_META_REPLY_WORKSPACE_ID`.
+2. `FANMIND_META_REPLY_ENABLED=true` und `FANMIND_META_REPLY_WORKSPACE_ID`. In
+   Production ist ohne gültige ID niemand zugelassen, ein `all` gibt es nicht.
+   Testsysteme bleiben ohne die ID offen. Antworten sind zusätzlich an den Kanal
+   der Nachricht gebunden.
 
 Ohne Tabelle wird nichts gesendet (`storage_unavailable`).
 
@@ -67,7 +70,8 @@ Tabelle und das Sendeprotokoll bleiben. Das Entfernen der Tabelle
 
 Die beiden Aktionen sichern vorher `.env.production`
 (`.env.production.meta-before-<Lauf>`) und stellen sie bei einem Fehler wieder
-her. Auf Produktion gibt es keine entsprechende Aktion.
+her. Für Produktion siehe „Replying by click on Production“ in
+`docs/operations/META_PRODUCTION_OAUTH.md`.
 
 ## Meta-Quellen
 
