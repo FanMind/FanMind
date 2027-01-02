@@ -225,6 +225,7 @@ test("Admin referer paths never start with two slashes", () => {
 test("Admin CRM access never redirects to a host taken from the referer", async () => {
   const route = load("src/app/api/admin/billing/users/[userId]/crm-access/route.ts", {
     "next/server": { NextResponse },
+    "@/lib/adminAccessLock": { ACCESS_CHANGED: "access_changed", SEEN_ACCESS_FIELD: "seen_access" },
     "@/lib/adminRedirects": adminRedirects,
     "@/lib/admin": { requirePlatformAdmin: async () => ({ id: "admin" }) },
     "@/lib/adminBilling": { setAdminRegisteredUserCrmAccess: async () => ({ ok: true, status: 200 }) },
@@ -262,16 +263,23 @@ test("Admin CRM access never redirects to a host taken from the referer", async 
 });
 
 test("Admin daily test plan redirects use the public origin", async () => {
-  for (const [enabled, options, code] of [
+  for (const [enabled, options, code, changes = []] of [
     ["true", { ready: false }, "not_ready"],
     ["true", { saveError: "daily_beta_cleanup_required" }, "disabled_cleanup_required"],
-    ["true", { saveError: "other" }, "busy"],
+    ["true", { saveError: "daily_beta_update_in_progress" }, "busy"],
+    ["false", { saveError: "EACCES" }, "failed"],
+    ["false", { before: true }, "disabled", [[true, false]]],
+    ["true", { before: false }, "enabled", [[false, true]]],
+    ["false", { before: true, historyWorks: false }, "disabled&history=failed", [[true, false]]],
+    ["false", { before: true, expired: false }, "disabled_cleanup_required", [[true, false]]],
+    ["false", { before: true, saveError: "EACCES" }, "failed"],
     ["false", { markFails: true }, "disabled_cleanup_required"],
     ["false", { expired: false }, "disabled_cleanup_required"],
     ["true", {}, "enabled"],
     ["false", {}, "disabled"],
   ]) {
-    const { ready = true, saveError, markFails = false, expired = true } = options;
+    const { ready = true, saveError, markFails = false, expired = true, before = enabled === "true", historyWorks = true } = options;
+    const history = [];
     const route = load("src/app/api/admin/settings/daily-test-plan/route.ts", {
       "next/server": { NextResponse },
       "@/lib/admin": { requirePlatformAdmin: async () => ({ id: "admin" }) },
@@ -281,6 +289,7 @@ test("Admin daily test plan redirects use the public origin", async () => {
         readBoundedFormDataRequest: async () => ({ ok: true, value: new Map([["enabled", enabled]]) }),
       },
       "@/lib/runtimeProductSettings": {
+        getPublicDailyTestPlanEnabled: async () => before,
         setPublicDailyTestPlanEnabled: async () => {
           if (saveError) throw new Error(saveError);
           return { revision: "r1" };
@@ -289,6 +298,7 @@ test("Admin daily test plan redirects use the public origin", async () => {
           if (markFails) throw new Error("write");
         },
       },
+      "@/lib/operations": { DAILY_SETTING: "dailyBeta", recordSwitchChange: async ({ setting, from, to }) => { assert.equal(setting, "dailyBeta"); history.push([from, to]); return historyWorks; } },
       "@/lib/supabase/server": { isInternalDailyTestWorkspaceProvisioningReady: async () => ready },
       "@/lib/stripeBilling": {
         expireOpenInternalDailyTestCheckoutSessions: async () => expired,
@@ -301,6 +311,7 @@ test("Admin daily test plan redirects use the public origin", async () => {
       "@/lib/paymentTermsActivationPolicy.mjs": { isPaymentTermsActivationEnabled: () => true },
     });
     assertAdminRedirect(await route.POST(request("/api/admin/settings/daily-test-plan")), `daily_test_plan=${code}`);
+    assert.deepEqual(history, changes, code);
   }
 });
 

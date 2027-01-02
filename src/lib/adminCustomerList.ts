@@ -88,10 +88,17 @@ export function findCustomer(customers: Customer[], id: string | undefined) {
 }
 
 /** A customer chooses the own name; direction marks and wide gaps in it must not fake what the admin reads. */
-export const readableText = (value: string) => value.replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu, "").replace(/[\s\u115F\u1160\u2800\u3164\uFFA0]+/gu, " ").trim();
+export function readableText(value: string): string {
+  const text = value
+    .replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu, "")
+    // Invisible characters next to a gap belong to the gap; elsewhere, as in an emoji, they stay.
+    .replace(/[\s\u2800\p{Default_Ignorable_Code_Point}]+/gu, (run) => /[\s\u115F\u1160\u2800\u3164\uFFA0]/u.test(run) ? " " : run)
+    .trim();
+  return /^\p{Default_Ignorable_Code_Point}*$/u.test(text) ? "" : text;
+}
 
 export const normalizeCustomerSearch = (value: string) =>
-  value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+  value.normalize("NFD").replace(/[\p{M}\p{Default_Ignorable_Code_Point}]/gu, "").replace(/\u2800/gu, " ").toLowerCase().trim();
 
 export function customerSearchText(customer: Customer, members: AdminBillingMember[]) {
   const team = customer.workspace ? members.filter((member) => member.workspace_id === customer.workspace?.id) : [];

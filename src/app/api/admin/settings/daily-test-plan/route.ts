@@ -5,7 +5,9 @@ import {
   isTrustedFanMindMutationRequest,
   readBoundedFormDataRequest,
 } from "@/lib/httpMutationPolicy.mjs";
+import { DAILY_SETTING, recordSwitchChange } from "@/lib/operations";
 import {
+  getPublicDailyTestPlanEnabled,
   markPublicDailyTestPlanCleanupComplete,
   setPublicDailyTestPlanEnabled,
 } from "@/lib/runtimeProductSettings";
@@ -33,6 +35,12 @@ export async function POST(request: NextRequest) {
   }
   const formData = parsedBody.value;
   const enabled = formData.get("enabled") === "true";
+  const back = (result: string, historyWritten = true) => {
+    const destination = getSafeAdminRedirectUrl(request, "/admin/settings");
+    destination.searchParams.set("daily_test_plan", result);
+    if (!historyWritten) destination.searchParams.set("history", "failed");
+    return NextResponse.redirect(destination, { status: 303 });
+  };
 
   if (
     enabled &&
@@ -43,44 +51,28 @@ export async function POST(request: NextRequest) {
       !isPaymentTermsActivationEnabled()
     )
   ) {
-    const destination = getSafeAdminRedirectUrl(request, "/admin/settings");
-    destination.searchParams.set("daily_test_plan", "not_ready");
-    return NextResponse.redirect(destination, { status: 303 });
+    return back("not_ready");
   }
 
   const updatedBy = admin.email ?? admin.id;
+  const before = await getPublicDailyTestPlanEnabled();
   let revision: string;
   try {
     ({ revision } = await setPublicDailyTestPlanEnabled(enabled, updatedBy));
   } catch (error) {
-    const destination = getSafeAdminRedirectUrl(request, "/admin/settings");
-    destination.searchParams.set(
-      "daily_test_plan",
-      error instanceof Error && error.message === "daily_beta_cleanup_required"
-        ? "disabled_cleanup_required"
-        : "busy",
-    );
-    return NextResponse.redirect(destination, { status: 303 });
+    const reason = error instanceof Error ? error.message : "";
+    return back(reason === "daily_beta_cleanup_required" ? "disabled_cleanup_required" : reason === "daily_beta_update_in_progress" ? "busy" : "failed");
   }
+  // The history never stops a change: turning off must always work.
+  const written = before === enabled || await recordSwitchChange({ setting: DAILY_SETTING, from: before, to: enabled }, admin);
 
   if (!enabled) {
-    const cleanupComplete = await expireOpenInternalDailyTestCheckoutSessions();
-    if (cleanupComplete) {
-      try {
-        await markPublicDailyTestPlanCleanupComplete(revision, updatedBy);
-      } catch {
-        const destination = getSafeAdminRedirectUrl(request, "/admin/settings");
-        destination.searchParams.set("daily_test_plan", "disabled_cleanup_required");
-        return NextResponse.redirect(destination, { status: 303 });
-      }
-    } else {
-      const destination = getSafeAdminRedirectUrl(request, "/admin/settings");
-      destination.searchParams.set("daily_test_plan", "disabled_cleanup_required");
-      return NextResponse.redirect(destination, { status: 303 });
+    try {
+      if (!(await expireOpenInternalDailyTestCheckoutSessions())) return back("disabled_cleanup_required", written);
+      await markPublicDailyTestPlanCleanupComplete(revision, updatedBy);
+    } catch {
+      return back("disabled_cleanup_required", written);
     }
   }
-
-  const destination = getSafeAdminRedirectUrl(request, "/admin/settings");
-  destination.searchParams.set("daily_test_plan", enabled ? "enabled" : "disabled");
-  return NextResponse.redirect(destination, { status: 303 });
+  return back(enabled ? "enabled" : "disabled", written);
 }

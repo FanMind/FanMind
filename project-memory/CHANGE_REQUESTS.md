@@ -1201,6 +1201,15 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: a switch adds a stop and never overrides a server setting; without a saved choice nothing changes; a file that cannot be read keeps the last known choice and blocks saving, and only without a known choice everything is off. Each change is written to the existing `operations_audit_log`; a failed entry never stops it. Staging keeps its own file, which both deploy copies and the release recovery leave alone. No database schema change, no environment change, no deployment, no sales or channel activation.
 - Recovery: turn the switch back or revert the merge commit.
 
+## FM-CR-ADMIN-SEEN-LOCK-20270102 — A page loaded earlier never overwrites a newer access
+- Date: 2027-01-02
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: security review of the customer list; a second admin page could undo a lock that was just set.
+- Risk: R2 (platform admin actions that grant access).
+- Scope: granting free access, the internal test access and unlocking and the AI limit send the access the page showed (status, lock, permanent or expiry, AI limit, kind of access). If it changed since then, nothing is saved and the page says so; the same request sent twice still counts as saved. A page without the field keeps working, but never lifts a lock. Recording a payment reports success and a lock that stays. A recorded payment keeps a lock that an admin set by hand. Follow-ups for Daily: a failed save names the state that still applies, a test site without a Daily file says so, and Daily changes appear in the history of the settings. Starting or ending the internal test subscription never lifts a lock, and a guarded save counts only with exactly one confirmed row.
+- Boundary: locking stays possible at any time. Same routes and platform-admin check. No database, access rule, environment or deployment change. For free access and the AI limit the comparison happens right before the unchanged database function, so a change within that moment is not seen.
+- Recovery: revert the merge commit.
+
 ## FM-CR-STAGING-DAILY-SETTINGS-20270102 — The test site keeps its own Daily setting
 - Date: 2027-01-02
 - Status: SOURCE_COMPLETE_PENDING_PR_CI

@@ -8,6 +8,7 @@ import {
   isAdminCrmAccessWorkspace,
   resolveAdminCrmAccessTransition,
 } from "@/lib/adminCrmAccessPolicy.mjs";
+import { ACCESS_CHANGED, accessReached, accessState, accessUnchanged, isAccessLocked } from "@/lib/adminAccessLock";
 import { isInternalDailyTestBillingRuntimeReady, isInternalDailyTestStripeReady } from "@/lib/internalDailyTestReadinessPolicy.mjs";
 import { STRIPE_BILLING_WRITE_FREEZE_CODE } from "@/lib/stripeBillingWriteFreeze.mjs";
 import { getStripeClient } from "@/lib/stripeClient";
@@ -176,7 +177,7 @@ type AdminCrmAccessResult = { ok: boolean; status: number; error: string | null;
 export async function setAdminRegisteredUserCrmAccess(
   userId: string,
   admin: SupabaseServerUser,
-  input: { mode?: unknown; expiresAt?: unknown },
+  input: { mode?: unknown; expiresAt?: unknown; seenAccess?: unknown },
 ): Promise<AdminCrmAccessResult> {
   try {
     return await changeAdminRegisteredUserCrmAccess(userId, admin, input);
@@ -188,7 +189,7 @@ export async function setAdminRegisteredUserCrmAccess(
 async function changeAdminRegisteredUserCrmAccess(
   userId: string,
   admin: SupabaseServerUser,
-  input: { mode?: unknown; expiresAt?: unknown },
+  input: { mode?: unknown; expiresAt?: unknown; seenAccess?: unknown },
 ): Promise<AdminCrmAccessResult> {
   const key = serviceKey();
   if (!key) return { ok: false, status: 503, error: "Supabase Service Role ist nicht konfiguriert." };
@@ -202,6 +203,12 @@ async function changeAdminRegisteredUserCrmAccess(
   if (!user.email) return { ok: false, status: 409, error: "registered_user_email_missing" };
 
   let rows = await getAdminOwnedWorkspaces(userId, key);
+  // A page that was loaded earlier must not overwrite an access its admin never saw.
+  if (input.mode !== "blocked" && rows && rows.length <= 1 && !accessUnchanged(rows[0], typeof input.seenAccess === "string" ? input.seenAccess : null)) {
+    return rows[0] && isAdminCrmAccessWorkspace(rows[0]) && accessReached(rows[0], transition.values)
+      ? { ok: true, status: 200, error: null, workspaceId: rows[0].id }
+      : { ok: false, status: 409, error: ACCESS_CHANGED };
+  }
   if (rows?.length === 1 && input.mode !== "blocked" && rows[0].test_access_flags?.account_workspace === true) {
     // An unpaid account Workspace becomes the grant's own closed shape first.
     // A paid or admitted Workspace is left unchanged and rejected below.
@@ -266,7 +273,11 @@ export async function listAdminBillingWorkspaces(): Promise<{ workspaces: AdminB
   } catch { return { workspaces: [], error: "Workspaces konnten nicht geladen werden." }; }
 }
 
-export async function updateAdminBillingWorkspace(workspaceId: string, admin: SupabaseServerUser, values: Record<string, unknown>) {
+/**
+ * With `seen` nothing is saved when the access of the Workspace changed since then.
+ * `repeatable` marks an action that only sets the access: after a double click it is already done.
+ */
+export async function updateAdminBillingWorkspace(workspaceId: string, admin: SupabaseServerUser, values: Record<string, unknown>, seen?: string | null, repeatable = false) {
   const key = serviceKey();
   if (!key) return { ok: false, status: 503, error: "Supabase Service Role ist nicht konfiguriert." };
   if (!validUuid(workspaceId)) return { ok: false, status: 400, error: "Ungültige Workspace-ID." };
@@ -276,11 +287,28 @@ export async function updateAdminBillingWorkspace(workspaceId: string, admin: Su
   if (isAdminCrmAccessWorkspace(current.workspace) && changedKeys.some((keyName) => keyName !== "billing_admin_note")) {
     return { ok: false, status: 409, error: "admin_crm_access_generic_billing_forbidden" };
   }
+  const guarded = seen !== undefined;
+  const done = (workspace: AdminBillingWorkspace | null) => repeatable && workspace !== null && accessReached(workspace, values)
+    ? { ok: true, status: 200, error: null } : { ok: false, status: 409, error: ACCESS_CHANGED };
+  if (guarded && !accessUnchanged(current.workspace, seen)) return done(current.workspace);
   const body = { ...values, billing_updated_at: new Date().toISOString(), billing_updated_by_user_id: admin.id };
   const url = new URL(getSupabaseRestUrl("workspaces"));
   url.searchParams.set("id", `eq.${workspaceId}`);
-  const response = await fetch(url, { method: "PATCH", headers: { ...getSupabaseHeaders(key), Prefer: "return=minimal" }, body: JSON.stringify(body), cache: "no-store" }).catch(() => null);
+  if (guarded) {
+    // The database compares again, in case somebody changes it at this very moment.
+    url.searchParams.set("select", "id");
+    for (const column of ["billing_status", "billing_suspended_at", "test_access_flags"] as const) {
+      const value = current.workspace[column] ?? null;
+      url.searchParams.set(column, value === null ? "is.null" : `eq.${typeof value === "string" ? value : JSON.stringify(value)}`);
+    }
+  }
+  const response = await fetch(url, { method: "PATCH", headers: { ...getSupabaseHeaders(key), Prefer: guarded ? "return=representation" : "return=minimal" }, body: JSON.stringify(body), cache: "no-store" }).catch(() => null);
   if (!response?.ok) return { ok: false, status: response?.status ?? 503, error: "Billing-Aktion konnte nicht gespeichert werden." };
+  if (guarded) {
+    const rows: unknown = await response.json().catch(() => null);
+    if (Array.isArray(rows) && rows.length === 0) return done(repeatable ? (await getAdminBillingWorkspace(workspaceId)).workspace : null);
+    if (!Array.isArray(rows) || rows.length !== 1) return { ok: false, status: 502, error: "Billing-Aktion wurde nicht bestätigt." };
+  }
   return { ok: true, status: 200, error: null };
 }
 
@@ -384,7 +412,7 @@ export async function startInternalDailyTestCheckout(workspaceId: string, admin:
     billing_admin_note: `${INTERNAL_TEST_ACCESS_NOTE} · ${INTERNAL_DAILY_TEST_NOTE} · Checkout gestartet · ${new Date().toISOString()}`,
     stripe_checkout_session_id: session.id ?? null,
     test_access_flags: { ...normalizeInternalTestAccessFlags(workspace.test_access_flags), internal: true, test: true, billing_disabled: false, stripe_live_daily_test: true },
-  });
+  }, accessState(workspace));
   if (!persisted.ok) {
     if (session.id) await expireStripeCheckoutSession(session.id);
     return {
@@ -428,7 +456,8 @@ export async function cancelInternalDailyTestSubscription(workspaceId: string, a
       };
     }
     return updateAdminBillingWorkspace(workspaceId, admin, {
-      billing_status: "demo_free",
+      // Ending the test subscription keeps a lock.
+      ...(isAccessLocked(workspace) ? {} : { billing_status: "demo_free" }),
       payment_collection_method: "none",
       stripe_checkout_session_id: null,
       subscription_cancel_requested_at: new Date().toISOString(),
@@ -439,7 +468,7 @@ export async function cancelInternalDailyTestSubscription(workspaceId: string, a
         billing_disabled: true,
         stripe_live_daily_test: false,
       },
-    });
+    }, accessState(workspace));
   }
   return updateAdminBillingWorkspace(workspaceId, admin, {
     subscription_cancel_requested_at: new Date().toISOString(),
@@ -590,13 +619,19 @@ export async function confirmAdminBillingUserEmail(userId: string): Promise<{ ok
   return { ok: true, status: 200, error: null };
 }
 
+const INTERNAL_TEST_ACCESS = { billing_status: "demo_free", billing_suspended_at: null, test_access_flags: INTERNAL_TEST_ACCESS_FLAGS };
+
 /** `partly`: the e-mail address is confirmed, but the access could not be saved. */
-export async function markWorkspaceAsInternalTestAccess(workspaceId: string, admin: SupabaseServerUser): Promise<{ ok: boolean; status: number; error: string | null; partly?: boolean }> {
+export async function markWorkspaceAsInternalTestAccess(workspaceId: string, admin: SupabaseServerUser, seen: string | null): Promise<{ ok: boolean; status: number; error: string | null; partly?: boolean }> {
   const key = serviceKey();
   if (!key) return { ok: false, status: 503, error: "Supabase Service Role ist nicht konfiguriert." };
   const current = await getAdminBillingWorkspace(workspaceId);
   if (!current.workspace) return { ok: false, status: current.error ? 503 : 404, error: current.error ?? "Workspace wurde nicht gefunden." };
   if (isAdminCrmAccessWorkspace(current.workspace)) return { ok: false, status: 409, error: "admin_crm_access_generic_billing_forbidden" };
+  if (!accessUnchanged(current.workspace, seen)) {
+    return isInternalTestWorkspace(current.workspace) && accessReached(current.workspace, INTERNAL_TEST_ACCESS)
+      ? { ok: true, status: 200, error: null } : { ok: false, status: 409, error: ACCESS_CHANGED };
+  }
   // The note below says that the address is confirmed, so nothing is saved without it.
   if (current.workspace.owner_user_id) {
     const confirmed = await confirmAdminBillingUserEmail(current.workspace.owner_user_id);
@@ -604,9 +639,8 @@ export async function markWorkspaceAsInternalTestAccess(workspaceId: string, adm
   }
   const note = `${INTERNAL_TEST_ACCESS_NOTE} · Admin/Demo/Internal/Test · Billing deaktiviert · Mail bestätigt · Keine Ablaufzeit · AI Maintenance · ${new Date().toISOString().slice(0, 10)}`;
   const saved = await updateAdminBillingWorkspace(workspaceId, admin, {
-    billing_status: "demo_free",
+    ...INTERNAL_TEST_ACCESS,
     billing_manual_override: true,
-    billing_suspended_at: null,
     billing_suspended_reason: null,
     billing_retry_count: 0,
     billing_next_retry_at: null,
@@ -614,7 +648,6 @@ export async function markWorkspaceAsInternalTestAccess(workspaceId: string, adm
     setup_fee_cents: 0,
     monthly_fee_cents: 0,
     billing_admin_note: note,
-    test_access_flags: INTERNAL_TEST_ACCESS_FLAGS,
-  });
+  }, seen, true);
   return saved.ok || !current.workspace.owner_user_id ? saved : { ...saved, partly: true };
 }

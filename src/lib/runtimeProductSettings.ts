@@ -49,15 +49,18 @@ export async function getPublicDailyBetaStatusFromServer(): Promise<{
   enabled: boolean;
   updatedAt: string | null;
   cleanupRequired: boolean;
+  /** There is no file yet, for example on a new test site. */
+  neverSet: boolean;
 }> {
   try {
     const payload = await readRuntimeSettings();
     return {
       ...getPublicDailyBetaStatus(payload),
       cleanupRequired: payload.publicDailyTestPlanCleanupRequired === true,
+      neverSet: false,
     };
-  } catch {
-    return { enabled: false, updatedAt: null, cleanupRequired: true };
+  } catch (error) {
+    return { enabled: false, updatedAt: null, cleanupRequired: true, neverSet: (error as NodeJS.ErrnoException | null)?.code === "ENOENT" };
   }
 }
 
