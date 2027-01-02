@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePlatformAdmin } from "@/lib/admin";
-import { updateAdminBillingWorkspace } from "@/lib/adminBilling";
+import { getAdminBillingWorkspace, updateAdminBillingWorkspace } from "@/lib/adminBilling";
 import { redirectAdminHtml } from "@/lib/adminRedirects";
+import { flagsAfterRecordedPayment } from "@/lib/freeAccessCodePolicy.mjs";
 import {
   isTrustedFanMindMutationRequest,
   readBoundedFormDataRequest,
@@ -48,6 +49,9 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/admin/b
   noteParts.push(`Datum: ${paidAt.slice(0, 10)}`);
   const values: Record<string, unknown> = { billing_status: "active", billing_last_payment_at: paidAt, billing_retry_count: 0, billing_next_retry_at: null, billing_grace_until: null, billing_admin_note: noteParts.join(" · ") };
   if (liftPaymentSuspension) Object.assign(values, { billing_suspended_at: null, billing_suspended_reason: null });
+  const { workspace } = await getAdminBillingWorkspace(workspaceId);
+  const paidFlags = flagsAfterRecordedPayment(workspace?.test_access_flags, paymentSource);
+  if (paidFlags) values.test_access_flags = paidFlags;
   const result = await updateAdminBillingWorkspace(workspaceId, admin, values);
   const htmlRedirect = redirectAdminHtml(request, `/admin/billing/workspaces/${workspaceId}`);
   if (htmlRedirect) return htmlRedirect;

@@ -121,6 +121,8 @@ a chosen time or permanently. Source only; off unless
 - An admin can set another limit for one customer, 0 to 100 US dollars, on the
   admin customer list. Changing the access itself resets it to the default.
 - Internal test access has the same field on the admin page of that Workspace.
+  Recording a received payment there ends the limit; a goodwill credit or a
+  correction does not.
 - The limit adds up `ai_usage_events`. A row that cannot be stored is tried once
   more without the contact; a second failure is logged as
   `AI usage event not stored` with a fixed code.

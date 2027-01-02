@@ -58,3 +58,20 @@ test("only a confirmed platform admin owner lifts the AI limit, and any doubt do
   assert.equal(await check(admin, { rows: [] }), false);
   assert.equal(await check(admin, { ok: false }), false);
 });
+
+test("recording a payment ends the free AI limit of an internal test access only", () => {
+  const internal = { internal: true, test: true, billing_disabled: true, free_ai_monthly_usd: 20 };
+  for (const source of ["bank_transfer", "stripe_confirmed", "cash_or_other"]) {
+    const flags = policy.flagsAfterRecordedPayment(internal, source);
+    assert.deepEqual(flags, { ...internal, billing_disabled: false });
+    assert.equal(policy.isFreeAiWorkspace(flags), false);
+  }
+  assert.equal(internal.billing_disabled, true);
+  for (const source of ["credit_note", "correction", "other"]) assert.equal(policy.flagsAfterRecordedPayment(internal, source), null);
+  assert.equal(policy.flagsAfterRecordedPayment({ admin_crm_access: true, billing_disabled: true }, "bank_transfer"), null);
+  assert.equal(policy.flagsAfterRecordedPayment({ internal: true }, "bank_transfer"), null);
+  assert.equal(policy.flagsAfterRecordedPayment(null, "bank_transfer"), null);
+  const route = readFileSync(new URL("../src/app/api/admin/billing/workspaces/[workspaceId]/mark-paid/route.ts", import.meta.url), "utf8");
+  assert.match(route, /flagsAfterRecordedPayment\(workspace\?\.test_access_flags, paymentSource\)/u);
+  assert.match(route, /values\.test_access_flags = paidFlags/u);
+});
