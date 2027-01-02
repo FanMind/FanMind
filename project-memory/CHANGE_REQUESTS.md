@@ -52,7 +52,7 @@
 ## FM-CR-BACKUP-CONTRACT-CAPACITY-20270102 — Backup contract for billing ledger, AI credit and purchase
 - Date: 2027-01-02. Status: IN_REVIEW. Risk R4.
 - Finding: the Stripe billing ledger and the capacity SQL add 20 public SECURITY DEFINER functions the backup contract did not know; after an apply every database backup would have stopped.
-- Scope: the contract accepts these functions and `release_refunded_capacity_purchase` only as nothing or as complete stages in install order (ledger, credit, checkout contract, purchase, repurchase), each function exactly as reviewed. The restore receipts take the accepted function counts from the contract module instead of their own copies. `20270102120000_capacity_repurchase.sql` and its rollback are added as unapplied files; the code that uses them follows separately.
+- Scope: the contract accepts these functions and the two of the repurchase file only as nothing or as complete stages in install order (ledger, credit, checkout contract, purchase, repurchase), each function exactly as reviewed. The restore receipts take the accepted function counts from the contract module instead of their own copies. `20270102120000_capacity_repurchase.sql` and its rollback are added as unapplied files; the code that uses them follows separately.
 - Order: install the backup worker with this module once, run one backup, then apply the SQL with its own approval, then run a second backup.
 - Boundary: repository only; no Staging or Production apply, installation or deployment.
 

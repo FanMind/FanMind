@@ -3,7 +3,10 @@
 -- and refunded a purchase that never activated a package. The application proves
 -- cancellation and refund at Stripe first. Needs ai_capacity_sandbox_customer_chain.
 -- The signed events stay in the ledger; they only lose their tie to the Workspace.
--- The backup authorization contract must know this function before it is applied.
+-- Stripe may still send events of the released purchase. They name the same
+-- Workspace, so the webhook asks is_released_capacity_purchase before intake;
+-- otherwise one late event could block the new, paid purchase.
+-- The backup authorization contract must know both functions before this is applied.
 -- Rollback: 20270102120000_capacity_repurchase_rollback.sql
 begin;
 set local lock_timeout = '5s';
@@ -58,8 +61,10 @@ begin
            or (e.stripe_subscription_id is not null and e.stripe_subscription_id <> p_subscription)
            or e.processing_state not in ('unresolved', 'reconciliation_needed')
            or e.processing_reason not in ('reconciliation_pending', 'tenant_binding_missing', 'object_binding_missing')))
+     -- The stored subscription is what later identifies late events of this purchase.
      or not exists (select 1 from public.workspace_stripe_billing_events e
-       where e.workspace_id = w.id or e.workspace_id_candidate = w.id) then
+       where (e.workspace_id = w.id or e.workspace_id_candidate = w.id)
+         and e.stripe_subscription_id = p_subscription) then
     raise exception 'capacity_repurchase_conflict';
   end if;
 
@@ -84,4 +89,21 @@ end
 $function$;
 revoke all on function public.release_refunded_capacity_purchase(uuid, text, text) from public, anon, authenticated, service_role;
 grant execute on function public.release_refunded_capacity_purchase(uuid, text, text) to service_role;
+
+-- Only a released purchase has ignored stale events without any Workspace. The
+-- subscription decides; the customer only for events that name no subscription.
+-- Every Checkout creates its own customer, so a new purchase never matches.
+create function public.is_released_capacity_purchase(p_customer text, p_subscription text)
+returns boolean language plpgsql stable security definer set search_path = '' as $function$
+begin
+  if auth.role() is distinct from 'service_role' then raise exception 'capacity_repurchase_denied'; end if;
+  return exists (select 1 from public.workspace_stripe_billing_events e
+    where e.workspace_id is null and e.workspace_id_candidate is null
+      and e.processing_state = 'ignored' and e.processing_reason = 'stale_event'
+      and case when p_subscription is null then e.stripe_customer_id = p_customer
+        else e.stripe_subscription_id = p_subscription end);
+end
+$function$;
+revoke all on function public.is_released_capacity_purchase(text, text) from public, anon, authenticated, service_role;
+grant execute on function public.is_released_capacity_purchase(text, text) to service_role;
 commit;

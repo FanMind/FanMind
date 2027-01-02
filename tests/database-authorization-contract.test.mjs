@@ -1208,7 +1208,7 @@ test("accepts the billing ledger, credit and purchase functions only complete an
       restricted_security_definer_function_count:base.restricted_security_definer_function_count+restricted,
     };
   };
-  const states=[[[0,0,0,0,0],0],[[4,0,0,0,0],2],[[4,10,0,0,0],12],[[4,10,1,0,0],13],[[4,10,1,5,0],18],[[4,10,1,5,1],19]];
+  const states=[[[0,0,0,0,0],0],[[4,0,0,0,0],2],[[4,10,0,0,0],12],[[4,10,1,0,0],13],[[4,10,1,5,0],18],[[4,10,1,5,2],20]];
   for(const whatsapp of WHATSAPP_STATES){
     for(const deletion of [[0,0,0,0,0,0],[4,4,3,3,4,1]]){
       const base=deletionState(withWhatsApp(AUTHORIZATION_PAYLOAD,whatsapp),deletion);
@@ -1218,7 +1218,7 @@ test("accepts the billing ledger, credit and purchase functions only complete an
       }
     }
   }
-  for(const stages of [[3,0,0,0,0],[0,10,0,0,0],[4,9,0,0,0],[4,10,0,5,0],[4,10,1,4,0],[4,10,1,0,1],[0,0,0,0,1]]){
+  for(const stages of [[3,0,0,0,0],[0,10,0,0,0],[4,9,0,0,0],[4,10,0,5,0],[4,10,1,4,0],[4,10,1,0,2],[0,0,0,0,2],[4,10,1,5,1]]){
     await assert.rejects(capture(withCapacity(AUTHORIZATION_PAYLOAD,[stages,stages.reduce((sum,count)=>sum+count,0)])),
       /authorization_security_definer_boundary_invalid/u,JSON.stringify(stages));
   }

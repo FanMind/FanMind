@@ -2624,14 +2624,14 @@ grant execute on function public.persist_chat_admin_confirmed_reply(uuid,uuid,uu
       "public.ai_capacity_release(uuid,text)",
       "public.read_ai_capacity_checkout_contract(uuid,uuid)",
       "public.finish_capacity_sandbox_billing(text,text)",
-      "public.release_refunded_capacity_purchase(uuid,text,text)",
+      "public.is_released_capacity_purchase(text,text)",
     ];
     await sql116(stages[2]);
     await assert.rejects(captureContract(sourcePsql, pgpassFile), /authorization_security_definer_boundary_invalid/u, "later stage first");
     await sql116(`drop function ${sample[2]};`);
     for (const [index, source] of stages.entries()) {
       await sql116(source);
-      await expectRestricted(36 + [2, 12, 13, 18, 19][index]);
+      await expectRestricted(36 + [2, 12, 13, 18, 20][index]);
       const signature = sample[index];
       const definition = source.match(new RegExp(`^create (?:or replace )?function ${signature.split("(")[0].replace(".", "\\.")}\\([\\s\\S]*?\\bas (\\$\\w*\\$)[\\s\\S]*?\\1[^;]*;`, "m"))[0];
       const grants = [...source.matchAll(/^(?:revoke all|grant execute) on function public\.[^;]*;/gm)]
@@ -2639,17 +2639,17 @@ grant execute on function public.persist_chat_admin_confirmed_reply(uuid,uuid,uu
       const restore = `drop function if exists ${signature}; set check_function_bodies=off; ${definition} ${grants.join(" ")}`;
       for (const drift of [
         // Without its only function a stage is simply not installed yet.
-        ...(index === 2 || index === 4 ? [] : [`drop function ${signature};`]),
+        ...(index === 2 ? [] : [`drop function ${signature};`]),
         `grant execute on function ${signature} to authenticated;`,
         `alter function ${signature} security invoker;`,
         `alter function ${signature} set search_path = public;`,
       ]) await expectRejected(drift, restore);
-      await expectRestricted(36 + [2, 12, 13, 18, 19][index]);
+      await expectRestricted(36 + [2, 12, 13, 18, 20][index]);
     }
     // The ledger helpers stay owner-only; the voucher functions are no definers.
     await expectRejected(`grant execute on function ${sample[0]} to service_role;`, `revoke execute on function ${sample[0]} from service_role;`);
     await sql116(await capacityFunctions(["20270102090000_free_access_codes"]));
-    await expectRestricted(55);
+    await expectRestricted(56);
     context.diagnostic("PG17 39/29 with 116: capacity, member boundary, workspace, account deletion and WhatsApp sets accepted; drift rejected.");
 
 

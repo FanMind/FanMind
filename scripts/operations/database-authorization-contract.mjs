@@ -2285,6 +2285,37 @@ export const REVIEWED_CAPACITY_DEFINER_PROFILE = Object.freeze(
   },
   {
     "stage": "repurchase",
+    "name": "is_released_capacity_purchase",
+    "identity_arguments": "p_customer text, p_subscription text",
+    "result": "boolean",
+    "owner": "postgres",
+    "config": [
+      "search_path=\"\""
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "s",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": false,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "53a8cc431d80cdf655249ad648015888ea6b82c88e81d0d548c2f483c908def4",
+      "ad9af88804ee10e24891b3a7a528c506bc4efe5d8858d1773198017271acafa8"
+    ],
+    "source": "supabase/controlled/20270102120000_capacity_repurchase.sql"
+  },
+  {
+    "stage": "repurchase",
     "name": "release_refunded_capacity_purchase",
     "identity_arguments": "p_workspace uuid, p_customer text, p_subscription text",
     "result": "boolean",
@@ -2309,8 +2340,8 @@ export const REVIEWED_CAPACITY_DEFINER_PROFILE = Object.freeze(
     "authenticated_execute": false,
     "service_role_execute": true,
     "body_sha256": [
-      "1e70804d690df7300ed00cfef590af8524c3d014345da89759c1b3510fefd572",
-      "35b8dfe17f2fbea2d50dbf0ff266b64d1b42fed53f84b28d93fd84af3e9e1494"
+      "20552422f31a437f9b61d1b3b1a2ade7a614c2c9602b9da2630f9083ffde23b1",
+      "4800d31c8b59ed89692ad08fc133f41b92834e962baae9ed9ae2ddd6f2d646d1"
     ],
     "source": "supabase/controlled/20270102120000_capacity_repurchase.sql"
   }
