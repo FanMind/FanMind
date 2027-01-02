@@ -8,7 +8,9 @@ export const WHATSAPP_FIELDS = ['FANMIND_WHATSAPP_ENABLED','FANMIND_WHATSAPP_WOR
 export const CHANNEL_ACTIONS = ['configure-instagram-login','remove-instagram-login','configure-whatsapp','disable-whatsapp'];
 export const INSTAGRAM_CHANNEL_FIELDS = ['FANMIND_INSTAGRAM_ENABLED','FANMIND_INSTAGRAM_WORKSPACE_ID'];
 // Production only: on Staging the channel is on without a setting.
-export const INSTAGRAM_SWITCH_ACTIONS = ['enable-instagram','disable-instagram','open-instagram-for-all','limit-instagram-to-one-workspace'];
+export const INSTAGRAM_SWITCH_ACTIONS = ['enable-instagram','disable-instagram','open-instagram-for-all','limit-instagram-to-one-workspace','allow-instagram-review-workspace','remove-instagram-review-workspace'];
+export const INSTAGRAM_REVIEW_FIELDS = ['FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID','FANMIND_INSTAGRAM_REVIEW_UNTIL'];
+export const INSTAGRAM_REVIEW_MAX_DAYS = 60;
 const STAGING_UNIFIED_APP = '1547928503809961';
 const APP_ID = /^\d{5,32}$/u, SECRET = /^[a-f0-9]{32}$/iu, TOKEN = /^[A-Za-z0-9_-]{32,128}$/u;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
@@ -28,17 +30,41 @@ export function whatsappReadiness(values) {
     webhook: TOKEN.test(values.WHATSAPP_CLOUD_WEBHOOK_VERIFY_TOKEN ?? '') };
 }
 
+// Same rule as src/lib/channelAvailability.mjs; a test keeps both together.
+export function instagramReviewState(values, now = Date.now()) {
+  const id = values.FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID, until = values.FANMIND_INSTAGRAM_REVIEW_UNTIL;
+  if (id === undefined && until === undefined) return 'none';
+  const extra = String(id ?? '').trim().toLowerCase(), date = String(until ?? '').trim();
+  const own = String(values.FANMIND_INSTAGRAM_WORKSPACE_ID ?? '').trim().toLowerCase();
+  const end = /^\d{4}-\d{2}-\d{2}$/u.test(date) ? Date.parse(date + 'T00:00:00Z') : NaN;
+  if (!UUID.test(extra) || extra === own || !Number.isFinite(end) || new Date(end).toISOString().slice(0, 10) !== date) return 'invalid';
+  const days = (end - Math.floor(now / 86_400_000) * 86_400_000) / 86_400_000;
+  if (days < 0) return 'expired';
+  if (days > INSTAGRAM_REVIEW_MAX_DAYS) return 'invalid';
+  // Without a switched-on channel limited to one workspace it has no effect.
+  return values.FANMIND_INSTAGRAM_ENABLED === 'true' && UUID.test(own) ? 'active' : 'none';
+}
+// Only stored review names are cleared, so other plans stay as they were.
+const clearedReview = values => Object.fromEntries(INSTAGRAM_REVIEW_FIELDS.filter(n => values[n] !== undefined).map(n => [n, undefined]));
+
 export function instagramChannelReadiness(values) {
   return { enabled: values.FANMIND_INSTAGRAM_ENABLED === 'true',
     workspace: UUID.test(values.FANMIND_INSTAGRAM_WORKSPACE_ID ?? ''),
-    ...(values.FANMIND_INSTAGRAM_WORKSPACE_ID === 'all' ? { allWorkspaces: true } : {}) };
+    ...(values.FANMIND_INSTAGRAM_WORKSPACE_ID === 'all' ? { allWorkspaces: true } : {}),
+    ...(instagramReviewState(values) !== 'none' ? { reviewWorkspace: instagramReviewState(values) } : {}) };
 }
 
+// Replying switched on without one valid workspace reaches every workspace that
+// can receive (src/lib/metaReplyPolicy.mjs), so receiving must not be widened then.
+const replyUnlimited = values => String(values.FANMIND_META_REPLY_ENABLED ?? '').trim() === 'true' &&
+  !UUID.test(String(values.FANMIND_META_REPLY_WORKSPACE_ID ?? '').trim());
+
 // Returns the managed names and their target values (undefined means "remove").
-export function channelPlan(action, values, input, { origin, replaceUnified = false, encryptionValid }) {
+export function channelPlan(action, values, input, { origin, replaceUnified = false, encryptionValid, now = Date.now() }) {
   if (action === 'disable-whatsapp') return Object.fromEntries(WHATSAPP_FIELDS.map(n => [n, undefined]));
   // Switching off needs no prerequisite. Login settings and connections stay.
-  if (action === 'disable-instagram') return Object.fromEntries(INSTAGRAM_CHANNEL_FIELDS.map(n => [n, undefined]));
+  if (action === 'disable-instagram') return { ...Object.fromEntries(INSTAGRAM_CHANNEL_FIELDS.map(n => [n, undefined])), ...clearedReview(values) };
+  if (action === 'remove-instagram-review-workspace') return Object.fromEntries(INSTAGRAM_REVIEW_FIELDS.map(n => [n, undefined]));
   // The way back from "all" only narrows, so it needs no key or login setting.
   // It never switches the channel on and never replaces another workspace.
   if (action === 'limit-instagram-to-one-workspace') {
@@ -46,7 +72,8 @@ export function channelPlan(action, values, input, { origin, replaceUnified = fa
     if (!UUID.test(input.instagramWorkspaceId ?? '')) fail('channel_input_invalid');
     const stored = values.FANMIND_INSTAGRAM_WORKSPACE_ID;
     if (![undefined, 'all', input.instagramWorkspaceId].includes(stored)) fail('instagram_channel_configuration_conflict');
-    return { FANMIND_INSTAGRAM_ENABLED: 'true', FANMIND_INSTAGRAM_WORKSPACE_ID: input.instagramWorkspaceId };
+    // "Back to one workspace" means one: a review entry never comes back by itself.
+    return { FANMIND_INSTAGRAM_ENABLED: 'true', FANMIND_INSTAGRAM_WORKSPACE_ID: input.instagramWorkspaceId, ...clearedReview(values) };
   }
   if (action === 'remove-instagram-login') {
     // The reviewed Unified setup is not touched by this action.
@@ -65,16 +92,29 @@ export function channelPlan(action, values, input, { origin, replaceUnified = fa
     // Always exactly one workspace; another stored one is never replaced.
     desired = { FANMIND_INSTAGRAM_ENABLED: 'true', FANMIND_INSTAGRAM_WORKSPACE_ID: input.instagramWorkspaceId };
     if (values.FANMIND_INSTAGRAM_WORKSPACE_ID && values.FANMIND_INSTAGRAM_WORKSPACE_ID !== input.instagramWorkspaceId) fail('instagram_channel_configuration_conflict');
+    // Switching on never revives a left-over review entry.
+    if (values.FANMIND_INSTAGRAM_ENABLED !== 'true') Object.assign(desired, clearedReview(values));
+  } else if (action === 'allow-instagram-review-workspace') {
+    if (values.INSTAGRAM_LOGIN_MODE) fail('instagram_unified_active');
+    if (!Object.values(instagramReadiness(values, origin)).every(Boolean)) fail('instagram_login_incomplete');
+    const own = String(values.FANMIND_INSTAGRAM_WORKSPACE_ID ?? '');
+    if (values.FANMIND_INSTAGRAM_ENABLED !== 'true' || !UUID.test(own)) fail('instagram_not_limited_to_one_workspace');
+    if (replyUnlimited(values)) fail('instagram_review_reply_not_limited');
+    const id = input.instagramReviewWorkspaceId ?? '', until = input.instagramReviewUntil ?? '';
+    if (!UUID.test(id)) fail('channel_input_invalid');
+    if (id.toLowerCase() === own.toLowerCase()) fail('instagram_review_workspace_is_own');
+    desired = { FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID: id, FANMIND_INSTAGRAM_REVIEW_UNTIL: until };
+    if (instagramReviewState({ ...values, ...desired }, now) !== 'active') fail('instagram_review_until_invalid');
+    // The date of the same workspace may change; another one has to be removed first.
+    const stored = values.FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID;
+    if (stored && stored !== id) fail('instagram_review_configuration_conflict');
   } else if (action === 'open-instagram-for-all') {
     if (values.INSTAGRAM_LOGIN_MODE) fail('instagram_unified_active');
     if (!Object.values(instagramReadiness(values, origin)).every(Boolean)) fail('instagram_login_incomplete');
     // Only from the tested state: switched on for exactly one workspace.
     if (values.FANMIND_INSTAGRAM_ENABLED !== 'true' || !UUID.test(values.FANMIND_INSTAGRAM_WORKSPACE_ID ?? '')) fail('instagram_not_limited_to_one_workspace');
-    // Replying has its own switch. Without one workspace there it would reach
-    // every newly admitted customer as well (metaReplyPolicy.mjs).
-    if (String(values.FANMIND_META_REPLY_ENABLED ?? '').trim() === 'true' &&
-        !UUID.test(String(values.FANMIND_META_REPLY_WORKSPACE_ID ?? '').trim())) fail('instagram_open_reply_not_limited');
-    desired = { FANMIND_INSTAGRAM_ENABLED: 'true', FANMIND_INSTAGRAM_WORKSPACE_ID: 'all' };
+    if (replyUnlimited(values)) fail('instagram_open_reply_not_limited');
+    desired = { FANMIND_INSTAGRAM_ENABLED: 'true', FANMIND_INSTAGRAM_WORKSPACE_ID: 'all', ...clearedReview(values) };
   } else if (action === 'configure-instagram-login') {
     if (!APP_ID.test(input.instagramAppId ?? '') || !SECRET.test(input.instagramAppSecret ?? '')) fail('channel_input_invalid');
     desired = { INSTAGRAM_APP_ID: input.instagramAppId, INSTAGRAM_APP_SECRET: input.instagramAppSecret,
@@ -155,11 +195,35 @@ export function threadsPlan(action, values, input, { origin, project, connection
     FANMIND_SOCIAL_PILOT_ENABLED: 'true', FANMIND_THREADS_PILOT_APPROVED: 'true' };
 }
 
+// Replying by click, Staging only and always limited to one workspace.
+export const META_REPLY_ACTIONS = ['enable-meta-reply','disable-meta-reply'];
+export const META_REPLY_FIELDS = ['FANMIND_META_REPLY_ENABLED','FANMIND_META_REPLY_WORKSPACE_ID'];
+export function metaReplyReadiness(values) {
+  return { enabled: values.FANMIND_META_REPLY_ENABLED === 'true',
+    workspace: UUID.test(values.FANMIND_META_REPLY_WORKSPACE_ID ?? '') };
+}
+export function metaReplyPlan(action, values, input, { encryptionValid } = {}) {
+  // Switching off needs no prerequisite. The send log and connections stay.
+  if (action === 'disable-meta-reply') return Object.fromEntries(META_REPLY_FIELDS.map(n => [n, undefined]));
+  if (action !== 'enable-meta-reply') fail('channel_action_invalid');
+  // Replies read the stored, encrypted tokens. Never generate a key here.
+  if (encryptionValid !== true) fail('encryption_key_missing');
+  if (!values.SUPABASE_SERVICE_ROLE_KEY) fail('service_key_missing');
+  const workspace = input.metaReplyWorkspaceId;
+  // Without a workspace the application would allow every workspace.
+  if (!UUID.test(workspace ?? '')) fail('channel_input_invalid');
+  if (values.FANMIND_META_REPLY_WORKSPACE_ID && values.FANMIND_META_REPLY_WORKSPACE_ID !== workspace) fail('meta_reply_configuration_conflict');
+  return { FANMIND_META_REPLY_ENABLED: 'true', FANMIND_META_REPLY_WORKSPACE_ID: workspace };
+}
+
 export function channelInput(control) {
   return { instagramAppId: control.CHANNEL_INSTAGRAM_APP_ID, instagramAppSecret: control.CHANNEL_INSTAGRAM_APP_SECRET,
     instagramWorkspaceId: control.CHANNEL_INSTAGRAM_WORKSPACE_ID,
+    instagramReviewWorkspaceId: control.CHANNEL_INSTAGRAM_REVIEW_WORKSPACE_ID,
+    instagramReviewUntil: control.CHANNEL_INSTAGRAM_REVIEW_UNTIL,
     whatsappVerifyToken: control.CHANNEL_WHATSAPP_VERIFY_TOKEN, whatsappWorkspaceId: control.CHANNEL_WHATSAPP_WORKSPACE_ID,
-    threadsAppId: control.CHANNEL_THREADS_APP_ID, threadsAppSecret: control.CHANNEL_THREADS_APP_SECRET, threadsWorkspaceId: control.CHANNEL_THREADS_WORKSPACE_ID };
+    threadsAppId: control.CHANNEL_THREADS_APP_ID, threadsAppSecret: control.CHANNEL_THREADS_APP_SECRET, threadsWorkspaceId: control.CHANNEL_THREADS_WORKSPACE_ID,
+    metaReplyWorkspaceId: control.CHANNEL_META_REPLY_WORKSPACE_ID };
 }
 
 // Meta sends the verify token in the query string. Every HTTPS server block of

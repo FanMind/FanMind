@@ -29,18 +29,38 @@ export function isMetaChannelEnabled(environment = {}, channel) {
 /** The only value that opens Instagram to every workspace, exactly so. */
 export const INSTAGRAM_ALL_WORKSPACES = "all";
 
+/** How far ahead the end of the review access may lie. */
+export const INSTAGRAM_REVIEW_MAX_DAYS = 60;
+const DAY_MILLISECONDS = 86_400_000;
+
+// One extra workspace while Meta reviews the app, through the named UTC day.
+// It needs a switched-on channel and a limit to one other valid workspace.
+function isInstagramReviewWorkspace(environment, ownId, workspaceId, now) {
+  if (!isMetaChannelEnabled(environment, "instagram")) return false;
+  const extra = String(environment.FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID ?? "").trim().toLowerCase();
+  if (!WORKSPACE_ID.test(extra) || extra === ownId || extra !== workspaceId) return false;
+  const until = String(environment.FANMIND_INSTAGRAM_REVIEW_UNTIL ?? "").trim();
+  const end = /^\d{4}-\d{2}-\d{2}$/u.test(until) ? Date.parse(`${until}T00:00:00Z`) : NaN;
+  // A date that does not exist, such as 30 February, admits nobody.
+  if (!Number.isFinite(end) || new Date(end).toISOString().slice(0, 10) !== until) return false;
+  const days = (end - Math.floor(now / DAY_MILLISECONDS) * DAY_MILLISECONDS) / DAY_MILLISECONDS;
+  return days >= 0 && days <= INSTAGRAM_REVIEW_MAX_DAYS;
+}
+
 /**
  * Only the workspace limit, not the channel switch. Without the setting test
  * systems admit every workspace and Production admits nobody. A set but
  * unusable value (also empty) lets nobody pass anywhere.
  */
-export function isInstagramWorkspaceAllowed(environment = {}, workspaceId) {
+export function isInstagramWorkspaceAllowed(environment = {}, workspaceId, now = Date.now()) {
   const only = environment.FANMIND_INSTAGRAM_WORKSPACE_ID;
   if (only === undefined) return isTestRuntime(environment);
   // Compared as stored: another spelling, spaces or a list admit nobody.
   if (only === INSTAGRAM_ALL_WORKSPACES) return Boolean(workspaceId);
   const value = String(only).trim().toLowerCase();
-  return WORKSPACE_ID.test(value) && value === String(workspaceId ?? "").toLowerCase();
+  if (!WORKSPACE_ID.test(value)) return false;
+  const asked = String(workspaceId ?? "").toLowerCase();
+  return value === asked || isInstagramReviewWorkspace(environment, value, asked, now);
 }
 
 /** Channel switch and, for Instagram, the workspace limit. */

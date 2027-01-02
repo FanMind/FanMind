@@ -1,9 +1,11 @@
 import { stagingFacebookIngressEnabled } from "@/lib/facebookStagingIngressPolicy.mjs";
 import { stagingInstagramIngressEnabled } from "@/lib/instagramUnifiedPolicy.mjs";
 import { redirect } from "next/navigation";
+import { instagramReconnectNotice, type InstagramReconnectNotice } from "@/lib/instagramTokenRefreshPolicy.mjs";
 import { getPreActivationRedirect } from "@/lib/preActivation";
 import {
   checkMetaWebhookStorageHealth,
+  getInstagramTokenExpiry,
   getSupabaseServerUser,
   getUserWorkspaceDashboard,
   getWorkspaceContacts,
@@ -61,6 +63,7 @@ type SafeInstagramConnection = {
   has_access_token: boolean;
   scopes: string[] | null;
   token_expires_at: string | null;
+  reconnect_notice: InstagramReconnectNotice;
   webhook_subscribed: boolean;
   last_messenger_sync_at: string | null;
   last_messenger_sync_checked_count: number | null;
@@ -298,6 +301,10 @@ export default async function ChannelsPage({
       (connection) =>
         connection.platform === "instagram" && connection.status === "connected",
     ) ?? null;
+  const instagramTokenExpiresAt = workspace && instagramConnection
+    ? await getInstagramTokenExpiry(workspace.id, instagramConnection.id)
+    : null;
+  const requestTime = new Date().getTime();
 
   const whatsappConnection =
     socialConnectionsResult?.connections.find(
@@ -357,7 +364,8 @@ export default async function ChannelsPage({
             account_id: instagramConnection.external_account_id ?? instagramConnection.page_id,
             has_access_token: Boolean(instagramConnection.token_last_four),
             scopes: instagramConnection.scopes ?? [],
-            token_expires_at: instagramConnection.token_expires_at,
+            token_expires_at: instagramTokenExpiresAt,
+            reconnect_notice: instagramReconnectNotice(instagramTokenExpiresAt, requestTime),
             webhook_subscribed: instagramConnection.webhook_subscribed,
             last_messenger_sync_at: instagramConnection.last_messenger_sync_at,
             last_messenger_sync_checked_count: instagramConnection.last_messenger_sync_checked_count,

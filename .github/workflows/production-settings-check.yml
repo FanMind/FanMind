@@ -92,6 +92,10 @@ jobs:
           const INSTAGRAM = 'FANMIND_INSTAGRAM_ENABLED';
           const INSTAGRAM_WORKSPACE = 'FANMIND_INSTAGRAM_WORKSPACE_ID';
           const WORKSPACE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+          // One extra workspace during Meta's app review, shown only as a state.
+          const REVIEW_WORKSPACE = 'FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID';
+          const REVIEW_UNTIL = 'FANMIND_INSTAGRAM_REVIEW_UNTIL';
+          const REVIEW_MAX_DAYS = 60;
           const EMAILS = 'FANMIND_DAILY_TEST_EMAILS';
           const ISOLATED = 'FANMIND_ENABLE_ISOLATED_RELEASE_DEPLOY';
           const NAMES = [RUNTIME, ...MUST_BE_OFF, ...INFORMATION, EMAILS, ISOLATED];
@@ -133,6 +137,28 @@ jobs:
               found.get(match[1]).push({ value, expands: value.includes('$') });
             }
             return found;
+          }
+
+          // Same rule as src/lib/channelAvailability.mjs: through the named UTC day.
+          function reviewState(processor, app, scope, instagramOn) {
+            const read = name => {
+              const host = processor.get(name) ?? [], web = app.get(name) ?? [];
+              if (!host.length && !web.length) return null;
+              const all = [...host, ...web];
+              const usable = web.length === 1 && host.length <= 1 && all.every(entry =>
+                !entry.expands && entry.value.trim() === web[0].value.trim());
+              return usable ? web[0].value.trim().toLowerCase() : '';
+            };
+            const id = read(REVIEW_WORKSPACE), until = read(REVIEW_UNTIL);
+            if (id === null && until === null) return 'none';
+            const own = (app.get(INSTAGRAM_WORKSPACE)?.at(-1)?.value ?? '').trim().toLowerCase();
+            const end = /^\d{4}-\d{2}-\d{2}$/u.test(until ?? '') ? Date.parse(`${until}T00:00:00Z`) : NaN;
+            if (!WORKSPACE_ID.test(id ?? '') || id === own || !Number.isFinite(end) ||
+              new Date(end).toISOString().slice(0, 10) !== until) return 'invalid';
+            const days = (end - Math.floor(Date.now() / 86400000) * 86400000) / 86400000;
+            if (days < 0) return 'expired';
+            if (days > REVIEW_MAX_DAYS) return 'invalid';
+            return instagramOn && scope === 'one_workspace' ? 'active' : 'none';
           }
 
           // Only a regular file itself, never a symbolic link or a device.
@@ -201,6 +227,9 @@ jobs:
 
             for (const line of states) console.log(line);
             if (instagramOn && instagramScope) console.log(`PRODUCTION_SETTINGS_INSTAGRAM=${instagramScope}`);
+            const review = reviewState(processor, app, instagramScope, instagramOn);
+            if (review === 'invalid') blocking.push('review_workspace|invalid');
+            console.log(`PRODUCTION_SETTING=review_workspace|${review === 'invalid' ? 'none' : review}`);
             for (const reason of blocking) console.log(`PRODUCTION_SETTINGS_BLOCKING=${reason}`);
             console.log(`PRODUCTION_SETTINGS_RESULT=${blocking.length ? 'fail' : 'pass'}`);
             process.exitCode = blocking.length ? 1 : 0;

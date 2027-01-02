@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
-import { channelPlan, renderChannelConfiguration, instagramReadiness, whatsappReadiness, nginxWhatsappLogBoundary, nginxMetaLogBoundary, instagramChannelReadiness, CHANNEL_ACTIONS, INSTAGRAM_SWITCH_ACTIONS, THREADS_ACTIONS, threadsPlan, threadsReadiness } from '../scripts/operations/channel-runtime-policy.mjs';
-import { assertMetaTarget } from '../scripts/operations/staging-meta-runtime.mjs';
+import { channelPlan, renderChannelConfiguration, instagramReadiness, whatsappReadiness, nginxWhatsappLogBoundary, nginxMetaLogBoundary, instagramChannelReadiness, instagramReviewState, CHANNEL_ACTIONS, INSTAGRAM_SWITCH_ACTIONS, THREADS_ACTIONS, threadsPlan, threadsReadiness, META_REPLY_ACTIONS, metaReplyPlan, metaReplyReadiness, channelInput } from '../scripts/operations/channel-runtime-policy.mjs';
+import { assertMetaTarget, assertMetaReplyStorage } from '../scripts/operations/staging-meta-runtime.mjs';
+import { isMetaReplyEnabledForWorkspace } from '../src/lib/metaReplyPolicy.mjs';
 import { isSocialPilotEnabled } from '../src/lib/socialProviderPolicy.mjs';
 import { assertProductionManagedPreserved, productionAppSubscription, subscribeProductionInstagramWebhook, APP } from '../scripts/operations/production-meta-runtime.mjs';
 
@@ -210,4 +211,85 @@ test('Instagram opens for all only from one workspace, and the way back only nar
  assert.throws(()=>plan('limit-instagram-to-one-workspace',{...one,FANMIND_INSTAGRAM_WORKSPACE_ID:'11111111-1111-4111-8111-111111111111'},input_),/instagram_channel_configuration_conflict/);
  assert.throws(()=>plan('enable-instagram',{...one,FANMIND_INSTAGRAM_WORKSPACE_ID:'all'},input_),/instagram_channel_configuration_conflict/);
  assert.equal(renderChannelConfiguration(open,[],plan('disable-instagram',{})),'KEEP=1\n');
+});
+
+test('one review workspace is allowed for a bounded time and cleared by every scope change',()=>{
+ const own='00000000-0000-4000-8000-000000000000', extra='11111111-1111-4111-8111-111111111111';
+ const now=Date.parse('2027-01-10T15:00:00Z');
+ const one={...base,...instagramValues,FANMIND_INSTAGRAM_ENABLED:'true',FANMIND_INSTAGRAM_WORKSPACE_ID:own};
+ const allow=(values=one,id=extra,until='2027-02-10')=>plan('allow-instagram-review-workspace',values,{instagramReviewWorkspaceId:id,instagramReviewUntil:until},{now});
+ const after=renderChannelConfiguration('KEEP=1\n',[],allow());
+ const stored={...one,...parseEnv(after)};
+ assert.equal(instagramReviewState(stored,now),'active');
+ assert.equal(stored.FANMIND_INSTAGRAM_WORKSPACE_ID,own);
+ assert.deepEqual(Object.keys(allow()),['FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID','FANMIND_INSTAGRAM_REVIEW_UNTIL']);
+ assert.doesNotThrow(()=>allow(stored,extra,'2027-02-20'));
+ for(const until of ['2027-01-10','2027-03-11'])assert.doesNotThrow(()=>allow(one,extra,until),until);
+ for(const until of ['',undefined,'2027-01-09','2027-03-12','2027-02-30','10.02.2027','2027-02-10T00:00:00Z'])assert.throws(()=>allow(one,extra,until===undefined?null:until),/instagram_review_until_invalid/,String(until));
+ for(const id of ['','all',extra+','+own])assert.throws(()=>allow(one,id),/channel_input_invalid/);
+ assert.throws(()=>allow(one,own),/instagram_review_workspace_is_own/);
+ assert.throws(()=>allow(stored,'22222222-2222-4222-8222-222222222222'),/instagram_review_configuration_conflict/);
+ for(const patch of [{FANMIND_INSTAGRAM_ENABLED:'false'},{FANMIND_INSTAGRAM_WORKSPACE_ID:'all'},{FANMIND_INSTAGRAM_WORKSPACE_ID:undefined}])assert.throws(()=>allow({...one,...patch}),/instagram_not_limited_to_one_workspace/);
+ assert.throws(()=>allow({...one,INSTAGRAM_APP_ID:''}),/instagram_login_incomplete/);
+ // Replying must not reach the review workspace through a missing limit.
+ for(const id of [undefined,'','all',own+','+extra])assert.throws(()=>allow({...one,FANMIND_META_REPLY_ENABLED:'true',FANMIND_META_REPLY_WORKSPACE_ID:id}),/instagram_review_reply_not_limited/,String(id));
+ for(const reply of [{FANMIND_META_REPLY_ENABLED:'false'},{FANMIND_META_REPLY_ENABLED:'true',FANMIND_META_REPLY_WORKSPACE_ID:own},{FANMIND_META_REPLY_ENABLED:'true',FANMIND_META_REPLY_WORKSPACE_ID:extra}]){
+  assert.doesNotThrow(()=>allow({...one,...reply}));
+ }
+ assert.ok(readFileSync('scripts/operations/production-meta-runtime.mjs','utf8').includes("'instagram_review_reply_not_limited',"));
+ // Removing only touches the review names; the own access stays.
+ assert.equal(renderChannelConfiguration(after,[],plan('remove-instagram-review-workspace',{})),'KEEP=1\n');
+ const input_={instagramWorkspaceId:own};
+ for(const action of ['disable-instagram','open-instagram-for-all','limit-instagram-to-one-workspace']){
+  const values=parseEnv(renderChannelConfiguration(after,[],plan(action,stored,input_)));
+  assert.equal(values.FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID,undefined,action);
+  assert.equal(values.FANMIND_INSTAGRAM_REVIEW_UNTIL,undefined,action);
+ }
+ // Switching on drops a left-over entry, a repeated enable keeps a running one.
+ const leftover={...stored,FANMIND_INSTAGRAM_ENABLED:undefined};
+ assert.ok('FANMIND_INSTAGRAM_REVIEW_UNTIL' in plan('enable-instagram',leftover,input_));
+ assert.ok(!('FANMIND_INSTAGRAM_REVIEW_UNTIL' in plan('enable-instagram',stored,input_)));
+});
+
+const replyWorkspace='00000000-0000-4000-8000-000000000000';
+const replyPlan=(action,values=base,id=replyWorkspace,encryptionValid=true)=>metaReplyPlan(action,values,channelInput({CHANNEL_META_REPLY_WORKSPACE_ID:id}),{encryptionValid});
+test('reply by click is switched on for exactly one workspace and off again',()=>{
+ const after=renderChannelConfiguration('KEEP=1\nFANMIND_META_REPLY_ENABLED=false\n',[],replyPlan('enable-meta-reply'));
+ const values=parseEnv(after);
+ assert.deepEqual(metaReplyReadiness(values),{enabled:true,workspace:true});
+ assert.equal(isMetaReplyEnabledForWorkspace(values,replyWorkspace),true);
+ assert.equal(isMetaReplyEnabledForWorkspace(values,'11111111-1111-4111-8111-111111111111'),false);
+ assert.equal(renderChannelConfiguration(after,[],replyPlan('enable-meta-reply',{...base,...values})),after);
+ assert.equal(renderChannelConfiguration(after,[],replyPlan('disable-meta-reply',{},'',false)),'KEEP=1\n');
+ for(const id of ['',undefined,'*',replyWorkspace+','+replyWorkspace])assert.throws(()=>replyPlan('enable-meta-reply',base,id??''),/channel_input_invalid/);
+ assert.throws(()=>replyPlan('enable-meta-reply',{...base,FANMIND_META_REPLY_WORKSPACE_ID:'11111111-1111-4111-8111-111111111111'}),/meta_reply_configuration_conflict/);
+ assert.throws(()=>replyPlan('enable-meta-reply',{}),/service_key_missing/);
+ assert.throws(()=>replyPlan('enable-meta-reply',base,replyWorkspace,false),/encryption_key_missing/);
+ assert.throws(()=>replyPlan('unknown'),/channel_action_invalid/);
+ assert.throws(()=>renderChannelConfiguration('',['FANMIND_META_REPLY_ENABLED=true'],replyPlan('disable-meta-reply')),/override_conflict/);
+});
+test('reply by click needs the send log table and stops on any failed read',async()=>{
+ const values={NEXT_PUBLIC_SUPABASE_URL:`https://${staging.project}.supabase.co`,SUPABASE_SERVICE_ROLE_KEY:'synthetic'};
+ const calls=[];
+ await assertMetaReplyStorage(values,async(url,options)=>{calls.push([url,options.method]);return Response.json([]);});
+ assert.deepEqual(calls,[[values.NEXT_PUBLIC_SUPABASE_URL+'/rest/v1/meta_reply_send_requests?select=id&limit=1',undefined]]);
+ for(const answer of [async()=>new Response('{}',{status:404}),async()=>Response.json({}),async()=>{throw new Error('network');}])
+  await assert.rejects(assertMetaReplyStorage(values,answer),/^Error: meta_reply_table_unavailable$/);
+});
+test('reply actions exist on Staging only and the controller checks the table before changing anything',()=>{
+ const workflow=name=>readFileSync('.github/workflows/'+name,'utf8');
+ for(const action of META_REPLY_ACTIONS){
+  assert.ok(workflow('staging-meta-runtime.yml').includes(action));assert.ok(!CHANNEL_ACTIONS.includes(action));
+  assert.throws(()=>plan(action),/channel_action_invalid/);
+  assert.throws(()=>assertMetaTarget({},{},action),/control_binding/);
+ }
+ assert.doesNotMatch(workflow('production-meta-runtime.yml'),/meta[-_]reply/iu);
+ const controller=readFileSync('scripts/operations/staging-meta-runtime.mjs','utf8');
+ const check=controller.indexOf('await assertMetaReplyStorage(effective)');
+ assert.ok(check>0&&check<controller.indexOf('const snapshot = ENV'));
+});
+test('the Staging reply switch takes its workspace from its own variable only',()=>{
+ const workflow=readFileSync('.github/workflows/staging-meta-runtime.yml','utf8');
+ assert.ok(workflow.includes('CHANNEL_META_REPLY_WORKSPACE_ID: ${{ vars.FANMIND_STAGING_META_REPLY_WORKSPACE_ID }}'));
+ assert.doesNotMatch(workflow,/CHANNEL_META_REPLY_WORKSPACE_ID:[^\n]*WHATSAPP/u);
 });

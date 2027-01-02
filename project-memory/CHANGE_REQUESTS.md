@@ -1071,6 +1071,16 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: older unlinked entries whose handles are spelled differently are listed on their own and suggested as possible duplicates when the name is the same. Incoming messages and the import find a contact by the exact sender id and do not use this comparison. No stored data is changed by this release.
 - Recovery: revert the commit.
 
+## FM-CR-PRODUCTION-INSTAGRAM-RECEIVE-SCHEMA-20270101 — Database addition for the Instagram receipt
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: the Production schema is older than the Staging schema the automatic Instagram receipt was tested on.
+- Risk: R4 source (customer data, access tokens); nothing applied.
+- Scope: `20270101120000_production_instagram_receive.sql` with rollback: two paging columns, unique external message and comment ids, one active binding per external account, and the two `(id, workspace_id)` keys the reply send log needs. It replaces the separate index file of draft PR 1733. Operator guide with backup contract in `docs/operations/PRODUCTION_INSTAGRAM_RECEIVE_SCHEMA.md`.
+- Boundary: source only; no Production or Staging SQL, workflow run, deployment or channel switch. No catch-up queue, reply, WhatsApp, Threads or sales state.
+- Evidence: `tests/production-instagram-schema-pg17.cases.mjs` on a rebuild of the older schema (before, target check, aborts including wrong index filters, column type and constraint, write lock, twice, reply send log afterwards, rollback). Runs in the PostgreSQL 17 job of `ci-fanmind.yml`, together with the reply log proof.
+- Recovery: switch Instagram off, then run the rollback file; revert the commit.
+
 ## FM-CR-INSTAGRAM-OPEN-FOR-ALL-20270101 — Open Instagram for every customer later without a rebuild
 - Date: 2027-01-01
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
@@ -1096,6 +1106,24 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: open follow-ups of an archived fan no longer appear in any list, badge or count of the web app. Archiving no longer sets them to "done", so they are back when the fan is brought back. Follow-ups closed by an earlier archiving stay closed. The list of completed follow-ups names an archived fan as such instead of showing an id. A completed follow-up of an archived fan cannot be reopened, and the fan form says that the follow-ups of a deselected channel are hidden.
 - Dependency: the mobile app reads the table itself and needs the same filter. Push reminders are switched off; before they are activated, their target check must leave out archived fans as well.
 - Recovery: revert the commit; follow-ups of fans archived meanwhile would then show as open.
+
+## FM-CR-INSTAGRAM-REVIEW-WORKSPACE-20270101 — One extra workspace while Meta reviews the app
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner goal: during Meta's app review exactly one further workspace (the reviewer account) may use Instagram next to the own one.
+- Risk: R4 (channel access for a second workspace, Production controller).
+- Scope: `FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID` with `FANMIND_INSTAGRAM_REVIEW_UNTIL` (at most 60 days), effective only beside a limit to one other workspace; controller actions `allow-instagram-review-workspace` and `remove-instagram-review-workspace`; scope changes clear the entry; the settings check shows active, expired or none. Replying is unchanged.
+- Boundary: source only; no workflow run, deployment, provider or database change. No reviewer ID exists yet.
+- Recovery: `remove-instagram-review-workspace`, then revert the merge commit and deploy.
+
+## FM-CR-STAGING-META-REPLY-SWITCH-20270101 — Switch reply by click on the test site
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Owner goal: switch Facebook and Instagram reply by click on staging.fanmind.ch on and off, only for the own workspace.
+- Risk: R4 (outgoing messages, Staging database, Staging runtime).
+- Scope: Staging controller actions `enable-meta-reply` / `disable-meta-reply` (one workspace required, abort without `meta_reply_send_requests`, snapshot and restore) and workflow `meta-reply-schema-staging.yml` that verifies or applies the pinned reply SQL on Staging `vshyhvgcmrlagvfnvomc` only.
+- Boundary: source only; no workflow run, SQL, deployment, message or Production change. Builds on the Threads controller change of PR 1729.
+- Recovery: run `disable-meta-reply`, then revert the commit. Removing the table needs the owner's approval.
 
 ## FM-CR-MOBILE-ARCHIVED-FANS-20270101 — The app leaves archived fans and their follow-ups out
 - Date: 2027-01-01
@@ -1131,3 +1159,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Risk: R1; read only, hidden as long as FANMIND_CREATOR_INTELLIGENCE_ENABLED is not "true".
 - Scope: the creator area of a fan shows number, sum and average of the confirmed purchases per currency, the last purchase, the last offer and declined offers. Currencies are never mixed and nothing is estimated. At most the 500 latest events are read.
 - Recovery: revert the commit.
+
+## FM-CR-INSTAGRAM-CUSTOMER-ACCESS-20270101 — Instagram token renewal
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Bernd wants Instagram reception for all customers, not only the own account.
+- Risk: R3 (stored provider tokens); no permission, switch or sending change.
+- Scope: renew Instagram Login tokens within 30 days of expiry, checked twice a day by the server process; expiry date and reconnect notice on the channel page. The indexes Production lacks are in `20270101120000_production_instagram_receive.sql`, a separate change.
+- Boundary: source only; no SQL, no deployment, no Meta setting changed, App Review not submitted. Renewal is not tested against Meta.
+- Recovery: revert the merge commit; renewed tokens stay valid.

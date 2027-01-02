@@ -44,6 +44,11 @@ The run is red (`PRODUCTION_SETTINGS_BLOCKING=<name>|<reason>`) when:
   `PRODUCTION_SETTINGS_INSTAGRAM=one_workspace` or `all_workspaces`. The ID is
   not printed. Without the variable the app admits nobody in Production, and the
   run is red because the switch is on without a stated scope;
+- the review settings `FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID` and
+  `FANMIND_INSTAGRAM_REVIEW_UNTIL` are set but unusable
+  (`review_workspace|invalid`). Every run shows
+  `PRODUCTION_SETTING=review_workspace|active`, `expired` or `none`, never the
+  ID. An expired entry is not red;
 - a listed name uses a `$` reference, in any quoting, which the check does not
   evaluate.
 

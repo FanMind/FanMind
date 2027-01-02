@@ -134,6 +134,22 @@ Provider subscription changes also save a private durable prechange inventory.
 requires configured WhatsApp and the nginx log boundary; see
 `docs/integrations/WHATSAPP_CLOUD_INBOUND.md`.
 
+## Instagram token renewal
+
+Instagram Login tokens expire after 60 days. FanMind renews every connected
+account whose token runs out within 30 days (Meta requires an age of at least
+24 hours). The server process checks this itself five minutes after its start
+and then every twelve hours (`src/instrumentation.ts`); no cron, service or
+credential is needed. Workspaces without processing entitlement are skipped
+before the token is decrypted, also when the entitlement cannot be read. The new
+token is saved only if it lasts longer and the connection was not renewed or
+reconnected meanwhile. A refusal keeps the old token and is tried again at the
+next check. The channel page shows the expiry date and, from 14 days before the
+expiry on, a notice with a button to reconnect. Only one
+run at a time; after 30 minutes it stops and the next check continues with the
+rest. `FANMIND_INSTAGRAM_WORKSPACE_ID` decides which Workspaces are renewed, as
+everywhere else. Logs contain counts only. Not yet tested against Meta.
+
 ## Instagram for one own workspace first
 
 **Deploy first, then switch on.** The live release must already contain this
@@ -276,6 +292,48 @@ support for `all` reads it as unusable and admits nobody, so Instagram would be
 down for everyone. Run `limit-instagram-to-one-workspace` first, then roll back.
 Before going back to a release without the limit, run `disable-instagram` first,
 as above.
+
+### One review workspace during Meta's app review
+
+While Meta reviews the app, exactly one further workspace (that of the reviewer
+account) may use Instagram next to the own one. `FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID`
+names it and `FANMIND_INSTAGRAM_REVIEW_UNTIL` is its last day (`YYYY-MM-DD`,
+through the end of that day in UTC, at most 60 days ahead). It works only while
+Instagram is on and limited to one other workspace. Missing, unusable, equal to
+the own ID or expired means no extra access; the own access is not affected.
+With `all` it has no meaning.
+
+Shortly before submitting the review request, each step with its own Owner
+approval:
+
+1. Instagram is on for the own workspace (steps above) and the deployed release
+   knows the review access.
+2. Create the reviewer account and its workspace. It must be an owner of an
+   active, non-demo workspace, otherwise connecting or receiving is refused.
+3. Set the variables `FANMIND_PRODUCTION_INSTAGRAM_REVIEW_WORKSPACE_ID` and
+   `FANMIND_PRODUCTION_INSTAGRAM_REVIEW_UNTIL`.
+4. `allow-instagram-review-workspace`. It stops unless Instagram is on with
+   exactly one workspace ID, the login is complete, the live release has the
+   limit and the review access, the ID differs from the own one and the date is
+   usable (`instagram_not_limited_to_one_workspace`,
+   `instagram_login_incomplete`, `instagram_limit_missing_in_release`,
+   `instagram_review_missing_in_release`, `instagram_review_workspace_is_own`,
+   `instagram_review_until_invalid`). It also stops while
+   `FANMIND_META_REPLY_ENABLED=true` has no valid
+   `FANMIND_META_REPLY_WORKSPACE_ID` (`instagram_review_reply_not_limited`).
+   Running it again for the same workspace
+   changes the date; another workspace needs the removal first
+   (`instagram_review_configuration_conflict`).
+5. The settings check shows `review_workspace|active`.
+
+**Way back, as soon as the review has ended:** `remove-instagram-review-workspace`,
+then remove the two variables and close the reviewer account. Do not rely on the
+date alone. The reviewer's stored connection and messages stay until they are
+disconnected or deleted. `disable-instagram`, `open-instagram-for-all` and
+`limit-instagram-to-one-workspace` remove the review entry too.
+
+Replying is not part of this access. It stays bound to
+`FANMIND_META_REPLY_ENABLED` and `FANMIND_META_REPLY_WORKSPACE_ID`.
 
 ## Webhook log boundary on Production
 
