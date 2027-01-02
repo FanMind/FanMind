@@ -91,6 +91,12 @@ No new table is needed for the gate, the support chat or the exchange rate.
   backup from the last 60 minutes and the Owner's separate approval. Anything
   partial or different stops it without a change. Step 6 is left out on purpose:
   the release control still requires it to be absent in Production.
+- The `card` rule needs no rollback: it may stay and does not affect older code.
+  Restore the old rule only while no row in `workspaces` contains `card`, and
+  never with `NOT VALID`. Otherwise every later change to a paying customer's
+  row fails. If the rule differs, the precheck reports only
+  `schema_partial_or_changed`. Apply at a quiet time, because `workspaces` is
+  locked briefly.
 - Before `apply`, the [backup worker](BACKUP_WORKER.md) needs the contract
   module that knows `REVIEWED_CAPACITY_DEFINER_PROFILE`. The normal Production
   deployment installs that module and restarts an active worker; no manual
