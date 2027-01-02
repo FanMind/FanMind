@@ -1060,6 +1060,6 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Status: SOURCE_COMPLETE_DRAFT_NOT_FOR_PUBLICATION
 - Source: privacy review of 2027-01-02: the Instagram text has no notice for people who write to the operator's own Facebook Page.
 - Risk: R3 (public legal text); no code, database, permission or environment change.
-- Scope: `/datenschutz` gains a paragraph block for the own Page "FanMind" (messages only, no comments, 24 months) and one on Page Insights; the retention list and the roles paragraph are adjusted. Stacked on the Instagram draft (PR 1730). No WhatsApp block.
+- Scope: `/datenschutz` gains a paragraph block for the own Page "FanMind" (messages only, comments stay on Facebook, 24 months) and one on Page Insights; the retention list (including the send log of one-click replies) and the roles paragraph are adjusted. Stacked on the Instagram draft (PR 1730). No WhatsApp block.
 - Boundary: not to be published before the provider agreements are checked and Facebook is switched on for the own workspace. The owner's approval of the 24-month period for Facebook is still missing; nothing deletes automatically. The "Stand" date is unchanged and must be set on publication. No merge, no deployment.
 - Recovery: revert the commit.

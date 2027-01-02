@@ -433,8 +433,7 @@ const sections: PrivacySection[] = [
           Kunden verarbeitet FanMind diese Daten in deren Auftrag. Anfragen dieser Personen, die bei
           uns eingehen, leiten wir an den Betreiber weiter und unterstützen ihn bei der Bearbeitung.
           Bei unserem eigenen Konto sind wir selbst verantwortlich. Für die Dienste Facebook,
-          Instagram und WhatsApp selbst gelten die Datenschutzrichtlinien von Meta und WhatsApp. Bei der
-          WhatsApp Cloud API verarbeitet Meta die Nachrichten im Auftrag des Betreibers der Nummer.
+          Instagram und WhatsApp selbst gelten die Datenschutzrichtlinien von Meta und WhatsApp.
         </p>
         <p>
           <strong>Wenn du dein eigenes Instagram-Konto verbindest.</strong> Das geht, sobald die
@@ -514,10 +513,12 @@ const sections: PrivacySection[] = [
         <p>
           <strong>Unsere eigene Facebook-Seite (FanMind).</strong> Verantwortlich ist Brigitte Erika
           Guggenberger (Anschrift im Abschnitt „Verantwortlicher“). Wenn du unserer Seite eine
-          Nachricht schreibst, lesen wir sie in FanMind; antworten können wir dort oder über
-          Facebook. Wir bekommen dafür von Facebook deinen Namen, eine Kennung, den Text, Angaben zu
+          Nachricht schreibst, lesen wir sie in FanMind; antworten können wir über Facebook
+          oder, sobald freigeschaltet, aus FanMind. Wir bekommen dafür von Facebook deinen Namen, eine Kennung, den Text, Angaben zu
           Anhängen samt Links und den Zeitpunkt und speichern auch unsere Antworten. Beim Verbinden
           werden auch frühere Unterhaltungen geladen. Kommentare übernehmen wir nicht nach FanMind.
+          Kommentierst du unter unseren Beiträgen, sehen wir deinen Namen und Kommentar auf Facebook
+          und antworten gegebenenfalls dort (Art. 6 Abs. 1 lit. f DSGVO). Du kannst dem widersprechen.
         </p>
         <p>
           Zweck ist, Anfragen zu beantworten und den Verlauf nachzuvollziehen. Geht es um einen
@@ -722,7 +723,7 @@ const sections: PrivacySection[] = [
         <li>Temporäre öffentliche Demo-Zugänge laufen nach einer Stunde ab und werden zur Bereinigung vorgemerkt. Der pseudonyme Browser-Schutz-Cookie bleibt höchstens 30 Tage bestehen.</li>
         <li>Account- und Workspace-Daten werden für die Dauer des Nutzerkontos, Vertrags oder freigegebenen Zugangs gespeichert. Bestätigte Account-Löschanfragen haben ein reguläres Bearbeitungsziel von höchstens 30 Tagen; laufende Verträge, notwendige Eigentumsübertragung oder gesetzliche Pflichten können einzelne Schritte begründet blockieren.</li>
         <li>Kontakt-, Fan-, Nachrichten-, Kontaktwissen- und Follow-up-Daten bleiben für die Dauer des Workspace oder bis zur Löschung durch Nutzer oder Kunde gespeichert, soweit keine Pflichten entgegenstehen. Für unsere eigene Facebook-Seite und unser eigenes Instagram-Konto gelten die Fristen im Abschnitt „Kanäle, Integrationen und externe Plattformen“.</li>
-        <li>Verbindungsdaten zu Facebook, Instagram und WhatsApp bleiben auch nach dem Trennen bis zur Löschung des Workspace gespeichert; der Zugriffstoken wird beim Trennen entfernt. Technische WhatsApp-Empfangsquittungen ohne Nachrichtentext (Kennungen der Nummer und der Nachricht, Prüfwert, Status und Zeitpunkte) bleiben auch nach Löschung eines Kontakts gespeichert, damit erneut zugestellte Nachrichten erkannt werden; sie werden mit der Löschung des Workspace gelöscht.</li>
+        <li>Verbindungsdaten zu Facebook, Instagram und WhatsApp bleiben auch nach dem Trennen bis zur Löschung des Workspace gespeichert; der Zugriffstoken wird beim Trennen entfernt. Technische Kennungen und Prüfwerte ohne Nachrichtentext zu Antworten, die aus FanMind auf Facebook oder Instagram gesendet werden, bleiben, bis der Kontakt oder der Workspace gelöscht wird. Technische WhatsApp-Empfangsquittungen ohne Nachrichtentext (Kennungen der Nummer und der Nachricht, Prüfwert, Status und Zeitpunkte) bleiben auch nach Löschung eines Kontakts gespeichert, damit erneut zugestellte Nachrichten erkannt werden; sie werden mit der Löschung des Workspace gelöscht.</li>
         <li>Aus Facebook, Instagram und WhatsApp übernommene Kontakte, Nachrichten und Kommentare werden derzeit nicht automatisch nach einer festen Frist gelöscht. Sie bleiben, bis sie im Workspace gelöscht werden oder der Workspace gelöscht wird. Für unsere eigene Facebook-Seite und unser eigenes Instagram-Konto gelten die Fristen im Abschnitt „Kanäle, Integrationen und externe Plattformen“. Je Gespräch werden derzeit höchstens die neuesten 50 Nachrichten behalten, ältere werden entfernt.</li>
         <li>KI-Ausgaben und Analyseberichte werden gespeichert, solange sie im Workspace vorhanden sind oder für Nachvollziehbarkeit, Support und Produktfunktion erforderlich sind.</li>
         <li>Die verschlüsselte Mobile-Offline-Kontaktübersicht ist auf 50 Einträge und 24 Stunden begrenzt. Die vorbereitete, noch zustellungsfreie Mobile-Push-Registrierung läuft 30 Tage nach der letzten bestätigten Aktivität ab.</li>
