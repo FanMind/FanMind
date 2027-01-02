@@ -65,17 +65,18 @@ export default async function AdminFeaturesPage({
               </div>
               <span className={enabled ? styles.badgeOk : styles.badge}>{enabled ? "Ein" : "Aus"}</span>
             </div>
-            <form action={switchFeature}>
-              <input type="hidden" name="feature" value={key} />
-              <input type="hidden" name="enabled" value={enabled ? "false" : "true"} />
-              <button
-                className={enabled ? styles.buttonDanger : styles.buttonPrimary}
-                type="submit"
-                disabled={!enabled && !ready}
-              >
-                {name} {enabled ? "ausschalten" : "einschalten"}
-              </button>
-            </form>
+            {enabled || ready ? (
+              <form action={switchFeature}>
+                <input type="hidden" name="feature" value={key} />
+                <input type="hidden" name="enabled" value={enabled ? "false" : "true"} />
+                <button
+                  className={enabled ? styles.buttonDanger : styles.buttonPrimary}
+                  type="submit"
+                >
+                  {name} {enabled ? "ausschalten" : "einschalten"}
+                </button>
+              </form>
+            ) : null}
             <p className={styles.muted}>
               {ready
                 ? lastChange(updatedAt)
