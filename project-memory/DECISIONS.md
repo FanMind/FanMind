@@ -310,4 +310,5 @@ The draft uses the admission allowlist for source-only evidence, including the e
 - Addition 2027-01-02: a manual, never-run Production install path for the empty voucher table `free_access_codes` is prepared as source. Running it needs the Owner's separate yes.
 - Addition 2027-01-02, source only, before the first sale: website chat limits per visitor and Workspace, no credit held by aborted replies, reliable usage counting, only the intended start-price vouchers accepted, and the free AI limit ends when an admin records a payment.
 - Addition 2027-01-02, source only: a first package payment with any discount other than the start price activates nothing and stays visible in the admin overview until an admin settles it; nothing is refunded automatically.
+- Foreign discount at the first payment: a platform admin can accept exactly one paid invoice ("Trotzdem freischalten"). It reuses the stored signed events and the protected finish function, is audited first and never refunds.
 - Scope of the source change: no database change, deployment, provider activation or sale is authorized by this record. The coupon above is the only approved Stripe object.

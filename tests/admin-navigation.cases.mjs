@@ -58,7 +58,8 @@ test("every admin server action checks for the platform admin first", async () =
   const files = [];
   for (const path of sources) {
     const source = await read(path);
-    const directives = source.match(/^\s*["']use server["']/gmu)?.length ?? 0;
+    // Counted anywhere, so a directive on the same line as its function is seen too.
+    const directives = source.match(/["']use server["']/gu)?.length ?? 0;
     const wholeFile = /^\s*["']use server["']/u.test(source.replace(/\/\*[^]*?\*\//gu, "").replace(/^\s*\/\/.*$/gmu, ""));
     if (wholeFile) files.push(path);
     // The only action inside a component is the sign-out, which everybody may use.
@@ -79,6 +80,24 @@ test("every admin server action checks for the platform admin first", async () =
       assert.match(gate.test(body) ? body : (bodies.get(helper) ?? ""), gate, `${path} ${name}`);
     }
   }
+});
+
+test("every outcome of an admin decision has its own honest message", async () => {
+  const alerts = await read("src/app/admin/billing/PaymentAlerts.tsx");
+  const repurchase = await read("src/lib/capacityRepurchase.mjs");
+  const messages = new Map([...alerts.split("const RESULTS")[1].split("\n};")[0].matchAll(/^ {2}(\w+): "([^"]+)"/gmu)].map((match) => [match[1], match[2]]));
+  const outcomes = [...new Set([...repurchase.matchAll(/result\((?:released === true \? )?'(\w+)'(?: : '(\w+)')?\)/gu)].flatMap((match) => [match[1], match[2]]).filter(Boolean))];
+  assert.ok(outcomes.length === 6, outcomes.join());
+  assert.deepEqual([...messages.keys()].sort(), ["failed", "activated", "activation_failed", "activation_not_intact", ...outcomes.map((name) => `repurchase_${name}`)].sort());
+  assert.equal(new Set(messages.values()).size, messages.size);
+  // "Erledigt" and a removed discount must not read as an activation or a refund.
+  assert.match(alerts, /„Erledigt“ blendet diese Meldung samt allen Knöpfen dauerhaft aus\. Es schaltet nichts frei und erstattet nichts\. Soll der Kunde neu kaufen können, klicke zuerst auf „Neuen Kauf erlauben“\./u);
+  assert.match(alerts, /erst mit der nächsten bezahlten Rechnung ohne fremden Rabatt, nicht sofort/u);
+
+  const workspace = await read("src/app/admin/billing/workspaces/[workspaceId]/page.tsx");
+  assert.match(workspace, /"ai-limit-saved" \? <p role="status"[^>]*>Die KI-Grenze wurde gespeichert\./u);
+  assert.match(workspace, /"ai-limit-failed" \? <p role="alert"[^>]*>Die KI-Grenze wurde nicht gespeichert\./u);
+  assert.match(workspace, /paymentFailed \? <p role="alert"[^>]*>Die Zahlung wurde nicht verbucht\./u);
 });
 
 test("every admin API method checks for the platform admin", async () => {

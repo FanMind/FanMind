@@ -120,6 +120,13 @@ No new table is needed for the gate, the support chat or the exchange rate.
 
 1. The database steps above, accepted on Staging and then in Production.
 2. Check that the production server reaches the ECB rate.
+   Before that, the first test payment on Staging must show that Stripe accepts
+   the four extra fields read for the discount check: `discounts`,
+   `items.data.discounts`, `latest_invoice.discounts` and
+   `latest_invoice.total_discount_amounts.discount`. If Stripe rejects one, the
+   webhook answers with a retry and no first payment ever activates a package.
+   Pay once without a voucher and once with a start-price voucher; both must
+   reach `active` with one credit grant. Not run yet.
 3. Reconcile held amounts regularly; no tool for this exists yet. Measure how
    often `balanced` exceeds the 25-second limit, since every timeout keeps
    credit held.
@@ -224,11 +231,38 @@ Owner creates voucher codes in the admin area and passes them on.
   the log shows `foreign_discount`.
   The first invoice keeps its discount for good. Removing the discount from the
   subscription therefore activates nothing at once, only the next paid invoice
-  without a foreign discount does. After a cancellation, with or without a refund,
-  the customer currently cannot buy again in the same Workspace. Both need a
-  solution before sales start.
+  without a foreign discount does. An admin can accept one invoice with
+  "Trotzdem freischalten": the same checks run again and only the discount is
+  ignored, so the package and its credit start at once. Directly before that every
+  payment of the invoice is read again at Stripe: a refund, a partial refund or a
+  dispute stops it, also when its event has not arrived yet. The audit log gets one
+  entry before the decision runs (`noop`) and one with its result. The foreign discount keeps running at Stripe. An invoice
+  without a payment cannot be accepted. After the admin has
+  canceled the subscription and refunded every payment at Stripe, "Neuen Kauf
+  erlauben" checks both there and frees the Workspace for a new Checkout. A fully
+  refunded purchase is released even while a dispute is still open at Stripe. A
+  lost dispute without a refund stays locked. "Trotzdem freischalten" reads only
+  `disputed` of the charge. Stripe describes it as whether the charge has been
+  disputed and does not say that a won dispute resets it, so such a purchase may
+  stay locked. Check this once in Stripe test mode. The
+  signed events stay in the ledger without their Workspace. The release also
+  needs the recorded `customer.subscription.deleted` of exactly this subscription
+  and no other lock on the Workspace. Later events of the released purchase are
+  recognized by its subscription; the database settles them itself and they
+  change nothing. This needs
+  `20270102120000_capacity_repurchase.sql`, which is not applied. Extend the
+  backup authorization contract for it and the other Capacity functions first.
+  Use its rollback file only while no purchase has been released: without the
+  trigger, late events of a released purchase could block the new one. Never
+  resend old events of a released purchase from the Stripe dashboard; that could
+  block the Workspace as well. The button is gone once the alert is marked as
+  done, so allow the new purchase first.
+  The events of a released purchase keep their Stripe IDs when the account is
+  deleted. `20270102140000_released_purchase_retention.sql` ends that and is not
+  applied either. It must follow the repurchase file before the first release. Its
+  periods are open, see `docs/legal/RELEASED_PURCHASE_RETENTION.md`.
   The overview in `/admin/billing` shows customer, amount and a Stripe link until
-  an admin marks it as done, which only hides the alert. If this alert cannot be stored, the webhook asks
+  an admin marks it as done, which only hides the alert and its buttons for good. If this alert cannot be stored, the webhook asks
   Stripe to send the event again. FanMind never refunds on its own.
 - A referral discount never replaces the start price. It is skipped while any
   other discount runs and applied by a later reconciliation.

@@ -26,7 +26,12 @@ export async function capacitySandboxRpc(name: string, values: object): Promise<
     headers: { ...getSupabaseApiKeyHeaders(key, key), "Content-Type": "application/json" },
     body: JSON.stringify(values), redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10000),
   });
-  if (!response.ok) throw Error("capacity_sandbox_unavailable");
+  // Without the optional repurchase SQL no purchase was ever released.
+  if (response.status === 404 && name === "is_released_capacity_purchase") return false;
+  if (!response.ok) {
+    const notEnded = name === "release_refunded_capacity_purchase" && (await response.text()).includes("capacity_repurchase_subscription_not_ended");
+    throw Error(notEnded ? "capacity_repurchase_subscription_not_ended" : "capacity_sandbox_unavailable");
+  }
   return response.json();
 }
 
