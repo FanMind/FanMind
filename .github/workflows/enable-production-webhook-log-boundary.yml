@@ -57,6 +57,19 @@ jobs:
         with:
           persist-credentials: false
 
+      # A run may have waited for a long time. rollback stays possible: it restores a backup.
+      - name: Stop an apply that main has overtaken
+        if: inputs.action == 'apply'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          CURRENT_MAIN="$(git ls-remote --exit-code origin refs/heads/main | cut -f1)"
+          if [ "$CURRENT_MAIN" != "$GITHUB_SHA" ]; then
+            echo "main has moved since this run was started. Nothing was changed. Review and start again." >&2
+            exit 1
+          fi
+
       - name: Verify Production DNS target
         shell: bash
         run: |
