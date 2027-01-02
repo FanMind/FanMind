@@ -231,7 +231,9 @@ export default async function AdminBillingPage({ searchParams }: AdminBillingPag
         ? { ok: true, text: "Gespeichert." }
         : crmAccessStatus === "not-saved"
           ? { ok: false, text: "Nicht gespeichert. Bitte versuche es noch einmal." }
-          : null;
+          : crmAccessStatus === "changed"
+            ? { ok: false, text: "Nicht gespeichert. Der Zugang wurde inzwischen gesperrt oder entsperrt. Hier steht jetzt der neue Stand." }
+            : null;
   const needsCustomers = activeTab === "customers" || activeTab === "overview";
   const [accounts, { workspaces, error }, { members, complete: membersLoaded, error: memberError }] = await Promise.all([
     needsCustomers ? listAllAdminRegisteredUsers() : { users: [], complete: true, error: null },

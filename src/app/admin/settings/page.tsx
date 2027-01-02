@@ -8,6 +8,7 @@ import { isInternalDailyTestBillingRuntimeReady, isInternalDailyTestStripeReady 
 import { AdminBillingShell } from "@/app/admin/billing/AdminBillingShell";
 import { AdminTabs } from "@/app/admin/billing/AdminTabs";
 import styles from "@/app/admin/billing/adminBilling.module.css";
+import { dailyMessage } from "./dailyMessage";
 import { QuickSettings } from "./QuickSettings";
 import quickStyles from "./quickSettings.module.css";
 import { package99Status } from "./serverStatus";
@@ -30,6 +31,8 @@ export default async function AdminSettingsPage({ searchParams }: AdminSettingsP
   const result = Array.isArray(params.daily_test_plan)
     ? params.daily_test_plan[0]
     : params.daily_test_plan;
+  const message = dailyMessage(result, betaStatus);
+  const historyFailed = [params.history].flat()[0] === "failed";
   const aiResult = Array.isArray(params.ai_capacity)
     ? params.ai_capacity[0]
     : params.ai_capacity;
@@ -42,24 +45,14 @@ export default async function AdminSettingsPage({ searchParams }: AdminSettingsP
     >
       <main className={styles.adminStack}>
         <AdminTabs activeTab="settings" />
-        {result || betaStatus.cleanupRequired ? (
-          <p className={quickStyles.message} data-ok={result === "enabled" || undefined} role="status">
-            {betaStatus.cleanupRequired && result !== "enabled"
-              ? "Daily ist ausgeschaltet, aber offene Zahlungslinks müssen noch vollständig gesperrt werden. Bitte führe die Sperrung erneut aus."
-              : result === "not_ready"
-              ? "Freigabe blockiert: Daily-Provisioning oder Stripe-/Webhook-Konfiguration ist noch nicht vollständig bereit."
-              : result === "busy"
-                ? "Daily wurde parallel geändert. Bitte lade den aktuellen Status neu."
-                : result === "enabled"
-                  ? "Daily-Beta ist für neue Anmeldungen eingeschaltet."
-                  : result === "disabled_cleanup_required"
-                    ? "Daily ist ausgeschaltet, aber offene Zahlungslinks konnten nicht vollständig gesperrt werden. Bitte führe die Sperrung erneut aus."
-                    : "Daily-Beta ist für neue Anmeldungen ausgeschaltet. Bestehende Daily-Abos laufen weiter."}
+        {message ? (
+          <p className={quickStyles.message} data-ok={(result === "enabled" && betaStatus.enabled) || undefined} role="status">
+            {message}{result && historyFailed ? " Nur der Eintrag unter „Letzte Änderungen“ hat nicht geklappt." : ""}
           </p>
         ) : null}
         <QuickSettings
           result={[params.switch].flat()[0]}
-          historyFailed={[params.history].flat()[0] === "failed"}
+          historyFailed={historyFailed}
           sale={package99Status(aiCapacity, stripe.readyForTax)}
         />
         <details className={quickStyles.more} open={Boolean(aiResult)}>
@@ -185,7 +178,7 @@ export default async function AdminSettingsPage({ searchParams }: AdminSettingsP
             <form action="/api/admin/settings/daily-test-plan" method="post">
               <input type="hidden" name="enabled" value="false" />
               <button className={styles.buttonDanger} type="submit">
-                Offene Daily-Zahlungslinks erneut sperren
+                {betaStatus.neverSet ? "Offene Daily-Zahlungslinks sperren" : "Offene Daily-Zahlungslinks erneut sperren"}
               </button>
             </form>
           ) : null}

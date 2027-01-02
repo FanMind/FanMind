@@ -189,6 +189,8 @@ export async function settlePaymentAlert(id: string, userId: string) {
 }
 const SWITCH_CHANGED = "admin_setting_changed";
 export const SWITCHES_CONFIRMED = "all";
+/** Daily keeps its own file and is only listed in the history. */
+export const DAILY_SETTING = "dailyBeta";
 /** `saved: false` holds only until a restart. */
 export type SwitchChange = { setting: string; from: boolean | number | null; to: boolean | number | null; saved?: false; state?: Record<string, boolean | number | null> };
 export type SwitchHistoryEntry = { id: string; created_at: string; actor_email: string | null; metadata: Partial<SwitchChange> | null };

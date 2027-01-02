@@ -99,6 +99,7 @@ test("a payment is recorded only when the Workspace can be read, and the admin s
       "next/server": { NextResponse: { json: (body, init) => Response.json(body, init) } },
       "@/lib/admin": { requirePlatformAdmin: async () => ({ id: "admin" }) },
       "@/lib/adminBilling": { getAdminBillingWorkspace: async () => read, updateAdminBillingWorkspace: async (...args) => { updates.push(args[2]); return saved; } },
+      "@/lib/adminAccessLock": { accessLock: (workspace) => workspace?.billing_suspended_at ?? "" },
       "@/lib/adminRedirects": { redirectAdminHtml: (_, path) => { redirects.push(path); return null; } },
       "@/lib/freeAccessCodePolicy.mjs": policy,
       "@/lib/httpMutationPolicy.mjs": { isTrustedFanMindMutationRequest: () => true, readBoundedFormDataRequest: async () => ({ ok: true, value: form }) },
@@ -113,6 +114,9 @@ test("a payment is recorded only when the Workspace can be read, and the admin s
   const paid = await post({ workspace: { test_access_flags: { test: true, billing_disabled: true } }, error: null });
   assert.equal(paid.updates[0].test_access_flags.billing_disabled, false);
   assert.deepEqual([paid.status, paid.path], [200, "/admin/billing/workspaces/w1"]);
+  assert.equal(paid.updates[0].billing_status, "active");
+  const locked = await post({ workspace: { billing_status: "manual_suspended" }, error: null });
+  assert.ok(!("billing_status" in locked.updates[0]) && !("billing_suspended_at" in locked.updates[0]), "a payment does not lift a lock set by hand");
   assert.equal((await post({ workspace: { test_access_flags: null }, error: null }, { ok: false, status: 502 })).path, failed);
   const page = readFileSync("src/app/admin/billing/workspaces/[workspaceId]/page.tsx", "utf8");
   assert.match(page, /=== "payment-failed"/u);

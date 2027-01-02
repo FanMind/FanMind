@@ -8,6 +8,7 @@ import {
   isAdminCrmAccessWorkspace,
   resolveAdminCrmAccessTransition,
 } from "@/lib/adminCrmAccessPolicy.mjs";
+import { ACCESS_LOCK_CHANGED, accessLock } from "@/lib/adminAccessLock";
 import { isInternalDailyTestBillingRuntimeReady, isInternalDailyTestStripeReady } from "@/lib/internalDailyTestReadinessPolicy.mjs";
 import { STRIPE_BILLING_WRITE_FREEZE_CODE } from "@/lib/stripeBillingWriteFreeze.mjs";
 import { getStripeClient } from "@/lib/stripeClient";
@@ -176,7 +177,7 @@ type AdminCrmAccessResult = { ok: boolean; status: number; error: string | null;
 export async function setAdminRegisteredUserCrmAccess(
   userId: string,
   admin: SupabaseServerUser,
-  input: { mode?: unknown; expiresAt?: unknown },
+  input: { mode?: unknown; expiresAt?: unknown; seenLock?: unknown },
 ): Promise<AdminCrmAccessResult> {
   try {
     return await changeAdminRegisteredUserCrmAccess(userId, admin, input);
@@ -188,7 +189,7 @@ export async function setAdminRegisteredUserCrmAccess(
 async function changeAdminRegisteredUserCrmAccess(
   userId: string,
   admin: SupabaseServerUser,
-  input: { mode?: unknown; expiresAt?: unknown },
+  input: { mode?: unknown; expiresAt?: unknown; seenLock?: unknown },
 ): Promise<AdminCrmAccessResult> {
   const key = serviceKey();
   if (!key) return { ok: false, status: 503, error: "Supabase Service Role ist nicht konfiguriert." };
@@ -202,6 +203,10 @@ async function changeAdminRegisteredUserCrmAccess(
   if (!user.email) return { ok: false, status: 409, error: "registered_user_email_missing" };
 
   let rows = await getAdminOwnedWorkspaces(userId, key);
+  // A page that was loaded earlier must not lift a lock its admin never saw.
+  if (input.mode !== "blocked" && rows?.length === 1 && accessLock(rows[0]) !== (typeof input.seenLock === "string" ? input.seenLock : "")) {
+    return { ok: false, status: 409, error: ACCESS_LOCK_CHANGED };
+  }
   if (rows?.length === 1 && input.mode !== "blocked" && rows[0].test_access_flags?.account_workspace === true) {
     // An unpaid account Workspace becomes the grant's own closed shape first.
     // A paid or admitted Workspace is left unchanged and rejected below.
@@ -266,7 +271,8 @@ export async function listAdminBillingWorkspaces(): Promise<{ workspaces: AdminB
   } catch { return { workspaces: [], error: "Workspaces konnten nicht geladen werden." }; }
 }
 
-export async function updateAdminBillingWorkspace(workspaceId: string, admin: SupabaseServerUser, values: Record<string, unknown>) {
+/** With `seenLock` nothing is saved when the Workspace was locked, locked again or unlocked since then. */
+export async function updateAdminBillingWorkspace(workspaceId: string, admin: SupabaseServerUser, values: Record<string, unknown>, seenLock?: string) {
   const key = serviceKey();
   if (!key) return { ok: false, status: 503, error: "Supabase Service Role ist nicht konfiguriert." };
   if (!validUuid(workspaceId)) return { ok: false, status: 400, error: "Ungültige Workspace-ID." };
@@ -276,11 +282,22 @@ export async function updateAdminBillingWorkspace(workspaceId: string, admin: Su
   if (isAdminCrmAccessWorkspace(current.workspace) && changedKeys.some((keyName) => keyName !== "billing_admin_note")) {
     return { ok: false, status: 409, error: "admin_crm_access_generic_billing_forbidden" };
   }
+  const guarded = seenLock !== undefined;
+  if (guarded && accessLock(current.workspace) !== seenLock) return { ok: false, status: 409, error: ACCESS_LOCK_CHANGED };
   const body = { ...values, billing_updated_at: new Date().toISOString(), billing_updated_by_user_id: admin.id };
   const url = new URL(getSupabaseRestUrl("workspaces"));
   url.searchParams.set("id", `eq.${workspaceId}`);
-  const response = await fetch(url, { method: "PATCH", headers: { ...getSupabaseHeaders(key), Prefer: "return=minimal" }, body: JSON.stringify(body), cache: "no-store" }).catch(() => null);
+  if (guarded) {
+    // The database compares again, in case somebody locks it at this very moment.
+    url.searchParams.set("select", "id");
+    for (const column of ["billing_status", "billing_suspended_at"] as const) {
+      const value = current.workspace[column];
+      url.searchParams.set(column, value === null ? "is.null" : `eq.${value}`);
+    }
+  }
+  const response = await fetch(url, { method: "PATCH", headers: { ...getSupabaseHeaders(key), Prefer: guarded ? "return=representation" : "return=minimal" }, body: JSON.stringify(body), cache: "no-store" }).catch(() => null);
   if (!response?.ok) return { ok: false, status: response?.status ?? 503, error: "Billing-Aktion konnte nicht gespeichert werden." };
+  if (guarded && (await response.json().catch(() => null))?.length === 0) return { ok: false, status: 409, error: ACCESS_LOCK_CHANGED };
   return { ok: true, status: 200, error: null };
 }
 
@@ -591,12 +608,13 @@ export async function confirmAdminBillingUserEmail(userId: string): Promise<{ ok
 }
 
 /** `partly`: the e-mail address is confirmed, but the access could not be saved. */
-export async function markWorkspaceAsInternalTestAccess(workspaceId: string, admin: SupabaseServerUser): Promise<{ ok: boolean; status: number; error: string | null; partly?: boolean }> {
+export async function markWorkspaceAsInternalTestAccess(workspaceId: string, admin: SupabaseServerUser, seenLock: string): Promise<{ ok: boolean; status: number; error: string | null; partly?: boolean }> {
   const key = serviceKey();
   if (!key) return { ok: false, status: 503, error: "Supabase Service Role ist nicht konfiguriert." };
   const current = await getAdminBillingWorkspace(workspaceId);
   if (!current.workspace) return { ok: false, status: current.error ? 503 : 404, error: current.error ?? "Workspace wurde nicht gefunden." };
   if (isAdminCrmAccessWorkspace(current.workspace)) return { ok: false, status: 409, error: "admin_crm_access_generic_billing_forbidden" };
+  if (accessLock(current.workspace) !== seenLock) return { ok: false, status: 409, error: ACCESS_LOCK_CHANGED };
   // The note below says that the address is confirmed, so nothing is saved without it.
   if (current.workspace.owner_user_id) {
     const confirmed = await confirmAdminBillingUserEmail(current.workspace.owner_user_id);
@@ -615,6 +633,6 @@ export async function markWorkspaceAsInternalTestAccess(workspaceId: string, adm
     monthly_fee_cents: 0,
     billing_admin_note: note,
     test_access_flags: INTERNAL_TEST_ACCESS_FLAGS,
-  });
+  }, seenLock);
   return saved.ok || !current.workspace.owner_user_id ? saved : { ...saved, partly: true };
 }

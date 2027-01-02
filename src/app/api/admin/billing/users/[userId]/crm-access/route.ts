@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePlatformAdmin } from "@/lib/admin";
+import { ACCESS_LOCK_CHANGED, SEEN_LOCK_FIELD } from "@/lib/adminAccessLock";
 import { setAdminRegisteredUserCrmAccess } from "@/lib/adminBilling";
 import { getSafeAdminRefererPath, redirectAdminHtml, withAdminResult } from "@/lib/adminRedirects";
 import {
@@ -10,10 +11,10 @@ import {
 
 const MAX_CRM_ACCESS_BODY_BYTES = 2_000;
 
-async function readPayload(request: NextRequest): Promise<{ mode?: unknown; expiresAt?: unknown }> {
+async function readPayload(request: NextRequest): Promise<{ mode?: unknown; expiresAt?: unknown; seenLock?: unknown }> {
   if (request.headers.get("content-type")?.includes("application/json")) {
     const parsed = await readBoundedJsonRequest(request, MAX_CRM_ACCESS_BODY_BYTES);
-    return parsed.ok ? parsed.value as { mode?: unknown; expiresAt?: unknown } : {};
+    return parsed.ok ? parsed.value as { mode?: unknown; expiresAt?: unknown; seenLock?: unknown } : {};
   }
   const parsed = await readBoundedFormDataRequest(request, MAX_CRM_ACCESS_BODY_BYTES);
   if (!parsed.ok) return {};
@@ -21,6 +22,7 @@ async function readPayload(request: NextRequest): Promise<{ mode?: unknown; expi
   return {
     mode: form.get("mode"),
     expiresAt: form.get("expires_at"),
+    seenLock: form.get(SEEN_LOCK_FIELD),
   };
 }
 
@@ -32,7 +34,7 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/admin/b
   const { userId } = await ctx.params;
   const result = await setAdminRegisteredUserCrmAccess(userId, admin, await readPayload(request));
   const fallbackPath = "/admin/billing?tab=customers";
-  const htmlRedirect = redirectAdminHtml(request, withAdminResult(getSafeAdminRefererPath(request) ?? fallbackPath, "crm_access", result.ok ? "updated" : "failed"));
+  const htmlRedirect = redirectAdminHtml(request, withAdminResult(getSafeAdminRefererPath(request) ?? fallbackPath, "crm_access", result.ok ? "updated" : result.error === ACCESS_LOCK_CHANGED ? "changed" : "failed"));
   if (htmlRedirect) return htmlRedirect;
   return NextResponse.json(
     result.ok ? { ok: true, workspaceId: result.workspaceId } : { error: result.error ?? "crm_access_update_failed" },

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { setFreeAccessAiLimitAction } from "@/app/admin/gutscheine/actions";
+import { SEEN_LOCK_FIELD, accessLock } from "@/lib/adminAccessLock";
 import { getWorkspaceContactCount, isInternalTestWorkspace, listAdminBillingMembers, type AdminBillingMember, type AdminBillingWorkspace } from "@/lib/adminBilling";
 import { CUSTOMER_STATUS_LABELS, customerSearchText, findCustomer, isGrantableAccountWorkspace, readableText, type Customer, type CustomerStatus } from "@/lib/adminCustomerList";
 import { isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
@@ -26,13 +27,17 @@ function NoticeLine({ notice }: { notice: Notice }) {
   return notice ? <p role="status" className={styles.notice} data-tone={notice.ok ? "ok" : "bad"}>{notice.text}</p> : null;
 }
 
-function FreeAccess({ userId }: { userId: string }) {
+/** What this page shows, so that the server can refuse when somebody locked the access meanwhile. */
+const SeenLock = ({ workspace }: { workspace: AdminBillingWorkspace | null }) => <input type="hidden" name={SEEN_LOCK_FIELD} value={accessLock(workspace)} />;
+
+function FreeAccess({ userId, workspace }: { userId: string; workspace: AdminBillingWorkspace | null }) {
   const action = `/api/admin/billing/users/${userId}/crm-access`;
   return (
     <>
-      <form action={action} method="post"><input type="hidden" name="mode" value="permanent" /><button className={buttons.buttonPrimary}>Dauerhaft kostenlos</button></form>
+      <form action={action} method="post"><input type="hidden" name="mode" value="permanent" /><SeenLock workspace={workspace} /><button className={buttons.buttonPrimary}>Dauerhaft kostenlos</button></form>
       <form action={action} method="post" className={styles.field}>
         <input type="hidden" name="mode" value="temporary" />
+        <SeenLock workspace={workspace} />
         <label>Kostenlos bis<input name="expires_at" type="date" required /></label>
         <button className={buttons.buttonSecondary}>Befristet kostenlos</button>
       </form>
@@ -55,7 +60,7 @@ function CustomerActions({ customer }: { customer: Customer }) {
   if (workspace && isAdminCrmAccessWorkspace(workspace) && ownerId) {
     return (
       <div className={styles.actions}>
-        <FreeAccess userId={ownerId} />
+        <FreeAccess userId={ownerId} workspace={workspace} />
         {isFreeAccessCodesEnabled() ? <p className={styles.hint}>Freischalten und Verlängern setzen die KI-Grenze wieder auf {FREE_ACCESS_MONTHLY_AI_USD_CENTS / 100} US-Dollar im Monat.</p> : null}
         {isFreeAccessCodesEnabled() ? (
           <form action={setFreeAccessAiLimitAction} className={styles.field}>
@@ -75,7 +80,7 @@ function CustomerActions({ customer }: { customer: Customer }) {
   if (!workspace || isGrantableAccountWorkspace(workspace)) {
     if (!account) return <p>Das Konto ist gerade nicht abrufbar. Bitte lade die Seite später neu.</p>;
     return account.email_confirmed_at
-      ? <div className={styles.actions}><FreeAccess userId={account.id} /></div>
+      ? <div className={styles.actions}><FreeAccess userId={account.id} workspace={workspace} /></div>
       : <p>Die Person muss zuerst ihre E-Mail-Adresse bestätigen.</p>;
   }
   const suspended = workspace.billing_status === "manual_suspended" || workspace.billing_status === "suspended";
@@ -83,7 +88,7 @@ function CustomerActions({ customer }: { customer: Customer }) {
     <div className={styles.actions}>
       <Link className={buttons.buttonPrimary} href={`/admin/billing/workspaces/${workspace.id}`}>{suspended ? "Öffnen und entsperren" : "Zahlungen und Vertrag"}</Link>
       {isInternalTestWorkspace(workspace) ? null : (
-        <ConfirmedAction who={who} label="Als internen Testzugang freischalten" yes="Ja, freischalten" question="Der Arbeitsbereich wird kostenlos und gilt als interner Test." action={`/api/admin/billing/workspaces/${workspace.id}/internal-test`} />
+        <ConfirmedAction who={who} label="Als internen Testzugang freischalten" yes="Ja, freischalten" question="Der Arbeitsbereich wird kostenlos und gilt als interner Test." action={`/api/admin/billing/workspaces/${workspace.id}/internal-test`}><SeenLock workspace={workspace} /></ConfirmedAction>
       )}
       {suspended ? null : (
         <ConfirmedAction who={who} label="Zugang sperren" yes="Ja, sperren" question="Die Person kommt danach nicht mehr in FanMind. Ihre Daten bleiben erhalten." action={`/api/admin/billing/workspaces/${workspace.id}/suspend`} />

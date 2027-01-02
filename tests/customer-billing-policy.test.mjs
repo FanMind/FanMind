@@ -593,13 +593,13 @@ test("public Daily selection preserves protected Workspace and payment admission
   assert.match(adminRouteSource, /requirePlatformAdmin/);
   assert.match(
     adminRouteSource,
-    /enabled &&[\s\S]*isInternalDailyTestWorkspaceProvisioningReady\(\)[\s\S]*isInternalDailyTestStripeReady\(getStripeConfigStatus\(\)\)[\s\S]*isPaymentTermsActivationEnabled\(\)[\s\S]*daily_test_plan", "not_ready"[\s\S]*setPublicDailyTestPlanEnabled/u,
+    /enabled &&[\s\S]*isInternalDailyTestWorkspaceProvisioningReady\(\)[\s\S]*isInternalDailyTestStripeReady\(getStripeConfigStatus\(\)\)[\s\S]*isPaymentTermsActivationEnabled\(\)[\s\S]*return back\("not_ready"\)[\s\S]*setPublicDailyTestPlanEnabled/u,
   );
   assert.match(
     adminSettingsSource,
     /betaStatus\.enabled[\s\S]*Sichere Registrierung[\s\S]*Stripe &amp; Webhook[\s\S]*Bestehende Daily-Abos/u,
   );
-  assert.match(adminSettingsSource, /disabled_cleanup_required[\s\S]*konnten nicht vollständig gesperrt werden/u);
+  assert.match(fs.readFileSync("src/app/admin/settings/dailyMessage.ts", "utf8"), /offene Zahlungslinks müssen noch vollständig gesperrt werden[\s\S]*disabled_cleanup_required/u);
   assert.match(adminSettingsSource, /Offene Daily-Zahlungslinks erneut sperren/u);
   assert.match(deploySource, /if \[ ! -e "\$RUNTIME_SETTINGS_FILE" \]/);
   assert.doesNotMatch(deploySource, /sed -i.*FANMIND_ENABLE_PUBLIC_DAILY_TEST_PLAN/);

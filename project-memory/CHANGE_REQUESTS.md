@@ -1192,6 +1192,15 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: a switch adds a stop and never overrides a server setting; without a saved choice nothing changes; a file that cannot be read keeps the last known choice and blocks saving, and only without a known choice everything is off. Each change is written to the existing `operations_audit_log`; a failed entry never stops it. Staging keeps its own file, which both deploy copies and the release recovery leave alone. No database schema change, no environment change, no deployment, no sales or channel activation.
 - Recovery: turn the switch back or revert the merge commit.
 
+## FM-CR-ADMIN-SEEN-LOCK-20270102 — A page loaded earlier never lifts a new lock
+- Date: 2027-01-02
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: security review of the customer list; a second admin page could undo a lock that was just set.
+- Risk: R2 (platform admin actions that grant access).
+- Scope: granting free access, the internal test access and unlocking send the lock the page showed. If the Workspace was locked, locked again or unlocked since then, nothing is saved and the page says so. A recorded payment keeps a lock that an admin set by hand. Follow-ups for Daily: a failed save names the state that still applies, a test site without a Daily file says so, and Daily changes appear in the history of the settings.
+- Boundary: locking stays possible at any time. Same routes and platform-admin check. No database, access rule, environment or deployment change. For free access the comparison happens right before the unchanged database function, so a lock set within that moment is not seen.
+- Recovery: revert the merge commit.
+
 ## FM-CR-STAGING-DAILY-SETTINGS-20270102 — The test site keeps its own Daily setting
 - Date: 2027-01-02
 - Status: SOURCE_COMPLETE_PENDING_PR_CI

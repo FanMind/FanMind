@@ -19,6 +19,8 @@ async function load(path, deps, globals = {}) {
   return exports;
 }
 
+const bounded = await import("../src/lib/httpMutationPolicy.mjs");
+const lock = await load("src/lib/adminAccessLock.ts", { "@/lib/httpMutationPolicy.mjs": bounded }, { Request });
 const list = await load("src/lib/adminCustomerList.ts", {
   "@/lib/adminCrmAccessPolicy.mjs": crmAccess,
   "@/lib/billing": { getBillingStatusLabel: (status) => `Status ${status}` },
@@ -105,6 +107,7 @@ test("an opened account is still found after it received its Workspace", () => {
 const uuid = (number) => `${String(number).padStart(8, "0")}-1111-4111-8111-111111111111`;
 async function billing(fetch) {
   return load("src/lib/adminBilling.ts", {
+    "@/lib/adminAccessLock": lock,
     "@/lib/adminCrmAccessPolicy.mjs": crmAccess,
     "@/lib/supabase/config": { getSupabaseHeaders: () => ({}), getSupabaseAuthUrl: (path) => `https://database.invalid${path}`, getSupabaseRestUrl: (path) => `https://database.invalid/${path}` },
   }, { process: { env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic" } }, fetch });
@@ -171,7 +174,7 @@ test("memberships load up to the limit and a gap is named", async () => {
 const proxy = new Proxy({}, { get: (_, name) => String(name) });
 const components = { "./adminBilling.module.css": { __esModule: true, default: proxy }, "./adminCustomers.module.css": { __esModule: true, default: proxy } };
 async function component(path, deps = {}) {
-  const all = { ...components, react: require("react"), "react/jsx-runtime": require("react/jsx-runtime"), "next/link": { __esModule: true, default: ({ scroll, ...props }) => createElement("a", { ...props, "data-scroll": scroll }) }, "@/lib/adminCustomerList": list, ...deps };
+  const all = { ...components, react: require("react"), "react/jsx-runtime": require("react/jsx-runtime"), "@/lib/adminAccessLock": lock, "next/link": { __esModule: true, default: ({ scroll, ...props }) => createElement("a", { ...props, "data-scroll": scroll }) }, "@/lib/adminCustomerList": list, ...deps };
   return load(path, all, { process: { env: {} } });
 }
 const isInternalTestWorkspace = (item) => item?.test_access_flags?.internal === true;
@@ -200,6 +203,7 @@ async function customerPage(accounts, workspaces, { members = [], selectedId, te
 const forms = (html) => [...html.matchAll(/<form[^>]*action="([^"]*)"[^>]*>([^]*?)<\/form>/gu)].map(([, action, body]) => ({
   action,
   mode: body.match(/name="mode" value="([^"]*)"/u)?.[1] ?? null,
+  ...(/name="seen_lock"/u.test(body) ? { seen: body.match(/name="seen_lock" value="([^"]*)"/u)[1] } : {}),
   asks: body.match(/<p[^>]*>Name: <strong><bdi>([^<]*)<\/bdi><\/strong><\/p><p[^>]*>E-Mail: <strong><bdi>([^<]*)<\/bdi><\/strong><\/p><p>[^<]+<\/p><button/u)?.slice(1).join(" | ") ?? null,
 }));
 
@@ -216,8 +220,8 @@ test("every action of an opened customer hits exactly this customer, and blockin
   assert.match(managed, /KI-Grenze wieder auf (?:<!-- -->)?5/u);
   const who = "Studio wb | b@beispiel.invalid";
   assert.deepEqual(forms(managed), [
-    { action: crm("b"), mode: "permanent", asks: null },
-    { action: crm("b"), mode: "temporary", asks: null },
+    { action: crm("b"), mode: "permanent", seen: "", asks: null },
+    { action: crm("b"), mode: "temporary", seen: "", asks: null },
     { action: "/ai-limit", mode: null, asks: null },
     { action: crm("b"), mode: "blocked", asks: who },
   ]);
@@ -225,14 +229,14 @@ test("every action of an opened customer hits exactly this customer, and blockin
 
   const paying = await customerPage(accounts, workspaces, { selectedId: "wc", team: { members: [{ id: "m", user_id: "helper", role: "member" }], complete: true, error: null } });
   assert.deepEqual(forms(paying), [
-    { action: "/api/admin/billing/workspaces/wc/internal-test", mode: null, asks: "Studio wc | c@beispiel.invalid" },
+    { action: "/api/admin/billing/workspaces/wc/internal-test", mode: null, seen: "", asks: "Studio wc | c@beispiel.invalid" },
     { action: "/api/admin/billing/workspaces/wc/suspend", mode: null, asks: "Studio wc | c@beispiel.invalid" },
     { action: "/api/admin/billing/users/helper/confirm-email", mode: null, asks: null },
   ]);
   assert.equal(paying.match(/>Abbrechen</gu).length, 2);
 
   const waiting = await customerPage(accounts, workspaces, { selectedId: "d" });
-  assert.deepEqual(forms(waiting), [{ action: crm("d"), mode: "permanent", asks: null }, { action: crm("d"), mode: "temporary", asks: null }]);
+  assert.deepEqual(forms(waiting), [{ action: crm("d"), mode: "permanent", seen: "", asks: null }, { action: crm("d"), mode: "temporary", seen: "", asks: null }]);
 });
 
 test("a team member only leads to the Workspace, and internal tests are marked", async () => {
@@ -300,7 +304,7 @@ test("blocking, the internal test and the e-mail confirmation report a failure",
     const { POST } = await load(path, {
       "next/server": { NextResponse: Response }, "@/lib/admin": { requirePlatformAdmin: async () => ({ id: "admin" }) },
       "@/lib/adminBilling": { [name]: result }, "@/lib/adminRedirects": redirects,
-      "@/lib/httpMutationPolicy.mjs": { isTrustedFanMindMutationRequest: () => true },
+      "@/lib/httpMutationPolicy.mjs": { isTrustedFanMindMutationRequest: () => true }, "@/lib/adminAccessLock": lock,
     });
     const request = new Request("https://admin.invalid/x", { headers: { accept: "text/html", referer: `https://admin.invalid/admin/billing?tab=customers&customer=${uuid(2)}&crm_access=updated` } });
     Object.defineProperty(request, "nextUrl", { value: new URL(request.url) });
@@ -317,6 +321,8 @@ test("blocking, the internal test and the e-mail confirmation report a failure",
     const url = await run(`${base}/users/[userId]/confirm-email/route.ts`, "confirmAdminBillingUserEmail", { userId: uuid(1) }, ok);
     assert.deepEqual([url.searchParams.get("customer"), url.searchParams.getAll("crm_access")], [uuid(2), [value]]);
   }
+  const meanwhile = await run(`${base}/workspaces/[workspaceId]/unsuspend/route.ts`, "updateAdminBillingWorkspace", { workspaceId: uuid(1) }, false, { error: "access_lock_changed" });
+  assert.equal(meanwhile.searchParams.get("result"), "changed");
   const partly = await run(`${base}/workspaces/[workspaceId]/internal-test/route.ts`, "markWorkspaceAsInternalTestAccess", { workspaceId: uuid(1) }, false, { partly: true });
   assert.equal(partly.searchParams.get("result"), "partly-saved");
   for (const page of ["page.tsx", "workspaces/[workspaceId]/page.tsx"]) assert.match(await readFile(`src/app/admin/billing/${page}`, "utf8"), /=== "not-saved"[^]{0,90}Nicht gespeichert\./u, page);
@@ -336,7 +342,9 @@ test("a name cannot turn around or fake what the question shows", async () => {
 
 test("a name cannot fake a second line with wide gaps", () => {
   assert.equal(list.readableText(" Studio  \n\t\u00A0\u2003\u3164\u2800 E-Mail: fremd@beispiel.invalid "), "Studio E-Mail: fremd@beispiel.invalid");
-  assert.equal(list.readableText("\u3164"), "");
+  assert.equal(list.readableText("Studio \u200B \u2060 \uFEFF\u200D \u00AD E-Mail"), "Studio E-Mail", "invisible characters do not keep the gap");
+  for (const empty of ["\u3164", "\u200B", " \u2060 "]) assert.equal(list.readableText(empty), "");
+  assert.equal(list.readableText("Lena \u{1F469}\u200D\u{1F3A8} Süd"), "Lena \u{1F469}\u200D\u{1F3A8} Süd", "an emoji stays whole");
 });
 
 test("the internal test is not saved when the e-mail confirmation failed", async () => {
@@ -351,10 +359,77 @@ test("the internal test is not saved when the e-mail confirmation failed", async
       }
       return Response.json(method === "GET" && url.includes("workspaces") ? [workspace(uuid(1), uuid(2))] : {});
     });
-    const { ok, partly } = await api.markWorkspaceAsInternalTestAccess(uuid(1), { id: "admin" });
+    const { ok, partly } = await api.markWorkspaceAsInternalTestAccess(uuid(1), { id: "admin" }, "");
     return [ok, changes.length, partly];
   };
   assert.deepEqual(await run(true), [true, 1, undefined]);
   assert.deepEqual(await run(false), [false, 0, undefined]);
   assert.deepEqual(await run(true, false), [false, 1, true], "the address is confirmed, the access is not");
+});
+
+test("a page loaded earlier never lifts a lock its admin did not see", async () => {
+  const first = "2027-01-02T10:00:00+00:00";
+  const second = "2027-01-02T11:00:00+00:00";
+  const locked = (at, extra = {}) => workspace(uuid(1), uuid(2), { billing_status: "manual_suspended", billing_suspended_at: at, ...extra });
+  const open = (extra = {}) => workspace(uuid(1), uuid(2), { billing_status: "active", billing_suspended_at: null, ...extra });
+  const setup = async (row, { lockedNow = false } = {}) => {
+    const sent = [];
+    const api = await billing(async (value, { method = "GET" } = {}) => {
+      const url = new URL(value);
+      if (method !== "GET") sent.push({ method, url });
+      if (url.pathname.startsWith("/admin/users/")) return Response.json({ id: uuid(2), email: "a@beispiel.invalid", email_confirmed_at: first });
+      if (url.pathname === "/rpc/admin_set_registered_user_crm_access") return Response.json([{ workspace_id: uuid(1) }]);
+      if (method === "PATCH") return Response.json(lockedNow ? [] : [{ id: uuid(1) }]);
+      return Response.json([row]);
+    });
+    return { api, sent };
+  };
+  const admin = { id: "admin" };
+  const managed = { plan_id: "starter", commercial_option: "starter_paid_setup", billing_provider: "manual", payment_collection_method: "none", test_access_flags: { admin_crm_access: true } };
+  const grant = async (row, input) => {
+    const { api, sent } = await setup(row);
+    const { ok, error } = await api.setAdminRegisteredUserCrmAccess(uuid(2), admin, input);
+    return [ok, error, sent.length];
+  };
+  const changed = [false, "access_lock_changed", 0];
+  assert.deepEqual(await grant(locked(first, managed), { mode: "permanent", seenLock: "" }), changed);
+  assert.deepEqual(await grant(locked(first, managed), { mode: "permanent" }), changed, "a page without the field saw no lock");
+  assert.deepEqual(await grant(locked(second, managed), { mode: "permanent", seenLock: first }), changed, "locked again");
+  assert.deepEqual(await grant(locked(first, managed), { mode: "permanent", seenLock: first }), [true, null, 1]);
+  assert.deepEqual(await grant(open(managed), { mode: "permanent", seenLock: "" }), [true, null, 1]);
+  assert.deepEqual(await grant(locked(first, managed), { mode: "blocked" }), [true, null, 1], "locking is always possible");
+
+  for (const [name, run] of [["unsuspend", (api, seen) => api.updateAdminBillingWorkspace(uuid(1), admin, { billing_status: "active" }, seen)], ["internal test", (api, seen) => api.markWorkspaceAsInternalTestAccess(uuid(1), admin, seen)]]) {
+    const stale = await setup(locked(first));
+    assert.deepEqual([(await run(stale.api, "")).error, stale.sent.length], ["access_lock_changed", 0], name);
+    const seen = await setup(locked(first));
+    assert.equal((await run(seen.api, first)).ok, true, name);
+    const patch = seen.sent.find((item) => item.method === "PATCH").url.searchParams;
+    assert.deepEqual([patch.get("billing_status"), patch.get("billing_suspended_at")], ["eq.manual_suspended", `eq.${first}`], name);
+    const race = await setup(open(), { lockedNow: true });
+    assert.equal((await run(race.api, "")).error, "access_lock_changed", `${name}: locked at the very moment of saving`);
+  }
+});
+
+test("both customer pages send the lock they show", async () => {
+  const at = "2027-01-02T10:00:00+00:00";
+  const managed = workspace("w", "a", { billing_status: "manual_suspended", billing_suspended_at: at, test_access_flags: { admin_crm_access: true } });
+  const grants = forms(await customerPage([account("a")], [managed], { selectedId: "w" })).filter((form) => form.mode);
+  assert.deepEqual(grants.map(({ mode, seen }) => [mode, seen]), [["permanent", at], ["temporary", at]]);
+  const detail = await customerDetail(workspace("w", "a", { billing_status: "manual_suspended", billing_suspended_at: at }), "changed");
+  assert.deepEqual(forms(detail).filter((form) => "seen" in form).map(({ action, seen }) => [action.split("/").at(-1), seen]), [["unsuspend", at], ["internal-test", at]]);
+  assert.match(detail, /role="alert"[^>]*>Nicht gespeichert\. Der Zugang wurde inzwischen/u);
+  const request = (body) => new Request("https://admin.invalid/", { method: "POST", body });
+  assert.equal(await lock.readSeenLock(request(new URLSearchParams({ seen_lock: at }))), at);
+  for (const body of [new URLSearchParams(), "x", undefined]) assert.equal(await lock.readSeenLock(request(body)), "");
+});
+
+test("a very long name wraps on the customer page instead of covering the amount", async () => {
+  const css = await readFile("src/app/admin/billing/adminBilling.module.css", "utf8");
+  const rule = css.match(/^\.crmHeroMain \{([^}]*)\}/mu)?.[1] ?? "";
+  assert.match(rule, /min-width:\s*0/u);
+  assert.match(rule, /overflow-wrap:\s*anywhere/u);
+  assert.doesNotMatch(css.match(/^\.crmHeroMain h1 \{([^}]*)\}/mu)[1], /nowrap/u);
+  const name = "Sehrlangername".repeat(9);
+  assert.match(await customerDetail(workspace("w", "a", { name })), new RegExp(`class="crmHeroMain">[^]*<h1>${name}</h1>[^]*class="crmHeroAside"`, "u"));
 });

@@ -382,3 +382,31 @@ test("a switch only adds a stop: the server settings stay in charge", () => {
   assert.deepEqual(keys, ["aiReplies", "publicHelp", "publicDemo"]);
   assert.doesNotMatch(read("src/app/admin/settings/actions.ts"), /instagram|facebook|whatsapp|stripe|capacity/iu);
 });
+
+test("the Daily message names the state that really applies", async () => {
+  const { dailyMessage } = load("src/app/admin/settings/dailyMessage.ts");
+  const on = { enabled: true, cleanupRequired: false, neverSet: false };
+  const off = { ...on, enabled: false };
+  assert.equal(dailyMessage("failed", on), "Nicht gespeichert. Daily ist noch an.");
+  assert.equal(dailyMessage("failed", { ...off, cleanupRequired: true }), "Nicht gespeichert. Daily ist noch aus.");
+  assert.match(dailyMessage("busy", on), /an anderer Stelle geändert wird\. Daily ist jetzt an/u);
+  assert.match(dailyMessage(undefined, { ...off, cleanupRequired: true, neverSet: true }), /noch nichts gespeichert/u);
+  assert.match(dailyMessage("disabled_cleanup_required", { ...off, cleanupRequired: true }), /Zahlungslinks müssen noch/u);
+  assert.match(dailyMessage("enabled", on), /eingeschaltet/u);
+  assert.match(dailyMessage("disabled", off), /ausgeschaltet/u);
+  assert.match(dailyMessage("enabled", off), /ausgeschaltet/u, "an old address never claims that Daily is on");
+  assert.equal(dailyMessage(undefined, on), null);
+
+  const status = async (code) => load("src/lib/runtimeProductSettings.ts", { imports: {
+    "node:fs/promises": { readFile: async () => { throw Object.assign(new Error(code), { code }); } }, "@/lib/publicDailyTestPlanPolicy.mjs": {},
+  } }).getPublicDailyBetaStatusFromServer();
+  assert.deepEqual(await status("ENOENT"), { enabled: false, updatedAt: null, cleanupRequired: true, neverSet: true });
+  assert.equal((await status("EACCES")).neverSet, false, "an unreadable file is not a missing one");
+});
+
+test("the history names Daily, and Daily never counts as a lost switch", async () => {
+  const settings = readFileSync("src/app/admin/settings/QuickSettings.tsx", "utf8");
+  assert.match(settings, /\[DAILY_SETTING\]: \{ name: "Daily für neue Anmeldungen" \}/u);
+  assert.match(readFileSync("src/lib/operations.ts", "utf8"), /DAILY_SETTING = "dailyBeta"/u);
+  assert.ok(!switches.isFeatureKey("dailyBeta"));
+});

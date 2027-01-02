@@ -9,7 +9,7 @@ import {
   type AdminNumberKey,
   type FeatureKey,
 } from "@/lib/featureSwitches";
-import { getSwitchHistory, SWITCHES_CONFIRMED, type SwitchHistoryEntry } from "@/lib/operations";
+import { DAILY_SETTING, getSwitchHistory, SWITCHES_CONFIRMED, type SwitchHistoryEntry } from "@/lib/operations";
 import { confirmSwitchesAction, saveAdminNumberAction, switchFeatureAction } from "./actions";
 import styles from "./quickSettings.module.css";
 import { channelStatus, type ServerStatus } from "./serverStatus";
@@ -141,7 +141,7 @@ function historyValue(value: unknown): string {
 }
 
 function History({ entries }: { entries: SwitchHistoryEntry[] | null }) {
-  const names: Record<string, { name: string } | undefined> = { ...featureSwitches, ...adminNumbers };
+  const names: Record<string, { name: string } | undefined> = { ...featureSwitches, ...adminNumbers, [DAILY_SETTING]: { name: "Daily für neue Anmeldungen" } };
   return (
     <details className={styles.more}>
       <summary>Letzte Änderungen</summary>

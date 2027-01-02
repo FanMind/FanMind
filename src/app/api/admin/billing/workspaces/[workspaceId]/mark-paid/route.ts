@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePlatformAdmin } from "@/lib/admin";
+import { accessLock } from "@/lib/adminAccessLock";
 import { getAdminBillingWorkspace, updateAdminBillingWorkspace } from "@/lib/adminBilling";
 import { redirectAdminHtml } from "@/lib/adminRedirects";
 import { flagsAfterRecordedPayment } from "@/lib/freeAccessCodePolicy.mjs";
@@ -47,14 +48,18 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/admin/b
   if (amount) noteParts.push(`Betrag: ${amount}`);
   if (reference) noteParts.push(`Referenz: ${reference}`);
   noteParts.push(`Datum: ${paidAt.slice(0, 10)}`);
-  const values: Record<string, unknown> = { billing_status: "active", billing_last_payment_at: paidAt, billing_retry_count: 0, billing_next_retry_at: null, billing_grace_until: null, billing_admin_note: noteParts.join(" · ") };
-  if (liftPaymentSuspension) Object.assign(values, { billing_suspended_at: null, billing_suspended_reason: null });
+  const values: Record<string, unknown> = { billing_last_payment_at: paidAt, billing_retry_count: 0, billing_next_retry_at: null, billing_grace_until: null, billing_admin_note: noteParts.join(" · ") };
   // Without the current flags a payment could be saved while the free AI limit stays.
   const { workspace, error } = await getAdminBillingWorkspace(workspaceId);
+  // A payment never lifts a lock that an admin set by hand, also not from a page loaded earlier.
+  if (workspace?.billing_status !== "manual_suspended") {
+    values.billing_status = "active";
+    if (liftPaymentSuspension) Object.assign(values, { billing_suspended_at: null, billing_suspended_reason: null });
+  }
   const paidFlags = flagsAfterRecordedPayment(workspace?.test_access_flags, paymentSource);
   if (paidFlags) values.test_access_flags = paidFlags;
   const result = workspace
-    ? await updateAdminBillingWorkspace(workspaceId, admin, values)
+    ? await updateAdminBillingWorkspace(workspaceId, admin, values, accessLock(workspace))
     : { ok: false, status: error ? 503 : 404 };
   const htmlRedirect = redirectAdminHtml(request, `/admin/billing/workspaces/${encodeURIComponent(workspaceId)}${result.ok ? "" : "?result=payment-failed"}`);
   if (htmlRedirect) return htmlRedirect;
