@@ -43,6 +43,7 @@ import {
   type CapacityCheckoutPlan,
 } from "@/lib/stripeCapacityCheckout";
 import { CAPACITY_START_PRICE } from "@/config/aiCapacityPackages.mjs";
+import { hasOnlyStartCodes } from "@/lib/capacityStartCodes.mjs";
 import { isCapacityCheckoutWorkspace, isLegacyCheckoutClosed } from "@/lib/capacityBillingTarget.mjs";
 import { createStripeRetryableIntegrationIdentifier } from "@/lib/stripeIntegrationIdentifierPolicy.mjs";
 import { hasCurrentWorkspacePaymentTermsEvidence } from "@/lib/paymentTermsServerEvidence";
@@ -71,6 +72,8 @@ export type StripeConfigStatus = {
   hasSecretKey: boolean;
   hasWebhookSecret: boolean;
   hasStarterMonthlyPrice: boolean;
+  hasCapacity99Price: boolean;
+  hasCapacity199Price: boolean;
   hasGrowthMonthlyPrice: boolean;
   hasAgencyMonthlyPrice: boolean;
   hasInternalDailyTestPrice: boolean;
@@ -118,19 +121,21 @@ export function getTaxModeLabel(mode: TaxMode = getTaxMode()): string {
 export function getStripeConfigStatus(): StripeConfigStatus {
   const tax = evaluateStripeTaxConfiguration();
   const taxMode = tax.taxMode;
-  const hasSecretKey = Boolean(process.env.STRIPE_SECRET_KEY);
-  const hasWebhookSecret = Boolean(process.env.STRIPE_WEBHOOK_SECRET);
+  const hasSecretKey = Boolean(process.env.STRIPE_SECRET_KEY?.trim());
+  const hasWebhookSecret = Boolean(process.env.STRIPE_WEBHOOK_SECRET?.trim());
   const hasStarterMonthlyPrice = Boolean(
-    process.env.STRIPE_PRICE_CAPACITY_312 || process.env.STRIPE_PRICE_STARTER_MONTHLY,
+    process.env.STRIPE_PRICE_CAPACITY_312?.trim() || process.env.STRIPE_PRICE_STARTER_MONTHLY?.trim(),
   );
-  const hasGrowthMonthlyPrice = Boolean(process.env.STRIPE_PRICE_GROWTH_MONTHLY);
-  const hasAgencyMonthlyPrice = Boolean(process.env.STRIPE_PRICE_AGENCY_MONTHLY);
+  const hasCapacity99Price = Boolean(process.env.STRIPE_PRICE_CAPACITY_99?.trim());
+  const hasCapacity199Price = Boolean(process.env.STRIPE_PRICE_CAPACITY_199?.trim());
+  const hasGrowthMonthlyPrice = Boolean(process.env.STRIPE_PRICE_GROWTH_MONTHLY?.trim());
+  const hasAgencyMonthlyPrice = Boolean(process.env.STRIPE_PRICE_AGENCY_MONTHLY?.trim());
   const hasInternalDailyTestPrice = Boolean(
-    process.env.STRIPE_PRICE_INTERNAL_DAILY_TEST,
+    process.env.STRIPE_PRICE_INTERNAL_DAILY_TEST?.trim(),
   );
   const growthAgencyBillingEnabled =
     process.env.FANMIND_ENABLE_GROWTH_AGENCY_BILLING === "true";
-  const hasAppUrl = Boolean(getAppUrl());
+  const hasAppUrl = Boolean(getAppUrl().trim());
 
   return {
     taxMode,
@@ -142,6 +147,8 @@ export function getStripeConfigStatus(): StripeConfigStatus {
     hasSecretKey,
     hasWebhookSecret,
     hasStarterMonthlyPrice,
+    hasCapacity99Price,
+    hasCapacity199Price,
     hasGrowthMonthlyPrice,
     hasAgencyMonthlyPrice,
     hasInternalDailyTestPrice,
@@ -273,7 +280,12 @@ export async function createStripeCheckoutSession(input: {
   // The former Starter is no longer sold, and Daily waits for the sales opening.
   // Without this boundary only a missing setting would keep them closed.
   if (input.plan.billingContract !== "capacity_v2" && isLegacyCheckoutClosed(process.env, input.plan.commercialOption)) {
-    return { error: "Dieses Paket wird nicht mehr angeboten.", code: "legacy_plan_closed" };
+    return {
+      error: input.plan.commercialOption === "internal_daily_test"
+        ? "Daily ist bis zum Verkaufsstart gesperrt."
+        : "Dieses Paket wird nicht mehr angeboten.",
+      code: "legacy_plan_closed",
+    };
   }
   const stripe = getStripeClient();
   const appUrl = getAppUrl();
@@ -295,6 +307,7 @@ export async function createStripeCheckoutSession(input: {
     let idempotencyKey: string | undefined;
     let expiresAt: number | undefined;
     let capacityLivemode = false;
+    let acceptsStartCode = false;
     if (plan.billingContract === "capacity_v2") {
       const decision = await readCapacityCheckoutPlan(input.workspaceId, input.userId, plan.syntheticChain === true);
       if (decision.kind !== "capacity" || decision.plan.planId !== plan.planId ||
@@ -314,6 +327,12 @@ export async function createStripeCheckoutSession(input: {
         return { error: "Das Paket ist derzeit nicht buchbar." };
       }
       capacityLivemode = plan.livemode === true;
+      acceptsStartCode = CAPACITY_START_PRICE.enabled && plan.planId === CAPACITY_START_PRICE.packageId;
+      if (acceptsStartCode && !(await hasOnlyStartCodes(stripe))) {
+        // Stripe would accept the foreign code as well. Nobody pays until it is gone.
+        console.error("Stripe checkout", "foreign_promotion_code_active");
+        return { error: "Das Paket ist derzeit nicht buchbar." };
+      }
       idempotencyKey = `fanmind:capacity-v2:initial:${input.workspaceId}`;
       if (plan.admittedUntil) {
         // One session per admission. It closes an hour earlier, so a payment
@@ -351,8 +370,7 @@ export async function createStripeCheckoutSession(input: {
       automatic_tax: { enabled: true },
       line_items: plan.priceIds.map((price) => ({ price, quantity: 1 })),
       // The customer types the code on Stripe's page; Stripe checks and counts it.
-      ...(plan.billingContract === "capacity_v2" && CAPACITY_START_PRICE.enabled &&
-        plan.planId === CAPACITY_START_PRICE.packageId ? { allow_promotion_codes: true } : {}),
+      ...(acceptsStartCode ? { allow_promotion_codes: true } : {}),
       metadata,
       integration_identifier: idempotencyKey
         ? createStripeRetryableIntegrationIdentifier(idempotencyKey)

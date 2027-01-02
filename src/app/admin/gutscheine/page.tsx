@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { ReferralCopyButton } from "@/app/settings/ReferralCopyButton";
 import { CAPACITY_START_PRICE } from "@/config/aiCapacityPackages.mjs";
 import { requirePlatformAdmin } from "@/lib/admin";
-import { listStartCodes } from "@/lib/capacityStartCodes.mjs";
+import { hasOnlyStartCodes, listStartCodes } from "@/lib/capacityStartCodes.mjs";
 import { FREE_ACCESS_MAX_DAYS, FREE_ACCESS_MONTHLY_AI_USD_CENTS, isFreeAccessCodesEnabled } from "@/lib/freeAccessCodePolicy.mjs";
 import { listFreeAccessCodes } from "@/lib/freeAccessCodes";
 import { getStripeClient } from "@/lib/stripeClient";
@@ -15,6 +15,12 @@ export const dynamic = "force-dynamic";
 
 const messages: Record<string, { text: string; ok?: true }> = {
   created: { text: "Der Gutschein ist erstellt. Du kannst ihn jetzt kopieren und weitergeben.", ok: true },
+  "start-created": {
+    text: CAPACITY_START_PRICE.enabled
+      ? "Der Gutschein ist erstellt. Du kannst ihn jetzt kopieren und weitergeben."
+      : "Der Gutschein ist erstellt. Er gilt erst, wenn der Verkauf geöffnet ist. Sag das bitte dazu, wenn du ihn weitergibst.",
+    ok: true,
+  },
   revoked: { text: "Der Gutschein ist gesperrt.", ok: true },
   limit: { text: "Alle 20 Plätze sind vergeben. Sperre einen offenen Gutschein, um einen neuen zu erstellen." },
   used: { text: "Dieser Gutschein ist schon eingelöst und lässt sich nicht mehr sperren." },
@@ -34,7 +40,8 @@ async function readList() {
   const stripe = getStripeClient();
   if (!stripe) return null;
   try {
-    return await listStartCodes(stripe);
+    const [list, onlyOurs] = await Promise.all([listStartCodes(stripe), hasOnlyStartCodes(stripe)]);
+    return { ...list, onlyOurs };
   } catch {
     return null;
   }
@@ -64,8 +71,13 @@ export default async function AdminStartCodesPage({ searchParams }: { searchPara
           <p className={styles.muted}>
             Jeder Gutschein gilt für einen Kunden. Der Kunde gibt ihn beim Bezahlen ein. Danach kostet das Paket 99 € im Monat. Alle Preise sind netto.
           </p>
+          {list && !list.onlyOurs ? (
+            <p role="alert" className={styles.badgeWarn}>
+              Bei Stripe ist noch ein anderer Gutschein aktiv. Solange das so ist, kann niemand das Paket 99 kaufen. Bitte schalte ihn bei Stripe aus.
+            </p>
+          ) : null}
           {CAPACITY_START_PRICE.enabled ? null : (
-            <p className={styles.muted}>Der Verkauf ist noch gesperrt. Gutscheine lassen sich erst einlösen, wenn er geöffnet ist.</p>
+            <p className={styles.badgeWarn}>Der Verkauf ist noch gesperrt. Ein neuer Gutschein gilt erst, wenn der Verkauf geöffnet ist.</p>
           )}
           <form action={createStartCodeAction}>
             <input type="hidden" name="requestId" value={randomUUID()} />

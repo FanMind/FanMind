@@ -26,12 +26,12 @@ const request = { model: "legacy-model", store: false, max_output_tokens: 2_048,
 const usage = { input_tokens: 1_000, output_tokens: 100, total_tokens: 1_100 };
 
 // The real gate, runtime and accounting run; only database and network are synthetic.
-function harness({ platformOwner = false, rows = [entitlement], snapshot = JSON.stringify(fx), reserveError = null, settleError = null, enabled = true } = {}) {
+function harness({ platformOwner = false, slowReserve = null, slowSettle = null, rows = [entitlement], snapshot = JSON.stringify(fx), reserveError = null, settleError = null, enabled = true, paused = false } = {}) {
   const calls = { queries: [], reserve: [], settle: [], release: [], hold: [], log: [] };
   const load = (path, deps) => {
     const exports = {};
     const code = ts.transpileModule(readFileSync(path, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-    runInNewContext(code, { exports, Error, Buffer, URLSearchParams, AbortSignal,
+    runInNewContext(code, { exports, clearTimeout, setTimeout: (run) => setTimeout(run, 20), Error, Buffer, URLSearchParams, AbortSignal,
       console: { error: (...args) => calls.log.push(args) },
       process: { env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic", FANMIND_AI_CAPACITY_FX_SNAPSHOT: snapshot } },
       fetch: async (url) => { calls.queries.push(String(url)); return typeof rows === "function" ? rows(String(url)) : Response.json(rows); },
@@ -49,9 +49,9 @@ function harness({ platformOwner = false, rows = [entitlement], snapshot = JSON.
       packageSalesEnabled: { capacity_99: true, capacity_199: true, capacity_312: true },
     } }) },
     "@/lib/aiCapacityLedger": {
-      reserveAiCapacity: async (input) => { calls.reserve.push(input); if (reserveError) throw Error(reserveError);
+      reserveAiCapacity: async (input) => { calls.reserve.push(input); await slowReserve; if (reserveError) throw Error(reserveError);
         return { reservationId: "r1", reservedEurMicrocents: input.reservedEurMicrocents, created: true, state: "reserved" }; },
-      settleAiCapacity: async (input) => { calls.settle.push(input); if (settleError) throw Error(settleError); return {}; },
+      settleAiCapacity: async (input) => { calls.settle.push(input); await slowSettle; if (settleError) throw Error(settleError); return {}; },
       releaseAiCapacity: async (...args) => { calls.release.push(args); },
       markAiCapacityIndeterminate: async (...args) => { calls.hold.push(args); },
     },
@@ -60,6 +60,7 @@ function harness({ platformOwner = false, rows = [entitlement], snapshot = JSON.
     "server-only": {}, "node:crypto": { randomUUID },
     "@/lib/capacityBillingTarget.mjs": billingTarget,
     "@/lib/freeAccessCodePolicy.mjs": freeAccess,
+    "@/lib/featureSwitches": { isFeatureOn: (key) => { assert.equal(key, "aiReplies"); return !paused; } },
     "@/lib/workspacePlatformOwner": { isOwnedByPlatformAdmin: async (id) => { assert.equal(id, workspaceId); return platformOwner; } },
     "@/lib/aiCapacityRuntime": runtime,
     "@/lib/aiCapacityFx": { currentAiCapacityFx: async () => gatePolicy.parseAiCapacityFxSnapshot(snapshot, Date.now()) },
@@ -78,6 +79,15 @@ test("workspaces without a capacity package keep their request and trigger no lo
     assert.equal(attempt.request, request);
     await attempt.answered({ ok: true, status: 200, usage });
     await attempt.unanswered();
+    assert.deepEqual(calls, { queries: [], reserve: [], settle: [], release: [], hold: [], log: [] });
+  }
+});
+
+test("the admin stop ends every workspace AI call before any lookup or hold", async () => {
+  for (const flags of [null, { admin_crm_access: true }, { billing_disabled: true }, { capacity_checkout: "public" }]) {
+    const { begin, calls } = harness({ paused: true, platformOwner: true });
+    await assert.rejects(begin(flags), (error) => error.reason === "paused" && error.publicStatus === 503 &&
+      /angehalten/u.test(gatePolicy.aiCapacityMessage(error)) && /paused/u.test(gatePolicy.aiCapacityMessage(error, "en")));
     assert.deepEqual(calls, { queries: [], reserve: [], settle: [], release: [], hold: [], log: [] });
   }
 });
@@ -113,6 +123,21 @@ test("free customers keep their request until the monthly amount is used up", as
   const message = gatePolicy.aiCapacityMessage(new gatePolicy.AiCapacityUnavailableError("exhausted", "2027-02-01T00:00:00.000Z", true));
   assert.match(message, /kostenlosen Zugang.*Ab 1\. Februar 2027/u);
   assert.doesNotMatch(message, /Paket/u);
+});
+
+test("a slow ledger stops waiting, and a reservation that arrives late is freed", async () => {
+  let arrive;
+  const late = harness({ slowReserve: new Promise((resolve) => { arrive = resolve; }) });
+  await assert.rejects(late.begin(), { reason: "unavailable" });
+  assert.equal(late.calls.release.length, 0);
+  arrive();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(late.calls.release.length, 1);
+
+  const slow = harness({ slowSettle: new Promise(() => {}) });
+  const attempt = await slow.begin();
+  await attempt.answered({ ok: true, status: 200, usage });
+  assert.match(JSON.stringify(slow.calls.log), /ai_capacity_ledger_timeout/u);
 });
 
 test("capacity customers reserve first and pay the real usage afterwards", async () => {
@@ -315,7 +340,8 @@ function supportHarness(options = {}) {
     "@/lib/supportKnowledge": { supportAnswer: () => ({ answer: "Gespeicherte Hilfe", unanswered: false }) },
     "@/lib/publicSupportPolicy.mjs": supportPolicy,
     "@/lib/creatorSupportReply": creator,
-    "../../public-support/route": { POST: async () => { state.publicCalls++; return Response.json({ reply: "Öffentlicher Weg" }); } },
+    "@/lib/customerHelp": { isAiHelpOn: () => !state.paused, markCustomerHelp: (request) => { state.marked = request; return request; } },
+    "../../public-support/route": { POST: async (request) => { assert.equal(request, state.marked); state.publicCalls++; return Response.json({ reply: "Öffentlicher Weg" }); } },
   });
   const ask = (extra = {}) => route.POST(new Request("https://example.test/api/support/conversation", { method: "POST",
     body: JSON.stringify({ requestId: "request", scope: "own", question: "Wie prüfe ich eine Antwort?", context: "support", aiConsent: true, ...extra }) }));
@@ -336,6 +362,12 @@ test("support AI of a capacity customer spends that customer's credit, others ke
   const legacy = supportHarness({ legacy: true });
   assert.equal((await legacy.ask()).body.answerMode, "ai");
   assert.deepEqual([legacy.state.publicCalls, legacy.state.provider, legacy.calls.reserve.length], [1, 0, 0]);
+
+  // With the AI switched off, a customer without a package gets the stored help, not an error.
+  const paused = supportHarness({ legacy: true, state: { paused: true } });
+  const stored = await paused.ask();
+  assert.deepEqual([stored.status, stored.body.answerMode, paused.state.turns[0].answer], [200, "credit_unavailable", "Gespeicherte Hilfe"]);
+  assert.equal(paused.state.publicCalls, 0);
 });
 
 test("support without credit still answers from the local help and says why", async () => {

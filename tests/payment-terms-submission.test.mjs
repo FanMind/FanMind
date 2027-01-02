@@ -748,6 +748,7 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
   const recorded = [];
   const offer = { packageId: "capacity_99", enabled: false };
   let recordedSession = null;
+  let onlyStartCodes = true;
   let session = { id: "cs_test_Example", livemode: false };
   const selections = [];
   const deps = {
@@ -773,6 +774,7 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
     "@/lib/stripeTaxPolicy.mjs": { evaluateStripeTaxConfiguration: () => ({ ready: true }) },
     "@/lib/capacityBillingTarget.mjs": billingTarget,
     "@/config/aiCapacityPackages.mjs": { CAPACITY_START_PRICE: offer },
+    "@/lib/capacityStartCodes.mjs": { hasOnlyStartCodes: async () => onlyStartCodes },
     "@/lib/stripeKeyPolicy.mjs": await import("../src/lib/stripeKeyPolicy.mjs"),
     "@/lib/stripeCapacityCheckout": {
       recordCapacityCheckoutSession: async (...args) => { recorded.push(args); return recordedSession ?? args[2]; },
@@ -869,6 +871,10 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
   assert.equal((await start(startPlan)).id,"cs_test_Example");
   assert.equal(created.at(-1).params.allow_promotion_codes,true);
   assert.equal("discounts" in created.at(-1).params,false);
+  onlyStartCodes = false;
+  const before = created.length;
+  assert.equal((await start(startPlan)).url,undefined,"another active code in the account closes this purchase");
+  assert.equal(created.length,before);
   assert.deepEqual(created.at(-1).params.line_items,[{price:"price_Package99",quantity:1}]);
   mapping = {kind:"capacity",plan};
   Object.assign(price,{id:"price_Package199",unit_amount:19900});
@@ -889,7 +895,9 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
     const before = {FANMIND_RUNTIME_ENVIRONMENT:undefined,NEXT_PUBLIC_APP_URL:env.NEXT_PUBLIC_APP_URL};
     Object.assign(env,patch);
     for (const commercialOption of ["starter_paid_setup","starter_no_setup_commitment"]) {
-      assert.equal((await start({...starterPlan,commercialOption})).code,"legacy_plan_closed",JSON.stringify(patch));
+      const closed = await start({...starterPlan,commercialOption});
+      assert.equal(closed.code,"legacy_plan_closed",JSON.stringify(patch));
+      assert.match(closed.error,commercialOption==="internal_daily_test"?/bis zum Verkaufsstart gesperrt/u:/nicht mehr angeboten/u);
     }
     Object.assign(env,before);
   }

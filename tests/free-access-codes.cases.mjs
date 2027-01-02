@@ -31,6 +31,9 @@ test("the duration is free to choose, permanent, or refused", () => {
 test("only platform admins manage codes and every redemption attempt is limited", () => {
   const actions = readFileSync("src/app/admin/gutscheine/actions.ts", "utf8");
   assert.match(actions, /async function runFree[^]*?await requirePlatformAdmin\(\);[^]*?isFreeAccessCodesEnabled\(\)[^]*?await change\(/u);
+  assert.match(actions, /\?result=\$\{saved \? "ai-limit-saved" : "ai-limit-failed"\}/u);
+  const workspacePage = readFileSync("src/app/admin/billing/workspaces/[workspaceId]/page.tsx", "utf8");
+  for (const result of ["ai-limit-saved", "ai-limit-failed"]) assert.ok(workspacePage.includes(`result === "${result}"`));
   const redeem = readFileSync("src/app/billing/start/page.tsx", "utf8").match(/async function redeemVoucher[^]*?\n\}/u)?.[0] ?? "";
   assert.match(redeem, /getSupabaseServerUser\(\)[^]*?isFreeAccessCodesEnabled\(\)[^]*?consumeSharedRateLimit\([^]*?!limit\.allowed \? "wait"[^]*?redeemFreeAccessCode\(data\.user\.id, code\)/u);
 });
@@ -57,4 +60,68 @@ test("only a confirmed platform admin owner lifts the AI limit, and any doubt do
   for (const owner of [{ ...admin, email: "fan@example.invalid" }, { ...admin, email_confirmed_at: null }, { ...admin, id: "u2" }, null]) assert.equal(await check(owner), false);
   assert.equal(await check(admin, { rows: [] }), false);
   assert.equal(await check(admin, { ok: false }), false);
+});
+
+test("recording a payment ends the free AI limit of an internal test access only", () => {
+  const internal = { internal: true, test: true, billing_disabled: true, free_ai_monthly_usd: 20 };
+  for (const source of ["bank_transfer", "stripe_confirmed", "cash_or_other"]) {
+    const flags = policy.flagsAfterRecordedPayment(internal, source);
+    assert.deepEqual(flags, { ...internal, billing_disabled: false });
+    assert.equal(policy.isFreeAiWorkspace(flags), false);
+  }
+  assert.equal(internal.billing_disabled, true);
+  for (const source of ["credit_note", "correction", "other"]) assert.equal(policy.flagsAfterRecordedPayment(internal, source), null);
+  assert.equal(policy.flagsAfterRecordedPayment({ admin_crm_access: true, billing_disabled: true }, "bank_transfer"), null);
+  assert.equal(policy.flagsAfterRecordedPayment({ internal: true }, "bank_transfer"), null);
+  assert.equal(policy.flagsAfterRecordedPayment(null, "bank_transfer"), null);
+  const route = readFileSync(new URL("../src/app/api/admin/billing/workspaces/[workspaceId]/mark-paid/route.ts", import.meta.url), "utf8");
+  assert.match(route, /flagsAfterRecordedPayment\(workspace\?\.test_access_flags, paymentSource\)/u);
+  assert.match(route, /values\.test_access_flags = paidFlags/u);
+});
+
+test("creating a start-price voucher says that it only works once sales open", () => {
+  const page = readFileSync("src/app/admin/gutscheine/page.tsx", "utf8");
+  const actions = readFileSync("src/app/admin/gutscheine/actions.ts", "utf8");
+  assert.match(actions, /run\("start-created", \(stripe\) => createStartCode/u);
+  assert.match(page, /"start-created": \{\s*text: CAPACITY_START_PRICE\.enabled/u);
+  assert.match(page, /Er gilt erst, wenn der Verkauf geöffnet ist/u);
+  assert.match(page, /Ein neuer Gutschein gilt erst, wenn der Verkauf geöffnet ist/u);
+});
+
+test("a payment is recorded only when the Workspace can be read, and the admin sees a failure", async () => {
+  const source = readFileSync("src/app/api/admin/billing/workspaces/[workspaceId]/mark-paid/route.ts", "utf8");
+  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const post = async (read, saved = { ok: true, status: 200 }) => {
+    const exported = {}, updates = [], redirects = [];
+    const form = new FormData();
+    form.set("payment_source", "bank_transfer");
+    const dependencies = {
+      "next/server": { NextResponse: { json: (body, init) => Response.json(body, init) } },
+      "@/lib/admin": { requirePlatformAdmin: async () => ({ id: "admin" }) },
+      "@/lib/adminBilling": { getAdminBillingWorkspace: async () => read, updateAdminBillingWorkspace: async (...args) => { updates.push(args[2]); return saved; } },
+      "@/lib/adminRedirects": { redirectAdminHtml: (_, path) => { redirects.push(path); return null; } },
+      "@/lib/freeAccessCodePolicy.mjs": policy,
+      "@/lib/httpMutationPolicy.mjs": { isTrustedFanMindMutationRequest: () => true, readBoundedFormDataRequest: async () => ({ ok: true, value: form }) },
+    };
+    runInNewContext(code, { exports: exported, require: (name) => dependencies[name], Date, Object, encodeURIComponent });
+    const response = await exported.POST({}, { params: Promise.resolve({ workspaceId: "w1" }) });
+    return { status: response.status, updates, path: redirects[0] };
+  };
+  const failed = "/admin/billing/workspaces/w1?result=payment-failed";
+  assert.deepEqual(await post({ workspace: null, error: "unreachable" }), { status: 503, updates: [], path: failed });
+  assert.deepEqual(await post({ workspace: null, error: null }), { status: 404, updates: [], path: failed });
+  const paid = await post({ workspace: { test_access_flags: { test: true, billing_disabled: true } }, error: null });
+  assert.equal(paid.updates[0].test_access_flags.billing_disabled, false);
+  assert.deepEqual([paid.status, paid.path], [200, "/admin/billing/workspaces/w1"]);
+  assert.equal((await post({ workspace: { test_access_flags: null }, error: null }, { ok: false, status: 502 })).path, failed);
+  const page = readFileSync("src/app/admin/billing/workspaces/[workspaceId]/page.tsx", "utf8");
+  assert.match(page, /=== "payment-failed"/u);
+  assert.match(page, /Die Zahlung wurde nicht verbucht/u);
+});
+
+test("the admin page names the reason next to a closed Daily button", () => {
+  const page = readFileSync("src/app/admin/billing/workspaces/[workspaceId]/page.tsx", "utf8");
+  assert.match(page, /isLegacyCheckoutClosed\(process\.env, INTERNAL_DAILY_TEST_OPTION\)\s*\? "Daily ist bis zum Verkaufsstart gesperrt\."/u);
+  assert.match(page, /disabled=\{dailyBlockedReason !== null\}>1-€-Live-Testabo starten/u);
+  assert.match(page, /1-€-Live-Testabo: \{dailyBlockedReason\}/u);
 });

@@ -281,6 +281,40 @@ Aktive optionale Admin-Konfiguration:
 - `FANMIND_AI_ADMIN_SPIKE_MIN_COST_CENTS`: Mindestkosten für einen
   kostenbasierten Spike, standardmäßig `100`.
 
+### Schalter im Adminbereich
+
+Unter `/admin/settings` kann ein Platform-Admin ohne Auslieferung umstellen:
+
+- „KI für alle Kunden“ hält jeden KI-Aufruf eines Workspaces an, bevor etwas
+  gesendet oder Guthaben reserviert wird, auch im Website-Chat der Kunden, und
+  ebenso die Hilfe für Besucher. Angemeldete Kunden bekommen in der Hilfe dann
+  die gespeicherten Antworten.
+- „KI-Hilfe für Besucher“ hält nur den öffentlichen Hilfe-Chat an, nicht die
+  Hilfe für angemeldete Kunden.
+- „Kostenlose Demo“ verhindert neue Demo-Starts.
+- „Warnung bei KI-Kosten“ ersetzt `FANMIND_AI_ADMIN_MONTHLY_BUDGET_CENTS`,
+  sobald dort ein Betrag gespeichert ist.
+
+Ein Schalter kann nur zusätzlich anhalten: Die Server-Einstellung muss den Teil
+weiterhin erlauben. Gespeichert wird in `.fanmind-feature-switches.json` neben
+der Laufzeitkonfiguration, auf der Testseite unter `/var/www/fanmind-staging`.
+Jede Änderung steht mit Person, altem und neuem Wert in `operations_audit_log`
+(`admin_setting_changed`) und unter „Letzte Änderungen“. Kanäle und Verkauf
+werden nur angezeigt.
+
+Wurde nie etwas gespeichert, gilt der bisherige Zustand. Probleme mit der Datei
+stehen in der Adminübersicht, auf der Einstellungsseite und im Serverprotokoll:
+
+- `feature_switches_unreadable`: nicht lesbar, zum Beispiel wegen falscher
+  Rechte. Die letzte bekannte Auswahl gilt weiter, Speichern ist gesperrt. Kennt
+  der Server nach einem Neustart keine Auswahl, sind alle Schalter aus.
+- `feature_switches_damaged`: kein gültiges JSON. Es gilt dasselbe, aber das
+  Umstellen eines Schalters legt die Datei neu an. Der Warnbetrag tut das nie.
+- `feature_switches_lost`: Die Datei fehlt. Bis zum Neustart gilt die letzte
+  bekannte Auswahl, danach wieder der Ausgangszustand. **Ausgeschaltetes ist dann
+  wieder an.** Deshalb sofort alle Schalter prüfen und neu einstellen. Nach einem
+  Neustart erkennt nur die Adminseite den Verlust, am Verlauf in der Datenbank.
+
 Warnstufen:
 
 - 50 Prozent Budget: intern beobachten

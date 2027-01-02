@@ -94,6 +94,7 @@ test("authenticated conversation actual route derives identity and forbids forei
   "@/lib/supportCentreServer":{supportCentreEnabled:()=>enabled,supportCentreDatabase:async(_,body)=>{assert.equal(body.p_workspace,workspace);assert.equal(body.p_actor,id);calls++;return{};}},
   "@/lib/supportCentreRequest":load("src/lib/supportCentreRequest.ts"),"@/lib/supportCentrePolicy":load("src/lib/supportCentrePolicy.ts"),
   "@/lib/sharedRateLimit":{consumeSharedRateLimit:async()=>({allowed:true})},"@/lib/supportKnowledge":{supportAnswer:()=>({answer:"documented",unanswered:false})},
+  "@/lib/customerHelp":{},
  });
  const req=(body,origin="https://example.test")=>{const r=new Request("https://example.test/api/support/conversation",{method:"POST",headers:{origin},body:JSON.stringify(body)});r.nextUrl=new URL(r.url);return r;};
  const message={scope:"bound",question:"Hilfe",context:"support",requestId:id};
@@ -137,6 +138,7 @@ test("authenticated AI Support reuses the public guarded pipeline only after con
   "@/lib/supportCentreRequest":load("src/lib/supportCentreRequest.ts"),"@/lib/supportCentrePolicy":load("src/lib/supportCentrePolicy.ts"),
   "@/lib/sharedRateLimit":{consumeSharedRateLimit:async()=>({allowed})},"@/lib/supportKnowledge":{supportAnswer:()=>({answer:"approved local knowledge",unanswered:false})},
   "@/lib/publicSupportPolicy.mjs":policy,
+  "@/lib/customerHelp":{isAiHelpOn:()=>true,markCustomerHelp:request=>request},
   "../../public-support/route":{POST:async request=>{modelCalls++;forwarded=await request.json();if(changeIdentity)identity={...identity,scope:"foreign"};abort?.();return new Response(JSON.stringify({reply}),{status:providerStatus,headers:{'Content-Type':'application/json'}});}},
  });
  const request=(body,origin="https://example.test",signal)=>new Request("https://example.test/api/support/conversation",{method:"POST",headers:{origin,'content-type':'application/json'},body:JSON.stringify(body),signal});

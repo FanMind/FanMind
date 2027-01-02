@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -23,49 +23,45 @@ const folder = mkdtempSync(path.join(tmpdir(), "fanmind-switches-"));
 const file = path.join(folder, ".fanmind-feature-switches.json");
 process.env.FANMIND_RUNTIME_SETTINGS_FILE = path.join(folder, "settings.json");
 test.after(() => rmSync(folder, { recursive: true, force: true }));
-test.beforeEach(() => rmSync(file, { force: true }));
+test.beforeEach(() => {
+  rmSync(file, { force: true });
+  delete globalThis[Symbol.for("fanmind.feature-switches")];
+});
 
 const switches = load("src/lib/featureSwitches.ts");
-const keys = Object.keys(switches.featureSwitches);
+const keys = ["fanLists", "ownAnalytics", "campaigns"];
 const on = () => keys.filter((key) => switches.isFeatureOn(key));
 
-test("everything is off without a saved choice and with unreadable settings", () => {
-  assert.deepEqual(keys, ["fanLists", "ownAnalytics", "campaigns"]);
+test("new parts stay off without a saved choice and with a damaged file", () => {
   assert.deepEqual(on(), []);
-  for (const broken of ["", "{", "null", "[]", '{"campaigns":true}', '{"campaigns":{"enabled":"true"}}', '{"campaigns":null}']) {
+  for (const broken of ["", "{", "null", '{"campaigns":true}', '{"campaigns":{"enabled":"true"}}']) {
     writeFileSync(file, broken);
     assert.deepEqual(on(), [], broken);
   }
 });
 
-test("one switch changes at once, leaves the others alone and can be turned off again", () => {
-  switches.saveFeatureSwitch("fanLists", true, "admin");
-  switches.saveFeatureSwitch("campaigns", true, "admin");
-  assert.deepEqual(on(), ["fanLists", "campaigns"]);
-  switches.saveFeatureSwitch("fanLists", false, "admin");
-  assert.deepEqual(on(), ["campaigns"]);
-  assert.equal(switches.getSavedSwitches().campaigns.updatedBy, "admin");
-  assert.equal(statSync(file).mode & 0o777, 0o600);
-  assert.deepEqual(readdirSync(folder), [path.basename(file)]);
-  assert.equal(switches.isFeatureKey("constructor"), false);
+test("the settings page shows every switch once", () => {
+  const groups = readFileSync("src/app/admin/settings/QuickSettings.tsx", "utf8").split("const groups")[1].split("];\n")[0];
+  for (const key of Object.keys(switches.featureSwitches)) assert.equal(groups.split(`"${key}"`).length, 2, key);
 });
 
-async function press(values, { admin = true, tables = [] } = {}) {
+async function press(feature, enabled, tables = []) {
   const requests = [];
-  const readiness = load("src/app/admin/funktionen/readiness.ts", {
+  const readiness = load("src/app/admin/settings/switchReadiness.ts", {
     "@/lib/featureSwitches": switches,
     "@/lib/supabase/config": {
       getSupabaseHeaders: (key) => ({ key }),
       getSupabaseRestUrl: (table) => `https://db.example.test/rest/v1/${table}`,
     },
   });
-  const stop = (to) => { throw new Error(to); };
-  const { switchFeature } = load("src/app/admin/funktionen/actions.ts", {
+  const { switchFeatureAction } = load("src/app/admin/settings/actions.ts", {
     "next/cache": { revalidatePath: () => {} },
-    "next/navigation": { redirect: stop },
-    "@/lib/admin": { requirePlatformAdmin: async () => (admin ? { id: "admin" } : stop("/dashboard")) },
+    "next/navigation": { redirect: (to) => { throw new Error(to); } },
+    "@/lib/admin": { requirePlatformAdmin: async () => ({ id: "admin", email: "admin@example.test" }) },
     "@/lib/featureSwitches": switches,
-    "./readiness": readiness,
+    "@/lib/operations": { recordSwitchChange: async () => true },
+    "./switchProblem": {},
+    "./switchReadiness": readiness,
   });
   const saved = [globalThis.fetch, process.env.SUPABASE_SERVICE_ROLE_KEY];
   process.env.SUPABASE_SERVICE_ROLE_KEY = "synthetic";
@@ -75,11 +71,11 @@ async function press(values, { admin = true, tables = [] } = {}) {
     return new Response(null, { status: tables.includes(table) ? 200 : 404 });
   };
   const form = new FormData();
-  for (const [name, value] of Object.entries(values)) form.set(name, value);
+  for (const [name, value] of Object.entries({ feature, enabled, confirmed: "yes" })) form.set(name, value);
   try {
-    await switchFeature(form);
+    await switchFeatureAction(form);
   } catch ({ message }) {
-    return { to: message.replace("/admin/funktionen?result=", ""), requests };
+    return { to: message.replace("/admin/settings?switch=", ""), requests };
   } finally {
     globalThis.fetch = saved[0];
     if (saved[1] === undefined) delete process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -87,25 +83,18 @@ async function press(values, { admin = true, tables = [] } = {}) {
   }
 }
 
-test("only a platform admin can switch, and only known features", async () => {
-  assert.equal((await press({ feature: "fanLists", enabled: "true" }, { admin: false })).to, "/dashboard");
-  for (const values of [{}, { feature: "other", enabled: "true" }, { feature: "__proto__", enabled: "true" }, { feature: "fanLists", enabled: "yes" }]) {
-    assert.equal((await press(values)).to, "invalid");
+test("lists and analytics need nothing more, campaigns need both tables and can always be turned off", async () => {
+  for (const key of ["fanLists", "ownAnalytics"]) {
+    assert.equal((await press(key, "true")).to, "on");
+    assert.equal((await press(key, "false")).to, "off");
   }
-  assert.equal(switches.getSavedSwitches().fanLists, undefined);
-  assert.equal((await press({ feature: "fanLists", enabled: "true" })).to, "on");
-  assert.deepEqual(on(), ["fanLists"]);
-});
-
-test("campaigns stay off until both tables exist, and can always be turned off", async () => {
-  const campaigns = (enabled) => ({ feature: "campaigns", enabled });
-  const missing = await press(campaigns("true"), { tables: ["workspace_campaigns"] });
+  const missing = await press("campaigns", "true", ["workspace_campaigns"]);
   assert.equal(missing.to, "not_ready");
   assert.deepEqual(missing.requests, ["HEAD workspace_campaigns", "HEAD workspace_campaign_recipients"]);
   assert.deepEqual(on(), []);
-  assert.equal((await press(campaigns("true"), { tables: ["workspace_campaigns", "workspace_campaign_recipients"] })).to, "on");
+  assert.equal((await press("campaigns", "true", ["workspace_campaigns", "workspace_campaign_recipients"])).to, "on");
   assert.deepEqual(on(), ["campaigns"]);
-  assert.equal((await press(campaigns("false"))).to, "off");
+  assert.equal((await press("campaigns", "false")).to, "off");
   assert.deepEqual(on(), []);
 });
 

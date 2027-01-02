@@ -15,8 +15,7 @@ export type AdminTabKey =
   | "inquiries"
   | "assets"
   | "operations"
-  | "settings"
-  | "features";
+  | "settings";
 
 /** Five areas; an area with several pages shows them in a second row. */
 const areas: Array<{ label: string; pages: Array<{ key: AdminTabKey; label: string; href: string }> }> = [
@@ -40,13 +39,7 @@ const areas: Array<{ label: string; pages: Array<{ key: AdminTabKey; label: stri
       { key: "referrals", label: "Empfehlungen", href: "/admin/referrals" },
     ],
   },
-  {
-    label: "Einstellungen",
-    pages: [
-      { key: "settings", label: "Einstellungen", href: "/admin/settings" },
-      { key: "features", label: "Funktionen", href: "/admin/funktionen" },
-    ],
-  },
+  { label: "Einstellungen", pages: [{ key: "settings", label: "Einstellungen", href: "/admin/settings" }] },
   {
     label: "Technik",
     pages: [

@@ -25,8 +25,55 @@ export function normalizeClientIp(value) {
 
   const version = isIP(candidate);
   if (version === 4) return candidate;
-  if (version === 6) return candidate.toLowerCase();
+  if (version === 6) return mappedIpv4Address(candidate) ?? candidate.toLowerCase();
   return null;
+}
+
+/** The eight groups of an IPv6 literal in any spelling, or null. */
+function ipv6Groups(ip) {
+  let compact;
+  try {
+    compact = new URL(`http://[${ip}]`).hostname.slice(1, -1);
+  } catch {
+    return null;
+  }
+  const [head, tail] = compact.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  return tail === undefined ? left : [...left, ...Array(8 - left.length - right.length).fill("0"), ...right];
+}
+
+/** ::ffff:c633:6401 is the IPv4 address 198.51.100.1 in another spelling. */
+function mappedIpv4Address(ip) {
+  const groups = ipv6Groups(ip);
+  if (groups?.slice(0, 6).join(":") !== "0:0:0:0:0:ffff") return null;
+  return groups.slice(6).map((group) => Number.parseInt(group, 16)).flatMap((part) => [part >> 8, part & 255]).join(".");
+}
+
+/**
+ * One visitor for counting purposes. An IPv6 connection usually owns a whole
+ * /64 network and can change its address at will, so only that part counts.
+ * @param {string} ip
+ */
+export function visitorNetwork(ip) {
+  if (isIP(ip) !== 6) return ip;
+  const mapped = mappedIpv4Address(ip);
+  if (mapped) return mapped;
+  const groups = ipv6Groups(ip);
+  return groups ? `${groups.slice(0, 4).join(":")}::/64` : ip;
+}
+
+/**
+ * Many connections get 256 such networks, a /56, and can switch between them.
+ * Null for IPv4, where the address itself is already the visitor.
+ * @param {string} ip
+ */
+export function visitorSite(ip) {
+  if (isIP(ip) !== 6 || mappedIpv4Address(ip)) return null;
+  const groups = ipv6Groups(ip);
+  if (!groups) return null;
+  const fourth = (Number.parseInt(groups[3], 16) & 0xff00).toString(16);
+  return `${groups.slice(0, 3).join(":")}:${fourth}::/56`;
 }
 
 /**

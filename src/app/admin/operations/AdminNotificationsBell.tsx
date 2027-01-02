@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import styles from "../billing/adminBilling.module.css";
+import type { OpenWarningLevel } from "@/lib/operations";
+import { NotificationActions } from "./NotificationActions";
 
 export type AdminBellNotification = {
   id: string;
@@ -18,35 +20,25 @@ export type AdminBellNotification = {
 type AdminNotificationsBellProps = {
   initialItems?: AdminBellNotification[];
   initialUnread?: number;
+  initialLevel?: OpenWarningLevel;
 };
 
-function tone(items: AdminBellNotification[]) {
-  if (
-    items.some(
-      (notification) =>
-        notification.severity === "critical" && !notification.acknowledged_at,
-    )
-  ) {
-    return styles.badgeBad;
-  }
-  if (
-    items.some(
-      (notification) =>
-        notification.severity === "warning" && !notification.acknowledged_at,
-    )
-  ) {
-    return styles.badgeWarn;
-  }
-  return styles.badgeOk;
-}
+const levels: Record<OpenWarningLevel, { tone: string; label: string }> = {
+  critical: { tone: styles.badgeBad, label: "kritische Warnung offen" },
+  warning: { tone: styles.badgeWarn, label: "Warnung offen" },
+  none: { tone: styles.badgeOk, label: "keine Warnung offen" },
+  unknown: { tone: styles.badge, label: "Stand gerade nicht abrufbar" },
+};
 
 export function AdminNotificationsBell({
   initialItems = [],
   initialUnread = 0,
+  initialLevel = "unknown",
 }: AdminNotificationsBellProps) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<AdminBellNotification[]>(initialItems);
   const [unread, setUnread] = useState(initialUnread);
+  const [level, setLevel] = useState(initialLevel);
 
   const refresh = useCallback(async () => {
     const response = await fetch("/api/admin/notifications", {
@@ -57,9 +49,11 @@ export function AdminNotificationsBell({
     const data = (await response.json()) as {
       notifications?: AdminBellNotification[];
       unreadCount?: number;
+      openLevel?: OpenWarningLevel;
     };
     setItems(data.notifications ?? []);
     setUnread(data.unreadCount ?? 0);
+    setLevel(data.openLevel ?? "unknown");
   }, []);
 
   useEffect(() => {
@@ -81,22 +75,13 @@ export function AdminNotificationsBell({
     if (next) await refresh();
   }
 
-  async function update(id: string, acknowledge = false) {
-    const response = await fetch(`/api/admin/notifications/${id}/read`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ acknowledge }),
-    });
-    if (response.ok) await refresh();
-  }
-
   return (
     <div className={styles.notificationBell}>
       <button
         type="button"
-        className={tone(items)}
+        className={levels[level].tone}
         onClick={toggleOpen}
-        aria-label={`Admin-Benachrichtigungen öffnen${unread ? `, ${unread} ungelesen` : ""}`}
+        aria-label={`Admin-Benachrichtigungen öffnen${unread ? `, ${unread} ungelesen` : ""}, ${levels[level].label}`}
         aria-expanded={open}
       >
         ● Betrieb {unread ? <strong>{unread}</strong> : null}
@@ -122,24 +107,7 @@ export function AdminNotificationsBell({
                   {item.category} · {new Date(item.created_at).toLocaleString("de-DE")}
                 </span>
                 <p>{item.message}</p>
-                <div className={styles.actions}>
-                  <button
-                    type="button"
-                    className={styles.buttonSecondary}
-                    onClick={() => update(item.id)}
-                    disabled={Boolean(item.read_at)}
-                  >
-                    {item.read_at ? "Gelesen" : "Als gelesen markieren"}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.buttonPrimary}
-                    onClick={() => update(item.id, true)}
-                    disabled={Boolean(item.acknowledged_at)}
-                  >
-                    {item.acknowledged_at ? "Quittiert" : "Quittieren"}
-                  </button>
-                </div>
+                <NotificationActions item={item} onUpdated={refresh} />
               </article>
             ))
           ) : (

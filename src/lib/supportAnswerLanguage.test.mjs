@@ -26,6 +26,7 @@ function conversation(){
   '@/lib/supportHistoryPolicy':{isRetiredCreatorSupportTurn:()=>false},
   '@/lib/supportKnowledge':knowledge,
   '@/lib/publicSupportPolicy.mjs':policy,
+  '@/lib/customerHelp':{isAiHelpOn:()=>true,markCustomerHelp:request=>request},
   '../../public-support/route':{POST:async r=>{forwarded.push(await r.json());return new Response(JSON.stringify({reply:'synthetic'}));}},
  });
  let n=0;

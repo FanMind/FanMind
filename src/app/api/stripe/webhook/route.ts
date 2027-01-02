@@ -31,6 +31,7 @@ import {
 import { isHandledStripeWebhookEventType } from "@/lib/stripeWebhookEventPolicy.mjs";
 import { processStripeTopupEvent } from "@/lib/stripeAiTopup";
 import { getStripeClient } from "@/lib/stripeClient";
+import { recordForeignDiscountAlert } from "@/lib/operations";
 import { capacitySandboxRpc } from "@/lib/capacitySandboxWorkspace";
 import { capacityChainLivemode, capacitySandboxCustomerChainEnabled } from "@/lib/stripeCapacityCheckout";
 import { processCapacitySandboxBilling } from "@/lib/capacitySandboxBilling.mjs";
@@ -263,6 +264,7 @@ async function updateOrWarn(input: {
         testSecretKey: process.env.STRIPE_SECRET_KEY,
         livemode: capacityChainLivemode(),
         finishAllowed: () => !isStripeBillingWriteFrozen(),
+        reportForeignDiscount: recordForeignDiscountAlert,
       });
       if (capacity.status === "handled") return;
       if (capacity.status === "retry") throw new StripeWebhookRetryableError();

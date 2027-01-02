@@ -1,5 +1,6 @@
 import "./workspace-ai-capacity.cases.mjs";
 import "./free-access-codes.cases.mjs";
+import "./payment-alerts.cases.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import fs from "node:fs";

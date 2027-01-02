@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
+import ts from "typescript";
 
 const read = (path) => readFile(path, "utf8");
 
@@ -32,7 +33,10 @@ test("the admin area uses the dark page background of the app", async () => {
 });
 
 const filesNamed = async (root, name) =>
-  (await readdir(root, { recursive: true })).filter((path) => path.split("/").at(-1) === name).map((path) => `${root}/${path}`);
+  (await readdir(root, { recursive: true }))
+    .map((path) => path.replaceAll("\\", "/"))
+    .filter((path) => path.split("/").at(-1) === name)
+    .map((path) => `${root}/${path}`);
 
 test("every admin page checks for the platform admin", async () => {
   const pages = await filesNamed("src/app/admin", "page.tsx");
@@ -41,6 +45,36 @@ test("every admin page checks for the platform admin", async () => {
     const source = await read(path);
     if (path === "src/app/admin/page.tsx") assert.match(source, /\{\s*redirect\("\/admin\/billing"\);\s*\}/u, path);
     else assert.match(source, /await requirePlatformAdmin\(\)/u, path);
+  }
+});
+
+test("every admin server action checks for the platform admin first", async () => {
+  const gate = /^\s*(?:const \w+ = )?await requirePlatformAdmin\(\);/u;
+  // Found by the directive, not by the file name, so that no action file is missed.
+  const sources = (await readdir("src/app/admin", { recursive: true })).filter((path) => /\.[cm]?[jt]sx?$/u.test(path)).map((path) => `src/app/admin/${path.replaceAll("\\", "/")}`);
+  const files = [];
+  for (const path of sources) {
+    const source = await read(path);
+    const directives = source.match(/^\s*["']use server["']/gmu)?.length ?? 0;
+    const wholeFile = /^\s*["']use server["']/u.test(source.replace(/\/\*[^]*?\*\//gu, "").replace(/^\s*\/\/.*$/gmu, ""));
+    if (wholeFile) files.push(path);
+    // The only action inside a component is the sign-out, which everybody may use.
+    else if (directives) assert.deepEqual([path, directives, /async function logout\(\) \{\s*"use server";/u.test(source)], ["src/app/admin/billing/AdminBillingShell.tsx", 1, true], path);
+  }
+  assert.ok(files.includes("src/app/admin/billing/paymentAlertActions.ts"));
+  assert.ok(files.length > 2);
+  for (const path of files) {
+    const source = await read(path);
+    const bodies = new Map(source.split(/^(?:export )?async function /mu).slice(1).map((part) => [part.split("(")[0], part.slice(part.indexOf("{\n") + 1)]));
+    const actions = [...source.matchAll(/^export (?!type\b)(?:async function (\w+))?/gmu)];
+    assert.ok(actions.length > 0, path);
+    for (const [, name] of actions) {
+      assert.ok(name, `${path}: only async functions are exported`);
+      const body = bodies.get(name);
+      // An action may hand over at once to a local helper that holds the check.
+      const helper = body.match(/^\s*await (\w+)\(/u)?.[1];
+      assert.match(gate.test(body) ? body : (bodies.get(helper) ?? ""), gate, `${path} ${name}`);
+    }
   }
 });
 
@@ -61,6 +95,83 @@ test("every admin API method checks for the platform admin", async () => {
   assert.match(support, /!isPlatformAdminEmail\(data\.user\.email\)\) return null/u);
   const backup = (await read("src/lib/backupOperations.ts")).split("export async function enqueueBackupJob(")[1];
   assert.match(backup, /^[^\n]*\n\s*if \(!isPlatformAdminEmail\(user\.email\)\) return \{ status:403/u);
+});
+
+// Runs the real query functions; the database answers by applying the sent filter.
+async function operations(rows) {
+  const { outputText } = ts.transpileModule(await read("src/lib/operations.ts"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const exports = {};
+  const matches = (row, group) => group.split(",").every((rule) => {
+    const [, column, operator, value] = rule.match(/^(\w+)\.(eq|is)\.(\w+)$/u);
+    return operator === "eq" ? row[column] === value : value === "null" && row[column] === null;
+  });
+  const fetch = async (url, { method = "GET", body } = {}) => {
+    const query = new URL(url).searchParams;
+    if (method === "PATCH") {
+      const found = rows.filter((row) => `eq.${row.id}` === query.get("id"));
+      found.forEach((row) => Object.assign(row, JSON.parse(body)));
+      return Response.json(found);
+    }
+    const closed = query.get("status").match(/^not\.in\.\((.*)\)$/u)[1].split(",");
+    const groups = [...query.get("or").matchAll(/and\(([^()]*)\)/gu)].map((match) => match[1]);
+    assert.match(query.get("order"), /^severity\.asc,created_at\.desc/u);
+    return Response.json(rows
+      .filter((row) => !closed.includes(row.status) && groups.some((group) => matches(row, group)))
+      .sort((left, right) => left.severity.localeCompare(right.severity) || right.created_at.localeCompare(left.created_at))
+      .slice(0, Number(query.get("limit"))));
+  };
+  new Function("exports", "require", "process", "fetch", outputText)(exports, () => ({
+    getSupabaseHeaders: () => ({}), getSupabaseRestUrl: (table) => `https://database.invalid/${table}`,
+  }), { env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic" } }, fetch);
+  return exports;
+}
+
+test("an old reopened critical warning stays open behind any number of newer messages", async () => {
+  const row = (id, severity, day, extra = {}) =>
+    ({ id, severity, status: "open", created_at: `2026-${day}T00:00:00Z`, read_at: null, acknowledged_at: null, ...extra });
+  const rows = [
+    ...Array.from({ length: 60 }, (_, index) => row(`info-${index}`, "info", "12-30")),
+    ...Array.from({ length: 250 }, (_, index) => row(`warning-${index}`, "warning", "12-29")),
+    row("critical-old", "critical", "01-01", { read_at: "2026-01-02T00:00:00Z" }),
+    row("critical-done", "critical", "12-31", { acknowledged_at: "2026-12-31T00:00:00Z" }),
+    row("critical-dismissed", "critical", "12-31", { status: "dismissed" }),
+    row("critical-resolved", "critical", "12-31", { status: "resolved" }),
+    row("warning-dismissed", "warning", "12-31", { status: "dismissed" }),
+  ];
+  const { formatOpenWarningCount, getOpenAdminWarnings, getOpenWarningLevel, markAdminNotificationRead, OPEN_ADMIN_WARNINGS_LIMIT } = await operations(rows);
+  const open = async () => (await getOpenAdminWarnings()).data.map((item) => item.id);
+  assert.equal((await open())[0], "critical-old");
+  assert.equal((await open()).length, OPEN_ADMIN_WARNINGS_LIMIT);
+  assert.equal(formatOpenWarningCount((await open()).length), "200+");
+  assert.equal(formatOpenWarningCount(199), "199");
+  assert.equal(await getOpenWarningLevel(), "critical");
+
+  await markAdminNotificationRead("critical-old", "admin");
+  assert.ok((await open()).includes("critical-old"), "reading is not enough for a critical case");
+  await markAdminNotificationRead("critical-old", "admin", true);
+  assert.ok(!(await open()).includes("critical-old"));
+  assert.equal(await getOpenWarningLevel(), "warning");
+  await markAdminNotificationRead("warning-0", "admin");
+  assert.ok(rows.find((item) => item.id === "warning-0").read_at);
+  for (const item of rows) item.status = "dismissed";
+  assert.deepEqual(await open(), [], "a closed case never counts as open");
+  assert.equal(await getOpenWarningLevel(), "none");
+  assert.equal((await markAdminNotificationRead("missing", "admin", true)).error, "admin_notification_not_found");
+});
+
+test("the overview counts and the operations page lists the same open warnings", async () => {
+  const overview = await read("src/app/admin/billing/AdminOverview.tsx");
+  const page = await read("src/app/admin/operations/page.tsx");
+  for (const source of [overview, page]) assert.match(source, /getOpenAdminWarnings\(\)\.catch/u);
+  for (const path of ["src/app/admin/billing/AdminBillingShell.tsx", "src/app/api/admin/notifications/route.ts"]) {
+    assert.match(await read(path), /getOpenWarningLevel\(\)/u, path);
+  }
+  assert.match(overview, /task\.more \? "\+" : ""/u);
+  assert.match(page, /formatOpenWarningCount\(warnings\.data\.length\)/u);
+  assert.match(page, /<NotificationActions item=\{warning\} \/>/u);
+  assert.match(await read("src/app/admin/operations/NotificationActions.tsx"), /if \(!response\.ok\) throw[\s\S]*role="alert"/u);
 });
 
 test("the overview keeps its figures and counts payment problems like the payments page", async () => {

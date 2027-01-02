@@ -22,6 +22,7 @@ export type RecordAiUsageEventInput = {
 };
 
 const DEFAULT_CURRENCY = "USD";
+const USAGE_TIMEOUT_MS = 5_000;
 
 export function getFanMindAiModel(): string {
   return process.env.FANMIND_AI_MODEL?.trim() || "gpt-5.2";
@@ -47,7 +48,10 @@ export function estimateAiCostCents(inputTokens: number, outputTokens: number, m
 
 export async function recordAiUsageEvent(input: RecordAiUsageEventInput): Promise<void> {
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!serviceKey) return;
+  if (!serviceKey) {
+    console.error("AI usage event not stored", "service_role_missing");
+    return;
+  }
   if (input.eventId !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(input.eventId)) return;
 
   const inputChars = Math.max(0, Math.round(input.inputChars));
@@ -85,14 +89,31 @@ export async function recordAiUsageEvent(input: RecordAiUsageEventInput): Promis
     source_route: input.sourceRoute ?? null,
   };
 
-  try {
-    await fetch(getSupabaseRestUrl("ai_usage_events"), {
-      method: "POST",
-      headers: { ...getSupabaseHeaders(serviceKey), Prefer: "return=minimal" },
-      body: JSON.stringify(body),
-      cache: "no-store",
-    });
-  } catch {
-    // Usage logging must never break the user-facing AI workflow.
+  // The monthly limit of free customers adds up these rows, so a lost row would
+  // give away AI. The second try leaves out the contact, which may have been
+  // deleted or merged meanwhile. Counting one call twice is the safer mistake.
+  let failure = "";
+  for (const row of [body, { ...body, contact_id: null }]) {
+    try {
+      const response = await fetch(getSupabaseRestUrl("ai_usage_events"), {
+        method: "POST",
+        headers: { ...getSupabaseHeaders(serviceKey), Prefer: "return=minimal" },
+        body: JSON.stringify(row),
+        cache: "no-store",
+        signal: AbortSignal.timeout(USAGE_TIMEOUT_MS),
+      });
+      if (response.ok) return;
+      // Only a duplicate of the event's own ID means that it is already stored.
+      // A missing contact or Workspace answers 409 as well.
+      if (response.status === 409 && input.eventId) {
+        const conflict = (await response.json().catch(() => null)) as { code?: unknown } | null;
+        if (conflict?.code === "23505") return;
+      }
+      failure = `status_${response.status}`;
+    } catch {
+      failure = "unreachable";
+    }
   }
+  // Usage logging must never break the user-facing AI workflow. Fixed codes only.
+  console.error("AI usage event not stored", failure);
 }
