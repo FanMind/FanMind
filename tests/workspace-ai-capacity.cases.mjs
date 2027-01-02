@@ -26,7 +26,7 @@ const request = { model: "legacy-model", store: false, max_output_tokens: 2_048,
 const usage = { input_tokens: 1_000, output_tokens: 100, total_tokens: 1_100 };
 
 // The real gate, runtime and accounting run; only database and network are synthetic.
-function harness({ platformOwner = false, slowReserve = null, slowSettle = null, rows = [entitlement], snapshot = JSON.stringify(fx), reserveError = null, settleError = null, enabled = true } = {}) {
+function harness({ platformOwner = false, slowReserve = null, slowSettle = null, rows = [entitlement], snapshot = JSON.stringify(fx), reserveError = null, settleError = null, enabled = true, paused = false } = {}) {
   const calls = { queries: [], reserve: [], settle: [], release: [], hold: [], log: [] };
   const load = (path, deps) => {
     const exports = {};
@@ -60,6 +60,7 @@ function harness({ platformOwner = false, slowReserve = null, slowSettle = null,
     "server-only": {}, "node:crypto": { randomUUID },
     "@/lib/capacityBillingTarget.mjs": billingTarget,
     "@/lib/freeAccessCodePolicy.mjs": freeAccess,
+    "@/lib/featureSwitches": { isFeatureOn: (key) => { assert.equal(key, "aiReplies"); return !paused; } },
     "@/lib/workspacePlatformOwner": { isOwnedByPlatformAdmin: async (id) => { assert.equal(id, workspaceId); return platformOwner; } },
     "@/lib/aiCapacityRuntime": runtime,
     "@/lib/aiCapacityFx": { currentAiCapacityFx: async () => gatePolicy.parseAiCapacityFxSnapshot(snapshot, Date.now()) },
@@ -78,6 +79,15 @@ test("workspaces without a capacity package keep their request and trigger no lo
     assert.equal(attempt.request, request);
     await attempt.answered({ ok: true, status: 200, usage });
     await attempt.unanswered();
+    assert.deepEqual(calls, { queries: [], reserve: [], settle: [], release: [], hold: [], log: [] });
+  }
+});
+
+test("the admin stop ends every workspace AI call before any lookup or hold", async () => {
+  for (const flags of [null, { admin_crm_access: true }, { billing_disabled: true }, { capacity_checkout: "public" }]) {
+    const { begin, calls } = harness({ paused: true, platformOwner: true });
+    await assert.rejects(begin(flags), (error) => error.reason === "paused" && error.publicStatus === 503 &&
+      /angehalten/u.test(gatePolicy.aiCapacityMessage(error)) && /paused/u.test(gatePolicy.aiCapacityMessage(error, "en")));
     assert.deepEqual(calls, { queries: [], reserve: [], settle: [], release: [], hold: [], log: [] });
   }
 });
@@ -330,7 +340,8 @@ function supportHarness(options = {}) {
     "@/lib/supportKnowledge": { supportAnswer: () => ({ answer: "Gespeicherte Hilfe", unanswered: false }) },
     "@/lib/publicSupportPolicy.mjs": supportPolicy,
     "@/lib/creatorSupportReply": creator,
-    "../../public-support/route": { POST: async () => { state.publicCalls++; return Response.json({ reply: "Öffentlicher Weg" }); } },
+    "@/lib/customerHelp": { isAiHelpOn: () => !state.paused, markCustomerHelp: (request) => { state.marked = request; return request; } },
+    "../../public-support/route": { POST: async (request) => { assert.equal(request, state.marked); state.publicCalls++; return Response.json({ reply: "Öffentlicher Weg" }); } },
   });
   const ask = (extra = {}) => route.POST(new Request("https://example.test/api/support/conversation", { method: "POST",
     body: JSON.stringify({ requestId: "request", scope: "own", question: "Wie prüfe ich eine Antwort?", context: "support", aiConsent: true, ...extra }) }));
@@ -351,6 +362,12 @@ test("support AI of a capacity customer spends that customer's credit, others ke
   const legacy = supportHarness({ legacy: true });
   assert.equal((await legacy.ask()).body.answerMode, "ai");
   assert.deepEqual([legacy.state.publicCalls, legacy.state.provider, legacy.calls.reserve.length], [1, 0, 0]);
+
+  // With the AI switched off, a customer without a package gets the stored help, not an error.
+  const paused = supportHarness({ legacy: true, state: { paused: true } });
+  const stored = await paused.ask();
+  assert.deepEqual([stored.status, stored.body.answerMode, paused.state.turns[0].answer], [200, "credit_unavailable", "Gespeicherte Hilfe"]);
+  assert.equal(paused.state.publicCalls, 0);
 });
 
 test("support without credit still answers from the local help and says why", async () => {

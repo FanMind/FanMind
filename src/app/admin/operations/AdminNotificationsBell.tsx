@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import styles from "../billing/adminBilling.module.css";
+import type { OpenWarningLevel } from "@/lib/operations";
 import { NotificationActions } from "./NotificationActions";
 
 export type AdminBellNotification = {
@@ -19,35 +20,36 @@ export type AdminBellNotification = {
 type AdminNotificationsBellProps = {
   initialItems?: AdminBellNotification[];
   initialUnread?: number;
+  initialLevel?: OpenWarningLevel;
 };
 
-function tone(items: AdminBellNotification[]) {
-  if (
-    items.some(
-      (notification) =>
-        notification.severity === "critical" && !notification.acknowledged_at,
-    )
-  ) {
-    return styles.badgeBad;
-  }
-  if (
-    items.some(
-      (notification) =>
-        notification.severity === "warning" && !notification.acknowledged_at,
-    )
-  ) {
-    return styles.badgeWarn;
-  }
-  return styles.badgeOk;
-}
+const levels: Record<OpenWarningLevel, { tone: string; label: string }> = {
+  critical: { tone: styles.badgeBad, label: "kritische Warnung offen" },
+  warning: { tone: styles.badgeWarn, label: "Warnung offen" },
+  none: { tone: styles.badgeOk, label: "keine Warnung offen" },
+  unknown: { tone: styles.badge, label: "Stand gerade nicht abrufbar" },
+};
+
+const noItems: AdminBellNotification[] = [];
 
 export function AdminNotificationsBell({
-  initialItems = [],
+  initialItems = noItems,
   initialUnread = 0,
+  initialLevel = "unknown",
 }: AdminNotificationsBellProps) {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<AdminBellNotification[]>(initialItems);
   const [unread, setUnread] = useState(initialUnread);
+  const [level, setLevel] = useState(initialLevel);
+
+  // When the page loads its data again, the menu takes over the same state.
+  const [loaded, setLoaded] = useState(initialItems);
+  if (loaded !== initialItems) {
+    setLoaded(initialItems);
+    setItems(initialItems);
+    setUnread(initialUnread);
+    setLevel(initialLevel);
+  }
 
   const refresh = useCallback(async () => {
     const response = await fetch("/api/admin/notifications", {
@@ -58,9 +60,11 @@ export function AdminNotificationsBell({
     const data = (await response.json()) as {
       notifications?: AdminBellNotification[];
       unreadCount?: number;
+      openLevel?: OpenWarningLevel;
     };
     setItems(data.notifications ?? []);
     setUnread(data.unreadCount ?? 0);
+    setLevel(data.openLevel ?? "unknown");
   }, []);
 
   useEffect(() => {
@@ -86,9 +90,9 @@ export function AdminNotificationsBell({
     <div className={styles.notificationBell}>
       <button
         type="button"
-        className={tone(items)}
+        className={levels[level].tone}
         onClick={toggleOpen}
-        aria-label={`Admin-Benachrichtigungen öffnen${unread ? `, ${unread} ungelesen` : ""}`}
+        aria-label={`Admin-Benachrichtigungen öffnen${unread ? `, ${unread} ungelesen` : ""}, ${levels[level].label}`}
         aria-expanded={open}
       >
         ● Betrieb {unread ? <strong>{unread}</strong> : null}

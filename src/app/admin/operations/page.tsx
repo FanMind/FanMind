@@ -2,12 +2,14 @@ import { requirePlatformAdmin } from "@/lib/admin";
 import {
   getOpenAdminWarnings,
   getOperationsOverviewData,
+  groupOpenWarnings,
   runOperationsHealthChecks,
 } from "@/lib/operations";
 import { getStripeConfigStatus } from "@/lib/stripeBilling";
 import { AdminBillingShell } from "../billing/AdminBillingShell";
 import { AdminTabs } from "../billing/AdminTabs";
 import { BackupJobActions } from "./BackupJobActions";
+import { AcknowledgeGroup } from "./AcknowledgeGroup";
 import { NotificationActions } from "./NotificationActions";
 import { OperationsAutoRefresh } from "./OperationsAutoRefresh";
 import { ServerErrorGroupsCard } from "./ServerErrorGroupsCard";
@@ -58,13 +60,20 @@ function formatDate(value: unknown) {
     : date.toLocaleString("de-DE");
 }
 
-export default async function AdminOperationsPage() {
+type AdminOperationsPageProps = {
+  searchParams: Promise<{ acknowledged?: string | string[]; failed?: string | string[] }>;
+};
+
+export default async function AdminOperationsPage({ searchParams }: AdminOperationsPageProps) {
   const user = await requirePlatformAdmin();
+  const params = await searchParams;
+  const acknowledged = typeof params.acknowledged === "string" && /^\d{1,4}$/u.test(params.acknowledged) ? Number(params.acknowledged) : null;
   const [health, data, warnings] = await Promise.all([
     runOperationsHealthChecks(true),
     getOperationsOverviewData(),
     getOpenAdminWarnings().catch(() => ({ data: null, error: "unavailable" })),
   ]);
+  const openWarnings = warnings.data ? groupOpenWarnings(warnings.data) : null;
   const commit = safeCommit();
   const stripe = getStripeConfigStatus();
   // Names only: never show a key, price id or secret here.
@@ -106,23 +115,36 @@ export default async function AdminOperationsPage() {
         <section className={styles.card} aria-labelledby="open-warnings">
           <div className={styles.cardHeader}>
             <h2 id="open-warnings">Offene Warnungen</h2>
-            {warnings.data ? <span className={warnings.data.length ? styles.badgeWarn : styles.badgeOk}>{warnings.data.length}</span> : null}
+            {openWarnings ? (
+              <span className={openWarnings.groups.length ? styles.badgeWarn : styles.badgeOk}>
+                {openWarnings.groups.length}{openWarnings.more ? "+" : ""}
+              </span>
+            ) : null}
           </div>
-          {warnings.data?.length ? (
-            warnings.data.map((warning) => (
-              <article className={styles.notificationItem} key={warning.id}>
-                <strong>{warning.title}</strong>
-                <span className={badge(warning.severity)}>
-                  {warning.severity === "critical" ? "Kritisch, bleibt bis zum Quittieren" : "Warnung"}
+          {acknowledged === null ? null : (
+            <p role="status" className={params.failed ? styles.badgeBad : styles.badgeOk}>
+              {params.failed ? `Nicht alles gespeichert, ${acknowledged} quittiert.` : acknowledged ? `${acknowledged} quittiert.` : "Nichts geändert. Diese Meldungen sind schon erledigt oder haben sich geändert."}
+            </p>
+          )}
+          {openWarnings?.groups.length ? (
+            openWarnings.groups.map(({ latest, ids, firstAt, lastAt, seenUntil }) => (
+              <article className={styles.notificationItem} key={latest.id}>
+                <strong>{latest.title}</strong>
+                <span className={badge(latest.severity)}>
+                  {latest.severity === "critical" ? "Kritisch, bleibt bis zum Quittieren" : "Warnung"}
                 </span>
-                <span>{formatDate(warning.created_at)}</span>
-                <p>{warning.message}</p>
-                <NotificationActions item={warning} />
+                <span>
+                  {ids.length === 1 ? formatDate(lastAt) : `${ids.length}${openWarnings.more ? "+" : ""} gleiche Meldungen, ${formatDate(firstAt)} bis ${formatDate(lastAt)}`}
+                </span>
+                <p>{latest.message}</p>
+                {ids.length === 1 ? <NotificationActions item={latest} /> : (
+                  <AcknowledgeGroup ids={ids} severity={latest.severity} seenUntil={seenUntil} />
+                )}
               </article>
             ))
           ) : (
             <p className={styles.emptyState}>
-              {warnings.data ? "Gerade ist keine Warnung offen." : "Die offenen Warnungen sind gerade nicht abrufbar."}
+              {openWarnings ? "Gerade ist keine Warnung offen." : "Die offenen Warnungen sind gerade nicht abrufbar."}
             </p>
           )}
         </section>

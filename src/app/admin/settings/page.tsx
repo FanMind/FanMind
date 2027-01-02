@@ -8,16 +8,20 @@ import { isInternalDailyTestBillingRuntimeReady, isInternalDailyTestStripeReady 
 import { AdminBillingShell } from "@/app/admin/billing/AdminBillingShell";
 import { AdminTabs } from "@/app/admin/billing/AdminTabs";
 import styles from "@/app/admin/billing/adminBilling.module.css";
+import { QuickSettings } from "./QuickSettings";
+import quickStyles from "./quickSettings.module.css";
+import { package99Status } from "./serverStatus";
 
 type AdminSettingsPageProps = {
-  searchParams: Promise<{ daily_test_plan?: string | string[]; ai_capacity?: string | string[] }>;
+  searchParams: Promise<{ daily_test_plan?: string | string[]; ai_capacity?: string | string[]; switch?: string | string[]; history?: string | string[] }>;
 };
 
 export default async function AdminSettingsPage({ searchParams }: AdminSettingsPageProps) {
   const user = await requirePlatformAdmin();
   const provisioningReady = await isInternalDailyTestWorkspaceProvisioningReady();
   const termsReady = isPaymentTermsActivationEnabled();
-  const stripeReady = isInternalDailyTestStripeReady(getStripeConfigStatus());
+  const stripe = getStripeConfigStatus();
+  const stripeReady = isInternalDailyTestStripeReady(stripe);
   const billingRuntimeReady = isInternalDailyTestBillingRuntimeReady();
   const betaStatus = await getPublicDailyBetaStatusFromServer();
   const aiCapacity = await getAiCapacityAdminState();
@@ -34,12 +38,12 @@ export default async function AdminSettingsPage({ searchParams }: AdminSettingsP
     <AdminBillingShell
       user={user}
       title="Einstellungen"
-      subtitle="KI, Pakete und Daily umstellen"
+      subtitle="Schnell umstellen, mit Rückfrage vor jeder Änderung für Kunden"
     >
       <main className={styles.adminStack}>
         <AdminTabs activeTab="settings" />
         {result || betaStatus.cleanupRequired ? (
-          <p className={result === "enabled" ? styles.badgeOk : styles.badgeWarn}>
+          <p className={quickStyles.message} data-ok={result === "enabled" || undefined} role="status">
             {betaStatus.cleanupRequired && result !== "enabled"
               ? "Daily ist ausgeschaltet, aber offene Zahlungslinks müssen noch vollständig gesperrt werden. Bitte führe die Sperrung erneut aus."
               : result === "not_ready"
@@ -53,6 +57,13 @@ export default async function AdminSettingsPage({ searchParams }: AdminSettingsP
                     : "Daily-Beta ist für neue Anmeldungen ausgeschaltet. Bestehende Daily-Abos laufen weiter."}
           </p>
         ) : null}
+        <QuickSettings
+          result={[params.switch].flat()[0]}
+          historyFailed={[params.history].flat()[0] === "failed"}
+          sale={package99Status(aiCapacity, stripe.readyForTax)}
+        />
+        <details className={quickStyles.more} open={Boolean(aiResult)}>
+        <summary>Pakete und KI-Guthaben</summary>
         <section className={styles.card}>
           <div className={styles.cardHeader}>
             <div>
@@ -117,7 +128,10 @@ export default async function AdminSettingsPage({ searchParams }: AdminSettingsP
             Die Startbudgets sind auf 15 / 30 / 50 € für die Pakete 99 / 199 / 312 festgelegt. Ein Merge dieses Codes wendet das Supabase-Schema nicht an und aktiviert keine Zahlung, kein Top-up und keine Capacity-v2-Kundennutzung.
           </p>
         </section>
+        </details>
 
+        <details className={quickStyles.more} open={Boolean(result) || betaStatus.cleanupRequired}>
+        <summary>Daily-Beta: {betaStatus.enabled ? "An" : "Aus"}</summary>
         <section className={styles.card}>
           <div className={styles.cardHeader}>
             <div>
@@ -184,6 +198,7 @@ export default async function AdminSettingsPage({ searchParams }: AdminSettingsP
             Bei „Aus“ verschwindet Daily aus Landingpage, Registrierung und Workspace-Einrichtung und neue Daily-Checkouts bleiben gesperrt. Bestehende Daily-Abos und Workspaces werden nicht verändert oder gekündigt.
           </p>
         </section>
+        </details>
       </main>
     </AdminBillingShell>
   );

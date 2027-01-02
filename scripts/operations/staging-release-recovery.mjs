@@ -10,7 +10,7 @@ import {evaluatePublicHealth} from '../public-health-policy.mjs';
 
 const SHA=/^[a-f0-9]{40}$/u, RUN=/^[1-9][0-9]{0,19}$/u;
 const ORIGIN='https://staging.fanmind.ch';
-const EXCLUDES=['.env.production','.creator-runtime-recovery.env','.git','.next/cache'];
+const EXCLUDES=['.env.production','.creator-runtime-recovery.env','.fanmind-feature-switches.json','.git','.next/cache'];
 const fail=code=>{throw Error(code);};
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 function regular(path){const s=fs.lstatSync(path);if(!s.isFile()||s.isSymbolicLink())fail('unsafe_file');return s;}

@@ -6,7 +6,7 @@ import styles from "../billing/adminBilling.module.css";
 
 type NotificationActionsProps = {
   item: { id: string; title: string; read_at: string | null; acknowledged_at: string | null };
-  /** Loads the surrounding list again; without it the page reloads its data. */
+  /** Also loads a list that the page itself does not hold, such as the menu. */
   onUpdated?: () => Promise<void>;
 };
 
@@ -32,7 +32,7 @@ export function NotificationActions({ item, onUpdated }: NotificationActionsProp
     }
     // Saved. A failed reload of the list is not a failed confirmation.
     if (onUpdated) await onUpdated().catch(() => undefined);
-    else router.refresh();
+    router.refresh();
     setBusy(false);
   }
 

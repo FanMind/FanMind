@@ -665,3 +665,21 @@
 /* Narrow action column: fields and their save button wrap instead of being cut off. */
 .actions .inlineForm { min-width: 0; }
 .actions .inlineForm label, .actions .inlineForm input { box-sizing: border-box; width: 100%; }
+
+/* A blocked button must not look like one that works. */
+.buttonPrimary:disabled, .buttonSecondary:disabled, .buttonDanger:disabled {
+  border-color: rgba(148,163,184,.35);
+  border-style: dashed;
+  background: transparent;
+  color: #94a3b8;
+  box-shadow: none;
+  transform: none;
+  cursor: not-allowed;
+}
+
+.confirmGroup summary { width: fit-content; min-height: 44px; display: flex; align-items: center; padding: 0 16px; border: 1px solid rgba(103,232,249,.5); border-radius: 999px; color: #a5f3fc; font-size: 14px; font-weight: 800; cursor: pointer; }
+.notificationItem .confirmGroup:not([open]) [data-when="open"], .notificationItem .confirmGroup[open] [data-when="closed"] { display: none; }
+.notificationItem .confirmGroup summary span { padding: 0; border: 0; color: inherit; background: none; font: inherit; letter-spacing: normal; text-transform: none; }
+.confirmGroup summary:focus-visible { outline: 3px solid #67e8f9; outline-offset: 2px; }
+.confirmGroup form { display: grid; justify-items: start; gap: 10px; margin: 10px 0 0; }
+.confirmGroup button { min-height: 44px; padding: 0 16px; font-size: 14px; }

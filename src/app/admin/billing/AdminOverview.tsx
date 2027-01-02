@@ -3,8 +3,9 @@ import type { AdminBillingWorkspace } from "@/lib/adminBilling";
 import { adminCrmAccessLabel } from "@/lib/adminCrmAccessPolicy.mjs";
 import { getBillingStatusLabel } from "@/lib/billing";
 import { listPilotInquiries } from "@/lib/inquiries";
-import { getOpenAdminWarnings, OPEN_ADMIN_WARNINGS_LIMIT } from "@/lib/operations";
+import { getOpenAdminWarnings, groupOpenWarnings } from "@/lib/operations";
 import { resolvePublicWorkspacePlanId } from "@/lib/publicDailyPlanPolicy.mjs";
+import { findSwitchProblem } from "@/app/admin/settings/switchProblem";
 import styles from "./adminOverview.module.css";
 
 /** `count: null` means "could not be read" and is never shown as zero. */
@@ -40,10 +41,13 @@ export async function AdminOverview({
   waitingUsers: number | null;
   moreUsers: boolean;
 }) {
-  const [inquiries, warnings] = await Promise.all([
+  const [inquiries, warnings, switchProblem] = await Promise.all([
     listPilotInquiries().catch(() => ({ inquiries: [], error: "unavailable" })),
     getOpenAdminWarnings().catch(() => ({ data: null, error: "unavailable" })),
+    findSwitchProblem(),
   ]);
+
+  const openWarnings = warnings.data ? groupOpenWarnings(warnings.data) : null;
 
   const tasks: Task[] = [
     {
@@ -69,14 +73,17 @@ export async function AdminOverview({
       action: "Ansehen",
     },
     {
-      count: warnings.data ? warnings.data.length : null,
-      more: warnings.data?.length === OPEN_ADMIN_WARNINGS_LIMIT,
+      count: openWarnings ? openWarnings.groups.length : null,
+      more: openWarnings?.more,
       one: "offene Warnung",
       many: "offene Warnungen",
       href: "/admin/operations",
       action: "Ansehen",
     },
   ];
+  if (switchProblem) {
+    tasks.unshift({ count: 1, one: "Problem bei den gespeicherten Schaltern", many: "", href: "/admin/settings", action: "Prüfen" });
+  }
   const open = tasks.filter((task) => task.count === null || task.count > 0);
   const newest = [...workspaces]
     .sort((left, right) => new Date(right.created_at ?? 0).getTime() - new Date(left.created_at ?? 0).getTime())

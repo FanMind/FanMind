@@ -98,7 +98,8 @@ test("every admin API method checks for the platform admin", async () => {
 });
 
 // Runs the real query functions; the database answers by applying the sent filter.
-async function operations(rows) {
+async function operations(rows, failFrom = Infinity) {
+  let changes = 0;
   const { outputText } = ts.transpileModule(await read("src/lib/operations.ts"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
@@ -107,18 +108,34 @@ async function operations(rows) {
     const [, column, operator, value] = rule.match(/^(\w+)\.(eq|is)\.(\w+)$/u);
     return operator === "eq" ? row[column] === value : value === "null" && row[column] === null;
   });
+  const isOpen = (row, query) => {
+    const closed = query.get("status").match(/^not\.in\.\((.*)\)$/u)[1].split(",");
+    const groups = [...query.get("or").matchAll(/and\(([^()]*)\)/gu)].map((match) => match[1]);
+    return !closed.includes(row.status) && groups.some((group) => matches(row, group));
+  };
   const fetch = async (url, { method = "GET", body } = {}) => {
     const query = new URL(url).searchParams;
+    if (method === "PATCH" && query.get("id").startsWith("in.")) {
+      assert.ok(url.length < 6_000, "the address stays short");
+      // PostgREST 12 and 13 refuse `or` on a change that returns other columns.
+      if (query.has("or") || ++changes >= failFrom) return new Response("", { status: 400 });
+      const list = (name) => query.get(name).match(/^(?:not\.)?in\.\((.*)\)$/u)[1].split(",");
+      const openColumn = { "eq.critical": "acknowledged_at", "eq.warning": "read_at" }[query.get("severity")];
+      assert.equal(query.get(openColumn), "is.null");
+      const found = rows.filter((row) => list("id").includes(row.id) && !list("status").includes(row.status) &&
+        list("source").includes(row.source) && row[openColumn] === null &&
+        `eq.${row.severity}` === query.get("severity") && row.updated_at <= query.get("updated_at").slice(4));
+      found.forEach((row) => Object.assign(row, JSON.parse(body)));
+      return Response.json(found.map(({ id }) => ({ id })));
+    }
     if (method === "PATCH") {
       const found = rows.filter((row) => `eq.${row.id}` === query.get("id"));
       found.forEach((row) => Object.assign(row, JSON.parse(body)));
       return Response.json(found);
     }
-    const closed = query.get("status").match(/^not\.in\.\((.*)\)$/u)[1].split(",");
-    const groups = [...query.get("or").matchAll(/and\(([^()]*)\)/gu)].map((match) => match[1]);
     assert.match(query.get("order"), /^severity\.asc,created_at\.desc/u);
     return Response.json(rows
-      .filter((row) => !closed.includes(row.status) && groups.some((group) => matches(row, group)))
+      .filter((row) => isOpen(row, query))
       .sort((left, right) => left.severity.localeCompare(right.severity) || right.created_at.localeCompare(left.created_at))
       .slice(0, Number(query.get("limit"))));
   };
@@ -133,31 +150,128 @@ test("an old reopened critical warning stays open behind any number of newer mes
     ({ id, severity, status: "open", created_at: `2026-${day}T00:00:00Z`, read_at: null, acknowledged_at: null, ...extra });
   const rows = [
     ...Array.from({ length: 60 }, (_, index) => row(`info-${index}`, "info", "12-30")),
-    ...Array.from({ length: 250 }, (_, index) => row(`warning-${index}`, "warning", "12-29")),
+    ...Array.from({ length: 1_050 }, (_, index) => row(`warning-${index}`, "warning", "12-29")),
     row("critical-old", "critical", "01-01", { read_at: "2026-01-02T00:00:00Z" }),
     row("critical-done", "critical", "12-31", { acknowledged_at: "2026-12-31T00:00:00Z" }),
+    row("critical-dismissed", "critical", "12-31", { status: "dismissed" }),
     row("critical-resolved", "critical", "12-31", { status: "resolved" }),
     row("warning-dismissed", "warning", "12-31", { status: "dismissed" }),
   ];
-  const { getOpenAdminWarnings, markAdminNotificationRead, OPEN_ADMIN_WARNINGS_LIMIT } = await operations(rows);
+  const { groupOpenWarnings, getOpenAdminWarnings, getOpenWarningLevel, markAdminNotificationRead, OPEN_ADMIN_WARNINGS_LIMIT } = await operations(rows);
   const open = async () => (await getOpenAdminWarnings()).data.map((item) => item.id);
   assert.equal((await open())[0], "critical-old");
   assert.equal((await open()).length, OPEN_ADMIN_WARNINGS_LIMIT);
+  const all = (await getOpenAdminWarnings()).data;
+  assert.equal(groupOpenWarnings(all).more, true);
+  assert.equal(groupOpenWarnings(all.slice(1)).more, false);
+  assert.equal(await getOpenWarningLevel(), "critical");
 
   await markAdminNotificationRead("critical-old", "admin");
   assert.ok((await open()).includes("critical-old"), "reading is not enough for a critical case");
   await markAdminNotificationRead("critical-old", "admin", true);
   assert.ok(!(await open()).includes("critical-old"));
+  assert.equal(await getOpenWarningLevel(), "warning");
   await markAdminNotificationRead("warning-0", "admin");
   assert.ok(rows.find((item) => item.id === "warning-0").read_at);
+  for (const item of rows) item.status = "dismissed";
+  assert.deepEqual(await open(), [], "a closed case never counts as open");
+  assert.equal(await getOpenWarningLevel(), "none");
   assert.equal((await markAdminNotificationRead("missing", "admin", true)).error, "admin_notification_not_found");
+});
+
+test("equal warnings are one row, and confirming it touches only what the row showed", async () => {
+  const id = (number) => `${String(number).padStart(8, "0")}-1111-4111-8111-111111111111`;
+  const row = (number, extra = {}) => {
+    const at = new Date(Date.UTC(2026, 6, 1) + number * 36e5).toISOString();
+    return { id: id(number), severity: "critical", source: "backup_worker", title: "Backup fehlgeschlagen", message: "full_backup ist fehlgeschlagen.", status: "open", created_at: at, updated_at: at, read_at: null, acknowledged_at: null, ...extra };
+  };
+  const rows = [
+    ...Array.from({ length: 515 }, (_, index) => row(index)),
+    row(600, { message: "database_backup ist fehlgeschlagen." }),
+    row(601, { severity: "warning" }),
+  ];
+  const { groupOpenWarnings, getOpenAdminWarnings, acknowledgeOpenWarnings } = await operations(rows);
+  const { groups, more } = groupOpenWarnings((await getOpenAdminWarnings()).data);
+  assert.deepEqual([groups.map((group) => group.ids.length), more], [[1, 515, 1], false]);
+  const [, big] = groups;
+  assert.deepEqual([big.firstAt, big.lastAt, big.latest.id], [rows[0].created_at, rows[514].created_at, id(514)]);
+
+  // Meanwhile: a new one, one that came back, one that got worse and one confirmed by somebody else.
+  rows.push(row(700));
+  rows[1].updated_at = "2026-12-31T00:00:00.000Z";
+  rows[2].severity = "warning";
+  rows[3].acknowledged_at = "2026-12-30T00:00:00.000Z";
+  const seen = { ids: big.ids, severity: "critical", seenUntil: big.seenUntil };
+  assert.deepEqual(await acknowledgeOpenWarnings(seen, "admin"), { acknowledged: 512, error: null });
+  assert.equal(rows[3].acknowledged_at, "2026-12-30T00:00:00.000Z");
+  const left = groupOpenWarnings((await getOpenAdminWarnings()).data).groups.flatMap((group) => group.ids).sort();
+  assert.deepEqual(left, [id(1), id(2), id(600), id(601), id(700)]);
+  assert.equal(rows.length, 518, "nothing is deleted");
+
+  for (const bad of [{ ids: [] }, { ids: ["x"] }, { ids: [`${id(1)}),id.not.is.null`] }, { severity: "info" }, { seenUntil: "" }, { seenUntil: "now()" }]) {
+    assert.deepEqual(await acknowledgeOpenWarnings({ ...seen, ...bad }, "admin"), { acknowledged: 0, error: "admin_warnings_invalid" }, JSON.stringify(bad));
+  }
+
+  // A warning counts as open until it is read.
+  const warnings = [row(1, { severity: "warning" }), row(2, { severity: "warning", read_at: "2026-12-30T00:00:00.000Z" })];
+  const second = await operations(warnings);
+  assert.deepEqual(await second.acknowledgeOpenWarnings({ ...seen, severity: "warning" }, "admin"), { acknowledged: 1, error: null });
+
+  // The third package fails: what was saved before is counted, the rest stays open.
+  const failing = Array.from({ length: 300 }, (_, index) => row(index));
+  const partly = await (await operations(failing, 3)).acknowledgeOpenWarnings({ ...seen, ids: failing.map((item) => item.id) }, "admin");
+  assert.deepEqual(partly, { acknowledged: 200, error: "admin_notifications returned 400" });
+  assert.equal(failing.filter((item) => item.acknowledged_at === null).length, 100);
+});
+
+test("cases of different customers are never one row and never confirmed together", async () => {
+  const id = (number) => `${String(number).padStart(8, "0")}-1111-4111-8111-111111111111`;
+  const at = "2026-12-30T00:00:00.000Z";
+  const rows = ["stripe_payment_alert", "operations_monitor", null].flatMap((source, index) => [0, 1].map((number) => (
+    { id: id(index * 2 + number), severity: "critical", source, title: "Gekauft, aber nicht freigeschaltet", message: "Bitte prüfen.", status: "open", created_at: at, updated_at: at, read_at: null, acknowledged_at: null })));
+  const { groupOpenWarnings, getOpenAdminWarnings, acknowledgeOpenWarnings } = await operations(rows);
+  assert.deepEqual(groupOpenWarnings((await getOpenAdminWarnings()).data).groups.map((group) => group.ids.length), [1, 1, 1, 1, 1, 1]);
+  const forged = { ids: rows.map((row) => row.id), severity: "critical", seenUntil: at };
+  assert.deepEqual(await acknowledgeOpenWarnings(forged, "admin"), { acknowledged: 0, error: null });
+  assert.ok(rows.every((row) => row.acknowledged_at === null));
+});
+
+test("confirming a row needs the answer to the question and reports a partial failure", async () => {
+  const calls = [];
+  const press = async (fields, result = { acknowledged: 2, error: null }) => {
+    const { outputText } = ts.transpileModule(await read("src/app/admin/operations/actions.ts"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+    const exports = {};
+    const stop = (to) => { throw new Error(to); };
+    new Function("exports", "require", outputText)(exports, (name) => ({
+      "next/cache": { revalidatePath() {} }, "next/navigation": { redirect: stop },
+      "@/lib/admin": { requirePlatformAdmin: async () => ({ id: "admin" }) },
+      "@/lib/operations": { acknowledgeOpenWarnings: async (seen) => { calls.push(seen); return result; } },
+    })[name]);
+    const form = new FormData();
+    for (const [name, value] of Object.entries({ ids: "a,b", severity: "critical", seenUntil: "now", ...fields })) form.set(name, value);
+    return exports.acknowledgeWarningsAction(form).then(() => assert.fail("no redirect"), (error) => error.message);
+  };
+  for (const fields of [{}, { confirmed: "" }, { confirmed: "true" }]) assert.equal(await press(fields), "/admin/operations?acknowledged=0&failed=1");
+  assert.equal(calls.length, 0);
+  assert.equal(await press({ confirmed: "yes" }), "/admin/operations?acknowledged=2");
+  assert.equal(await press({ confirmed: "yes" }, { acknowledged: 1, error: "x" }), "/admin/operations?acknowledged=1&failed=1");
+  assert.deepEqual(calls[0], { ids: ["a", "b"], severity: "critical", seenUntil: "now" });
+  const group = await read("src/app/admin/operations/AcknowledgeGroup.tsx");
+  assert.match(group, /disabled=\{pending\}/u);
+  assert.match(group, /Abbrechen/u);
 });
 
 test("the overview counts and the operations page lists the same open warnings", async () => {
   const overview = await read("src/app/admin/billing/AdminOverview.tsx");
   const page = await read("src/app/admin/operations/page.tsx");
   for (const source of [overview, page]) assert.match(source, /getOpenAdminWarnings\(\)\.catch/u);
-  assert.match(page, /<NotificationActions item=\{warning\} \/>/u);
+  for (const path of ["src/app/admin/billing/AdminBillingShell.tsx", "src/app/api/admin/notifications/route.ts"]) {
+    assert.match(await read(path), /getOpenWarningLevel\(\)/u, path);
+  }
+  assert.match(overview, /task\.more \? "\+" : ""/u);
+  for (const source of [overview, page]) assert.match(source, /groupOpenWarnings\(warnings\.data\)/u);
+  assert.match(page, /openWarnings\.more \? "\+" : ""/u);
+  assert.match(page, /<NotificationActions item=\{latest\} \/>/u);
   assert.match(await read("src/app/admin/operations/NotificationActions.tsx"), /if \(!response\.ok\) throw[\s\S]*role="alert"/u);
 });
 
