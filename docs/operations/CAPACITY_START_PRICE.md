@@ -22,7 +22,8 @@ suggestions, fan analysis, the website assistant and the signed-in support chat.
 - All capacity customers use the `balanced` mode until a selection exists.
 - Website visitors only see that the assistant is unavailable. At most 40 AI
   answers per visitor and 200 per Workspace start per UTC day, so visitors
-  cannot drain the owner's credit. An IPv6 visitor counts by /64 network.
+  cannot drain the owner's credit. An IPv6 visitor counts by /64 network,
+  and a whole /56 connection gets at most 80 (15 for a free customer).
 - Leaving while the credit is being reserved frees it. Once a request was sent,
   its cost is unknown and the amount stays held. Ledger calls stop waiting after
   8 seconds; a reservation that succeeds later is freed.
@@ -190,6 +191,19 @@ Owner creates voucher codes in the admin area and passes them on.
 - Stripe's field accepts every active code of the account. So no Checkout for
   FanMind 99 starts while any active code belongs to another coupon, and
   `/admin/gutscheine` shows a warning. Create no other codes while it is on sale.
+- The first payment is checked again before the package is activated: the
+  subscription, its position and its first invoice may carry no discount or only
+  `FanMindStartpreis`. Otherwise nothing is activated and no credit is granted,
+  although the customer has bought. The purchase stays pending in the ledger and
+  the log shows `foreign_discount`.
+  The first invoice keeps its discount for good. Removing the discount from the
+  subscription therefore activates nothing at once, only the next paid invoice
+  without a foreign discount does. After a cancellation, with or without a refund,
+  the customer currently cannot buy again in the same Workspace. Both need a
+  solution before sales start.
+  The overview in `/admin/billing` shows customer, amount and a Stripe link until
+  an admin marks it as done, which only hides the alert. If this alert cannot be stored, the webhook asks
+  Stripe to send the event again. FanMind never refunds on its own.
 - A referral discount never replaces the start price. It is skipped while any
   other discount runs and applied by a later reconciliation.
 - A start-price customer can cancel and continue. Package changes stay closed

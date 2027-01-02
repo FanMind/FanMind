@@ -10,5 +10,6 @@ export function processCapacitySandboxBilling(input: {
   testSecretKey: string | undefined;
   livemode?: boolean;
   finishAllowed: () => boolean;
+  reportForeignDiscount: (details: { workspaceId: string; invoiceId: string; amountPaid: number; currency: string; livemode: boolean }) => Promise<void>;
   clock?: () => number;
 }): Promise<{ status: 'unhandled' | 'handled' | 'retry' }>;
