@@ -1,0 +1,48 @@
+name: FanMind Capacity Purchase Staging Proof
+# The Production install reads this title: it binds the proof to one package.
+run-name: Capacity purchase proof ${{ inputs.package_sha256 }}
+on:
+  workflow_dispatch:
+    inputs:
+      reviewed_commit:
+        description: Exact reviewed current Main source
+        type: string
+        required: true
+      package_sha256:
+        description: Output of capacity-purchase-production-schema.mjs --package for the reviewed source
+        type: string
+        required: true
+      confirmation:
+        description: capacity-purchase-staging-proof
+        type: string
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: fanmind-staging-deploy
+  cancel-in-progress: false
+jobs:
+  proof:
+    name: Read the paid test purchases without writes
+    if: github.repository == 'FanMind/FanMind' && github.ref == 'refs/heads/main' && github.actor_id == '270165082' && inputs.reviewed_commit == github.sha && inputs.confirmation == 'capacity-purchase-staging-proof'
+    runs-on: ubuntu-24.04
+    environment: staging
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+      - name: Require one regular and one start-price test purchase
+        env:
+          REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
+          PACKAGE_SHA256: ${{ inputs.package_sha256 }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.FANMIND_STAGING_SUPABASE_URL }}
+          PGHOST: ${{ secrets.FANMIND_STAGING_DB_HOST }}
+          PGUSER: postgres.vshyhvgcmrlagvfnvomc
+          PASSWORD: ${{ secrets.FANMIND_STAGING_DB_PASSWORD }}
+          STRIPE_SECRET_KEY: ${{ secrets.FANMIND_STAGING_STRIPE_SECRET_KEY }}
+        run: node scripts/operations/capacity-purchase-staging-proof.mjs

@@ -2,11 +2,14 @@ import { capacityEntitlementCommand } from './aiCapacityEntitlementWriter.mjs';
 import { buildStripeBillingLedgerCommand } from './stripeBillingEventLedger.mjs';
 import { readCanonicalStripeBillingSnapshot, prepareCanonicalStripeBillingCommand } from './stripeBillingCanonicalSnapshot.mjs';
 import { buildStripeBillingReconciliation } from './stripeBillingReconciliation.mjs';
-import { readInvoiceCharges } from './capacityRepurchase.mjs';
+import { chargesIntact, readInvoiceCharges } from './capacityRepurchase.mjs';
 import { hasOnlyCapacityStartPriceDiscount } from './capacityStartCodes.mjs';
 import { AI_CAPACITY_PUBLIC_PACKAGES, CAPACITY_START_PRICE } from '../config/aiCapacityPackages.mjs';
 
 const result = (status) => ({ status });
+// Stripe has to accept all four, or no first payment could be activated. The
+// Staging purchase proof reads the test purchases with the same list.
+export const FIRST_PAYMENT_EXPAND = Object.freeze(['discounts', 'items.data.discounts', 'latest_invoice.discounts', 'latest_invoice.total_discount_amounts.discount']);
 
 async function verifyInvoicePaymentIntents(stripe, snapshot, events, livemode) {
   const invoice = snapshot.latestInvoice;
@@ -24,7 +27,7 @@ async function verifyInvoicePaymentIntents(stripe, snapshot, events, livemode) {
 // does a discount on the single position instead of the whole subscription.
 async function readFirstPaymentDiscount(stripe, snapshot) {
   const subscription = await stripe.subscriptions.retrieve(snapshot.subscriptionId, {
-    expand: ['discounts', 'items.data.discounts', 'latest_invoice.discounts', 'latest_invoice.total_discount_amounts.discount'],
+    expand: [...FIRST_PAYMENT_EXPAND],
   });
   const invoice = subscription?.latest_invoice;
   if (subscription?.id !== snapshot.subscriptionId || !invoice?.id || invoice.id !== snapshot.latestInvoice?.id) throw new Error('first_payment_changed');
@@ -131,9 +134,7 @@ async function settlePendingPurchase(workspaceId, lookup, { rpc, stripe, testSec
   // An admin decides days later. A refund or dispute may exist at Stripe whose
   // event has not arrived here yet, and then nothing may be granted.
   if (first && acceptedInvoiceId) {
-    const charges = await readInvoiceCharges(stripe, first.invoice.id);
-    if (!charges.length || !charges.every((charge) => charge?.object === 'charge' && charge.refunded === false &&
-      charge.amount_refunded === 0 && charge.disputed === false)) throw new Error('payment_not_intact');
+    if (!chargesIntact(await readInvoiceCharges(stripe, first.invoice.id))) throw new Error('payment_not_intact');
   }
   // The transaction obtains the Capacity revision under the writer lock.
   if (!finishAllowed()) return result('retry');
