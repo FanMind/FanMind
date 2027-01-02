@@ -32,7 +32,10 @@ test("the admin area uses the dark page background of the app", async () => {
 });
 
 const filesNamed = async (root, name) =>
-  (await readdir(root, { recursive: true })).filter((path) => path.split("/").at(-1) === name).map((path) => `${root}/${path}`);
+  (await readdir(root, { recursive: true }))
+    .map((path) => path.replaceAll("\\", "/"))
+    .filter((path) => path.split("/").at(-1) === name)
+    .map((path) => `${root}/${path}`);
 
 test("every admin page checks for the platform admin", async () => {
   const pages = await filesNamed("src/app/admin", "page.tsx");
@@ -41,6 +44,25 @@ test("every admin page checks for the platform admin", async () => {
     const source = await read(path);
     if (path === "src/app/admin/page.tsx") assert.match(source, /\{\s*redirect\("\/admin\/billing"\);\s*\}/u, path);
     else assert.match(source, /await requirePlatformAdmin\(\)/u, path);
+  }
+});
+
+test("every admin server action checks for the platform admin first", async () => {
+  const gate = /^\s*(?:const \w+ = )?await requirePlatformAdmin\(\);/u;
+  const files = await filesNamed("src/app/admin", "actions.ts");
+  assert.ok(files.length > 1);
+  for (const path of files) {
+    const source = await read(path);
+    const bodies = new Map(source.split(/^(?:export )?async function /mu).slice(1).map((part) => [part.split("(")[0], part.slice(part.indexOf("{\n") + 1)]));
+    const actions = [...source.matchAll(/^export (?!type\b)(?:async function (\w+))?/gmu)];
+    assert.ok(actions.length > 0, path);
+    for (const [, name] of actions) {
+      assert.ok(name, `${path}: only async functions are exported`);
+      const body = bodies.get(name);
+      // An action may hand over at once to a local helper that holds the check.
+      const helper = body.match(/^\s*await (\w+)\(/u)?.[1];
+      assert.match(gate.test(body) ? body : (bodies.get(helper) ?? ""), gate, `${path} ${name}`);
+    }
   }
 });
 
@@ -61,6 +83,10 @@ test("every admin API method checks for the platform admin", async () => {
   assert.match(support, /!isPlatformAdminEmail\(data\.user\.email\)\) return null/u);
   const backup = (await read("src/lib/backupOperations.ts")).split("export async function enqueueBackupJob(")[1];
   assert.match(backup, /^[^\n]*\n\s*if \(!isPlatformAdminEmail\(user\.email\)\) return \{ status:403/u);
+});
+
+test("a critical warning stays on the overview until it is acknowledged", async () => {
+  assert.match(await read("src/app/admin/billing/AdminOverview.tsx"), /item\.severity === "critical" \? !item\.acknowledged_at : item\.severity === "warning" && !item\.read_at/u);
 });
 
 test("the overview keeps its figures and counts payment problems like the payments page", async () => {

@@ -1152,3 +1152,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: no permission, API route, database, switch or environment change; the customer list is unchanged; no deployment.
 - Follow-up: quick switches on the settings page and one searchable customer list, each as its own change.
 - Recovery: revert the merge commit.
+
+## FM-CR-ADMIN-FOLLOWUP-20270102 — Admin review follow-ups
+- Date: 2027-01-02
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: independent review of PR 1743 and the planned paid-but-not-activated alert.
+- Risk: R1 (presentation of protected admin pages, tests).
+- Scope: critical warnings stay on the admin overview until acknowledged, other warnings until read; the operations page names which parts of the Stripe setup are missing, without values; the admin gate test covers every server action and runs on Windows paths.
+- Boundary: no permission, API route, database, switch or environment change; no deployment.
+- Recovery: revert the merge commit.

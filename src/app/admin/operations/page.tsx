@@ -3,6 +3,7 @@ import {
   getOperationsOverviewData,
   runOperationsHealthChecks,
 } from "@/lib/operations";
+import { getStripeConfigStatus } from "@/lib/stripeBilling";
 import { AdminBillingShell } from "../billing/AdminBillingShell";
 import { AdminTabs } from "../billing/AdminTabs";
 import { BackupJobActions } from "./BackupJobActions";
@@ -62,6 +63,15 @@ export default async function AdminOperationsPage() {
     getOperationsOverviewData(),
   ]);
   const commit = safeCommit();
+  const stripe = getStripeConfigStatus();
+  // Names only: never show a key, price id or secret here.
+  const stripeParts = [
+    ["Stripe-Schlüssel", stripe.hasSecretKey],
+    ["Empfang von Stripe-Meldungen", stripe.hasWebhookSecret],
+    ["Preis für Paket 312 oder Starter", stripe.hasStarterMonthlyPrice],
+    ["Adresse der App", stripe.hasAppUrl],
+    ["Steuer", stripe.readyForTax],
+  ] as const;
   const hasActiveJobs = (data.jobs.data ?? []).some((job) =>
     ["queued", "claimed", "running"].includes(String(job.status ?? "")),
   );
@@ -107,6 +117,22 @@ export default async function AdminOperationsPage() {
         </section>
 
         <section className={styles.operationsGrid}>
+          <article className={styles.card}>
+            <div className={styles.cardHeader}>
+              <div>
+                <span className={styles.eyebrow}>Zahlungen</span>
+                <h2>Stripe-Einrichtung</h2>
+              </div>
+            </div>
+            {stripeParts.map(([label, ready]) => (
+              <p className={styles.statusItem} key={label}>
+                <span>{label}</span>
+                <span className={ready ? styles.badgeOk : styles.badgeWarn}>{ready ? "Eingerichtet" : "Fehlt"}</span>
+              </p>
+            ))}
+            <p className={styles.muted}>Zeigt nur, ob etwas eingetragen ist. Der Verkauf wird hier nicht geöffnet.</p>
+          </article>
+
           <article className={styles.card}>
             <div className={styles.cardHeader}>
               <div>

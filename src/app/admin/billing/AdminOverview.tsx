@@ -70,10 +70,10 @@ export async function AdminOverview({
     },
     {
       count: notifications.data
-        ? notifications.data.filter((item) => !item.read_at && (item.severity === "critical" || item.severity === "warning")).length
+        ? notifications.data.filter((item) => item.severity === "critical" ? !item.acknowledged_at : item.severity === "warning" && !item.read_at).length
         : null,
-      one: "ungelesene Warnung",
-      many: "ungelesene Warnungen",
+      one: "offene Warnung",
+      many: "offene Warnungen",
       href: "/admin/operations",
       action: "Ansehen",
     },
