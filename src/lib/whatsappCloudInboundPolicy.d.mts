@@ -128,3 +128,7 @@ export function buildWhatsAppCloudDiagnostic(input?: {
   processing_blocked: boolean;
   schema_ready: boolean;
 }>;
+
+export function isWhatsAppCloudOutsideRetention(
+  error: Error | null | undefined,
+): boolean;

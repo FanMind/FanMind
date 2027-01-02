@@ -13,6 +13,8 @@ import {
 import { instagramTokenRefreshRange } from "@/lib/instagramTokenRefreshPolicy.mjs";
 import type { FirstStepSignals } from "@/lib/firstSteps";
 import { isWhatsAppEnabledForWorkspace } from "@/lib/whatsappCloudSendPolicy.mjs";
+import { isMergePhoneTaken, type WhatsAppPhoneContact } from "@/lib/contactMergePolicy.mjs";
+import { isWhatsAppCloudOutsideRetention } from "@/lib/whatsappCloudInboundPolicy.mjs";
 import {
   getMessageKindFromAttachments,
   normalizeMessageAttachments,
@@ -782,6 +784,7 @@ export type WhatsAppCloudStoreResult = {
     | "connection_unavailable"
     | "stale_lease"
     | "conflict"
+    | "outside_retention"
     | "store_failed";
   error: Error | null;
 };
@@ -2628,6 +2631,13 @@ export async function storeWhatsAppCloudInboundMessage(input: {
     "stale_lease",
     "conflict",
   ]);
+  if (isWhatsAppCloudOutsideRetention(result.error)) {
+    return {
+      conversationMessageId: null,
+      outcome: "outside_retention",
+      error: null,
+    };
+  }
   if (result.error || !result.data || !allowedOutcomes.has(result.data.outcome)) {
     return {
       conversationMessageId: null,
@@ -3993,6 +4003,46 @@ export async function archiveWorkspaceContactServer(input: {
 }
 
 /**
+ * Refused before the database is asked: its unique number index would write the
+ * number into the database log. Without the number column there is no check.
+ */
+async function isWhatsAppPhoneMergeBlocked(
+  input: { workspaceId: string; targetContactId: string; sourceContactIds: string[] },
+  accessToken: string,
+): Promise<boolean> {
+  const pageSize = 1000;
+  const load = async (
+    filter: [string, string],
+  ): Promise<WhatsAppPhoneContact[] | null> => {
+    const url = new URL(getSupabaseRestUrl("contacts"));
+    url.searchParams.set("select", "id,whatsapp_phone,source_platform,handle,status");
+    url.searchParams.set("workspace_id", `eq.${input.workspaceId}`);
+    url.searchParams.set(...filter);
+    url.searchParams.set("order", "id.asc");
+    url.searchParams.set("limit", String(pageSize));
+    const rows: WhatsAppPhoneContact[] = [];
+    for (let offset = 0; ; offset += pageSize) {
+      url.searchParams.set("offset", String(offset));
+      const response = await fetch(url, {
+        headers: getSupabaseHeaders(accessToken),
+        cache: "no-store",
+      }).catch(() => null);
+      if (!response?.ok) return null;
+      const page = (await response.json()) as WhatsAppPhoneContact[];
+      rows.push(...page);
+      if (page.length < pageSize) return rows;
+    }
+  };
+  const ids = [input.targetContactId, ...input.sourceContactIds];
+  const merging = await load(["id", `in.(${ids.join(",")})`]);
+  if (!merging) return false;
+  // All numbers are read, so that no number appears in a request address.
+  const holders = await load(["whatsapp_phone", "not.is.null"]);
+  if (!holders) return false;
+  return isMergePhoneTaken(merging, holders, input.targetContactId, input.sourceContactIds);
+}
+
+/**
  * One transaction in the database. The caller has already resolved the
  * Workspace of the signed-in user; the function is service-role only.
  */
@@ -4007,6 +4057,10 @@ export async function mergeWorkspaceContactsAtomic(input: {
 
   const accessToken = getContactServiceAccessToken();
   if (!accessToken) return { error: missingContactServiceRoleError() };
+
+  if (await isWhatsAppPhoneMergeBlocked(input, accessToken)) {
+    return { error: new Error("contact_merge_phone_taken") };
+  }
 
   const result = await postgrestRequest(
     "rpc/merge_workspace_contacts",

@@ -488,3 +488,10 @@ export function buildWhatsAppCloudDiagnostic(input = {}) {
     schema_ready: input.schemaReady === true,
   });
 }
+
+// The database keeps only the newest messages of a conversation. A late delivery
+// that is older is removed on insert, and the store call then fails on the
+// receipt's reference to it. A redelivery cannot change that.
+export function isWhatsAppCloudOutsideRetention(error) {
+  return /whatsapp_cloud_receipt_message_workspace_fk/u.test(error?.message ?? "");
+}

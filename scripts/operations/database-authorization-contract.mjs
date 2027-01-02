@@ -1194,7 +1194,8 @@ export const REVIEWED_SECURITY_DEFINER_PROFILE = Object.freeze(
 })));
 
 // WhatsApp Cloud: five foundation functions, optionally the contact link
-// function. Accepted only as a complete, exactly attested cohort; the
+// function. Accepted only as a complete, exactly attested cohort; claim and
+// store in both versions (plain or hashed receipt message id); the
 // foundation includes its one enabled identity trigger.
 export const REVIEWED_WHATSAPP_DEFINER_PROFILE = Object.freeze(
 [
@@ -1224,7 +1225,9 @@ export const REVIEWED_WHATSAPP_DEFINER_PROFILE = Object.freeze(
     "service_role_execute": true,
     "body_sha256": [
       "c9bc201cc8c84ce6758547dba24bf37e40b659e32cc34efe8fe66715ee37dbf5",
-      "db08eddd943ababa9ba87ad588c4b907603a593ba402606c4723236d91060e91"
+      "db08eddd943ababa9ba87ad588c4b907603a593ba402606c4723236d91060e91",
+      "257f91abaaed54a465b631122570369c5958e4056d9a3374c0c23e961f3e629f",
+      "1d3047a87d0dc7febc059dfa47712a22194cfbd64c0cdfde86fa0c8e52804905"
     ],
     "cohort": "foundation",
     "source": "supabase/controlled/20260817230000_whatsapp_cloud_inbound_foundation.sql"
@@ -1352,7 +1355,9 @@ export const REVIEWED_WHATSAPP_DEFINER_PROFILE = Object.freeze(
     "service_role_execute": true,
     "body_sha256": [
       "4edd16f8442dbc8e15c26ac193c532e07603345fc69f78d01a396ed944014658",
-      "76f3f62d7e4ab7edc01b05ff7ca027e600c1fa926a56cc539a6f9879382d9e9b"
+      "76f3f62d7e4ab7edc01b05ff7ca027e600c1fa926a56cc539a6f9879382d9e9b",
+      "2961bda0be0367713d593297a5151636f7d65c222be35c71d7b85a538e4e1bf0",
+      "3d552714ab4929a9a6352f6508b94515c60ded03fd8c700d46313180ed5301d8"
     ],
     "cohort": "foundation",
     "source": "supabase/controlled/20260817230000_whatsapp_cloud_inbound_foundation.sql"

@@ -3,10 +3,14 @@
 --
 -- The WhatsApp database package for the older Production schema, in one
 -- transaction: everything or nothing.
---   1. the processing check function and one index (no member data boundary)
+--   1. the processing check function (no member data boundary)
 --   2. receiving (20260817230000 without its member-boundary precondition)
 --   3. the send log
 --   4. the phone number on the contact and the thread assignment
+-- The receive receipt keeps only a hash of the WhatsApp message id, because
+-- the id encodes the fan's number and the receipt outlives the contact.
+-- Needs 20261231130000_meta_reply_send_requests.sql first, and a backup worker
+-- contract that knows these function bodies.
 -- It changes no existing row. It does not switch WhatsApp on.
 -- Never enter it into supabase_migrations.schema_migrations.
 --
@@ -45,6 +49,10 @@ begin
   end loop;
   if to_regclass('public.whatsapp_cloud_webhook_receipts') is not null then
     raise exception 'whatsapp_already_applied';
+  end if;
+  -- Step 1 of the operator guide: 20261231130000_meta_reply_send_requests.sql.
+  if to_regclass('public.meta_reply_send_requests') is null then
+    raise exception 'whatsapp_reply_log_missing';
   end if;
   lock table public.social_connections, public.conversations in share row exclusive mode;
   lock table public.contacts, public.conversation_messages in access exclusive mode;
@@ -195,28 +203,28 @@ begin
 end
 $precheck$;
 
--- Part 1 (P2). In Production 20270101120000 has already created this index; it
--- is then left as it is. Only an index created here gets the marker, and the
--- rollback removes only that one.
+-- Part 1 (P2). The composite indexes come with 20270101120000 (the reply log
+-- needs them too). They are only verified here.
 do $index$
+declare
+  item record;
 begin
-  if to_regclass('public.social_connections_id_workspace_unique_idx') is null then
-    create unique index social_connections_id_workspace_unique_idx
-      on public.social_connections (id, workspace_id);
-    comment on index public.social_connections_id_workspace_unique_idx
-      is 'fanmind:20270102120000_production_whatsapp';
-  end if;
-  if not exists (
-    select 1 from pg_index i
-     where i.indexrelid = to_regclass('public.social_connections_id_workspace_unique_idx')
-       and i.indrelid = 'public.social_connections'::regclass
-       and i.indisunique and i.indisvalid and i.indimmediate and i.indexprs is null and i.indpred is null
-       and (select array_agg(a.attname::text order by k.ord)
-              from unnest(i.indkey::int2[]) with ordinality k(num, ord)
-              join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.num) = array['id', 'workspace_id']
-  ) then
-    raise exception 'whatsapp_connection_index_contract';
-  end if;
+  for item in select * from (values
+    ('social_connections_id_workspace_unique_idx', 'social_connections'),
+    ('conversations_id_workspace_unique_idx', 'conversations')) v(name, tbl)
+  loop
+    if not exists (
+      select 1 from pg_index i
+       where i.indexrelid = to_regclass('public.' || item.name)
+         and i.indrelid = ('public.' || item.tbl)::regclass
+         and i.indisunique and i.indisvalid and i.indimmediate and i.indexprs is null and i.indpred is null
+         and (select array_agg(a.attname::text order by k.ord)
+                from unnest(i.indkey::int2[]) with ordinality k(num, ord)
+                join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.num) = array['id', 'workspace_id']
+    ) then
+      raise exception 'whatsapp_composite_index_missing: %', item.name;
+    end if;
+  end loop;
 end
 $index$;
 
@@ -1874,6 +1882,8 @@ as $function$
 declare
   normalized_phone_number_id text := btrim(coalesce(p_phone_number_id, ''));
   normalized_message_id text := btrim(coalesce(p_external_message_id, ''));
+  receipt_message_id text := 'wamid.' || pg_catalog.encode(
+    pg_catalog.sha256(pg_catalog.convert_to(normalized_message_id, 'UTF8')), 'hex');
   normalized_payload_fingerprint text :=
     btrim(coalesce(p_payload_fingerprint, ''));
   claimed_receipt public.whatsapp_cloud_webhook_receipts%rowtype;
@@ -1917,7 +1927,7 @@ begin
     p_workspace_id,
     p_social_connection_id,
     normalized_phone_number_id,
-    normalized_message_id,
+    receipt_message_id,
     normalized_payload_fingerprint,
     'processing',
     1,
@@ -1941,7 +1951,7 @@ begin
     from public.whatsapp_cloud_webhook_receipts as receipt
    where receipt.social_connection_id = p_social_connection_id
      and receipt.phone_number_id = normalized_phone_number_id
-     and receipt.external_message_id = normalized_message_id
+     and receipt.external_message_id = receipt_message_id
    for update;
 
   if not found then
@@ -2014,6 +2024,8 @@ declare
   normalized_phone_number_id text := btrim(coalesce(p_phone_number_id, ''));
   normalized_sender_id text := btrim(coalesce(p_sender_id, ''));
   normalized_message_id text := btrim(coalesce(p_external_message_id, ''));
+  receipt_message_id text := 'wamid.' || pg_catalog.encode(
+    pg_catalog.sha256(pg_catalog.convert_to(normalized_message_id, 'UTF8')), 'hex');
   normalized_thread_id text := btrim(coalesce(p_external_thread_id, ''));
   normalized_author_label text := btrim(coalesce(p_author_label, ''));
   normalized_content text := btrim(coalesce(p_content, ''));
@@ -2119,7 +2131,7 @@ begin
      and receipt.status = 'processing'
      and receipt.lease_token = p_lease_token
      and receipt.lease_until >= now()
-     and receipt.external_message_id = normalized_message_id
+     and receipt.external_message_id = receipt_message_id
    for update;
   if not found then
     return query select null::uuid, 'stale_lease'::text;
@@ -2545,7 +2557,7 @@ create table public.whatsapp_cloud_send_requests (
   id uuid primary key default gen_random_uuid(),
   workspace_id uuid not null references public.workspaces (id) on delete cascade,
   social_connection_id uuid not null,
-  conversation_id uuid not null references public.conversations (id) on delete cascade,
+  conversation_id uuid not null,
   request_key uuid not null,
   content_sha256 text not null check (content_sha256 ~ '^[0-9a-f]{64}$'),
   status text not null default 'sending'
@@ -2559,6 +2571,9 @@ create table public.whatsapp_cloud_send_requests (
   constraint whatsapp_cloud_send_connection_fk
     foreign key (social_connection_id, workspace_id)
     references public.social_connections (id, workspace_id) on delete cascade,
+  constraint whatsapp_cloud_send_conversation_fk
+    foreign key (conversation_id, workspace_id)
+    references public.conversations (id, workspace_id) on delete cascade,
   constraint whatsapp_cloud_send_request_key_unique unique (workspace_id, request_key)
 );
 

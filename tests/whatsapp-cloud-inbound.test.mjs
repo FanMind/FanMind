@@ -8,6 +8,7 @@ import {
   buildWhatsAppCloudDiagnostic,
   evaluateWhatsAppCloudInboundRuntime,
   fingerprintWhatsAppCloudInboundEvent,
+  isWhatsAppCloudOutsideRetention,
   parseWhatsAppCloudInboundPayload,
   readBoundedWhatsAppCloudBody,
   validateWhatsAppCloudSignature,
@@ -655,4 +656,17 @@ test("group diagnostics use only the current group error", async () => {
   assert.match(processor, /unsupportedCount: 0,[\s\S]*status: groupStatus/u);
   assert.doesNotMatch(processor, /groupSkipped/u);
   assert.match(server, /normalizeWhatsAppCloudDiagnosticPayload/u);
+});
+
+test("a late delivery older than the kept messages is skipped, not failed", async () => {
+  assert.equal(isWhatsAppCloudOutsideRetention(new Error(
+    'insert or update on table "whatsapp_cloud_webhook_receipts" violates foreign key constraint "whatsapp_cloud_receipt_message_workspace_fk"')), true);
+  assert.equal(isWhatsAppCloudOutsideRetention(new Error("fetch failed")), false);
+  assert.equal(isWhatsAppCloudOutsideRetention(null), false);
+  const server = await readFile("src/lib/supabase/server.ts", "utf8");
+  assert.match(server, /isWhatsAppCloudOutsideRetention\(result\.error\)[\s\S]{0,120}outcome: "outside_retention",\s*error: null/u);
+  const processor = await readFile("src/lib/whatsappWebhook.ts", "utf8");
+  const branch = processor.match(/stored\.outcome === "outside_retention"\) \{([\s\S]*?)\} else/u)[1];
+  assert.match(branch, /skippedCount \+= 1;/u);
+  assert.doesNotMatch(branch, /ErrorCode/u);
 });

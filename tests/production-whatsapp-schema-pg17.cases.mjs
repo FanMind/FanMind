@@ -19,6 +19,9 @@ const WHATSAPP = "20270102120000_production_whatsapp";
 const INSTAGRAM = "20270101120000_production_instagram_receive";
 const REPLY = "20261231130000_meta_reply_send_requests";
 const MERGE = "20261231160000_merge_workspace_contacts";
+const ALIGN = "20270102130000_whatsapp_receipt_id_hash";
+const STAGING = "set fanmind.target_project_ref = 'vshyhvgcmrlagvfnvomc';\n";
+const FORCED = "set fanmind.whatsapp_rollback_discard_phones = 'yes';\n";
 const controlled = (name) => readFileSync(`supabase/controlled/${name}.sql`, "utf8");
 const TARGET = "set fanmind.target_project_ref = 'drqkpdvtbbrrdwmtrodz';\n";
 
@@ -61,6 +64,7 @@ grant usage on schema auth, public, extensions to anon, authenticated, service_r
 grant execute on all functions in schema auth to anon, authenticated, service_role;
 alter default privileges in schema public grant all on tables to anon, authenticated, service_role;
 alter default privileges in schema public grant all on sequences to anon, authenticated, service_role;
+alter default privileges in schema public grant all on functions to anon, authenticated, service_role;
 create schema supabase_migrations;
 create table supabase_migrations.schema_migrations(version text primary key, name text);`;
 
@@ -103,6 +107,10 @@ function build(db) {
     add column if not exists payment_terms_accepted_by_user_id uuid;`);
   run(db, controlled("20260726121000_workspace_server_owned_columns"));
   run(db, controlled(MERGE));
+  for (const file of ["20261230120000_account_deletion_restrict_release", "20260922213000_account_deletion_workspace_inventory",
+    "20261231120000_analysis_disabled_notice", "20261231140000_account_deletion_serialize"]) {
+    run(db, controlled(file));
+  }
   run(db, `insert into auth.users(id) values('${USER_A}'),('${USER_B}');
     insert into public.workspaces(id,name,owner_user_id,workspace_access_mode,billing_status,billing_manual_override)
       values('${WS_A}','A','${USER_A}','active','active',true),('${WS_B}','B','${USER_B}','active','active',true);
@@ -145,6 +153,7 @@ set role ${role};
 const asService = (query) => claims("service_role") + query;
 const asUser = (user, query) => claims("authenticated", user) + query;
 
+const receiptOf = (messageId) => `wamid.${createHash("sha256").update(messageId).digest("hex")}`;
 const connect = `insert into public.social_connections(id,workspace_id,platform,provider,status,page_id,webhook_subscribed,page_access_token_encrypted)
   values('${CONN}','${WS_A}','whatsapp','meta_whatsapp_cloud','connected','${PHONE}0',true,'verschluesselt');`;
 const NUMBER = `${PHONE}0`;
@@ -190,9 +199,16 @@ const delta = (before, after) => ({
   restricted: after.restricted_security_definer_function_count - before.restricted_security_definer_function_count,
 });
 
-// Production's counts as read there (39 definer functions, 29 of them server
-// only, 116 core grants) plus what this database measured, judged by the
-// backup worker's own function. Only psql is replaced.
+// The 39 reviewed definer functions (29 server only) and 116 core grants are
+// taken as read in Production; the rebuild does not carry them. Account deletion,
+// account workspace and WhatsApp cohorts are what this database measured. The
+// result is judged by the backup worker's own function; only psql is replaced.
+const REVIEWED = {definer: 39, restricted: 29};
+const serverOnly = (value) => REVIEWED.restricted + (value.account_deletion_function_count ? 1 : 0)
+  + (value.account_workspace_function_count ? 1 : 0)
+  + (value.whatsapp_function_count ? value.whatsapp_function_count - 1 : 0);
+const total = (value) => REVIEWED.definer + value.account_deletion_function_count
+  + value.account_workspace_function_count + value.whatsapp_function_count;
 async function accepts(before, after) {
   const required = JSON.parse(readFileSync("tests/database-authorization-contract.test.mjs", "utf8")
     .match(/^const REQUIRED_ROLES = (\[.*\]);/mu)[1]);
@@ -218,14 +234,8 @@ async function accepts(before, after) {
     additional_security_definer_contract_violation_count: 0,
     exposed_security_definer_exception_count: 0,
     hardened_security_definer_exception_count: 1,
-    account_deletion_function_count: 0,
-    account_deletion_match_count: 0,
-    account_deletion_trigger_count: 0,
-    account_deletion_trigger_match_count: 0,
-    account_workspace_function_count: 0,
-    account_workspace_match_count: 0,
-    public_security_definer_function_count: 39 + delta(before, after).definer,
-    restricted_security_definer_function_count: 29 + delta(before, after).restricted,
+    public_security_definer_function_count: total(after),
+    restricted_security_definer_function_count: serverOnly(after),
   };
   const original = childProcess.spawn;
   const frame = `FANMIND_AUTHORIZATION|${Buffer.from(JSON.stringify(value)).toString("hex")}`;
@@ -248,7 +258,13 @@ test("the files repeat the reviewed statements byte for byte", () => {
   const part = (source, from, to) => source.replace(/\r\n/gu, "\n").slice(
     source.replace(/\r\n/gu, "\n").indexOf(from), source.replace(/\r\n/gu, "\n").indexOf(to));
   const foundation = controlled("20260817230000_whatsapp_cloud_inbound_foundation");
-  assert.ok(file.includes(part(foundation, "create unique index social_connections_active_whatsapp_phone_unique_idx", "\ncommit;")));
+  // The only difference: the receipt keeps a hash of the message id.
+  const plain = file
+    .replace(/  receipt_message_id text := 'wamid\.' \|\| pg_catalog\.encode\(\n[^\n]*\n/gu, "")
+    .replace("    receipt_message_id,\n", "    normalized_message_id,\n")
+    .replaceAll("receipt.external_message_id = receipt_message_id", "receipt.external_message_id = normalized_message_id");
+  assert.equal(file.match(/receipt_message_id(?! text)/gu).length, 3);
+  assert.ok(plain.includes(part(foundation, "create unique index social_connections_active_whatsapp_phone_unique_idx", "\ncommit;")));
   assert.ok(file.includes(part(controlled("20261231170000_whatsapp_cloud_contact_phone"),
     "alter table public.contacts", "notify pgrst")));
 });
@@ -274,6 +290,9 @@ test("Production schema: reply log and WhatsApp package", {skip: !enabled, timeo
     }
     initialContract = payload(db);
     assert.deepEqual(delta(initialContract, initialContract).whatsapp, [0, 0, 0, 0, 0]);
+    assert.deepEqual([initialContract.account_deletion_function_count, initialContract.account_deletion_match_count,
+      initialContract.account_deletion_trigger_count, initialContract.account_workspace_function_count], [4, 4, 3, 2]);
+    assert.deepEqual([total(initialContract), serverOnly(initialContract)], [45, 31]);
     await accepts(initialContract, initialContract);
   });
 
@@ -288,6 +307,8 @@ test("Production schema: reply log and WhatsApp package", {skip: !enabled, timeo
   await t.test("every failed precondition aborts without a change", () => {
     const other = `${db}_abort`;
     build(other);
+    fails(other, TARGET + controlled(WHATSAPP), /whatsapp_reply_log_missing/u);
+    run(other, controlled(REPLY));
     const clean = footprint(other);
     const conversation = `insert into public.contacts(id,workspace_id,display_name) values('${id(50)}','${WS_A}','F');
       insert into public.conversations(id,workspace_id,contact_id) values('${id(51)}','${WS_A}','${id(50)}');
@@ -312,6 +333,9 @@ test("Production schema: reply log and WhatsApp package", {skip: !enabled, timeo
         "alter table public.contacts rename column handle_x to handle;"],
       ["insert into supabase_migrations.schema_migrations values('20260817230000','x');",
         /whatsapp_controlled_step_in_ledger/u, "delete from supabase_migrations.schema_migrations;"],
+      ["alter index public.conversations_id_workspace_unique_idx rename to x_idx;",
+        /whatsapp_composite_index_missing: conversations_id_workspace_unique_idx/u,
+        "alter index public.x_idx rename to conversations_id_workspace_unique_idx;"],
       // Found only by the later checks inside the receive part, after part 1 ran.
       [conversation, /whatsapp_cloud_existing_message_requires_identity_review/u,
         `delete from public.contacts where id='${id(50)}';`],
@@ -332,6 +356,7 @@ test("Production schema: reply log and WhatsApp package", {skip: !enabled, timeo
   await t.test("a held lock makes it give up without a change", async () => {
     const other = `${db}_locked`;
     build(other);
+    run(other, controlled(REPLY));
     const untouched = footprint(other);
     const holder = spawn("docker", args(other), {stdio: ["pipe", "ignore", "pipe"]});
     const done = new Promise((resolve) => holder.once("close", resolve));
@@ -392,11 +417,15 @@ test("Production schema: reply log and WhatsApp package", {skip: !enabled, timeo
     assert.equal(claim(db, {...message, fingerprint: "0".repeat(64)})[2], "conflict");
     assert.equal(store(db, message, receipt, lease), "stale_lease");
     assert.equal(run(db, "select count(*) from public.conversation_messages where external_message_id='wamid.eins';"), "1");
+    // The receipt keeps no message id that names the fan.
+    assert.equal(run(db, "select external_message_id from public.whatsapp_cloud_webhook_receipts;"), receiptOf("wamid.eins"));
     receive(db, inbound("wamid.zwei", "436609999999", "Nochmal"));
     assert.equal(run(db, `select count(*) from public.conversations where external_thread_id='${CONN}:${message.thread}';`), "1");
   });
 
   await t.test("send log: one request per key and per text in flight", () => {
+    run(db, `insert into public.contacts(id,workspace_id,display_name) values('${id(80)}','${WS_B}','B');
+      insert into public.conversations(id,workspace_id,contact_id) values('${id(81)}','${WS_B}','${id(80)}');`);
     const row = sendLog("whatsapp_cloud_send_requests", threadOf("436609999999"), 60);
     run(db, asService(row));
     fails(db, asService(row), /whatsapp_cloud_send_(request_key_unique|requests_in_flight_idx)/u);
@@ -404,6 +433,9 @@ test("Production schema: reply log and WhatsApp package", {skip: !enabled, timeo
     run(db, asService("update public.whatsapp_cloud_send_requests set status='accepted';"));
     run(db, asService(sendLog("whatsapp_cloud_send_requests", threadOf("436609999999"), 61)));
     fails(db, asService("delete from public.whatsapp_cloud_send_requests;"), /permission denied/u);
+    // A conversation cannot be logged for another Workspace.
+    fails(db, asService(`insert into public.whatsapp_cloud_send_requests(workspace_id,social_connection_id,conversation_id,request_key,content_sha256)
+      values('${WS_A}','${CONN}','${id(81)}','${id(64)}','${"c".repeat(64)}');`), /violates foreign key constraint/u);
     run(db, asService(sendLog("meta_reply_send_requests", threadOf("436609999999"), 62, [",platform", ",'instagram'"])));
   });
 
@@ -483,11 +515,12 @@ test("Production schema: reply log and WhatsApp package", {skip: !enabled, timeo
     run(db, asService(sendLog("whatsapp_cloud_send_requests", threadOf("436603333333"), 63)));
     run(db, asService(`delete from public.contacts where id='${contact}' and workspace_id='${WS_A}';`));
     assert.equal(run(db, "select count(*) from public.conversation_messages where external_message_id='wamid.weg';"), "0");
-    assert.equal(run(db, "select status || ' ' || (conversation_message_id is null)::text from public.whatsapp_cloud_webhook_receipts where external_message_id='wamid.weg';"),
+    assert.equal(run(db, `select status || ' ' || (conversation_message_id is null)::text from public.whatsapp_cloud_webhook_receipts where external_message_id='${receiptOf("wamid.weg")}';`),
       "stored true");
     assert.equal(run(db, `select count(*) from public.whatsapp_cloud_send_requests where request_key='${id(63)}';`), "0");
     // A late second delivery does not bring the message back.
     assert.equal(claim(db, gone)[2], "duplicate");
+    assert.equal(claim(db, {...gone, fingerprint: "0".repeat(64)})[2], "conflict");
   });
 
   await t.test("the 50-message limit of Production also works with receipts", () => {
@@ -495,7 +528,7 @@ test("Production schema: reply log and WhatsApp package", {skip: !enabled, timeo
       select workspace_id,conversation_id,contact_id,'inbound','f'||n,'whatsapp',now()+make_interval(secs=>n) from public.conversation_messages
        where external_message_id='wamid.anna' or content='f1' limit 1; end loop; end $$;`);
     assert.equal(run(db, "select count(*) from public.conversation_messages where external_message_id='wamid.anna';"), "0");
-    assert.equal(run(db, "select status || ' ' || (conversation_message_id is null)::text from public.whatsapp_cloud_webhook_receipts where external_message_id='wamid.anna';"),
+    assert.equal(run(db, `select status || ' ' || (conversation_message_id is null)::text from public.whatsapp_cloud_webhook_receipts where external_message_id='${receiptOf("wamid.anna")}';`),
       "stored true");
     // Known limit: a late delivery that is older than the 50 newest messages is
     // removed by that trigger at once, so the store call fails and keeps nothing.
@@ -540,7 +573,8 @@ test("Production schema: reply log and WhatsApp package", {skip: !enabled, timeo
     assert.equal(footprint(db), applied);
     assert.equal(run(db, asService(`select disconnected from public.disconnect_whatsapp_cloud_inbound_connection('${WS_A}','${CONN}');`)), "t");
     const texts = run(db, "select count(*) || ' ' || md5(string_agg(content, ',' order by id)) from public.conversation_messages;");
-    rollback(db);
+    fails(db, TARGET + controlled(`${WHATSAPP}_rollback`), /whatsapp_phone_numbers_present: [1-9]/u);
+    run(db, TARGET + FORCED + controlled(`${WHATSAPP}_rollback`));
     assert.equal(run(db, "select count(*) || ' ' || md5(string_agg(content, ',' order by id)) from public.conversation_messages;"), texts);
     const schema = (value) => value.split("\n").filter((line) => !line.startsWith("n:")).join("\n");
     assert.equal(schema(footprint(db)), schema(replyState));
@@ -564,6 +598,7 @@ test("Production schema: reply log and WhatsApp package", {skip: !enabled, timeo
   await t.test("without WhatsApp messages: back and in again", () => {
     const other = `${db}_again`;
     build(other);
+    run(other, controlled(REPLY));
     const before = footprint(other);
     apply(other);
     const applied = footprint(other);
@@ -573,17 +608,39 @@ test("Production schema: reply log and WhatsApp package", {skip: !enabled, timeo
     assert.equal(footprint(other), applied);
   });
 
-  await t.test("an index created here is removed again, an older one is kept", () => {
-    const other = `${db}_index`;
+  await t.test("a database with the earlier receive functions is aligned", async () => {
+    const other = `${db}_align`;
     build(other);
-    run(other, TARGET + controlled(`${INSTAGRAM}_rollback`));
-    const before = footprint(other);
+    run(other, controlled(REPLY));
+    // The state of a database that runs 20260817230000: the rollback file of the
+    // alignment restores exactly these two functions.
     apply(other);
-    rollback(other);
-    assert.equal(footprint(other), before);
-    run(other, "create unique index social_connections_id_workspace_unique_idx on public.social_connections (workspace_id, id);");
-    const wrong = footprint(other);
-    fails(other, TARGET + controlled(WHATSAPP), /whatsapp_connection_index_contract/u);
-    assert.equal(footprint(other), wrong);
+    run(other, STAGING + controlled(`${ALIGN}_rollback`));
+    run(other, connect);
+    const message = inbound("wamid.alt", "436604444444");
+    receive(other, message);
+    const stored = "select external_message_id from public.whatsapp_cloud_webhook_receipts order by 1;";
+    assert.equal(run(other, stored), "wamid.alt");
+    await accepts(initialContract, payload(other));
+    assert.equal(payload(other).whatsapp_foundation_match_count, 5);
+    const old = footprint(other);
+    fails(other, TARGET + controlled(ALIGN), /whatsapp_receipt_hash_target_not_confirmed/u);
+    assert.equal(footprint(other), old);
+
+    run(other, STAGING + controlled(ALIGN));
+    run(other, STAGING + controlled(ALIGN));
+    assert.equal(run(other, stored), receiptOf("wamid.alt"));
+    assert.equal(claim(other, message)[2], "duplicate");
+    assert.equal(run(other, asService("select ready from public.whatsapp_cloud_inbound_schema_state();")), "t");
+    await accepts(initialContract, payload(other));
+    assert.equal(payload(other).whatsapp_foundation_match_count, 5);
+
+    run(other, STAGING + controlled(`${ALIGN}_rollback`));
+    assert.equal(footprint(other), old);
+    assert.equal(run(other, stored), receiptOf("wamid.alt"));
+    // The old function claims a redelivery again and finds the stored message.
+    const [receipt, lease, outcome] = claim(other, message);
+    assert.equal(outcome, "claimed");
+    assert.equal(store(other, message, receipt, lease), "duplicate");
   });
 });

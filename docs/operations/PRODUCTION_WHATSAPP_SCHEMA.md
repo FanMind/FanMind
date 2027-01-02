@@ -19,8 +19,14 @@ Schritt 2, in einer einzigen Transaktion (ganz oder gar nicht):
 - Prüf-Funktion `workspace_processing_allowed_contract`
 - WhatsApp-Empfang: Tabelle `whatsapp_cloud_webhook_receipts`, drei Spalten an
   `conversation_messages`, fünf Funktionen, ein Auslöser, zwei Richtlinien
-- Sendeprotokoll `whatsapp_cloud_send_requests`
+- Sendeprotokoll `whatsapp_cloud_send_requests`; Gespräch und Workspace müssen
+  zusammenpassen
 - Spalte `contacts.whatsapp_phone` und die Funktion, die neue Verläufe zuordnet
+
+Die Empfangsquittung speichert von der WhatsApp-Nachrichtenkennung nur
+`wamid.` und deren SHA-256. Die Kennung enthält die Nummer des Fans, und die
+Quittung bleibt auch nach dessen Löschung. Die Nachricht selbst behält die echte
+Kennung.
 
 Keine Datenänderung. Der Dublettenschutz und die Regeln für Facebook und
 Instagram bleiben unverändert. Die volle Mitglieder-Datengrenze
@@ -29,9 +35,10 @@ Instagram bleiben unverändert. Die volle Mitglieder-Datengrenze
 ## Herkunft
 
 Schritt 2 ist aus den geprüften Entwürfen P2, P3, W4 und W5 zusammengesetzt.
-Empfang und Kontaktnummer entsprechen wörtlich `20260817230000` (ohne dessen
-Bedingung "Mitglieder-Grenze vorhanden") und `20261231170000`. Neu sind nur
-Abbruchprüfungen, eine Schlussprüfung und eine Markierung am Index.
+Empfang und Kontaktnummer entsprechen `20260817230000` (ohne dessen Bedingung
+"Mitglieder-Grenze vorhanden") und `20261231170000`. Abweichungen: die gehashte
+Kennung in `claim` und `store`, der zweispaltige Fremdschlüssel am
+Sendeprotokoll, Abbruchprüfungen und eine Schlussprüfung.
 
 Schritt 1 ist die unveränderte Datei, die auch die Testseite verwendet. Sie
 bricht ohne ihre Voraussetzungen und beim zweiten Lauf ab, hat aber keine eigene
@@ -40,18 +47,21 @@ das Ziel wird darum wie unten sichtbar gegengeprüft.
 
 ## Vor dem ersten Schritt (Pflicht)
 
-1. **Sicherungsdienst:** Der Dienst auf dem Server muss einen Vertrag verwenden,
-   der die WhatsApp-Funktionen kennt. Sonst schlägt **jede** Sicherung nach
-   Schritt 2 fehl. Auf dem Server, nur lesend:
-   `sudo grep -c link_whatsapp_cloud_contact_thread /usr/local/lib/fanmind-ops/database-authorization-contract.mjs`
-   Ergebnis 0 oder Datei fehlt: **stoppen** und zuerst den Dienst aktualisieren
-   (eigener Schritt). Danach eine Sicherung mit `verify_backup` = `passed`.
-2. **Projekt sichtbar gegenprüfen:** vor jeder Abfrage und jedem Lauf in der
+Kein SSH und kein `sudo`; alles läuft über GitHub Actions und die Admin-Seite.
+
+1. **Zuerst der Code, dann das SQL:** Dieser Stand (neuer Sicherungsvertrag und
+   App) muss auf Production ausgeliefert sein. Der letzte erfolgreiche Lauf von
+   `deploy-fanmind.yml` muss ihn enthalten; dieser Lauf installiert den Vertrag
+   im Sicherungsdienst. Mit einem älteren Vertrag schlägt **jede** Sicherung nach
+   Schritt 2 fehl.
+2. **Kontolöschdienst:** Workflow `production-account-deletion.yml`, Aktion
+   `check`. Die Ausgabe muss `PROGRAM=matches_release` enthalten, sonst stoppen.
+3. **Projekt sichtbar gegenprüfen:** vor jeder Abfrage und jedem Lauf in der
    Adresszeile und im Projektnamen `drqkpdvtbbrrdwmtrodz` lesen. Die Einstellung
    `fanmind.target_project_ref` ist nur eine Erklärung und prüft das nicht.
-3. **Sicherung** nach `BACKUP_RUNBOOK.md`, höchstens 60 Minuten alt, mit
+4. **Frische Sicherung** nach der Auslieferung, höchstens 60 Minuten alt, mit
    `verify_backup` = `passed`. Zeitpunkt und Lauf-ID notieren.
-4. **Schalter aus:** WhatsApp und Antworten per Klick bleiben ausgeschaltet.
+5. **Schalter aus:** WhatsApp und Antworten per Klick bleiben ausgeschaltet.
 
 ## Einspielen
 
@@ -68,6 +78,8 @@ das Ziel wird darum wie unten sichtbar gegengeprüft.
 
 Jede fehlgeschlagene Prüfung bricht ohne Änderung ab. Bei einer Abweichung
 anhalten, WhatsApp aus lassen und den Rückweg nur mit Zustimmung ausführen.
+
+Schritt 2 bricht ohne Schritt 1 ab (`whatsapp_reply_log_missing`).
 
 Abbrüche von Schritt 2, die eine Entscheidung brauchen (nichts selbst
 reparieren): `whatsapp_foreign_team_member` (ein Mitglied, das nicht Inhaber
@@ -135,25 +147,30 @@ union all select 'new_objects_client_access', (
 | `check_function` | 0 | 1 |
 | `whatsapp_columns` | 0 | 4 |
 | `instagram_indexes` | 5 | 5 |
-| `security_definer` | notieren (zuletzt gelesen: 39) | vorher + 6 |
+| `security_definer` | 45 | 51 |
 | `foreign_team_members` | 0 | 0 |
 | `member_write_policies` | 0 | 0 |
 | `billing_override_client_write` | 0 | 0 |
 | `token_readable anon`, `token_readable authenticated` | `false` | `false` |
 | `new_objects_client_access` | 0 | 0 |
 
-Die Zeilen `foreign_team_members`, `member_write_policies` und
-`billing_override_client_write` wurden in Production noch nicht gelesen. Steht
-dort etwas anderes als 0, nicht einspielen.
+Am 02.01.2027 in Production nur gelesen: 0 fremde Team-Mitglieder; die einzige
+Schreibregel auf `workspace_members` ist `workspace_members_insert_workspace_owner`;
+`anon` und `authenticated` dürfen `billing_manual_override` weder einfügen noch
+ändern. Steht beim Zählen etwas anderes als 0, nicht einspielen.
 
 ## Rückwege
 
 Rückwärts zur Reihenfolge des Einspielens. Vorher WhatsApp in FanMind trennen,
-den Token bei Meta widerrufen und die Schalter ausschalten.
+den Token bei Meta widerrufen und die Schalter ausschalten. Dann eine **frische
+Sicherung** mit `verify_backup` = `passed`.
 
 1. **WhatsApp:** `set fanmind.target_project_ref = 'drqkpdvtbbrrdwmtrodz';`, dann
    `20270102120000_production_whatsapp_rollback.sql`. Bricht ab, solange eine
-   WhatsApp-Verbindung aktiv ist.
+   WhatsApp-Verbindung aktiv ist. Sind Telefonnummern an Kontakten gespeichert,
+   bricht er mit `whatsapp_phone_numbers_present` ab. Nur wenn sie wirklich
+   verloren gehen sollen, zusätzlich
+   `set fanmind.whatsapp_rollback_discard_phones = 'yes';`.
 2. **Antwort-Protokoll:** `FANMIND_META_REPLY_ENABLED=false`, dann
    `20261231130000_meta_reply_send_requests_rollback.sql`.
 3. **Nur wenn auch der Instagram-Empfang zurück soll:**
@@ -177,14 +194,26 @@ danach WhatsApp-Nachrichten im Verlauf, bricht ein erneutes Einspielen bewusst a
   löschen, nur trennen. Das Löschen des Kontos und einzelner Kontakte geht.
 - `contacts.whatsapp_phone` kann der Inhaber wie andere Kontaktfelder lesen und
   ändern.
-- Zusammenführen: Hat ein dritter, aktiver Kontakt bereits dieselbe Nummer, wie
-  sie aus der WhatsApp-Kennung der Quelle abgeleitet wird, bricht das
-  Zusammenführen ohne Änderung mit einem Datenbankfehler ab.
+- Eine Telefonnummer kann im Datenbank-Log stehen, wenn die Datenbank eine
+  zweite aktive Nutzung derselben Nummer abweist (`contacts_whatsapp_phone_unique_idx`):
+  beim Eintragen oder Wiederherstellen eines Kontakts, bei gleichzeitigen
+  Änderungen und bei einem Aufruf der Zusammenführ-Funktion an der App vorbei.
+  Beim Zusammenführen in der App wird vorher geprüft und abgebrochen.
+- Die echte Nachrichtenkennung bleibt an Nachricht und Gespräch gespeichert, bis
+  diese gelöscht werden.
 - Production behält je Gespräch nur die neuesten 50 Nachrichten (bestehender
-  Auslöser). Das gilt dann auch für WhatsApp. Kommt eine Nachricht verspätet an
-  und ist älter als diese 50, wird sie nicht gespeichert und der Empfang meldet
-  einen Fehler (`whatsapp_cloud_receipt_message_workspace_fk`); Meta stellt sie
-  dann erneut zu, bis das aufhört.
+  Auslöser). Das gilt dann auch für WhatsApp. Eine verspätete Nachricht, die
+  älter ist, wird nicht gespeichert; die App bestätigt sie als übersprungen.
+
+## Testseite
+
+Wo `20260817230000` schon eingespielt ist (nur `vshyhvgcmrlagvfnvomc`), gleicht
+`20270102130000_whatsapp_receipt_id_hash.sql` die Quittungen an: zwei Funktionen
+ersetzen, vorhandene Kennungen umrechnen. Rückweg:
+`..._rollback.sql`; umgerechnete Quittungen bleiben gehasht. Auch dort zuerst den
+neuen Sicherungsvertrag ausliefern. Danach meldet die Nachprüfung im Workflow
+"WhatsApp Cloud Inbound Staging Verify" Abweichungen, weil sie die alten
+Funktionstexte erwartet.
 
 ## Test
 

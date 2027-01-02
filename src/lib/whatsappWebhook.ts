@@ -277,6 +277,9 @@ export async function processWhatsAppCloudInboundEvents(input: {
         groupConnectionUnavailable ||=
           stored.outcome === "connection_unavailable";
         skippedCount += 1;
+      } else if (stored.outcome === "outside_retention") {
+        // Acknowledged: the message would not be kept on any later delivery.
+        skippedCount += 1;
       } else if (stored.outcome === "stale_lease") {
         firstErrorCode ??= "stale_lease";
         groupErrorCode ??= "stale_lease";

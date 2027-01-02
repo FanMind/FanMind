@@ -6,12 +6,16 @@
 -- Once WhatsApp messages are stored, the forward file can no longer be applied
 -- again without manual work; it then aborts.
 --   set fanmind.target_project_ref = 'drqkpdvtbbrrdwmtrodz';
+-- Take a fresh backup first. With stored phone numbers it aborts, unless
+--   set fanmind.whatsapp_rollback_discard_phones = 'yes';
 begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '90s';
 set local search_path = pg_catalog, pg_temp;
 
 do $guard$
+declare
+  phones bigint := 0;
 begin
   if current_setting('fanmind.target_project_ref', true) is distinct from 'drqkpdvtbbrrdwmtrodz' then
     raise exception 'whatsapp_target_not_confirmed';
@@ -23,6 +27,13 @@ begin
     in access exclusive mode;
   if exists (select 1 from public.social_connections where platform = 'whatsapp' and status = 'connected') then
     raise exception 'whatsapp_disconnect_first';
+  end if;
+  if exists (select 1 from pg_attribute where attrelid = 'public.contacts'::regclass
+              and attname = 'whatsapp_phone' and not attisdropped) then
+    execute 'select count(*) from public.contacts where whatsapp_phone is not null' into phones;
+  end if;
+  if phones > 0 and current_setting('fanmind.whatsapp_rollback_discard_phones', true) is distinct from 'yes' then
+    raise exception 'whatsapp_phone_numbers_present: %', phones;
   end if;
 end
 $guard$;
@@ -58,16 +69,12 @@ alter table public.conversation_messages
 drop index if exists public.conversation_messages_id_workspace_unique_idx;
 drop index if exists public.social_connections_active_whatsapp_phone_unique_idx;
 
--- Part 1 (P2). A later member data boundary owns the function; the index is
--- removed only if the forward file created it.
+-- Part 1 (P2). A later member data boundary owns the function. The indexes
+-- belong to 20270101120000 and stay.
 do $part1$
 begin
   if to_regprocedure('public.workspace_owner_active_mutation_allowed(uuid)') is null then
     drop function if exists public.workspace_processing_allowed_contract(text,text,text,boolean,text,text,jsonb,timestamptz);
-  end if;
-  if obj_description(to_regclass('public.social_connections_id_workspace_unique_idx'), 'pg_class')
-     = 'fanmind:20270102120000_production_whatsapp' then
-    drop index public.social_connections_id_workspace_unique_idx;
   end if;
 end
 $part1$;

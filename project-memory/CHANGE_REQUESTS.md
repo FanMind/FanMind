@@ -1149,6 +1149,7 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Source: Bernd wants the WhatsApp database package ready so that it can be applied after one approval, together with the Facebook/Instagram reply log.
 - Risk: R4 (Production database, message channel, tenant rights, backups).
 - Scope: `20270102120000_production_whatsapp.sql` with rollback (reviewed drafts P2, P3, W4 and W5 in one transaction, target bound, aborting precondition checks), operator guide `docs/operations/PRODUCTION_WHATSAPP_SCHEMA.md` covering the unchanged `20261231130000_meta_reply_send_requests.sql` as step 1, and a PostgreSQL 17 proof of the chain and of the way back in CI.
+- Review round 1: the receive receipt keeps only a SHA-256 of the WhatsApp message id (the backup contract accepts both function versions; `20270102130000_whatsapp_receipt_id_hash.sql` with rollback aligns Staging), composite foreign key on the send log, way back keeps phone numbers unless told otherwise, the app refuses a merge that would duplicate a number and acknowledges a late delivery that the 50-message limit would drop. Order: deploy the code with the new contract first, then the SQL.
 - Preconditions to apply: Owner approval, a backup worker that runs a contract knowing the WhatsApp functions, a verified backup not older than 60 minutes.
 - Boundary: source only; no workflow run, deployment, provider or database change. Nothing is switched on.
 - Recovery: the guide's way back in reverse order; before applying, revert the merge commit.
