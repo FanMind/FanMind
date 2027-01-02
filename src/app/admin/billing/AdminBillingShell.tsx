@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import dashboardStyles from "@/app/dashboard/dashboard.module.css";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { AdminNotificationsBell } from "@/app/admin/operations/AdminNotificationsBell";
 import { isPlatformAdminEmail } from "@/lib/admin";
@@ -70,6 +71,7 @@ export async function AdminBillingShell({
   );
 
   return (
+    <div className={dashboardStyles.page}>
     <WorkspaceShell
       workspaceName={workspace?.name ?? "FanMind Admin"}
       userLabel={displayName(user, workspace?.name ?? "Admin")}
@@ -86,9 +88,7 @@ export async function AdminBillingShell({
       header={{
         title,
         subtitle,
-        searchPlaceholder: "Suche nach Workspace, Rechnung, Status ...",
-        primaryActionLabel: "Billing öffnen",
-        primaryActionHref: "/admin/billing",
+        searchPlaceholder: "",
         operationsWidget: isPlatformAdminEmail(user.email) ? (
           <AdminNotificationsBell
             initialItems={notificationResult.data ?? []}
@@ -105,5 +105,6 @@ export async function AdminBillingShell({
     >
       {children}
     </WorkspaceShell>
+    </div>
   );
 }

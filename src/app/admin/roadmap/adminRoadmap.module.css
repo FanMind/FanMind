@@ -26,3 +26,7 @@
 .phaseCard li em { grid-column: 2; color: #9ca3af; font-size: 12px; font-style: normal; }
 @media (max-width: 1100px) { .phaseGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 720px) { .heroCard { align-items: flex-start; flex-direction: column; } .phaseGrid { grid-template-columns: 1fr; } }
+
+.olderNotes { color: #cbd5e1; }
+.olderNotes summary { min-height: 44px; padding: 10px 0; font-weight: 800; cursor: pointer; }
+.olderNotes .heroCard { margin-top: 12px; }

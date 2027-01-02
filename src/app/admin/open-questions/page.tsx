@@ -18,7 +18,7 @@ export default async function OpenQuestionsPage({
   }
   return <AdminBillingShell user={user} title="Offene Fragen" subtitle="Echte Chatfragen – Workspace-Auswahl erforderlich.">
     <AdminTabs activeTab="open-questions" />
-    <section style={{ padding: 20, marginTop: 20, background: "white", borderRadius: 12 }}>
+    <section style={{ padding: 20, marginTop: 20, color: "#172b42", background: "white", borderRadius: 12 }}>
       <form method="get" action="/admin/open-questions">
         <label htmlFor="workspace">Workspace-ID</label>{" "}
         <input id="workspace" name="workspace" defaultValue={workspace ?? ""} required placeholder="UUID des Workspaces" style={{ minWidth: 270 }} />{" "}
