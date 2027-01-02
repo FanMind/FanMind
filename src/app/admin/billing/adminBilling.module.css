@@ -661,3 +661,7 @@
 .voucherStack .table { min-width: 520px; }
 .voucherStack .card form, .voucherStack .card .tableWrap { margin-top: 12px; }
 .voucherStack .table form { margin-top: 0; }
+
+/* Narrow action column: fields and their save button wrap instead of being cut off. */
+.actions .inlineForm { min-width: 0; }
+.actions .inlineForm label, .actions .inlineForm input { box-sizing: border-box; width: 100%; }
