@@ -1148,7 +1148,7 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
 - Source: Bernd finds the admin area confusing and wants the admin to change settings quickly.
 - Risk: R1 (presentation of protected admin pages).
-- Scope: the admin pages are grouped into Übersicht, Kunden, Geld, Einstellungen and Technik with unchanged addresses; the overview lists open work and marks unreadable data as unavailable; the dark background is restored; controls without a function are removed from payments and packages. New admin pages belong in the `areas` list of `AdminTabs.tsx`, enforced by `tests/admin-navigation.test.mjs`.
+- Scope: the admin pages are grouped into Übersicht, Kunden, Geld, Einstellungen and Technik with unchanged addresses; the overview lists open work and marks unreadable data as unavailable; the dark background is restored; controls without a function are removed from payments and packages. New admin pages belong in the `areas` list of `AdminTabs.tsx`, enforced by `tests/admin-navigation.cases.mjs`.
 - Boundary: no permission, API route, database, switch or environment change; the customer list is unchanged; no deployment.
 - Follow-up: quick switches on the settings page and one searchable customer list, each as its own change.
 - Recovery: revert the merge commit.
