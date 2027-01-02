@@ -25,6 +25,7 @@ async function lockValues() {
   const lock = await load("src/lib/adminAccessLock.ts", { "@/lib/freeAccessCodePolicy.mjs": codes });
   const billing = await load("src/lib/adminBilling.ts", {
     "@/lib/adminAccessLock": lock,
+    "@/lib/operations": { accessSnapshot: () => ({}), recordAccessLock: async () => true },
     "@/lib/adminCrmAccessPolicy.mjs": { isAdminCrmAccessWorkspace: () => false },
     "@/lib/supabase/config": { getSupabaseHeaders: () => ({}), getSupabaseAuthUrl: (path) => `https://database.invalid${path}`, getSupabaseRestUrl: (path) => `https://database.invalid/${path}` },
   }, { process: { env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic" } }, fetch: async (_url, { method, body } = {}) => {

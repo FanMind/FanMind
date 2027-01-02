@@ -26,6 +26,8 @@ const list = await load("src/lib/adminCustomerList.ts", {
   "@/lib/adminCrmAccessPolicy.mjs": crmAccess,
   "@/lib/billing": { getBillingStatusLabel: (status) => `Status ${status}` },
 });
+const config = { getSupabaseHeaders: () => ({}), getSupabaseAuthUrl: (path) => `https://database.invalid${path}`, getSupabaseRestUrl: (path) => `https://database.invalid/${path}` };
+const processing = await import("../src/lib/workspaceProcessingPolicy.mjs");
 const now = new Date("2027-01-02T12:00:00Z");
 const account = (id, extra = {}) => ({ id, email: `${id}@beispiel.invalid`, display_name: id, created_at: "2026-12-01T00:00:00Z", email_confirmed_at: "2026-12-01T00:00:00Z", last_sign_in_at: null, ...extra });
 const workspace = (id, owner, extra = {}) => ({ id, name: `Studio ${id}`, owner_user_id: owner, created_at: "2026-12-01T00:00:00Z", billing_status: "pending_payment_setup", billing_manual_override: false, test_access_flags: {}, ...extra });
@@ -107,12 +109,14 @@ test("an opened account is still found after it received its Workspace", () => {
 
 const uuid = (number) => `${String(number).padStart(8, "0")}-1111-4111-8111-111111111111`;
 async function billing(fetch, deps = {}) {
+  const globals = { process: { env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic" } }, fetch, console: { error: () => {} } };
   return load("src/lib/adminBilling.ts", {
     "@/lib/adminAccessLock": lock,
     "@/lib/adminCrmAccessPolicy.mjs": crmAccess,
-    "@/lib/supabase/config": { getSupabaseHeaders: () => ({}), getSupabaseAuthUrl: (path) => `https://database.invalid${path}`, getSupabaseRestUrl: (path) => `https://database.invalid/${path}` },
+    "@/lib/operations": await load("src/lib/operations.ts", { "@/lib/supabase/config": config }, globals),
+    "@/lib/supabase/config": config,
     ...deps,
-  }, { process: { env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic" } }, fetch });
+  }, globals);
 }
 function accountPages(total, { withTotal = true, failOn = 0 } = {}) {
   const pages = [];
@@ -271,7 +275,7 @@ test("an incomplete list says so", async () => {
   assert.match(await page({ errors: ["Gerade nicht abrufbar"] }), /Gerade nicht abrufbar/u);
 });
 
-async function customerDetail(item, result) {
+async function customerDetail(item, result, history) {
   const source = "src/app/admin/billing/workspaces/[workspaceId]/page.tsx";
   const { default: Page } = await component(source, {
     "../../adminBilling.module.css": components["./adminBilling.module.css"],
@@ -286,9 +290,10 @@ async function customerDetail(item, result) {
     "@/lib/freeAccessCodePolicy.mjs": codes,
     "@/lib/internalDailyTestReadinessPolicy.mjs": { isInternalDailyTestStripeReady: () => false },
     "@/lib/runtimeProductSettings": { getPublicDailyTestPlanEnabled: async () => false },
+    "@/lib/workspaceProcessingPolicy.mjs": processing,
     "@/lib/stripeBilling": { getStripeConfigStatus: () => ({}) },
   });
-  return renderToStaticMarkup(await Page({ params: Promise.resolve({ workspaceId: item.id }), searchParams: Promise.resolve({ result }) }));
+  return renderToStaticMarkup(await Page({ params: Promise.resolve({ workspaceId: item.id }), searchParams: Promise.resolve({ result, history }) }));
 }
 
 test("the customer page also asks by name and e-mail before blocking or the internal test", async () => {
@@ -332,6 +337,10 @@ test("blocking, the internal test and the e-mail confirmation report a failure",
   }
   const listChanged = await run(`${base}/users/[userId]/crm-access/route.ts`, "setAdminRegisteredUserCrmAccess", { userId: uuid(1) }, false, { error: "access_changed" });
   assert.deepEqual([listChanged.searchParams.get("customer"), listChanged.searchParams.getAll("crm_access")], [uuid(2), ["changed"]]);
+  for (const [action, name] of [["suspend", "suspendAdminWorkspace"], ["unsuspend", "unsuspendAdminWorkspace"]]) for (const [recorded, expected] of [[true, null], [false, "missing"]]) {
+    const url = await run(`${base}/workspaces/[workspaceId]/${action}/route.ts`, name, { workspaceId: uuid(1) }, true, { recorded });
+    assert.deepEqual([url.searchParams.get("result"), url.searchParams.get("history")], ["saved", expected], action);
+  }
   const partly = await run(`${base}/workspaces/[workspaceId]/internal-test/route.ts`, "markWorkspaceAsInternalTestAccess", { workspaceId: uuid(1) }, false, { partly: true });
   assert.equal(partly.searchParams.get("result"), "partly-saved");
   const openPurchase = await run(`${base}/workspaces/[workspaceId]/internal-test/route.ts`, "markWorkspaceAsInternalTestAccess", { workspaceId: uuid(1) }, false, { error: "purchase_locked" });
@@ -558,6 +567,13 @@ test("starting or ending a test subscription never lifts a lock", async () => {
   assert.deepEqual([started.ok, started.sent[0].body.billing_status], [true, "pending_payment_setup"]);
   assert.equal(started.sent[0].filter.get("billing_suspended_at"), "is.null");
 
+  // The test subscription ends during a lock: its access does not come back with the unlocking.
+  const before = { ...internal, billing_status: "pending_payment_setup", billing_suspended_at: null };
+  const remembered = { ...locked, billing_suspended_reason: lock.manualLockReason(before) };
+  const during = (await run(cancel, remembered)).sent[0].body;
+  assert.ok(!("billing_status" in during));
+  assert.equal(lock.accessBeforeLock({ ...remembered, ...during }).billing_status, "demo_free");
+
   for (const action of [start, cancel]) {
     const race = await run(action, open, Response.json([]));
     assert.deepEqual([race.ok, race.error], [false, "access_changed"], action);
@@ -597,13 +613,18 @@ test("a very long name wraps on the customer page instead of covering the amount
   assert.match(await customerDetail(workspace("w", "a", { name })), new RegExp(`class="crmHeroMain">[^]*<h1>${name}</h1>[^]*class="crmHeroAside"`, "u"));
 });
 
-const lockAdmin = { id: "admin" };
+const lockAdmin = { id: "admin", email: "admin@beispiel.invalid" };
 /** A small database: conditional PATCH requests save only when their filters match. */
-const store = async (row, { meanwhile } = {}) => {
-  const state = { row: workspace(uuid(1), uuid(2), { billing_suspended_at: null, billing_suspended_reason: null, ...row }), patches: 0, meanwhile };
+const store = async (row, { meanwhile, logFails = false } = {}) => {
+  const state = { row: workspace(uuid(1), uuid(2), { billing_suspended_at: null, billing_suspended_reason: null, ...row }), patches: 0, meanwhile, log: [] };
   const api = await billing(async (value, { method = "GET", body } = {}) => {
     const url = new URL(value);
     if (url.pathname.startsWith("/admin/users/")) return Response.json({ id: uuid(2), email: "a@beispiel.invalid" });
+    if (url.pathname === "/operations_audit_log") {
+      if (logFails) return new Response("{}", { status: 500 });
+      state.log.push(JSON.parse(body));
+      return Response.json([{}]);
+    }
     if (method !== "PATCH") return Response.json([state.row]);
     if (state.meanwhile) state.row = { ...state.row, ...state.meanwhile.shift() };
     if (!state.meanwhile?.length) state.meanwhile = null;
@@ -746,4 +767,37 @@ test("the customer page explains an open purchase instead of offering a choice",
     }
   }
   for (const [result, text] of [["purchase-open", "Nicht gespeichert, weil der Abgleich"], ["unlocked-purchase", "Deine Sperre ist aufgehoben. Der Zugang bleibt gesperrt"], ["payment-saved-purchase", "Die Zahlung ist verbucht. Der Zugang bleibt gesperrt"]]) assert.match(await customerDetail(workspace("w", "a"), result), new RegExp(text, "u"));
+});
+
+test("locking and unlocking are logged without customer data", async () => {
+  const db = await store({ billing_status: "past_due", billing_manual_override: true });
+  assert.equal((await db.lock()).recorded, true);
+  assert.equal((await db.unlock()).recorded, true);
+  const open = { status: "past_due", paymentLock: false, override: true };
+  const shut = { status: "manual_suspended", paymentLock: false, override: false };
+  const entry = { actor_user_id: "admin", actor_email: "admin@beispiel.invalid", target_table: "workspaces", target_id: uuid(1), severity: "warning", outcome: "success" };
+  assert.deepEqual(db.state.log, [
+    { ...entry, action: "workspace_locked", metadata: { from: open, to: shut } },
+    { ...entry, action: "workspace_unlocked", metadata: { from: shut, to: open, choice: "before" } },
+  ]);
+  const older = await store({ billing_status: "manual_suspended", billing_suspended_at: "2026-12-20T10:00:00Z", billing_suspended_reason: "admin_manual" });
+  await older.unlock();
+  assert.deepEqual(older.state.log, [], "a refused unlocking is no change");
+  await older.unlock("unpaid");
+  assert.equal(older.state.log[0].metadata.choice, "unpaid");
+  await older.unlock("unpaid");
+  assert.equal(older.state.log.length, 1, "nothing was locked any more");
+
+  const silent = await store({ billing_status: "active" }, { logFails: true });
+  assert.deepEqual([await silent.lock(), silent.state.row.billing_status], [{ ok: true, status: 200, error: null, recorded: false }, "manual_suspended"]);
+  assert.deepEqual([(await silent.unlock()).recorded, silent.state.row.billing_status], [false, "active"]);
+  const item = workspace("w", "a", { billing_status: "active" });
+  assert.match(await customerDetail(item, "saved", "missing"), /role="alert"[^>]*>Die Änderung gilt, konnte aber nicht ins Protokoll/u);
+  assert.doesNotMatch(await customerDetail(item, "saved"), /Protokoll/u);
+});
+
+test("the customer page says when the contract has already ended", async () => {
+  const ended = /Das Vertragsende ist schon vorbei/u;
+  for (const status of ["active", "manual_suspended"]) assert.match(await customerDetail(workspace("w", "a", { billing_status: status, subscription_effective_end_at: "2026-12-01T00:00:00Z" })), ended);
+  for (const end of [null, "2099-01-01T00:00:00Z"]) assert.doesNotMatch(await customerDetail(workspace("w", "a", { billing_status: "active", subscription_effective_end_at: end })), ended);
 });

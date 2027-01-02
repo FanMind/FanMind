@@ -193,6 +193,18 @@ export async function settlePaymentAlert(id: string, userId: string) {
   if (error !== "admin_notification_not_found") return data?.length === 1;
   return (await rest<Array<{ id: string }>>("admin_notifications", `?select=id&id=eq.${encodeURIComponent(id)}&acknowledged_at=not.is.null`)).data?.length === 1;
 }
+/** The access without any customer data. */
+type AccessSnapshot = { status: string | null; paymentLock: boolean; override: boolean };
+export function accessSnapshot(access: { billing_status: string | null; billing_suspended_at: string | null; billing_manual_override?: boolean | null }): AccessSnapshot {
+  return { status: access.billing_status, paymentLock: access.billing_status !== "manual_suspended" && Boolean(access.billing_suspended_at), override: access.billing_manual_override === true };
+}
+/** Who locked or unlocked a Workspace by hand. False if this could not be written; the change itself stays in force. */
+export async function recordAccessLock(input: { admin: { id: string; email?: string | null }; workspaceId: string; action: "workspace_locked" | "workspace_unlocked"; from: AccessSnapshot; to: AccessSnapshot; choice?: string }): Promise<boolean> {
+  const body = { actor_user_id: input.admin.id, actor_email: input.admin.email ?? null, action: input.action, target_table: "workspaces", target_id: input.workspaceId, severity: "warning", outcome: "success", metadata: { from: input.from, to: input.to, ...(input.choice ? { choice: input.choice } : {}) } };
+  const result = await rest("operations_audit_log", "", { method:"POST", body: JSON.stringify(body), signal: timeoutSignal(5000) }).catch(() => ({ error: "unavailable" }));
+  if (result.error) console.error("admin_access_history_failed");
+  return !result.error;
+}
 const SWITCH_CHANGED = "admin_setting_changed";
 export const SWITCHES_CONFIRMED = "all";
 /** Daily keeps its own file and is only listed in the history. */

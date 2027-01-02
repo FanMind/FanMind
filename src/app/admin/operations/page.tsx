@@ -64,6 +64,8 @@ type AdminOperationsPageProps = {
   searchParams: Promise<{ acknowledged?: string | string[]; failed?: string | string[] }>;
 };
 
+const AUDIT_LABELS: Record<string, string> = { workspace_locked: "Arbeitsbereich gesperrt", workspace_unlocked: "Arbeitsbereich entsperrt" };
+
 export default async function AdminOperationsPage({ searchParams }: AdminOperationsPageProps) {
   const user = await requirePlatformAdmin();
   const params = await searchParams;
@@ -313,7 +315,7 @@ export default async function AdminOperationsPage({ searchParams }: AdminOperati
               (data.audits.data ?? []).map((entry) => (
                 <p className={styles.statusItem} key={String(entry.id)}>
                   <span>
-                    {String(entry.action ?? "operation")}
+                    {AUDIT_LABELS[String(entry.action)] ?? String(entry.action ?? "operation")}
                     <small>
                       {String(entry.actor_email ?? (entry.actor_user_id ? "Nutzer" : "System"))} · {formatDate(entry.created_at)}
                     </small>

@@ -16,7 +16,8 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/admin/b
   const message = result.ok
     ? result.locked === false ? "not-locked" : result.locked === "payment" ? "unlocked-unpaid" : result.locked === "purchase" ? "unlocked-purchase" : "saved"
     : result.error === ACCESS_CHANGED ? "changed" : result.error === PURCHASE_LOCKED ? "purchase-open" : result.error === UNLOCK_CHOICE_NEEDED ? "choose" : "not-saved";
-  const htmlRedirect = redirectAdminHtml(request, withAdminResult(`/admin/billing/workspaces/${encodeURIComponent(workspaceId)}`, "result", message));
+  const page = withAdminResult(`/admin/billing/workspaces/${encodeURIComponent(workspaceId)}`, "result", message);
+  const htmlRedirect = redirectAdminHtml(request, result.recorded === false ? withAdminResult(page, "history", "missing") : page);
   if (htmlRedirect) return htmlRedirect;
   return NextResponse.json(result.ok ? { ok: true } : { error: "billing_unsuspend_failed" }, { status: result.status });
 }

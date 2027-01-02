@@ -12,6 +12,7 @@ import { getPublicDailyTestPlanEnabled } from "@/lib/runtimeProductSettings";
 import { isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
 import { FREE_ACCESS_MAX_MONTHLY_AI_USD, freeAccessMonthlyAiCents, isFreeAccessCodesEnabled, isFreeAiWorkspace } from "@/lib/freeAccessCodePolicy.mjs";
 import { setFreeAccessAiLimitAction } from "@/app/admin/gutscheine/actions";
+import { evaluateWorkspaceProcessingEntitlement } from "@/lib/workspaceProcessingPolicy.mjs";
 import { isLegacyCheckoutClosed } from "@/lib/capacityBillingTarget.mjs";
 import { AdminBillingShell } from "../../AdminBillingShell";
 import { ConfirmedAction, LOCK_QUESTION } from "../../ConfirmedAction";
@@ -71,10 +72,12 @@ function TimelineItem({ label, value, tone }: { label: string; value: React.Reac
   return <li className={styles.timelineItem}><span className={styles.timelineDot} /><div><strong>{label}</strong><p className={tone}>{value}</p></div></li>;
 }
 
-export default async function AdminBillingWorkspaceDetailPage({ params, searchParams }: { params: Promise<{ workspaceId: string }>; searchParams: Promise<{ result?: string | string[] }> }) {
+export default async function AdminBillingWorkspaceDetailPage({ params, searchParams }: { params: Promise<{ workspaceId: string }>; searchParams: Promise<{ result?: string | string[]; history?: string | string[] }> }) {
   const user = await requirePlatformAdmin();
   const { workspaceId } = await params;
-  const result = [(await searchParams).result].flat()[0];
+  const query = await searchParams;
+  const result = [query.result].flat()[0];
+  const historyMissing = [query.history].flat()[0] === "missing";
   const paymentFailed = result === "payment-failed";
   const { workspace, error } = await getAdminBillingWorkspace(workspaceId);
   if (!workspace && !error) notFound();
@@ -87,6 +90,7 @@ export default async function AdminBillingWorkspaceDetailPage({ params, searchPa
   const billingStatusLabel = getBillingStatusLabel(workspace?.billing_status);
   const isSuspended = workspace?.billing_status === "suspended" || workspace?.billing_status === "manual_suspended";
   const unlock = workspace && isAccessLocked(workspace) ? unlockOptions(workspace, getBillingStatusLabel) : null;
+  const contractEnded = Boolean(workspace?.subscription_effective_end_at) && evaluateWorkspaceProcessingEntitlement({ workspace_access_mode: "active", subscription_effective_end_at: workspace?.subscription_effective_end_at }).reason === "contract_ended";
   const purchaseLocked = isPurchaseLocked(workspace);
   const isInternalTest = isInternalTestWorkspace(workspace);
   const isInternalDailyTest = workspace?.commercial_option === INTERNAL_DAILY_TEST_OPTION;
@@ -109,6 +113,8 @@ export default async function AdminBillingWorkspaceDetailPage({ params, searchPa
       {result === "payment-saved" ? <p role="status" className={styles.badgeOk}>Die Zahlung ist verbucht.</p> : result === "payment-saved-locked" ? <p role="status" className={styles.badgeWarn}>Die Zahlung ist verbucht. Die Sperre bleibt bestehen, bis du auf „Entsperren“ klickst.</p> : null}
       {result === "saved" ? <p role="status" className={styles.badgeOk}>Gespeichert.</p> : result === "not-saved" ? <p role="alert" className={styles.badgeBad}>Nicht gespeichert. Bitte versuche es noch einmal.</p> : result === "changed" ? <p role="alert" className={styles.badgeBad}>Nicht gespeichert. Der Zugang wurde inzwischen geändert. Hier steht jetzt der neue Stand.</p> : result === "partly-saved" ? <p role="alert" className={styles.badgeBad}>Nicht gespeichert oder nur teilweise. Bitte prüfe den Stand und versuche es noch einmal.</p> : null}
       {result === "choose" ? <p role="alert" className={styles.badgeBad}>Nicht entsperrt. Bitte wähle zuerst, was danach gelten soll.</p> : result === "not-locked" ? <p role="status" className={styles.badgeOk}>Hier ist keine Sperre mehr gesetzt.</p> : result === "unlocked-unpaid" ? <p role="status" className={styles.badgeWarn}>Deine Sperre ist aufgehoben. Der Zugang bleibt wie vorher wegen einer offenen Zahlung gesperrt.</p> : null}
+      {historyMissing ? <p role="alert" className={styles.badgeWarn}>Die Änderung gilt, konnte aber nicht ins Protokoll geschrieben werden.</p> : null}
+      {contractEnded && (unlock || workspace?.billing_status === "active") ? <p role="status" className={styles.badgeWarn}>Das Vertragsende ist schon vorbei. KI und Speichern bleiben deshalb auch mit „Voller Zugang“ zu.</p> : null}
       {result === "purchase-open" ? <p role="alert" className={styles.badgeBad}>Nicht gespeichert, weil der Abgleich mit Stripe offen ist. {PURCHASE_HINT}</p> : result === "unlocked-purchase" ? <p role="status" className={styles.badgeWarn}>Deine Sperre ist aufgehoben. Der Zugang bleibt gesperrt, weil der Abgleich mit Stripe offen ist. {PURCHASE_HINT}</p> : result === "payment-saved-purchase" ? <p role="status" className={styles.badgeWarn}>Die Zahlung ist verbucht. Der Zugang bleibt gesperrt, weil der Abgleich mit Stripe offen ist. {PURCHASE_HINT}</p> : null}
       {result === "ai-limit-saved" ? <p role="status" className={styles.badgeOk}>Die KI-Grenze wurde gespeichert.</p> : result === "ai-limit-failed" ? <p role="alert" className={styles.badgeBad}>Die KI-Grenze wurde nicht gespeichert. Bitte versuche es noch einmal.</p> : null}
       {workspace ? <>

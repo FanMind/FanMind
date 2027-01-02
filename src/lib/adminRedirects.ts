@@ -48,7 +48,7 @@ export function getSafeAdminRefererPath(request: NextRequest): string | null {
 }
 
 /** The same page with the outcome, so that it can tell the admin. Replaces an older outcome. */
-export function withAdminResult(path: string, name: "crm_access" | "result", value: string): string {
+export function withAdminResult(path: string, name: "crm_access" | "history" | "result", value: string): string {
   const target = new URL(path, "https://fanmind.invalid");
   target.searchParams.set(name, value);
   return `${target.pathname}${target.search}${target.hash}`;
