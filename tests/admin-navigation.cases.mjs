@@ -27,6 +27,7 @@ test("the admin overview never shows unreadable data as zero or as done", async 
   assert.match(overview, /gerade nicht abrufbar/u);
   const page = await read("src/app/admin/billing/page.tsx");
   assert.match(page, /waitingKnown = readable && membersLoaded && \(waiting > 0 \|\| complete\);/u);
+  assert.match(page, /customerCount=\{readable && membersLoaded \?/u);
   assert.match(page, /waitingUsers=\{waitingKnown \? waiting : null\}/u);
 });
 

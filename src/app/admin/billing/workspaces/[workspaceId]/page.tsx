@@ -100,7 +100,7 @@ export default async function AdminBillingWorkspaceDetailPage({ params, searchPa
     <div className={styles.adminStack}>
       {error ? <p className={styles.badgeWarn}>{error}</p> : null}
       {paymentFailed ? <p role="alert" className={styles.badgeWarn}>Die Zahlung wurde nicht verbucht. Bitte versuche es noch einmal.</p> : null}
-      {result === "saved" ? <p role="status" className={styles.badgeOk}>Gespeichert.</p> : result === "not-saved" ? <p role="alert" className={styles.badgeBad}>Nicht gespeichert. Bitte versuche es noch einmal.</p> : null}
+      {result === "saved" ? <p role="status" className={styles.badgeOk}>Gespeichert.</p> : result === "not-saved" ? <p role="alert" className={styles.badgeBad}>Nicht gespeichert. Bitte versuche es noch einmal.</p> : result === "partly-saved" ? <p role="alert" className={styles.badgeBad}>Nicht gespeichert oder nur teilweise. Bitte prüfe den Stand und versuche es noch einmal.</p> : null}
       {result === "ai-limit-saved" ? <p role="status" className={styles.badgeOk}>Die KI-Grenze wurde gespeichert.</p> : result === "ai-limit-failed" ? <p role="alert" className={styles.badgeBad}>Die KI-Grenze wurde nicht gespeichert. Bitte versuche es noch einmal.</p> : null}
       {workspace ? <>
         <section className={styles.crmHero}>

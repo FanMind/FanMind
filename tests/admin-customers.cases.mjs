@@ -264,18 +264,39 @@ test("an incomplete list says so", async () => {
   assert.match(await page({ errors: ["Gerade nicht abrufbar"] }), /Gerade nicht abrufbar/u);
 });
 
-test("the customer page also asks by name before blocking or the internal test", async () => {
-  const source = await readFile("src/app/admin/billing/workspaces/[workspaceId]/page.tsx", "utf8");
-  for (const action of ["suspend", "internal-test"]) {
-    assert.match(source, new RegExp(`<ConfirmedAction [^>]*who=\\{who\\} [^>]*question="[^"]+" action=\\{\`[^\`]*/${action}\`\\}`, "u"));
-    assert.doesNotMatch(source, new RegExp(`<form action=\\{\`[^\`]*/${action}\`\\}`, "u"));
-  }
+async function customerDetail(item, result) {
+  const source = "src/app/admin/billing/workspaces/[workspaceId]/page.tsx";
+  const { default: Page } = await component(source, {
+    "../../adminBilling.module.css": components["./adminBilling.module.css"],
+    "../../AdminBillingShell": { AdminBillingShell: ({ children }) => children },
+    "../../ConfirmedAction": await component("src/app/admin/billing/ConfirmedAction.tsx"),
+    "@/lib/admin": { requirePlatformAdmin: async () => ({ email: "admin@beispiel.invalid" }) },
+    "@/lib/adminBilling": { getAdminBillingWorkspace: async () => ({ workspace: item, error: null }), isInternalTestWorkspace, listStripeInvoicesForWorkspace: async () => ({ invoices: [], error: null }) },
+    "@/lib/adminCrmAccessPolicy.mjs": crmAccess,
+    "@/lib/billing": { getBillingStatusLabel: (status) => status },
+    "@/lib/capacityBillingTarget.mjs": { isLegacyCheckoutClosed: () => true },
+    "@/lib/dashboardFeatures": { getCommercialOptionLabel: () => "" },
+    "@/lib/freeAccessCodePolicy.mjs": codes,
+    "@/lib/internalDailyTestReadinessPolicy.mjs": { isInternalDailyTestStripeReady: () => false },
+    "@/lib/runtimeProductSettings": { getPublicDailyTestPlanEnabled: async () => false },
+    "@/lib/stripeBilling": { getStripeConfigStatus: () => ({}) },
+  });
+  return renderToStaticMarkup(await Page({ params: Promise.resolve({ workspaceId: item.id }), searchParams: Promise.resolve({ result }) }));
+}
+
+test("the customer page also asks by name and e-mail before blocking or the internal test", async () => {
+  const item = workspace("w", "a", { billing_status: "active", owner_email: "echt@beispiel.invalid" });
+  const asked = forms(await customerDetail(item)).filter((form) => /\/(?:suspend|internal-test)$/u.test(form.action));
+  assert.deepEqual(asked.map(({ action, asks }) => [action, asks]), ["suspend", "internal-test"].map((action) => [`/api/admin/billing/workspaces/w/${action}`, "Studio w | echt@beispiel.invalid"]));
+  assert.match(await customerDetail({ ...item, owner_email: null }), /E-Mail: <strong>Gerade nicht abrufbar/u);
+  assert.match(await customerDetail(item, "not-saved"), /role="alert"[^>]*>Nicht gespeichert\. /u);
+  assert.match(await customerDetail(item, "partly-saved"), /role="alert"[^>]*>Nicht gespeichert oder nur teilweise\./u);
 });
 
 test("blocking, the internal test and the e-mail confirmation report a failure", async () => {
   const redirects = await load("src/lib/adminRedirects.ts", { "next/server": { NextResponse: { redirect: (url, init) => new Response(null, { ...init, headers: { location: url.href } }) } } }, { process: { env: {} } });
-  const run = async (path, name, params, ok) => {
-    const result = async (...args) => { assert.equal(args[0], uuid(1)); return { ok, status: ok ? 200 : 503 }; };
+  const run = async (path, name, params, ok, extra) => {
+    const result = async (...args) => { assert.equal(args[0], uuid(1)); return { ok, status: ok ? 200 : 503, ...extra }; };
     const { POST } = await load(path, {
       "next/server": { NextResponse: Response }, "@/lib/admin": { requirePlatformAdmin: async () => ({ id: "admin" }) },
       "@/lib/adminBilling": { [name]: result }, "@/lib/adminRedirects": redirects,
@@ -296,6 +317,8 @@ test("blocking, the internal test and the e-mail confirmation report a failure",
     const url = await run(`${base}/users/[userId]/confirm-email/route.ts`, "confirmAdminBillingUserEmail", { userId: uuid(1) }, ok);
     assert.deepEqual([url.searchParams.get("customer"), url.searchParams.getAll("crm_access")], [uuid(2), [value]]);
   }
+  const partly = await run(`${base}/workspaces/[workspaceId]/internal-test/route.ts`, "markWorkspaceAsInternalTestAccess", { workspaceId: uuid(1) }, false, { partly: true });
+  assert.equal(partly.searchParams.get("result"), "partly-saved");
   for (const page of ["page.tsx", "workspaces/[workspaceId]/page.tsx"]) assert.match(await readFile(`src/app/admin/billing/${page}`, "utf8"), /=== "not-saved"[^]{0,90}Nicht gespeichert\./u, page);
   const lost = await billing(async () => { throw new Error("offline"); });
   assert.equal((await lost.confirmAdminBillingUserEmail(uuid(1))).ok, false);
@@ -311,17 +334,27 @@ test("a name cannot turn around or fake what the question shows", async () => {
   for (const { asks } of asked) assert.equal(asks, "Studio dilavni.leipsieb@a (fremd@beispiel.invalid) | echt@beispiel.invalid");
 });
 
+test("a name cannot fake a second line with wide gaps", () => {
+  assert.equal(list.readableText(" Studio  \n\t\u00A0\u2003\u3164\u2800 E-Mail: fremd@beispiel.invalid "), "Studio E-Mail: fremd@beispiel.invalid");
+  assert.equal(list.readableText("\u3164"), "");
+});
+
 test("the internal test is not saved when the e-mail confirmation failed", async () => {
-  const run = async (confirmed) => {
+  const run = async (confirmed, stored = true) => {
     const changes = [];
     const api = await billing(async (value, { method = "GET" } = {}) => {
       const url = String(value);
       if (method === "PUT") return new Response("{}", { status: confirmed ? 200 : 500 });
-      if (method === "PATCH") changes.push(url);
+      if (method === "PATCH") {
+        changes.push(url);
+        if (!stored) return new Response("{}", { status: 500 });
+      }
       return Response.json(method === "GET" && url.includes("workspaces") ? [workspace(uuid(1), uuid(2))] : {});
     });
-    return [(await api.markWorkspaceAsInternalTestAccess(uuid(1), { id: "admin" })).ok, changes.length];
+    const { ok, partly } = await api.markWorkspaceAsInternalTestAccess(uuid(1), { id: "admin" });
+    return [ok, changes.length, partly];
   };
-  assert.deepEqual(await run(true), [true, 1]);
-  assert.deepEqual(await run(false), [false, 0]);
+  assert.deepEqual(await run(true), [true, 1, undefined]);
+  assert.deepEqual(await run(false), [false, 0, undefined]);
+  assert.deepEqual(await run(true, false), [false, 1, true], "the address is confirmed, the access is not");
 });

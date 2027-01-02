@@ -590,7 +590,8 @@ export async function confirmAdminBillingUserEmail(userId: string): Promise<{ ok
   return { ok: true, status: 200, error: null };
 }
 
-export async function markWorkspaceAsInternalTestAccess(workspaceId: string, admin: SupabaseServerUser): Promise<{ ok: boolean; status: number; error: string | null }> {
+/** `partly`: the e-mail address is confirmed, but the access could not be saved. */
+export async function markWorkspaceAsInternalTestAccess(workspaceId: string, admin: SupabaseServerUser): Promise<{ ok: boolean; status: number; error: string | null; partly?: boolean }> {
   const key = serviceKey();
   if (!key) return { ok: false, status: 503, error: "Supabase Service Role ist nicht konfiguriert." };
   const current = await getAdminBillingWorkspace(workspaceId);
@@ -602,7 +603,7 @@ export async function markWorkspaceAsInternalTestAccess(workspaceId: string, adm
     if (!confirmed.ok) return confirmed;
   }
   const note = `${INTERNAL_TEST_ACCESS_NOTE} · Admin/Demo/Internal/Test · Billing deaktiviert · Mail bestätigt · Keine Ablaufzeit · AI Maintenance · ${new Date().toISOString().slice(0, 10)}`;
-  return updateAdminBillingWorkspace(workspaceId, admin, {
+  const saved = await updateAdminBillingWorkspace(workspaceId, admin, {
     billing_status: "demo_free",
     billing_manual_override: true,
     billing_suspended_at: null,
@@ -615,4 +616,5 @@ export async function markWorkspaceAsInternalTestAccess(workspaceId: string, adm
     billing_admin_note: note,
     test_access_flags: INTERNAL_TEST_ACCESS_FLAGS,
   });
+  return saved.ok || !current.workspace.owner_user_id ? saved : { ...saved, partly: true };
 }

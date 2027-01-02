@@ -241,7 +241,10 @@ Owner creates voucher codes in the admin area and passes them on.
   canceled the subscription and refunded every payment at Stripe, "Neuen Kauf
   erlauben" checks both there and frees the Workspace for a new Checkout. A fully
   refunded purchase is released even while a dispute is still open at Stripe. A
-  lost dispute without a refund stays locked. The
+  lost dispute without a refund stays locked. "Trotzdem freischalten" reads only
+  `disputed` of the charge. Stripe describes it as whether the charge has been
+  disputed and does not say that a won dispute resets it, so such a purchase may
+  stay locked. Check this once in Stripe test mode. The
   signed events stay in the ledger without their Workspace. The release also
   needs the recorded `customer.subscription.deleted` of exactly this subscription
   and no other lock on the Workspace. Later events of the released purchase are
