@@ -123,7 +123,9 @@ test("the Production controller checks release and table before writing", () => 
   assert.ok(controller.indexOf("await assertProductionMetaReplyStorage(values);") < write);
   const workflow = source(".github/workflows/production-meta-runtime.yml");
   for (const name of ["WORKSPACE_ID", "REVIEW_WORKSPACE_ID", "REVIEW_UNTIL"]) {
-    assert.ok(workflow.includes(`CHANNEL_META_REPLY_${name}: \${{ vars.FANMIND_PRODUCTION_META_REPLY_${name} }}`), name);
+    const variable = `FANMIND_PRODUCTION_META_REPLY_${name}`;
+    const value = name === "REVIEW_UNTIL" ? `vars.${variable}` : `secrets.${variable} || vars.${variable}`;
+    assert.ok(workflow.includes(`CHANNEL_META_REPLY_${name}: \${{ ${value} }}`), name);
     assert.ok(new RegExp(`--preserve-env=\\S*CHANNEL_META_REPLY_${name}\\b`, "u").test(workflow), name);
   }
   const listed = workflow.match(/options: \[([^\]]+)\]/u)[1].split(", ");

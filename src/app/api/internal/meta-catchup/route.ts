@@ -1,5 +1,6 @@
 import { syncFacebookMessengerConversationForContact } from "@/app/channels/facebookWebhookActions";
 import { syncInstagramMessengerConversationForContact } from "@/app/channels/instagramWebhookActions";
+import { isFacebookDataAccessAllowed } from "@/lib/channelAvailability.mjs";
 import { readBoundedJsonRequest } from "@/lib/httpMutationPolicy.mjs";
 import { instagramRateLimiter } from "@/lib/instagramRateLimitPolicy.mjs";
 import {
@@ -54,6 +55,11 @@ export async function POST(request: Request) {
   }
   if (!entitlement.allowed) {
     return workerResult("cancelled", "entitlement_unavailable");
+  }
+
+  // Facebook closed for this workspace: end the job instead of repeating it.
+  if (job.platform === "facebook" && !isFacebookDataAccessAllowed(process.env, job.workspace_id)) {
+    return workerResult("cancelled", "connection_unavailable");
   }
 
   const connections = await getWorkspaceSocialConnectionsServer(

@@ -13,6 +13,7 @@ import ts from "typescript";
 
 import * as syncScope from "../src/lib/metaSyncScopePolicy.mjs";
 import * as paging from "../src/lib/metaConversationPaginationPolicy.mjs";
+import { commentPostIds } from "../src/lib/facebookPostTextPolicy.mjs";
 import * as availability from "../src/lib/channelAvailability.mjs";
 import * as dataPolicy from "../src/lib/metaDataHandlingPolicy.mjs";
 import { facebookCommentTarget } from "../src/lib/facebookCommentTarget.mjs";
@@ -261,6 +262,83 @@ test("comments are offered, fetched and approved on test systems only", async ()
   assert.match(source("src/app/channels/page.tsx"), /facebookCommentsOffered=\{isFacebookCommentsOffered\(process\.env\)\}/u);
 });
 
+test("every workspace ID of the Production workflow can be kept as a masked secret", () => {
+  const workflow = source(".github/workflows/production-meta-runtime.yml");
+  const lines = workflow.split("\n").filter((line) => /^\s*CHANNEL_[A-Z_]*WORKSPACE_ID: /u.test(line));
+  assert.equal(lines.length, 6);
+  for (const line of lines) {
+    assert.match(line, /\$\{\{ secrets\.(FANMIND_PRODUCTION_[A-Z_]+) \|\| vars\.\1 \}\}$/u, line);
+  }
+});
+
+/** Runs the post text block of the contact page as it stands there. */
+async function postTexts(environment, workspaceId) {
+  const page = source("src/app/fans/[id]/page.tsx");
+  const block = page.slice(page.indexOf("  const facebookPostIds ="), page.indexOf("  return (\n    <main", page.indexOf("  const facebookPostIds =")));
+  const { outputText } = ts.transpileModule(`async function run() {\n${block}\nreturn facebookPostTexts;\n}`,
+    { compilerOptions: { target: ts.ScriptTarget.ES2022 } });
+  const calls = [];
+  const context = {
+    process: { env: environment }, isFacebookDataAccessAllowed: availability.isFacebookDataAccessAllowed, commentPostIds,
+    workspaceOwner: true, workspaceProcessingAllowed: true, user: {}, workspace: { id: workspaceId },
+    areDemoConnectionsDisabled: () => false, fetch: () => {},
+    facebookConnection: { id: "c", page_id: "101", scopes: ["pages_read_engagement"] },
+    messagesResult: { messages: [{ source_platform: "facebook", message_type: "comment", external_post_id: "101_1" }] },
+    getFacebookPageTokenEncrypted: async () => { calls.push("token"); return "encrypted"; },
+    decryptToken: () => { calls.push("decrypt"); return "token"; },
+    loadFacebookPostTexts: async () => { calls.push("meta"); return { "101_1": "synthetic" }; },
+  };
+  const result = await runInNewContext(`${outputText}\nrun();`, context);
+  return { calls, result };
+}
+
+test("post texts read no token and ask Meta nothing outside the limit", async () => {
+  for (const [environment, workspaceId] of CLOSED) {
+    const { calls, result } = await postTexts(environment, workspaceId);
+    assert.deepEqual(calls, [], JSON.stringify([environment, workspaceId]));
+    assert.equal(Object.keys(result).length, 0);
+  }
+  assert.deepEqual((await postTexts(LIMITED, OWN)).calls, ["token", "decrypt", "meta"]);
+});
+
+/** Runs the real catch-up worker route for one claimed Facebook job. */
+async function catchup(environment, workspaceId, platform = "facebook") {
+  const calls = [];
+  const sync = async () => { calls.push("fetch"); return { ok: true }; };
+  const route = load("src/app/api/internal/meta-catchup/route.ts", {
+    "@/lib/channelAvailability.mjs": availability,
+    "@/app/channels/facebookWebhookActions": { syncFacebookMessengerConversationForContact: sync },
+    "@/app/channels/instagramWebhookActions": { syncInstagramMessengerConversationForContact: sync },
+    "@/lib/httpMutationPolicy.mjs": { readBoundedJsonRequest: async () => ({ ok: true, value: {} }) },
+    "@/lib/instagramRateLimitPolicy.mjs": { instagramRateLimiter: { pausedUntil: () => null } },
+    "@/lib/webhookSecurityPolicy.mjs": { timingSafeTextEqual: () => true },
+    "@/lib/metaCatchupQueuePolicy.mjs": {
+      isMetaCatchupQueueEnabled: () => true, META_CATCHUP_WORKER_SECRET_MIN_LENGTH: 1,
+      validateMetaCatchupWorkerRequestBody: () => ({ ok: true, value: {} }),
+    },
+    "@/lib/supabase/server": {
+      getClaimedMetaConversationCatchupJob: async () => ({ job: { workspace_id: workspaceId, social_connection_id: "c", platform } }),
+      getWorkspaceProcessingEntitlement: async () => ({ allowed: true }),
+      getWorkspaceSocialConnectionsServer: async () => {
+        calls.push("connections");
+        return { connections: [{ id: "c", workspace_id: workspaceId, platform, status: "connected" }] };
+      },
+    },
+  }, { ...environment, FANMIND_META_CATCHUP_WORKER_SECRET: "synthetic" });
+  const response = await route.POST(new Request("https://fanmind.invalid/api", { method: "POST", headers: { authorization: "Bearer synthetic" } }));
+  return { calls, body: await response.json() };
+}
+
+test("a catch-up job for closed Facebook is cancelled before any fetch, not repeated", async () => {
+  for (const [environment, workspaceId] of CLOSED) {
+    const { calls, body } = await catchup(environment, workspaceId);
+    assert.deepEqual(calls, [], JSON.stringify([environment, workspaceId]));
+    assert.equal(body.disposition, "cancelled");
+  }
+  assert.equal((await catchup(LIMITED, OWN)).body.disposition, "success");
+  assert.equal((await catchup(PRODUCTION, OWN, "instagram")).body.disposition, "success");
+});
+
 const login = {
   FACEBOOK_APP_ID: "2214477125984114", FACEBOOK_APP_SECRET: "a".repeat(32),
   FACEBOOK_REDIRECT_URI: "https://fanmind.ch/api/integrations/facebook/callback",
@@ -304,7 +382,7 @@ test("the Production controller checks the live release before writing and repor
   assert.match(controller, /PRODUCTION_FACEBOOK_CHANNEL=\$\{JSON\.stringify\(\{\.\.\.facebookChannelReadiness\(values\)/u);
   assert.match(controller, /'facebook_limit_missing_in_release'/u);
   const workflow = source(".github/workflows/production-meta-runtime.yml");
-  assert.ok(workflow.includes("CHANNEL_FACEBOOK_WORKSPACE_ID: ${{ vars.FANMIND_PRODUCTION_FACEBOOK_WORKSPACE_ID }}"));
+  assert.ok(workflow.includes("CHANNEL_FACEBOOK_WORKSPACE_ID: ${{ secrets.FANMIND_PRODUCTION_FACEBOOK_WORKSPACE_ID || vars.FANMIND_PRODUCTION_FACEBOOK_WORKSPACE_ID }}"));
   assert.ok(/--preserve-env=\S*CHANNEL_FACEBOOK_WORKSPACE_ID/u.test(workflow));
   for (const action of FACEBOOK_SWITCH_ACTIONS) {
     assert.equal(workflow.split(action).length, 3, action);

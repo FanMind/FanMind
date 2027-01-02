@@ -232,7 +232,7 @@ test('the review access needs a live release that knows it, checked before any w
  assert.ok(at>0&&at<controller.indexOf('await productionMetaTransaction('));
  const workflow=readFileSync('.github/workflows/production-meta-runtime.yml','utf8');
  for(const name of ['REVIEW_WORKSPACE_ID','REVIEW_UNTIL']){
-  assert.ok(workflow.includes('CHANNEL_INSTAGRAM_'+name+': ${{ vars.FANMIND_PRODUCTION_INSTAGRAM_'+name+' }}'));
+  assert.ok(workflow.includes('CHANNEL_INSTAGRAM_'+name+': ${{ '+(name.endsWith('_ID')?'secrets.FANMIND_PRODUCTION_INSTAGRAM_'+name+' || ':'')+'vars.FANMIND_PRODUCTION_INSTAGRAM_'+name+' }}'));
   assert.match(workflow,new RegExp('--preserve-env=[A-Z_,]*CHANNEL_INSTAGRAM_'+name+'[,\\s]','u'));
  }
 });

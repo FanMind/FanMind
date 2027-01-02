@@ -457,6 +457,20 @@ replying with one valid ID (`PRODUCTION_SETTINGS_META_REPLY=one_workspace`) and
 shows `meta_reply_review_workspace|active`, `expired` or `none`; an unusable
 entry is red.
 
+## Workspace IDs and the public run log
+
+The runs of this public repository are public, and GitHub prints the environment
+block of a step. **Create every `FANMIND_PRODUCTION_*_WORKSPACE_ID` as an
+Environment secret of `production`, not as a variable:** secrets are masked. The
+names stay the same. An existing variable of the same name still works, but its
+value is printed unmasked and cannot be hidden from inside the step, so create
+the secret with the same value and then remove the variable. Where this document
+says "set the variable" for a workspace ID, set the secret. A secret wins over a
+variable. Log lines of earlier runs stay as they are.
+
+A system without `FANMIND_RUNTIME_ENVIRONMENT`, also a local one, counts as
+Production: set it to `development` for local work.
+
 ## Webhook log boundary on Production
 
 Meta sends `hub.verify_token` in the query string. The manual workflow
