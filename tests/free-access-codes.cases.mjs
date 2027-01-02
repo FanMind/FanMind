@@ -31,6 +31,9 @@ test("the duration is free to choose, permanent, or refused", () => {
 test("only platform admins manage codes and every redemption attempt is limited", () => {
   const actions = readFileSync("src/app/admin/gutscheine/actions.ts", "utf8");
   assert.match(actions, /async function runFree[^]*?await requirePlatformAdmin\(\);[^]*?isFreeAccessCodesEnabled\(\)[^]*?await change\(/u);
+  assert.match(actions, /\?result=\$\{saved \? "ai-limit-saved" : "ai-limit-failed"\}/u);
+  const workspacePage = readFileSync("src/app/admin/billing/workspaces/[workspaceId]/page.tsx", "utf8");
+  for (const result of ["ai-limit-saved", "ai-limit-failed"]) assert.ok(workspacePage.includes(`result === "${result}"`));
   const redeem = readFileSync("src/app/billing/start/page.tsx", "utf8").match(/async function redeemVoucher[^]*?\n\}/u)?.[0] ?? "";
   assert.match(redeem, /getSupabaseServerUser\(\)[^]*?isFreeAccessCodesEnabled\(\)[^]*?consumeSharedRateLimit\([^]*?!limit\.allowed \? "wait"[^]*?redeemFreeAccessCode\(data\.user\.id, code\)/u);
 });

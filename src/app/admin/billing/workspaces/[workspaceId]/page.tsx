@@ -70,7 +70,8 @@ function TimelineItem({ label, value, tone }: { label: string; value: React.Reac
 export default async function AdminBillingWorkspaceDetailPage({ params, searchParams }: { params: Promise<{ workspaceId: string }>; searchParams: Promise<{ result?: string | string[] }> }) {
   const user = await requirePlatformAdmin();
   const { workspaceId } = await params;
-  const paymentFailed = [(await searchParams).result].flat()[0] === "payment-failed";
+  const result = [(await searchParams).result].flat()[0];
+  const paymentFailed = result === "payment-failed";
   const { workspace, error } = await getAdminBillingWorkspace(workspaceId);
   if (!workspace && !error) notFound();
   const stripe = getStripeConfigStatus();
@@ -97,6 +98,7 @@ export default async function AdminBillingWorkspaceDetailPage({ params, searchPa
     <div className={styles.adminStack}>
       {error ? <p className={styles.badgeWarn}>{error}</p> : null}
       {paymentFailed ? <p role="alert" className={styles.badgeWarn}>Die Zahlung wurde nicht verbucht. Bitte versuche es noch einmal.</p> : null}
+      {result === "ai-limit-saved" ? <p role="status" className={styles.badgeOk}>Die KI-Grenze wurde gespeichert.</p> : result === "ai-limit-failed" ? <p role="alert" className={styles.badgeBad}>Die KI-Grenze wurde nicht gespeichert. Bitte versuche es noch einmal.</p> : null}
       {workspace ? <>
         <section className={styles.crmHero}>
           <div className={styles.crmHeroMain}>

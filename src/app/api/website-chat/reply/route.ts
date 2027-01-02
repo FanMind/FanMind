@@ -3,7 +3,7 @@ import { classifyWebsiteChatUnanswered } from "@/lib/websiteChatUnanswered.mjs";
 import { persistWebsiteChatOpenQuestionCandidate } from "@/lib/websiteChatOpenQuestions";
 
 import { getFanMindAiModel, recordAiUsageEvent } from "@/lib/aiUsage";
-import { visitorNetwork } from "@/lib/clientIpPolicy.mjs";
+import { visitorNetwork, visitorSite } from "@/lib/clientIpPolicy.mjs";
 import { getClientIp } from "@/lib/rateLimit";
 import { beginWorkspaceAiAttempt } from "@/lib/workspaceAiCapacity";
 import { AiCapacityUnavailableError } from "@/lib/workspaceAiCapacityPolicy.mjs";
@@ -37,11 +37,12 @@ const RATE_MAXIMUM = 20;
 // Anyone can open new chat sessions, so a session limit alone would let visitors
 // use up the owner's credit. These cap one visitor and the Workspace per UTC day.
 // Free customers have a small monthly AI amount, so visitors get a smaller share.
+// An IPv6 connection can switch between many networks, so its whole site is capped too.
 // One visitor always stays well below the Workspace's share; otherwise a single
 // person could switch the chat off for everyone else that day.
 const DAY_MS = 24 * 60 * 60 * 1000;
-const DAILY_MAXIMUM = { visitor: 40, workspace: 200 };
-const FREE_DAILY_MAXIMUM = { visitor: 10, workspace: 30 };
+const DAILY_MAXIMUM = { visitor: 40, site: 80, workspace: 200 };
+const FREE_DAILY_MAXIMUM = { visitor: 10, site: 15, workspace: 30 };
 const MESSAGE_CLAIM_WINDOW_MS = 30_000;
 const TIMEOUT_MS = 20_000;
 
@@ -204,9 +205,12 @@ export async function POST(request: NextRequest) {
   // refuses below. Stored answers are returned above and do not count. The visitor
   // comes first, so a blocked visitor cannot keep using up the Workspace's share.
   const daily = isFreeAiWorkspace(resolved.workspace.test_access_flags) ? FREE_DAILY_MAXIMUM : DAILY_MAXIMUM;
+  const ip = getClientIp(request);
+  const site = visitorSite(ip);
   try {
     for (const limit of [
-      { scope: "website_chat_ai_visitor_day", subject: `${context.workspaceId}:${visitorNetwork(getClientIp(request))}`, maxRequests: daily.visitor },
+      { scope: "website_chat_ai_visitor_day", subject: `${context.workspaceId}:${visitorNetwork(ip)}`, maxRequests: daily.visitor },
+      ...(site ? [{ scope: "website_chat_ai_site_day", subject: `${context.workspaceId}:${site}`, maxRequests: daily.site }] : []),
       { scope: "website_chat_ai_workspace_day", subject: context.workspaceId, maxRequests: daily.workspace },
     ]) {
       if (!(await consumeSharedRateLimit({ ...limit, windowMs: DAY_MS })).allowed) {
