@@ -59,11 +59,27 @@ async function rest<T>(table: string, query: string, init?: RequestInit): Promis
 }
 
 export async function getRecentAdminNotifications(limit = 8) { return rest<AdminNotification[]>("admin_notifications", `?select=*&order=created_at.desc&limit=${limit}`); }
+export const OPEN_ADMIN_WARNINGS_LIMIT = 200;
+/**
+ * Every warning that still needs the admin, however old it is: a reopened case
+ * keeps its first date. Critical ones come first and stay until acknowledged.
+ */
+export async function getOpenAdminWarnings() {
+  const query = new URLSearchParams({
+    select: "*",
+    status: "not.in.(resolved,dismissed)",
+    or: "(and(severity.eq.critical,acknowledged_at.is.null),and(severity.eq.warning,read_at.is.null))",
+    order: "severity.asc,created_at.desc,id.asc",
+    limit: String(OPEN_ADMIN_WARNINGS_LIMIT),
+  });
+  return rest<AdminNotification[]>("admin_notifications", `?${query}`);
+}
 export async function getUnreadAdminNotificationCount() { const result = await rest<AdminNotification[]>("admin_notifications", `?select=id&read_at=is.null&limit=1000`); return { count: result.data?.length ?? 0, error: result.error }; }
 export async function markAdminNotificationRead(id: string, userId: string, acknowledge = false) {
   const body: Record<string,string> = { read_at: new Date().toISOString(), read_by_user_id: userId };
   if (acknowledge) { body.acknowledged_at = body.read_at; body.acknowledged_by_user_id = userId; }
-  return rest<AdminNotification[]>("admin_notifications", `?id=eq.${encodeURIComponent(id)}`, { method:"PATCH", body: JSON.stringify(body) });
+  const result = await rest<AdminNotification[]>("admin_notifications", `?id=eq.${encodeURIComponent(id)}`, { method:"PATCH", body: JSON.stringify(body) });
+  return result.data?.length === 0 ? { data: null, error: "admin_notification_not_found" } : result;
 }
 export async function getRecentServerErrorGroups(limit = 8) {
   const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 50);
