@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import styles from "../billing/adminBilling.module.css";
+import { NotificationActions } from "./NotificationActions";
 
 export type AdminBellNotification = {
   id: string;
@@ -81,15 +82,6 @@ export function AdminNotificationsBell({
     if (next) await refresh();
   }
 
-  async function update(id: string, acknowledge = false) {
-    const response = await fetch(`/api/admin/notifications/${id}/read`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ acknowledge }),
-    });
-    if (response.ok) await refresh();
-  }
-
   return (
     <div className={styles.notificationBell}>
       <button
@@ -122,24 +114,7 @@ export function AdminNotificationsBell({
                   {item.category} · {new Date(item.created_at).toLocaleString("de-DE")}
                 </span>
                 <p>{item.message}</p>
-                <div className={styles.actions}>
-                  <button
-                    type="button"
-                    className={styles.buttonSecondary}
-                    onClick={() => update(item.id)}
-                    disabled={Boolean(item.read_at)}
-                  >
-                    {item.read_at ? "Gelesen" : "Als gelesen markieren"}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.buttonPrimary}
-                    onClick={() => update(item.id, true)}
-                    disabled={Boolean(item.acknowledged_at)}
-                  >
-                    {item.acknowledged_at ? "Quittiert" : "Quittieren"}
-                  </button>
-                </div>
+                <NotificationActions item={item} onUpdated={refresh} />
               </article>
             ))
           ) : (

@@ -1,5 +1,6 @@
 import { requirePlatformAdmin } from "@/lib/admin";
 import {
+  getOpenAdminWarnings,
   getOperationsOverviewData,
   runOperationsHealthChecks,
 } from "@/lib/operations";
@@ -7,6 +8,7 @@ import { getStripeConfigStatus } from "@/lib/stripeBilling";
 import { AdminBillingShell } from "../billing/AdminBillingShell";
 import { AdminTabs } from "../billing/AdminTabs";
 import { BackupJobActions } from "./BackupJobActions";
+import { NotificationActions } from "./NotificationActions";
 import { OperationsAutoRefresh } from "./OperationsAutoRefresh";
 import { ServerErrorGroupsCard } from "./ServerErrorGroupsCard";
 import styles from "../billing/adminBilling.module.css";
@@ -58,9 +60,10 @@ function formatDate(value: unknown) {
 
 export default async function AdminOperationsPage() {
   const user = await requirePlatformAdmin();
-  const [health, data] = await Promise.all([
+  const [health, data, warnings] = await Promise.all([
     runOperationsHealthChecks(true),
     getOperationsOverviewData(),
+    getOpenAdminWarnings().catch(() => ({ data: null, error: "unavailable" })),
   ]);
   const commit = safeCommit();
   const stripe = getStripeConfigStatus();
@@ -68,6 +71,8 @@ export default async function AdminOperationsPage() {
   const stripeParts = [
     ["Stripe-Schlüssel", stripe.hasSecretKey],
     ["Empfang von Stripe-Meldungen", stripe.hasWebhookSecret],
+    ["Preis für Paket 99", stripe.hasCapacity99Price],
+    ["Preis für Paket 199", stripe.hasCapacity199Price],
     ["Preis für Paket 312 oder Starter", stripe.hasStarterMonthlyPrice],
     ["Adresse der App", stripe.hasAppUrl],
     ["Steuer", stripe.readyForTax],
@@ -96,6 +101,30 @@ export default async function AdminOperationsPage() {
             </p>
           </div>
           <span className={badge(health.status)}>{health.status}</span>
+        </section>
+
+        <section className={styles.card} aria-labelledby="open-warnings">
+          <div className={styles.cardHeader}>
+            <h2 id="open-warnings">Offene Warnungen</h2>
+            {warnings.data ? <span className={warnings.data.length ? styles.badgeWarn : styles.badgeOk}>{warnings.data.length}</span> : null}
+          </div>
+          {warnings.data?.length ? (
+            warnings.data.map((warning) => (
+              <article className={styles.notificationItem} key={warning.id}>
+                <strong>{warning.title}</strong>
+                <span className={badge(warning.severity)}>
+                  {warning.severity === "critical" ? "Kritisch, bleibt bis zum Quittieren" : "Warnung"}
+                </span>
+                <span>{formatDate(warning.created_at)}</span>
+                <p>{warning.message}</p>
+                <NotificationActions item={warning} />
+              </article>
+            ))
+          ) : (
+            <p className={styles.emptyState}>
+              {warnings.data ? "Gerade ist keine Warnung offen." : "Die offenen Warnungen sind gerade nicht abrufbar."}
+            </p>
+          )}
         </section>
 
         <section className={styles.kpiGrid}>

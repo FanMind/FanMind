@@ -71,6 +71,8 @@ export type StripeConfigStatus = {
   hasSecretKey: boolean;
   hasWebhookSecret: boolean;
   hasStarterMonthlyPrice: boolean;
+  hasCapacity99Price: boolean;
+  hasCapacity199Price: boolean;
   hasGrowthMonthlyPrice: boolean;
   hasAgencyMonthlyPrice: boolean;
   hasInternalDailyTestPrice: boolean;
@@ -118,19 +120,21 @@ export function getTaxModeLabel(mode: TaxMode = getTaxMode()): string {
 export function getStripeConfigStatus(): StripeConfigStatus {
   const tax = evaluateStripeTaxConfiguration();
   const taxMode = tax.taxMode;
-  const hasSecretKey = Boolean(process.env.STRIPE_SECRET_KEY);
-  const hasWebhookSecret = Boolean(process.env.STRIPE_WEBHOOK_SECRET);
+  const hasSecretKey = Boolean(process.env.STRIPE_SECRET_KEY?.trim());
+  const hasWebhookSecret = Boolean(process.env.STRIPE_WEBHOOK_SECRET?.trim());
   const hasStarterMonthlyPrice = Boolean(
-    process.env.STRIPE_PRICE_CAPACITY_312 || process.env.STRIPE_PRICE_STARTER_MONTHLY,
+    process.env.STRIPE_PRICE_CAPACITY_312?.trim() || process.env.STRIPE_PRICE_STARTER_MONTHLY?.trim(),
   );
-  const hasGrowthMonthlyPrice = Boolean(process.env.STRIPE_PRICE_GROWTH_MONTHLY);
-  const hasAgencyMonthlyPrice = Boolean(process.env.STRIPE_PRICE_AGENCY_MONTHLY);
+  const hasCapacity99Price = Boolean(process.env.STRIPE_PRICE_CAPACITY_99?.trim());
+  const hasCapacity199Price = Boolean(process.env.STRIPE_PRICE_CAPACITY_199?.trim());
+  const hasGrowthMonthlyPrice = Boolean(process.env.STRIPE_PRICE_GROWTH_MONTHLY?.trim());
+  const hasAgencyMonthlyPrice = Boolean(process.env.STRIPE_PRICE_AGENCY_MONTHLY?.trim());
   const hasInternalDailyTestPrice = Boolean(
-    process.env.STRIPE_PRICE_INTERNAL_DAILY_TEST,
+    process.env.STRIPE_PRICE_INTERNAL_DAILY_TEST?.trim(),
   );
   const growthAgencyBillingEnabled =
     process.env.FANMIND_ENABLE_GROWTH_AGENCY_BILLING === "true";
-  const hasAppUrl = Boolean(getAppUrl());
+  const hasAppUrl = Boolean(getAppUrl().trim());
 
   return {
     taxMode,
@@ -142,6 +146,8 @@ export function getStripeConfigStatus(): StripeConfigStatus {
     hasSecretKey,
     hasWebhookSecret,
     hasStarterMonthlyPrice,
+    hasCapacity99Price,
+    hasCapacity199Price,
     hasGrowthMonthlyPrice,
     hasAgencyMonthlyPrice,
     hasInternalDailyTestPrice,

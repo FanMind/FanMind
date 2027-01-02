@@ -1158,7 +1158,7 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
 - Source: independent review of PR 1743 and the planned paid-but-not-activated alert.
 - Risk: R1 (presentation of protected admin pages, tests).
-- Scope: critical warnings stay on the admin overview until acknowledged, other warnings until read; the operations page names which parts of the Stripe setup are missing, without values; the admin gate test covers every server action and runs on Windows paths.
+- Scope: critical warnings stay on the admin overview until acknowledged, other warnings until read; both come from one query for open warnings, whatever their age, and the operations page lists them with their buttons and reports a failed confirmation; the operations page names which parts of the Stripe setup are missing, without values; the admin gate test covers every server action and runs on Windows paths.
 - Boundary: no permission, API route, database, switch or environment change; no deployment.
 - Recovery: revert the merge commit.
 

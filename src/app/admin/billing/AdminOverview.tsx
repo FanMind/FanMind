@@ -3,7 +3,7 @@ import type { AdminBillingWorkspace } from "@/lib/adminBilling";
 import { adminCrmAccessLabel } from "@/lib/adminCrmAccessPolicy.mjs";
 import { getBillingStatusLabel } from "@/lib/billing";
 import { listPilotInquiries } from "@/lib/inquiries";
-import { getRecentAdminNotifications } from "@/lib/operations";
+import { getOpenAdminWarnings, OPEN_ADMIN_WARNINGS_LIMIT } from "@/lib/operations";
 import { resolvePublicWorkspacePlanId } from "@/lib/publicDailyPlanPolicy.mjs";
 import styles from "./adminOverview.module.css";
 
@@ -40,9 +40,9 @@ export async function AdminOverview({
   waitingUsers: number | null;
   moreUsers: boolean;
 }) {
-  const [inquiries, notifications] = await Promise.all([
+  const [inquiries, warnings] = await Promise.all([
     listPilotInquiries().catch(() => ({ inquiries: [], error: "unavailable" })),
-    getRecentAdminNotifications(50).catch(() => ({ data: null, error: "unavailable" })),
+    getOpenAdminWarnings().catch(() => ({ data: null, error: "unavailable" })),
   ]);
 
   const tasks: Task[] = [
@@ -69,9 +69,8 @@ export async function AdminOverview({
       action: "Ansehen",
     },
     {
-      count: notifications.data
-        ? notifications.data.filter((item) => item.severity === "critical" ? !item.acknowledged_at : item.severity === "warning" && !item.read_at).length
-        : null,
+      count: warnings.data ? warnings.data.length : null,
+      more: warnings.data?.length === OPEN_ADMIN_WARNINGS_LIMIT,
       one: "offene Warnung",
       many: "offene Warnungen",
       href: "/admin/operations",

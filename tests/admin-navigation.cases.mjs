@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import test from "node:test";
+import ts from "typescript";
 
 const read = (path) => readFile(path, "utf8");
 
@@ -85,8 +86,68 @@ test("every admin API method checks for the platform admin", async () => {
   assert.match(backup, /^[^\n]*\n\s*if \(!isPlatformAdminEmail\(user\.email\)\) return \{ status:403/u);
 });
 
-test("a critical warning stays on the overview until it is acknowledged", async () => {
-  assert.match(await read("src/app/admin/billing/AdminOverview.tsx"), /item\.severity === "critical" \? !item\.acknowledged_at : item\.severity === "warning" && !item\.read_at/u);
+// Runs the real query functions; the database answers by applying the sent filter.
+async function operations(rows) {
+  const { outputText } = ts.transpileModule(await read("src/lib/operations.ts"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  });
+  const exports = {};
+  const matches = (row, group) => group.split(",").every((rule) => {
+    const [, column, operator, value] = rule.match(/^(\w+)\.(eq|is)\.(\w+)$/u);
+    return operator === "eq" ? row[column] === value : value === "null" && row[column] === null;
+  });
+  const fetch = async (url, { method = "GET", body } = {}) => {
+    const query = new URL(url).searchParams;
+    if (method === "PATCH") {
+      const found = rows.filter((row) => `eq.${row.id}` === query.get("id"));
+      found.forEach((row) => Object.assign(row, JSON.parse(body)));
+      return Response.json(found);
+    }
+    const closed = query.get("status").match(/^not\.in\.\((.*)\)$/u)[1].split(",");
+    const groups = [...query.get("or").matchAll(/and\(([^()]*)\)/gu)].map((match) => match[1]);
+    assert.match(query.get("order"), /^severity\.asc,created_at\.desc/u);
+    return Response.json(rows
+      .filter((row) => !closed.includes(row.status) && groups.some((group) => matches(row, group)))
+      .sort((left, right) => left.severity.localeCompare(right.severity) || right.created_at.localeCompare(left.created_at))
+      .slice(0, Number(query.get("limit"))));
+  };
+  new Function("exports", "require", "process", "fetch", outputText)(exports, () => ({
+    getSupabaseHeaders: () => ({}), getSupabaseRestUrl: (table) => `https://database.invalid/${table}`,
+  }), { env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic" } }, fetch);
+  return exports;
+}
+
+test("an old reopened critical warning stays open behind any number of newer messages", async () => {
+  const row = (id, severity, day, extra = {}) =>
+    ({ id, severity, status: "open", created_at: `2026-${day}T00:00:00Z`, read_at: null, acknowledged_at: null, ...extra });
+  const rows = [
+    ...Array.from({ length: 60 }, (_, index) => row(`info-${index}`, "info", "12-30")),
+    ...Array.from({ length: 250 }, (_, index) => row(`warning-${index}`, "warning", "12-29")),
+    row("critical-old", "critical", "01-01", { read_at: "2026-01-02T00:00:00Z" }),
+    row("critical-done", "critical", "12-31", { acknowledged_at: "2026-12-31T00:00:00Z" }),
+    row("critical-resolved", "critical", "12-31", { status: "resolved" }),
+    row("warning-dismissed", "warning", "12-31", { status: "dismissed" }),
+  ];
+  const { getOpenAdminWarnings, markAdminNotificationRead, OPEN_ADMIN_WARNINGS_LIMIT } = await operations(rows);
+  const open = async () => (await getOpenAdminWarnings()).data.map((item) => item.id);
+  assert.equal((await open())[0], "critical-old");
+  assert.equal((await open()).length, OPEN_ADMIN_WARNINGS_LIMIT);
+
+  await markAdminNotificationRead("critical-old", "admin");
+  assert.ok((await open()).includes("critical-old"), "reading is not enough for a critical case");
+  await markAdminNotificationRead("critical-old", "admin", true);
+  assert.ok(!(await open()).includes("critical-old"));
+  await markAdminNotificationRead("warning-0", "admin");
+  assert.ok(rows.find((item) => item.id === "warning-0").read_at);
+  assert.equal((await markAdminNotificationRead("missing", "admin", true)).error, "admin_notification_not_found");
+});
+
+test("the overview counts and the operations page lists the same open warnings", async () => {
+  const overview = await read("src/app/admin/billing/AdminOverview.tsx");
+  const page = await read("src/app/admin/operations/page.tsx");
+  for (const source of [overview, page]) assert.match(source, /getOpenAdminWarnings\(\)\.catch/u);
+  assert.match(page, /<NotificationActions item=\{warning\} \/>/u);
+  assert.match(await read("src/app/admin/operations/NotificationActions.tsx"), /if \(!response\.ok\) throw[\s\S]*role="alert"/u);
 });
 
 test("the overview keeps its figures and counts payment problems like the payments page", async () => {
