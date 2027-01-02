@@ -298,15 +298,16 @@ const bash = process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" 
 test("the deployment gate refuses Facebook without one workspace or without the limit",
   { skip: process.platform === "win32" && !existsSync(bash) }, async () => {
     const script = source("scripts/operations/deploy-isolated-release.sh");
-    const gate = script.match(/\nverify_facebook_limit\(\) \{\n[\s\S]*?\n\}\n/u)[0];
-    for (const [path, marker] of Object.entries(FACEBOOK_LIMIT_MARKERS)) {
-      assert.ok(gate.includes(`'${path}' '${marker}'`), path);
-    }
-    assert.ok(script.indexOf('verify_facebook_limit "$RELEASE_DIR"') < script.indexOf('if ! switch_current_link "$RELEASE_DIR"'));
+    const gate = script.match(/\nverify_one_workspace_limit\(\) \{\n[\s\S]*?\n\}\n/u)[0];
+    const markers = Object.entries(FACEBOOK_LIMIT_MARKERS).map(([path, marker]) => `'${path}' '${marker}'`);
+    const call = script.indexOf('verify_one_workspace_limit "$RELEASE_DIR" FACEBOOK');
+    assert.ok(call > 0 && call < script.indexOf('if ! switch_current_link "$RELEASE_DIR"'));
+    for (const marker of markers) assert.ok(script.slice(call, call + 500).includes(marker), marker);
     const release = await mkdtemp(join(tmpdir(), "fanmind-facebook-gate-"));
     const run = async (settings, directory = release.replace(/\\/gu, "/")) => {
       await writeFile(join(release, ".env.production"), settings);
-      return spawnSync(bash, ["-s"], { input: `pm2() { return 0; }\n${gate}\nverify_facebook_limit "${directory}"\n`, encoding: "utf8" });
+      const input = `pm2() { return 0; }\n${gate}\nverify_one_workspace_limit "${directory}" FACEBOOK ${markers.join(" ")}\n`;
+      return spawnSync(bash, ["-s"], { input, encoding: "utf8" });
     };
     const on = "FANMIND_FACEBOOK_ENABLED=true\n";
     const limit = `FANMIND_FACEBOOK_WORKSPACE_ID="${OWN}"\n`;
@@ -329,4 +330,29 @@ test("the deployment gate refuses Facebook without one workspace or without the 
     } finally {
       await rm(release, { recursive: true, force: true });
     }
+  });
+
+test("the deployment gate refuses WhatsApp without one workspace and passes it while off",
+  { skip: process.platform === "win32" && !existsSync(bash) }, () => {
+    const script = source("scripts/operations/deploy-isolated-release.sh");
+    const gate = script.match(/\nverify_one_workspace_limit\(\) \{\n[\s\S]*?\n\}\n/u)[0];
+    const start = script.indexOf("WHATSAPP_LIMIT_STATUS=0");
+    const block = script.slice(start, script.indexOf("esac\n", start) + 5);
+    assert.ok(start > 0 && start < script.indexOf('if ! switch_current_link "$RELEASE_DIR"'));
+    // The block exactly as the script runs it, against this checkout's sources.
+    const run = (settings, release = "$PWD") => spawnSync(bash, ["-s"], {
+      input: `pm2() { printf '%s' '${JSON.stringify([{ name: "fanmind", pm2_env: settings }])}'; }\n${gate}\n`
+        + `fail() { echo "$1"; exit 3; }\nexport FANMIND_PM2_APP_NAME=fanmind\nRELEASE_DIR="${release}"\n${block}echo passed\n`,
+      encoding: "utf8",
+    }).stdout.trim();
+    const on = { FANMIND_WHATSAPP_ENABLED: "true" };
+    for (const off of [{}, { FANMIND_WHATSAPP_ENABLED: "false" }, { FANMIND_WHATSAPP_WORKSPACE_ID: "all" }]) {
+      assert.equal(run(off), "passed", JSON.stringify(off));
+      assert.equal(run(off, "$PWD/tests"), "passed", "an older release passes while WhatsApp is off");
+    }
+    for (const value of [undefined, "", "all", `${OWN},${FOREIGN}`]) {
+      assert.equal(run({ ...on, FANMIND_WHATSAPP_WORKSPACE_ID: value }), "WHATSAPP_LIMIT_GATE=whatsapp_workspace_missing", String(value));
+    }
+    assert.equal(run({ ...on, FANMIND_WHATSAPP_WORKSPACE_ID: OWN }), "passed");
+    assert.equal(run({ ...on, FANMIND_WHATSAPP_WORKSPACE_ID: OWN }, "$PWD/tests"), "WHATSAPP_LIMIT_GATE=whatsapp_limit_missing_in_release");
   });

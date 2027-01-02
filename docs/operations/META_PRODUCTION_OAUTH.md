@@ -343,7 +343,8 @@ messages and comments (including the internal catch-up worker and the first
 import), post texts, Page webhook activation, reply and incoming webhooks.
 **Without one valid workspace ID Facebook is closed to everyone on Production.**
 There is no `all` and no review access. Staging, test and development ignore the
-variable and behave as before. Incoming events for another workspace, or while
+variable and behave as before. A system without `FANMIND_RUNTIME_ENVIRONMENT`,
+also a local one, counts as Production: set it to `development` for local work. Incoming events for another workspace, or while
 Facebook is off, are answered with 200 and not stored. Disconnecting stays
 possible. Nothing is sent automatically.
 
@@ -364,7 +365,7 @@ confirmation `production-meta-<action>`. Stop at the first step that fails.
 | 4 | `enable-facebook`. | `disable-facebook`. |
 | 5 | Webhook log boundary (next section): `inspect`, `apply`, `inspect`. Then `subscribe-webhook` for the app. | See the notes of both actions. |
 | 6 | `inspect`: `PRODUCTION_FACEBOOK_CHANNEL` shows `enabled`, `workspace` and `nginxLogBoundary` as `true`. | Nothing changes. |
-| 7 | Connect the Page on the Channels page of the own workspace (Messenger), then send a test message from another account. | Disconnect there. |
+| 7 | Make sure the Page is connected in no other workspace: FanMind refuses it otherwise, disconnect it there first. Connect the Page on the Channels page of the own workspace (Messenger), then send a test message from another account. While the Meta app is unpublished, Meta may deliver nothing (see the owner reception rollout above). | Disconnect there. |
 
 `enable-facebook` needs `FANMIND_TOKEN_ENCRYPTION_KEY`,
 `SUPABASE_SERVICE_ROLE_KEY`, `FACEBOOK_APP_ID` of the Production app, its

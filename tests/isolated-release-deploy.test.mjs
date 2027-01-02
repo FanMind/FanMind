@@ -751,3 +751,21 @@ test("Facebook on blocks a release without its limit or without one workspace, w
   assert.equal(passed.status, 0, passed.stdout + passed.stderr);
   assert.notEqual(await readlink(currentLink), oldRelease);
 }));
+
+test("WhatsApp on blocks a release without one workspace; off it deploys as before", async (t) => withIsolatedReleaseHarness(t, async ({ seed, source, releaseRoot, currentLink, pm2Actions, deployScript, oldRelease, baseEnv, firstCommit }) => {
+  const environment = join(source, ".env.production");
+  const deploy = (commit) => spawnSync("bash", [deployScript, commit], { env: baseEnv, encoding: "utf8" });
+  const base = "FANMIND_SUPPORT_CENTRE_ENABLED=true\n";
+  for (const line of ["", "FANMIND_WHATSAPP_WORKSPACE_ID=all\n", "FANMIND_WHATSAPP_WORKSPACE_ID=\n"]) {
+    await writeFile(environment, `${base}FANMIND_WHATSAPP_ENABLED=true\n${line}`);
+    const result = deploy(firstCommit);
+    assert.notEqual(result.status, 0);
+    assert.ok(result.stderr.includes("[fanmind-release] ERROR: WHATSAPP_LIMIT_GATE=whatsapp_workspace_missing\n"), result.stderr);
+    assert.equal(await readlink(currentLink), oldRelease);
+    assert.doesNotMatch(await readFile(pm2Actions, "utf8"), switching);
+  }
+  await writeFile(environment, `${base}FANMIND_WHATSAPP_ENABLED=false\n`);
+  const passed = deploy(firstCommit);
+  assert.equal(passed.status, 0, passed.stdout + passed.stderr);
+  assert.equal(await readlink(currentLink), join(releaseRoot, firstCommit));
+}));
