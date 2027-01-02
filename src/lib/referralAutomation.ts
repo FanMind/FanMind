@@ -229,18 +229,44 @@ async function ensureStripeCoupon(percent: number): Promise<{
   }
 }
 
+/** Anything that is not clearly one of our referral coupons counts as foreign. */
+function hasOnlyReferralDiscounts(discounts: unknown): boolean {
+  if (discounts == null) return true;
+  return Array.isArray(discounts) && discounts.every((discount) => {
+    const coupon = (discount as { source?: { coupon?: unknown } } | null)?.source?.coupon;
+    const id = typeof coupon === "string" ? coupon : (coupon as { id?: unknown } | null | undefined)?.id;
+    return typeof id === "string" && /^fanmind-referral-\d{1,3}$/u.test(id);
+  });
+}
+
 async function applyStripeDiscount(input: {
   subscriptionId: string;
   discountPercent: number;
   referrerWorkspaceId: string;
   snapshotId: string;
-}): Promise<{ status: "applied" | "cleared"; couponId: string | null; error?: string }> {
+}): Promise<{ status: "applied" | "cleared" | "not_applicable"; couponId: string | null; error?: string }> {
   const stripe = getStripeClient();
   if (!stripe) {
     return {
       status: input.discountPercent > 0 ? "applied" : "cleared",
       couponId: null,
       error: "STRIPE_SECRET_KEY ist nicht konfiguriert.",
+    };
+  }
+
+  // Writing a discount replaces all others. The start price promised for twelve
+  // months stays; the next reconciliation after it has ended applies the referral.
+  try {
+    const current = await stripe.subscriptions.retrieve(input.subscriptionId, { expand: ["discounts"] });
+    if (!hasOnlyReferralDiscounts(current.discounts)) return { status: "not_applicable", couponId: null };
+  } catch (error) {
+    const details = getStripeErrorDetails(error);
+    return {
+      status: input.discountPercent > 0 ? "applied" : "cleared",
+      couponId: null,
+      error:
+        details.message ??
+        `Stripe-Subscription konnte nicht gelesen werden (${details.status}).`,
     };
   }
 
