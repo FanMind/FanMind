@@ -322,7 +322,7 @@ export async function suspendAdminWorkspace(workspaceId: string, admin: Supabase
     if (!workspace) return { ok: false, status: error ? 503 : 404, error: error ?? "Workspace wurde nicht gefunden." };
     // Locking always works: after three changes at the very same moment without comparing, and unlocking then asks the admin.
     const certain = attempt <= 3;
-    const lock = { billing_status: "manual_suspended", billing_suspended_at: new Date().toISOString(), billing_suspended_reason: certain ? manualLockReason(workspace) : MANUAL_LOCK_REASON, billing_manual_override: false };
+    const lock = { billing_status: "manual_suspended", billing_suspended_at: new Date().toISOString(), billing_suspended_reason: certain || isPurchaseLocked(workspace) ? manualLockReason(workspace) : MANUAL_LOCK_REASON, billing_manual_override: false };
     const result = await updateAdminBillingWorkspace(workspaceId, admin, lock, certain ? accessState(workspace) : undefined);
     if (result.ok) return { ...result, recorded: await recordAccessLock({ admin, workspaceId, action: "workspace_locked", from: accessSnapshot(workspace), to: accessSnapshot(lock) }) };
     if (!certain || result.error !== ACCESS_CHANGED) return result;

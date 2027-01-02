@@ -701,6 +701,10 @@ test("unlocking gives back exactly the access from before the lock, or asks", as
   assert.equal((await busy.lock()).ok, true);
   assert.deepEqual(busy.access().slice(0, 3).filter((value) => value === "manual_suspended" || value === "admin_manual"), ["manual_suspended", "admin_manual"]);
 
+  const busyPurchase = await store({ billing_status: "suspended", billing_suspended_reason: "stripe_reconciliation_required" }, { meanwhile: [1, 2, 3, 4].map((day) => ({ billing_suspended_at: `2026-12-0${day}T10:00:00Z` })) });
+  await busyPurchase.lock();
+  assert.ok(lock.isPurchaseLocked(busyPurchase.state.row) && busyPurchase.state.row.billing_status === "manual_suspended", "an open purchase is never forgotten");
+
   // What changes during a lock also holds afterwards.
   const unpaid = await store({ billing_status: "past_due" });
   await unpaid.lock();
