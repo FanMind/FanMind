@@ -62,8 +62,16 @@ async function rest<T>(table: string, query: string, init?: RequestInit): Promis
 export async function getRecentAdminNotifications(limit = 8) { return rest<AdminNotification[]>("admin_notifications", `?select=*&order=created_at.desc&limit=${limit}`); }
 /** The database answers with at most this many rows. */
 export const OPEN_ADMIN_WARNINGS_LIMIT = 1000;
+const NOT_CLOSED = "not.in.(resolved,dismissed)";
+/** When a warning still needs the admin: critical until acknowledged. */
+const STILL_OPEN = { critical: ["acknowledged_at", "is.null"], warning: ["read_at", "is.null"] } as const;
+/**
+ * Only these repeat without saying anything new. Everything else, above all
+ * payment cases of different customers, keeps its own row and its own click.
+ */
+const GROUPED_SOURCES = ["backup_worker"];
 const OPEN_WARNING_FILTER = {
-  status: "not.in.(resolved,dismissed)",
+  status: NOT_CLOSED,
   or: "(and(severity.eq.critical,acknowledged_at.is.null),and(severity.eq.warning,read_at.is.null))",
 };
 /**
@@ -81,13 +89,15 @@ export async function getOpenAdminWarnings(limit = OPEN_ADMIN_WARNINGS_LIMIT) {
 }
 export type OpenWarningGroup = { latest: AdminNotification; ids: string[]; firstAt: string; lastAt: string; seenUntil: string };
 /**
- * One row per identical message, worst and newest first. `more` is true when
+ * One row per identical message of a grouped source, worst and newest first. `more` is true when
  * the list may be cut off, so its numbers are only a minimum.
  */
 export function groupOpenWarnings(warnings: AdminNotification[]): { groups: OpenWarningGroup[]; more: boolean } {
   const groups = new Map<string, OpenWarningGroup>();
   for (const warning of warnings) {
-    const key = JSON.stringify([warning.severity, warning.source, warning.title, warning.message]);
+    const key = GROUPED_SOURCES.includes(warning.source ?? "")
+      ? JSON.stringify([warning.severity, warning.source, warning.title, warning.message])
+      : warning.id;
     const group = groups.get(key);
     if (!group) {
       groups.set(key, { latest: warning, ids: [warning.id], firstAt: warning.created_at, lastAt: warning.created_at, seenUntil: warning.updated_at });
@@ -122,11 +132,12 @@ export async function acknowledgeOpenWarnings(
 ): Promise<{ acknowledged: number; error: string | null }> {
   const ids = [...new Set(seen.ids)];
   if (!ids.length || ids.length > OPEN_ADMIN_WARNINGS_LIMIT || !ids.every((id) => WARNING_ID.test(id)) ||
-    !["critical", "warning"].includes(seen.severity) || !TIMESTAMP.test(seen.seenUntil)) {
+    (seen.severity !== "critical" && seen.severity !== "warning") || !TIMESTAMP.test(seen.seenUntil)) {
     return { acknowledged: 0, error: "admin_warnings_invalid" };
   }
   const now = new Date().toISOString();
   const body = JSON.stringify({ read_at: now, read_by_user_id: userId, acknowledged_at: now, acknowledged_by_user_id: userId });
+  const [openColumn, openValue] = STILL_OPEN[seen.severity];
   let acknowledged = 0;
   for (let index = 0; index < ids.length; index += ACKNOWLEDGE_CHUNK) {
     const query = new URLSearchParams({
@@ -134,7 +145,10 @@ export async function acknowledgeOpenWarnings(
       id: `in.(${ids.slice(index, index + ACKNOWLEDGE_CHUNK).join(",")})`,
       severity: `eq.${seen.severity}`,
       updated_at: `lte.${seen.seenUntil}`,
-      ...OPEN_WARNING_FILTER,
+      source: `in.(${GROUPED_SOURCES.join(",")})`,
+      // No `or` here: older PostgREST versions refuse it on a change.
+      status: NOT_CLOSED,
+      [openColumn]: openValue,
     });
     const result = await rest<Array<{ id: string }>>("admin_notifications", `?${query}`, { method: "PATCH", body })
       .catch(() => ({ data: null, error: "admin_notifications_unreachable" }));
@@ -167,6 +181,7 @@ export async function recordForeignDiscountAlert(details: Parameters<typeof buil
 export async function getOpenPaymentAlerts() { return rest<PaymentAlertRow[]>("admin_notifications", `?select=id,created_at,technical_reference,metadata&source=eq.${PAYMENT_ALERT_SOURCE}&acknowledged_at=is.null&order=created_at.asc&limit=50`, { signal: timeoutSignal(5000) }); }
 export async function settlePaymentAlert(id: string, userId: string) { return (await markAdminNotificationRead(id, userId, true)).data?.length === 1; }
 const SWITCH_CHANGED = "admin_setting_changed";
+export const SWITCHES_CONFIRMED = "all";
 /** `saved: false` holds only until a restart. */
 export type SwitchChange = { setting: string; from: boolean | number | null; to: boolean | number | null; saved?: false; state?: Record<string, boolean | number | null> };
 export type SwitchHistoryEntry = { id: string; created_at: string; actor_email: string | null; metadata: Partial<SwitchChange> | null };
@@ -177,10 +192,19 @@ export async function recordSwitchChange(change: SwitchChange, admin: { id: stri
   if (result.error) console.error("admin_setting_history_failed");
   return !result.error;
 }
-/** Every setting that was ever saved; empty if the history cannot be read. */
-export async function getChangedSettings(): Promise<string[]> {
-  const result = await rest<Array<{ technical_reference: string | null }>>("operations_audit_log", `?select=technical_reference&action=eq.${SWITCH_CHANGED}&order=created_at.desc&limit=1000`, { signal: timeoutSignal(5000) }).catch(() => ({ data: null }));
-  return [...new Set((result.data ?? []).map((row) => row.technical_reference ?? ""))];
+/** The newest change of each setting; empty if the history cannot be read. */
+export async function getLatestSwitchChanges(): Promise<Array<Partial<SwitchChange> & { setting: string }>> {
+  const result = await rest<Array<{ metadata: Partial<SwitchChange> | null }>>("operations_audit_log", `?select=metadata&action=eq.${SWITCH_CHANGED}&order=created_at.desc&limit=1000`, { signal: timeoutSignal(5000) }).catch(() => ({ data: null }));
+  const latest = new Map<string, Partial<SwitchChange> & { setting: string }>();
+  for (const { metadata } of result.data ?? []) {
+    const setting = metadata?.setting;
+    if (!setting) continue;
+    // "Stand so übernehmen" settles everything before it.
+    if (setting === SWITCHES_CONFIRMED) {
+      for (const key of Object.keys(metadata.state ?? {})) if (!latest.has(key)) latest.set(key, { setting: key });
+    } else if (!latest.has(setting)) latest.set(setting, { ...metadata, setting });
+  }
+  return [...latest.values()];
 }
 /** Newest first; null if the history cannot be read. */
 export async function getSwitchHistory(limit = 10): Promise<SwitchHistoryEntry[] | null> {

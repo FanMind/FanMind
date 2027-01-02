@@ -308,7 +308,8 @@ stehen in der Adminübersicht, auf der Einstellungsseite und im Serverprotokoll:
 - `feature_switches_unreadable`: nicht lesbar, zum Beispiel wegen falscher
   Rechte. Die letzte bekannte Auswahl gilt weiter, Einschalten und Speichern sind
   gesperrt. Ausschalten wirkt trotzdem, aber nur bis zum Neustart
-  (`feature_switch_off_not_saved`). Kennt
+  (`feature_switch_off_not_saved`). Danach meldet der Adminbereich, dass der
+  Schalter wieder an ist. Kennt
   der Server nach einem Neustart keine Auswahl, sind alle Schalter aus.
 - `feature_switches_damaged`: kein gültiges JSON. Es gilt dasselbe, aber das
   Umstellen eines Schalters legt die Datei neu an. Der Warnbetrag tut das nie.
