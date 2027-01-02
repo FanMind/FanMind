@@ -38,6 +38,21 @@ create table public.workspaces (
   last_invoice_id text, last_invoice_status text, last_invoice_amount_due_cents integer,
   last_invoice_amount_paid_cents integer, last_invoice_hosted_url text, last_invoice_pdf_url text, billing_updated_at timestamptz
 );
+-- The value rules Production has on this table, read there on 2027-01-02, so
+-- that the purchase chain cannot store a value they refuse.
+alter table public.workspaces
+  add constraint workspaces_billing_provider_check check (billing_provider is null or billing_provider in ('manual','stripe')),
+  add constraint workspaces_billing_status_check check (billing_status is null or billing_status in ('demo_free','pending_payment_setup',
+    'pending_sepa_mandate','active','past_due','payment_failed','suspended','manual_suspended','cancelled','expired')),
+  add constraint workspaces_commercial_option_check check (commercial_option in ('pilot_only','starter_paid_setup','starter_12m_setup_waived')),
+  add constraint workspaces_commitment_months_check check (commitment_months in (0,12)),
+  add constraint workspaces_monthly_fee_cents_check check (monthly_fee_cents >= 0),
+  add constraint workspaces_payment_collection_method_check check (payment_collection_method is null
+    or payment_collection_method in ('none','manual_invoice','sepa_direct_debit')),
+  add constraint workspaces_plan_id_check check (plan_id in ('pilot','starter','growth','agency')),
+  add constraint workspaces_setup_fee_cents_check check (setup_fee_cents >= 0),
+  add constraint workspaces_test_access_flags_object_check check (jsonb_typeof(test_access_flags) = 'object'),
+  add constraint workspaces_workspace_access_mode_check check (workspace_access_mode in ('active','archived_readonly'));
 create table public.workspace_members (workspace_id uuid references public.workspaces, user_id uuid references auth.users, role text, unique (workspace_id,user_id));
 create table public.demo_start_sessions (workspace_id uuid references public.workspaces);
 create schema supabase_migrations;
@@ -252,6 +267,7 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     sql(`create database ${database}`, 'postgres');
     t.after(() => sql(`drop database ${database} with (force)`, 'postgres'));
     sql(bootstrap);
+    sql(file('20270102130000_workspace_card_payment_method.sql'));
     const schema = sandboxSchemaQueries(sql(markerSql()));
     assert.throws(() => sql(schema.verify));
     for (const name of ['20260816210000_workspace_stripe_billing_event_ledger.sql','ai_capacity_billing_v2.sql',
@@ -607,6 +623,12 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     sql('update public.capacity_public_checkout set enabled=true');
     assert.throws(()=>choose(99,null,'2026-06-v1'),/capacity_sandbox_admission_denied/u);
     assert.equal(checkoutSession(),'');
+    // With the rule Production has today the first purchase stops; nothing is stored.
+    const paymentRule=values=>sql(`alter table public.workspaces drop constraint workspaces_payment_collection_method_check,
+      add constraint workspaces_payment_collection_method_check check (payment_collection_method is null or payment_collection_method in (${values})) not valid`);
+    paymentRule("'none','manual_invoice','sepa_direct_debit'");
+    assert.throws(()=>choose(99),/workspaces_payment_collection_method_check/u);
+    paymentRule("'none','manual_invoice','sepa_direct_debit','card'");
     assert.equal(choose(99),account);
     const first=context();
     assert.equal(choose(99),account);
