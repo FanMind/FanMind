@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
 const tabsSource = await readFile("src/app/settings/AccountTabs.tsx", "utf8");
@@ -244,4 +245,34 @@ test("legacy settings routes keep the query and always redirect to their fixed i
     assert.equal(url.pathname, path);
     assert.deepEqual([...url.searchParams], [["lang", "en"], ["lang", "de"], ["next", "https://example.com/?a=1&b=2"]]);
   }
+});
+
+test("the log of a cancellation never stores the customer's email address", async () => {
+  const requests = [];
+  const exports = {};
+  const workspace = { id: "workspace", owner_user_id: "user", stripe_subscription_id: "sub_Synthetic", subscription_cancel_requested_at: "2027-01-01T00:00:00Z" };
+  let stripeError = null;
+  const modules = {
+    "@/lib/capacityBillingTarget.mjs": { isCapacityCheckoutWorkspace: () => false },
+    "next/navigation": { redirect(url) { throw new Error(url); } },
+    "@/lib/supabase/server": {
+      getSupabaseServerUser: async () => ({ data: { user: { id: "user", email: "customer@example.test" } } }),
+      getUserWorkspaceDashboard: async () => ({ workspace }),
+    },
+    "@/lib/supabase/config": { getSupabaseApiKeyHeaders: () => ({}), getSupabaseRestUrl: (table) => table },
+    "@/lib/subscriptionCancellation": { resolveSubscriptionCancellation: () => ({ canSelfService: true, effectiveEndAt: "2027-02-01T00:00:00Z", stripeCancelAtPeriodEnd: true }) },
+    "@/lib/stripeBilling": { updateStripeSubscriptionCancellation: async () => ({ error: stripeError }) },
+  };
+  runInNewContext(ts.transpileModule(await readFile("src/app/settings/actions.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, {
+    exports, AbortSignal, process: { env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic" } },
+    require: (name) => modules[name] ?? {},
+    fetch: async (url, init) => { requests.push({ url, body: init.body }); return new Response(null, { status: 201 }); },
+  });
+  for (stripeError of [null, new Error("stripe")]) for (const action of ["requestSubscriptionCancellation", "revokeSubscriptionCancellation"]) {
+    workspace.subscription_cancel_requested_at = action.startsWith("revoke") ? "2027-01-01T00:00:00Z" : null;
+    await assert.rejects(exports[action](), /settings\/package/u);
+  }
+  const entries = requests.filter(({ url }) => url === "operations_audit_log");
+  assert.deepEqual(entries.map(({ body }) => [JSON.parse(body).actor_user_id, JSON.parse(body).outcome]), [["user", "success"], ["user", "success"], ["user", "failure"], ["user", "failure"]]);
+  for (const { body } of requests) assert.doesNotMatch(body, /customer@example|actor_email/u);
 });
