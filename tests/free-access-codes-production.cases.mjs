@@ -96,6 +96,7 @@ test("the voucher table installs in one transaction on a Supabase-like PostgreSQ
       create table public.operations_audit_log(id uuid primary key default gen_random_uuid(),created_at timestamptz default now(),
         actor_user_id uuid,actor_email text,action text,target_table text,target_id uuid,severity text,outcome text,metadata jsonb);
       alter table public.workspaces enable row level security; alter table public.workspace_members enable row level security;
+      create table public.admin_operation_jobs(status text);
       create table public.backup_runs(backup_type text,environment text,status text,validation_status text,offsite_status text,finished_at timestamptz);`);
     const queries = freeAccessCodesQueries();
     const state = () => last(sql(queries.verify));
@@ -117,6 +118,12 @@ test("the voucher table installs in one transaction on a Supabase-like PostgreSQ
         assert.equal(state(), "ABSENT", unusable.join(" "));
       }
       backup("5 minutes");
+      for (const busy of ["claimed", "running"]) {
+        sql(`insert into public.admin_operation_jobs values('${busy}');`);
+        assert.throws(() => sql(queries.apply), /division by zero/u, `a backup is ${busy}`);
+        assert.equal(state(), "ABSENT", busy);
+        sql("truncate public.admin_operation_jobs; insert into public.admin_operation_jobs values('succeeded'),('failed'),('queued');");
+      }
       for (const [leftover, undo] of [["create table public.free_access_codes(id int)", "drop table public.free_access_codes"],
         ["create function public.set_free_access_ai_limit() returns int language sql as 'select 1'", "drop function public.set_free_access_ai_limit()"]]) {
         sql(`${leftover};`);

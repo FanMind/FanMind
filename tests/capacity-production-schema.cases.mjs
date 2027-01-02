@@ -40,7 +40,7 @@ test("a production apply needs green checks on the merged source and a restore d
     "branches/main": { protected: true, commit: { sha } },
     "actions/runs/10": { head_sha: sha, path: WORKFLOW, event: "workflow_dispatch", run_attempt: 1, actor: { id: 270165082 }, check_suite_id: 99 },
     "actions/runs/20": { id: 20, repository, path: ".github/workflows/restore-drill-database.yml", event: "workflow_dispatch", head_branch: "main",
-      status: "completed", conclusion: "success", updated_at: "2026-12-20T12:00:00Z" },
+      status: "completed", conclusion: "success", run_attempt: 1, run_started_at: "2026-12-20T12:00:00Z", updated_at: "2026-12-20T12:10:00Z" },
     [`commits/${sha}/pulls?per_page=100`]: [{ merge_commit_sha: sha, merged_at: "2027-01-01T00:00:00Z", base: { ref: "main" }, head: { sha: head, repo: repository } }],
   };
   const check = (patch = {}, failed) => assertApplySource({ ...request, RESTORE_RUN_ID: "20" }, async path => {
@@ -55,7 +55,7 @@ test("a production apply needs green checks on the merged source and a restore d
   await assert.doesNotReject(check());
   await assert.rejects(check({}, true));
   await assert.rejects(assertApplySource(request, async () => assert.fail("no read without a restore run"), now));
-  for (const patch of [{ conclusion: "failure" }, { updated_at: "2026-11-20T12:00:00Z" }, { path: WORKFLOW }, { head_branch: "feature" }])
+  for (const patch of [{ conclusion: "failure" }, { run_started_at: "2026-11-20T12:00:00Z", updated_at: "2027-01-02T11:00:00Z" }, { run_started_at: undefined }, { run_started_at: "2027-01-03T12:00:00Z" }, { run_attempt: 2 }, { path: WORKFLOW }, { head_branch: "feature" }])
     await assert.rejects(check({ "actions/runs/20": patch }));
   for (const patch of [{ path: "other.yml" }, { run_attempt: 2 }]) await assert.rejects(check({ "actions/runs/10": patch }));
 });
@@ -104,6 +104,7 @@ test("the production install runs in one transaction on an empty Supabase-like P
       alter default privileges in schema public grant all on functions to anon,authenticated,service_role;
       alter default privileges in schema public grant all on sequences to anon,authenticated,service_role;
       create table public.demo_start_sessions(id uuid, workspace_id uuid);
+      create table public.admin_operation_jobs(status text);
       create table public.backup_runs(backup_type text,environment text,status text,validation_status text,offsite_status text,finished_at timestamptz);
       create table public.workspaces(id uuid primary key, owner_user_id uuid, plan_id text, commercial_option text, billing_status text, billing_provider text,
         workspace_access_mode text, billing_suspended_at timestamptz, billing_suspended_reason text, billing_last_payment_at timestamptz,
@@ -129,6 +130,12 @@ test("the production install runs in one transaction on an empty Supabase-like P
       backup("61 minutes");
       assert.throws(() => sql(queries.apply));
       backup("5 minutes");
+      for (const busy of ["claimed", "running"]) {
+        sql(`insert into public.admin_operation_jobs values('${busy}');`);
+        assert.throws(() => sql(queries.apply), `a backup is ${busy}`);
+        assert.equal(state(), "ABSENT", busy);
+        sql("truncate public.admin_operation_jobs; insert into public.admin_operation_jobs values('succeeded'),('failed'),('queued');");
+      }
       for (const leftover of ["create table public.workspace_stripe_billing_events(id int)", "create table public.workspace_capacity_checkout_sessions(id int)",
         "create table public.ai_capacity_grants(id int)", "create schema fanmind_capacity_private"]) {
         sql(`${leftover};`);
@@ -183,6 +190,12 @@ test("the production install runs in one transaction on an empty Supabase-like P
       backup("61 minutes");
       assert.throws(() => sql(purchase.apply), "no fresh backup");
       backup("5 minutes");
+      for (const busy of ["claimed", "running"]) {
+        sql(`insert into public.admin_operation_jobs values('${busy}');`);
+        assert.throws(() => sql(purchase.apply), `a backup is ${busy}`);
+        assert.equal(stage(), "ABSENT", busy);
+        sql("truncate public.admin_operation_jobs; insert into public.admin_operation_jobs values('succeeded'),('failed'),('queued');");
+      }
       for (const [change, undo] of [
         ["create table public.capacity_public_checkout(id int)", "drop table public.capacity_public_checkout"],
         ["create function public.finish_capacity_sandbox_billing(text,text) returns bigint language sql as 'select 1::bigint'", "drop function public.finish_capacity_sandbox_billing(text,text)"],

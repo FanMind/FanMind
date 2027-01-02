@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { body, hash } from './ai-capacity-install-contract.mjs';
-import { DORMANT, FRESH_BACKUP, LEDGER, PAYMENT_METHOD, SETTINGS, SWITCHES, creditInstalled, main, packageSha256 as creditPackage } from './capacity-production-schema.mjs';
+import { BACKUP_READY, DORMANT, LEDGER, PAYMENT_METHOD, SETTINGS, SWITCHES, creditInstalled, main, packageSha256 as creditPackage } from './capacity-production-schema.mjs';
 import { sandboxSchemaPackage, sandboxSchemaQueries } from './capacity-sandbox-schema-staging.mjs';
 
 export const WORKFLOW = '.github/workflows/capacity-purchase-production.yml';
@@ -41,7 +41,7 @@ export function purchaseSchemaQueries() {
     apply: `BEGIN; ${SETTINGS}
       SELECT pg_advisory_xact_lock(hashtextextended('fanmind-capacity-install-v1',0));
       LOCK TABLE public.workspaces, public.ai_capacity_admin_policy, public.workspace_capacity_checkout_contracts IN SHARE ROW EXCLUSIVE MODE;
-      ${check(FRESH_BACKUP)} ${check(`(${state})='ABSENT'`)} ${check(DORMANT)}
+      ${BACKUP_READY} ${check(`(${state})='ABSENT'`)} ${check(DORMANT)}
       SET LOCAL search_path="$user",public;
       ${body(readFileSync(CHAIN, 'utf8'))}
       ${SETTINGS} ${check(`(${state})='EXACT'`)} ${check(DORMANT)}

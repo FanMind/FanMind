@@ -34,7 +34,7 @@ test("an apply needs a recent restore drill and a paid test purchase for exactly
   const now = Date.parse("2027-01-02T12:00:00Z");
   const head = "d".repeat(40);
   const repository = { full_name: "FanMind/FanMind" };
-  const green = { repository, event: "workflow_dispatch", head_branch: "main", status: "completed", conclusion: "success", updated_at: "2026-12-20T12:00:00Z", actor: { id: 270165082 } };
+  const green = { repository, event: "workflow_dispatch", head_branch: "main", status: "completed", conclusion: "success", run_attempt: 1, run_started_at: "2026-12-20T12:00:00Z", updated_at: "2026-12-20T12:10:00Z", actor: { id: 270165082 } };
   const runs = {
     10: { head_sha: sha, path: WORKFLOW, event: "workflow_dispatch", run_attempt: 1, actor: { id: 270165082 }, check_suite_id: 99 },
     20: { ...green, id: 20, path: ".github/workflows/restore-drill-database.yml" },
@@ -56,8 +56,9 @@ test("an apply needs a recent restore drill and a paid test purchase for exactly
   await assert.doesNotReject(check());
   await assert.rejects(check({}, { ...ready, RESTORE_RUN_ID: "" }), /restore_proof_missing/u);
   await assert.rejects(check({}, { ...ready, PURCHASE_RUN_ID: "" }), /purchase_proof_missing/u);
-  await assert.rejects(check({ 20: { conclusion: "failure" } }), /restore_proof_missing/u);
-  for (const patch of [{ conclusion: "failure" }, { conclusion: "skipped" }, { status: "in_progress" }, { updated_at: "2026-11-20T12:00:00Z" }, { path: WORKFLOW }, { head_branch: "feature" },
+  for (const patch of [{ conclusion: "failure" }, { run_started_at: "2026-11-20T12:00:00Z", updated_at: "2027-01-02T11:00:00Z" }, { run_attempt: 2 }])
+    await assert.rejects(check({ 20: patch }), /restore_proof_missing/u, JSON.stringify(patch));
+  for (const patch of [{ conclusion: "failure" }, { conclusion: "skipped" }, { status: "in_progress" }, { run_started_at: "2026-11-20T12:00:00Z", updated_at: "2027-01-02T11:00:00Z" }, { run_started_at: undefined }, { run_started_at: "2027-01-03T12:00:00Z" }, { run_attempt: 2 }, { path: WORKFLOW }, { head_branch: "feature" },
     { display_title: `${PROOF.title} ${"c".repeat(64)}` }, { actor: { id: 1 } }, { event: "push" }])
     await assert.rejects(check({ 30: patch }), /purchase_proof_missing/u, JSON.stringify(patch));
 });

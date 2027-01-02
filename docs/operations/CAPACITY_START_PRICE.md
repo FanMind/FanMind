@@ -150,6 +150,13 @@ After this apply:
 - The repurchase file `20270102120000_capacity_repurchase.sql` is not part of this
   path. It has no install path for Staging or Production yet and needs one before
   a refunded customer can buy again in the same Workspace.
+- The retention file `20270102140000_released_purchase_retention.sql` has no
+  install path either. It must be installed before the first purchase is
+  released after a refund. Otherwise the Stripe references of that purchase
+  outlive a deleted account.
+- The 30 days of both proofs count from the start of the run, and only a first
+  attempt counts. `apply` also stops while a backup job is claimed or running
+  and keeps a new one from starting until it ends.
 
 ### Needed before the first sale
 

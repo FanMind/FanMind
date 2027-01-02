@@ -61,7 +61,7 @@
 ## FM-CR-PURCHASE-STAGE-INSTALL-20270102 — Production install path for the purchase stage
 - Date: 2027-01-02. Status: IN_REVIEW. Risk R4.
 - Scope: a manual, owner-only workflow installs `ai_capacity_sandbox_customer_chain.sql` on top of the exact credit tables, empty and with every switch off. Besides the existing checks it needs a restore drill and a green read-only Staging proof of two paid test purchases (99 and 49.90 EUR) for the same package, both from the last 30 days.
-- Open: the release control still expects this stage to be absent in Production; the repurchase file has no install path yet.
+- Open: the release control still expects this stage to be absent in Production; the repurchase file and the retention file have no install path yet.
 - Boundary: repository only; neither workflow has run, no Staging or Production apply, sales stay locked.
 
 ## FM-CR-CARD-PAYMENT-RULE-20270102 — Allow card payments before the first purchase

@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { body, hash, literal } from './ai-capacity-install-contract.mjs';
-import { main } from './capacity-production-schema.mjs';
+import { BACKUP_READY, main } from './capacity-production-schema.mjs';
 
 export const WORKFLOW = '.github/workflows/free-access-codes-production.yml';
 export const SOURCE = 'supabase/controlled/20270102090000_free_access_codes.sql';
@@ -63,15 +63,12 @@ export function freeAccessCodesQueries() {
       WHEN catalogue='{"table":null,"functions":null}'::jsonb AND NOT EXISTS(SELECT FROM pg_class
         WHERE relnamespace='public'::regnamespace AND relname LIKE 'free\\_access\\_codes%') THEN 'ABSENT' ELSE 'BLOCK' END FROM found`;
   const check = expression => `SELECT 1/(CASE WHEN (${expression}) THEN 1 ELSE 0 END);`;
-  const backup = check(`EXISTS(SELECT FROM public.backup_runs WHERE backup_type IN('database','full') AND environment='production'
-    AND status='succeeded' AND validation_status='passed' AND offsite_status='uploaded'
-    AND finished_at<=clock_timestamp() AND finished_at>clock_timestamp()-interval '60 minutes')`);
   return {
     verify: `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; ${settings} ${state}; ROLLBACK;`,
     // One transaction: any failed step or difference leaves the database unchanged.
     apply: `BEGIN; ${settings}
       SELECT pg_advisory_xact_lock(hashtextextended('fanmind-free-access-codes-install-v1',0));
-      ${backup} ${check(`(${state})='ABSENT'`)}
+      ${BACKUP_READY} ${check(`(${state})='ABSENT'`)}
       SET LOCAL search_path="$user",public;
       ${sql}
       ${settings} ${check(`(${state})='EXACT'`)} ${check('NOT EXISTS(SELECT FROM public.free_access_codes)')} COMMIT;`,
