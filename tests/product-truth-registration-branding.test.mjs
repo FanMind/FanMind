@@ -78,13 +78,15 @@ test("account registration is available while paid activation remains guarded", 
 });
 
 test("active product surfaces no longer route to retired Pilot registration", async () => {
-  const [landing, register, onboarding, dashboard, admin] = await Promise.all([
+  const [landing, register, onboarding, dashboard, adminPage, adminOverview] = await Promise.all([
     source("src/app/landing-v2/page.tsx"),
     source("src/app/register/RegisterClient.tsx"),
     source("src/app/onboarding/page.tsx"),
     source("src/app/dashboard/page.tsx"),
     source("src/app/admin/billing/page.tsx"),
+    source("src/app/admin/billing/AdminOverview.tsx"),
   ]);
+  const admin = adminPage + adminOverview;
 
   assert.match(landing, /capacityLandingPlans\(language\)/u);
   assert.doesNotMatch(landing, /plan=starter&option=/u);
