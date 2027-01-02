@@ -1168,8 +1168,8 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Source: Bernd, "Der admin sollte generell etwas schnell Einstellungen und umstellen können".
 - Risk: R2 (a platform admin can stop AI, visitor help and new demos for everyone).
 - Scope: `/admin/settings` starts with switches for AI, visitor help and the free demo and with the AI cost warning amount; every switch asks before it changes anything for customers. `src/lib/featureSwitches.ts` stores the choice next to the runtime settings file. Channels and sales are shown with their state only. The "Betrieb" menu takes its color from the worst open warning of all, a cut-off warning count shows "+", and blocked buttons look blocked.
-- Boundary: a switch adds a stop and never overrides a server setting; without a saved choice nothing changes; unreadable settings mean off. No database change, no environment change, no deployment, no sales or channel activation.
-- Recovery: turn the switch back, delete `.fanmind-feature-switches.json` to return to the server settings, or revert the merge commit.
+- Boundary: a switch adds a stop and never overrides a server setting; without a saved choice nothing changes; a file that cannot be read keeps the last known choice and blocks saving, and only without a known choice everything is off. Each change is written to the existing `operations_audit_log`; a failed entry never stops it. Staging keeps its own file, which both deploy copies and the release recovery leave alone. No database schema change, no environment change, no deployment, no sales or channel activation.
+- Recovery: turn the switch back or revert the merge commit.
 
 ## FM-CR-ADMIN-WARNING-GROUPS-20270102 — Equal admin warnings as one row
 - Date: 2027-01-02
@@ -1179,6 +1179,3 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: the admin overview and `/admin/operations` show identical open warnings as one row with number, first and last date and a confirmed "acknowledge all" for exactly that row.
 - Boundary: only the ids of the row, and of those only what is still open, of the same severity and unchanged since it was shown. Nothing is deleted. No database schema, access rule, environment or deployment change; no message is confirmed by this change itself.
 - Recovery: revert the merge commit; every message keeps its row with the time and the admin who confirmed it.
-
-- Boundary: a switch adds a stop and never overrides a server setting; without a saved choice nothing changes; a file that cannot be read keeps the last known choice and blocks saving, and only without a known choice everything is off. Each change is written to the existing `operations_audit_log`; a failed entry never stops it. Staging keeps its own file, which both deploy copies and the release recovery leave alone. No database schema change, no environment change, no deployment, no sales or channel activation.
-- Recovery: turn the switch back or revert the merge commit.
