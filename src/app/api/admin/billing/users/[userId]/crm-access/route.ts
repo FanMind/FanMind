@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePlatformAdmin } from "@/lib/admin";
 import { setAdminRegisteredUserCrmAccess } from "@/lib/adminBilling";
-import { getSafeAdminRefererPath, redirectAdminHtml } from "@/lib/adminRedirects";
+import { getSafeAdminRefererPath, redirectAdminHtml, withAdminResult } from "@/lib/adminRedirects";
 import {
   isTrustedFanMindMutationRequest,
   readBoundedFormDataRequest,
@@ -24,12 +24,6 @@ async function readPayload(request: NextRequest): Promise<{ mode?: unknown; expi
   };
 }
 
-function withResult(path: string, ok: boolean): string {
-  const target = new URL(path, "https://fanmind.invalid");
-  target.searchParams.set("crm_access", ok ? "updated" : "failed");
-  return `${target.pathname}${target.search}${target.hash}`;
-}
-
 export async function POST(request: NextRequest, ctx: RouteContext<"/api/admin/billing/users/[userId]/crm-access">) {
   if (!isTrustedFanMindMutationRequest(request)) {
     return NextResponse.json({ error: "origin_forbidden" }, { status: 403 });
@@ -38,7 +32,7 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/admin/b
   const { userId } = await ctx.params;
   const result = await setAdminRegisteredUserCrmAccess(userId, admin, await readPayload(request));
   const fallbackPath = "/admin/billing?tab=customers";
-  const htmlRedirect = redirectAdminHtml(request, withResult(getSafeAdminRefererPath(request) ?? fallbackPath, result.ok));
+  const htmlRedirect = redirectAdminHtml(request, withAdminResult(getSafeAdminRefererPath(request) ?? fallbackPath, "crm_access", result.ok ? "updated" : "failed"));
   if (htmlRedirect) return htmlRedirect;
   return NextResponse.json(
     result.ok ? { ok: true, workspaceId: result.workspaceId } : { error: result.error ?? "crm_access_update_failed" },

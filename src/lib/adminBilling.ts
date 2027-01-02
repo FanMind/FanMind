@@ -264,8 +264,8 @@ export async function updateAdminBillingWorkspace(workspaceId: string, admin: Su
   const body = { ...values, billing_updated_at: new Date().toISOString(), billing_updated_by_user_id: admin.id };
   const url = new URL(getSupabaseRestUrl("workspaces"));
   url.searchParams.set("id", `eq.${workspaceId}`);
-  const response = await fetch(url, { method: "PATCH", headers: { ...getSupabaseHeaders(key), Prefer: "return=minimal" }, body: JSON.stringify(body), cache: "no-store" });
-  if (!response.ok) return { ok: false, status: response.status, error: "Billing-Aktion konnte nicht gespeichert werden." };
+  const response = await fetch(url, { method: "PATCH", headers: { ...getSupabaseHeaders(key), Prefer: "return=minimal" }, body: JSON.stringify(body), cache: "no-store" }).catch(() => null);
+  if (!response?.ok) return { ok: false, status: response?.status ?? 503, error: "Billing-Aktion konnte nicht gespeichert werden." };
   return { ok: true, status: 200, error: null };
 }
 
@@ -507,36 +507,44 @@ export function isInternalTestMember(member: Pick<AdminBillingMember, "email">, 
   return isInternalTestWorkspace(workspace) || email.endsWith("@fanmind.local") || email.includes("+test") || email.includes("+demo");
 }
 
-export async function listAdminBillingMembers(workspaceId?: string): Promise<{ members: AdminBillingMember[]; error: string | null }> {
+const PROFILE_CHUNK = 100;
+
+/** `complete` is false when memberships may be missing; `error` also names unreadable names and e-mail addresses. */
+export async function listAdminBillingMembers(workspaceId?: string): Promise<{ members: AdminBillingMember[]; complete: boolean; error: string | null }> {
   const key = serviceKey();
-  if (!key) return { members: [], error: "Supabase Service Role ist nicht konfiguriert." };
+  if (!key) return { members: [], complete: false, error: "Supabase Service Role ist nicht konfiguriert." };
   try {
     const memberUrl = new URL(getSupabaseRestUrl("workspace_members"));
     memberUrl.searchParams.set("select", "id,workspace_id,user_id,role,created_at");
     memberUrl.searchParams.set("order", "created_at.desc.nullslast");
-    memberUrl.searchParams.set("limit", "100");
+    memberUrl.searchParams.set("limit", String(ADMIN_WORKSPACE_LIST_LIMIT));
     if (workspaceId) memberUrl.searchParams.set("workspace_id", `eq.${workspaceId}`);
     const memberResponse = await fetch(memberUrl, { headers: getSupabaseHeaders(key), cache: "no-store" });
-    if (!memberResponse.ok) return { members: [], error: `Workspace-Mitglieder konnten nicht geladen werden (${memberResponse.status}).` };
+    if (!memberResponse.ok) return { members: [], complete: false, error: `Workspace-Mitglieder konnten nicht geladen werden (${memberResponse.status}).` };
     const rows = await memberResponse.json() as WorkspaceMemberRow[];
     const userIds = [...new Set(rows.map((row) => row.user_id).filter(Boolean))];
     const profiles = new Map<string, ProfileRow>();
 
-    if (userIds.length) {
+    // In parts, because all ids together would be too long for one address.
+    const parts = Array.from({ length: Math.ceil(userIds.length / PROFILE_CHUNK) }, (_, index) => userIds.slice(index * PROFILE_CHUNK, (index + 1) * PROFILE_CHUNK));
+    const loaded = await Promise.all(parts.map(async (ids) => {
       const profileUrl = new URL(getSupabaseRestUrl("profiles"));
       profileUrl.searchParams.set("select", "id,email,display_name");
-      profileUrl.searchParams.set("id", `in.(${userIds.join(",")})`);
-      const profileResponse = await fetch(profileUrl, { headers: getSupabaseHeaders(key), cache: "no-store" });
-      if (profileResponse.ok) {
+      profileUrl.searchParams.set("id", `in.(${ids.join(",")})`);
+      try {
+        const profileResponse = await fetch(profileUrl, { headers: getSupabaseHeaders(key), cache: "no-store" });
+        if (!profileResponse.ok) return false;
         for (const profile of await profileResponse.json() as ProfileRow[]) profiles.set(profile.id, profile);
-      }
-    }
+        return true;
+      } catch { return false; }
+    }));
 
     return {
       members: rows.map((row) => ({ ...row, email: profiles.get(row.user_id)?.email ?? null, display_name: profiles.get(row.user_id)?.display_name ?? null })),
-      error: null,
+      complete: rows.length < ADMIN_WORKSPACE_LIST_LIMIT,
+      error: loaded.every(Boolean) ? null : "Namen und E-Mail-Adressen einiger Teammitglieder sind gerade nicht abrufbar.",
     };
-  } catch { return { members: [], error: "Workspace-Mitglieder konnten nicht geladen werden." }; }
+  } catch { return { members: [], complete: false, error: "Workspace-Mitglieder konnten nicht geladen werden." }; }
 }
 
 /** `null` means "could not be read". */
@@ -561,9 +569,9 @@ export async function confirmAdminBillingUserEmail(userId: string): Promise<{ ok
     headers: getSupabaseHeaders(key),
     body: JSON.stringify({ email_confirm: true }),
     cache: "no-store",
-  });
+  }).catch(() => null);
 
-  if (!response.ok) return { ok: false, status: response.status, error: "E-Mail-Bestätigung konnte serverseitig nicht gesetzt werden." };
+  if (!response?.ok) return { ok: false, status: response?.status ?? 503, error: "E-Mail-Bestätigung konnte serverseitig nicht gesetzt werden." };
   return { ok: true, status: 200, error: null };
 }
 

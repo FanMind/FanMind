@@ -25,7 +25,7 @@ test("the admin overview never shows unreadable data as zero or as done", async 
   const overview = await read("src/app/admin/billing/AdminOverview.tsx");
   assert.match(overview, /task\.count === null \|\| task\.count > 0/u);
   assert.match(overview, /gerade nicht abrufbar/u);
-  assert.match(await read("src/app/admin/billing/page.tsx"), /waitingUsers=\{accounts\.error \|\| error \? null :/u);
+  assert.match(await read("src/app/admin/billing/page.tsx"), /waitingUsers=\{readable && \(waiting \|\| allKnown\) \? waiting : null\}/u);
 });
 
 test("the admin area uses the dark page background of the app", async () => {
@@ -130,6 +130,7 @@ async function operations(rows, failFrom = Infinity) {
     }
     if (method === "PATCH") {
       const found = rows.filter((row) => `eq.${row.id}` === query.get("id") &&
+        (!query.has("acknowledged_at") || row.acknowledged_at === null) &&
         (!query.has("updated_at") || row.updated_at <= query.get("updated_at").slice(4)));
       found.forEach((row) => Object.assign(row, JSON.parse(body)));
       return Response.json(found);
@@ -235,6 +236,9 @@ test("a single message is only confirmed as the admin saw it", async () => {
   assert.equal(rows[0].acknowledged_at, null);
   assert.equal((await press({ acknowledge: true, seenUntil: rows[0].updated_at })).status, 200);
   assert.ok(rows[0].acknowledged_at);
+  const first = { ...rows[0] };
+  assert.equal((await press({ acknowledge: true, seenUntil: rows[0].updated_at })).status, 409, "a second admin does not take over the confirmation");
+  assert.deepEqual(rows[0], first);
 });
 
 async function route(markAdminNotificationRead, value) {

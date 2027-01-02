@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { CUSTOMER_STATUS_LABELS, normalizeCustomerSearch, type CustomerStatus } from "@/lib/adminCustomerList";
+import { CUSTOMER_STATUS_LABELS, filterCustomers, visibleCustomers, type CustomerStatus } from "@/lib/adminCustomerList";
 import styles from "./adminCustomers.module.css";
 
 export type CustomerRow = {
@@ -41,12 +41,8 @@ export function CustomerList({
     selectedRef.current?.scrollIntoView({ block: "start" });
   }, []);
 
-  const words = normalizeCustomerSearch(query).split(/\s+/u).filter(Boolean);
-  const matches = rows.filter((row) => (status === "all" || row.status === status) && words.every((word) => row.search.includes(word)));
-  const shown = matches.slice(0, limit);
-  const selected = rows.find((row) => row.key === selectedKey);
-  // An opened customer stays visible, also when the search no longer matches.
-  const visible = selected && !shown.includes(selected) ? [selected, ...shown] : shown;
+  const matches = filterCustomers(rows, query, status);
+  const visible = visibleCustomers(matches, limit, selectedKey);
   const filters = (Object.keys(CUSTOMER_STATUS_LABELS) as CustomerStatus[])
     .map((key) => ({ key, count: rows.filter((row) => row.status === key).length }))
     .filter((item) => item.count > 0 || item.key === status);
@@ -72,7 +68,7 @@ export function CustomerList({
         />
       </label>
       <div className={styles.filters} role="group" aria-label="Nach Status filtern">
-        <button type="button" aria-pressed={status === "all"} onClick={() => choose("all")}>Alle <b>{rows.length}</b></button>
+        <button type="button" aria-pressed={status === "all"} onClick={() => choose("all")}>Alle <b>{filterCustomers(rows, "", "all").length}</b></button>
         {filters.map((item) => (
           <button type="button" key={item.key} aria-pressed={status === item.key} onClick={() => choose(item.key)}>
             {CUSTOMER_STATUS_LABELS[item.key]} <b>{item.count}</b>
