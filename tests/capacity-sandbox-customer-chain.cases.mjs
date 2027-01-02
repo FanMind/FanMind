@@ -273,6 +273,10 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     sql(install);
     assert.equal(state(),'EXACT');
     assert.throws(() => sql(install));
+    sql(file('20270102120000_capacity_repurchase.sql'));
+    assert.equal(state(),'EXACT','the chain check still accepts the schema');
+    sql(file('20270102120000_capacity_repurchase_rollback.sql'));
+    assert.equal(state(),'EXACT');
     sql('DROP FUNCTION public.finish_capacity_sandbox_billing(text,text);');
     assert.equal(state(),'BLOCK');
     assert.throws(() => sql(schema.apply('CHECKOUT_ONLY')));
@@ -630,7 +634,6 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     // A stopped purchase, canceled and refunded at Stripe, frees the Workspace again.
     assert.throws(()=>sql(service(`select public.release_refunded_capacity_purchase('${account}','cus_Old','sub_Old')`)));
     sql(file('20270102120000_capacity_repurchase.sql'));
-    assert.equal(state(),'EXACT','the chain check still accepts the schema');
     const oldPurchase={...adapters,testSecretKey:'sk_live_synthetic',livemode:true};
     const oldEvent=(id,type,object)=>{capturedInput={event:{id,type,livemode:true,created:seconds,data:{object}},projection:{billing_status:'active'},signedEventVerified:true};return capturedInput;};
     const oldCheckout=oldEvent('evt_OldCheckout','checkout.session.completed',{id:'cs_live_Old',customer:'cus_Old',subscription:'sub_Old',metadata:{workspace_id:account},client_reference_id:account});
@@ -647,7 +650,7 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     const oldInvoices=[{id:'in_Old',status:'paid',amount_paid:5000},{id:'in_OldVoid',status:'void',amount_paid:0}];
     const list=data=>({object:'list',has_more:false,data});
     const oldSubscription={id:'sub_Old',customer:'cus_Old',livemode:true,status:'active',metadata:{workspace_id:account}};
-    const repurchase=(target=account,change={})=>allowCapacityRepurchase({workspaceId:target,invoiceId:'in_Old'},{livemode:true,releaseAllowed:()=>true,rpc:adapters.rpc,stripe:{
+    const repurchase=(target=account,change={})=>allowCapacityRepurchase({workspaceId:target,invoiceId:'in_Old'},{livemode:true,releaseAllowed:()=>true,rpc:async(name,values)=>JSON.parse(sql(service(`select to_json(public.${name}(${args(values)}))`))),stripe:{
       subscriptions:{retrieve:async()=>oldSubscription},
       invoices:{retrieve:async id=>({id,livemode:true,customer:'cus_Old',parent:{subscription_details:{subscription:'sub_Old'}}}),list:async()=>list(oldInvoices)},
       invoicePayments:{list:async()=>list([{status:'paid',payment:{payment_intent:{latest_charge:charge}}}])}},...change});
