@@ -110,6 +110,13 @@ No new table is needed for the gate, the support chat or the exchange rate.
 
 1. The database steps above, accepted on Staging and then in Production.
 2. Check that the production server reaches the ECB rate.
+   Before that, the first test payment on Staging must show that Stripe accepts
+   the four extra fields read for the discount check: `discounts`,
+   `items.data.discounts`, `latest_invoice.discounts` and
+   `latest_invoice.total_discount_amounts.discount`. If Stripe rejects one, the
+   webhook answers with a retry and no first payment ever activates a package.
+   Pay once without a voucher and once with a start-price voucher; both must
+   reach `active` with one credit grant. Not run yet.
 3. Reconcile held amounts regularly; no tool for this exists yet. Measure how
    often `balanced` exceeds the 25-second limit, since every timeout keeps
    credit held.
