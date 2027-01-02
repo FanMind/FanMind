@@ -1,20 +1,16 @@
 import { capacityRegistrationPackages } from "@/lib/capacityRegistrationPolicy.mjs";
 import Link from "next/link";
 import { requirePlatformAdmin } from "@/lib/admin";
-import { setFreeAccessAiLimitAction } from "@/app/admin/gutscheine/actions";
-import { FREE_ACCESS_MAX_MONTHLY_AI_USD, freeAccessMonthlyAiCents, isFreeAccessCodesEnabled } from "@/lib/freeAccessCodePolicy.mjs";
-import { adminCrmAccessLabel, isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
-import { isInternalTestMember, isInternalTestWorkspace, listAdminBillingMembers, listAdminBillingWorkspaces, listAdminBillingWorkspacesForOwners, listAdminRegisteredUsers, listWorkspaceContactCounts, type AdminBillingMember, type AdminBillingWorkspace, type AdminRegisteredUser } from "@/lib/adminBilling";
+import { ADMIN_WORKSPACE_LIST_LIMIT, listAdminBillingMembers, listAdminBillingWorkspaces, listAllAdminRegisteredUsers, type AdminBillingMember, type AdminBillingWorkspace } from "@/lib/adminBilling";
+import { buildCustomerList } from "@/lib/adminCustomerList";
 import { PLANS, type FeatureKey, type FeatureStatus, type PlanId } from "@/config/plans";
-import { getBillingStatusLabel } from "@/lib/billing";
 import { getCommercialOptionLabel } from "@/lib/dashboardFeatures";
 import { AdminBillingShell } from "./AdminBillingShell";
+import { AdminCustomers } from "./AdminCustomers";
 import { AdminOverview } from "./AdminOverview";
 import { AdminTabs } from "./AdminTabs";
 import { PaymentAlerts } from "./PaymentAlerts";
 import styles from "./adminBilling.module.css";
-
-const suspendedStatuses = new Set(["suspended", "manual_suspended"]);
 
 type AdminBillingPageProps = {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
@@ -24,39 +20,8 @@ function date(value?: string | null) {
   return value ? new Date(value).toLocaleDateString("de-DE") : "—";
 }
 
-function statusClass(status?: string | null) {
-  if (status === "active") return styles.badgeOk;
-  if (status === "past_due" || status === "payment_failed" || status?.includes("suspended")) return styles.badgeBad;
-  if (status?.startsWith("pending")) return styles.badgeWarn;
-  return styles.badge;
-}
-
-function customerStatusLabel(status?: string | null) {
-  const labels: Record<string, string> = {
-    active: "Aktiv",
-    demo_free: "Demo/Kostenlos",
-    pending_payment_setup: "Offen",
-    pending_sepa_mandate: "SEPA offen",
-    past_due: "Überfällig",
-    payment_failed: "Fehlgeschlagen",
-    suspended: "Gesperrt",
-    manual_suspended: "Manuell gesperrt",
-    cancelled: "Gekündigt",
-    expired: "Abgelaufen",
-  };
-  return status ? labels[status] ?? getBillingStatusLabel(status) : "Zahlung offen";
-}
-
-function getWorkspaceDate(workspace: AdminBillingWorkspace) {
-  return workspace.created_at ?? workspace.billing_updated_at ?? null;
-}
-
 function getLastActivityDate(workspace: AdminBillingWorkspace) {
   return workspace.billing_updated_at ?? workspace.billing_last_payment_at ?? workspace.billing_last_payment_failed_at ?? workspace.created_at ?? null;
-}
-
-function sortByDateDesc(left: AdminBillingWorkspace, right: AdminBillingWorkspace) {
-  return new Date(getWorkspaceDate(right) ?? 0).getTime() - new Date(getWorkspaceDate(left) ?? 0).getTime();
 }
 
 function planLabel(planId?: string | null) {
@@ -81,19 +46,8 @@ function readablePlan(workspace: AdminBillingWorkspace) {
   return compactOptionLabel(workspace.commercial_option) || planLabel(workspace.plan_id);
 }
 
-function initials(value?: string | null) {
-  const source = value?.trim() || "Workspace";
-  const parts = source.split(/\s+/).filter(Boolean);
-  return (parts.length > 1 ? `${parts[0][0]}${parts[1][0]}` : source.slice(0, 2)).toUpperCase();
-}
-
 function getSingleParam(value: string | string[] | undefined) {
   return Array.isArray(value) ? value[0] : value;
-}
-
-function positivePage(value: string | undefined) {
-  const parsed = Number.parseInt(value ?? "1", 10);
-  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 1;
 }
 
 function StatCard({ icon, label, value, hint, trend, tone }: { icon: string; label: string; value: string | number; hint: string; trend: string; tone: string }) {
@@ -226,7 +180,7 @@ function isThisMonth(value?: string | null) {
   return dateValue.getFullYear() === now.getFullYear() && dateValue.getMonth() === now.getMonth();
 }
 
-function PaymentsContent({ workspaces, members, selectedWorkspaceId, error }: { workspaces: AdminBillingWorkspace[]; members: AdminBillingMember[]; selectedWorkspaceId?: string; error: string | null }) {
+function PaymentsContent({ workspaces, members, selectedWorkspaceId, error, memberError }: { workspaces: AdminBillingWorkspace[]; members: AdminBillingMember[]; selectedWorkspaceId?: string; error: string | null; memberError: string | null }) {
   const invoices = workspaces.filter(hasInvoiceSignal).sort((left, right) => new Date(getLastActivityDate(right) ?? 0).getTime() - new Date(getLastActivityDate(left) ?? 0).getTime());
   const selected = invoices.find((workspace) => workspace.id === selectedWorkspaceId) ?? invoices[0] ?? null;
   const selectedOwner = selected ? members.find((member) => member.workspace_id === selected.id && member.user_id === selected.owner_user_id) ?? members.find((member) => member.workspace_id === selected.id) : null;
@@ -253,85 +207,12 @@ function PaymentsContent({ workspaces, members, selectedWorkspaceId, error }: { 
       <StatCard icon="✓" label="Erfolgreiche Zahlungen" value={paidInvoices.length} hint="Status paid/active" trend="Echt verbucht" tone={styles.toneCyan} />
     </section>
     {error ? <p className={styles.badgeWarn}>{error}</p> : null}
+    {memberError ? <p className={styles.badgeWarn}>{memberError}</p> : null}
     <section className={styles.paymentsLayout}>
       <article className={`${styles.card} ${styles.paymentsTableCard}`}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Billing</span><h2>Zahlungen &amp; Rechnungen</h2></div><span className={styles.badge}>{invoices.length} Einträge</span></div>{invoices.length ? <div className={styles.paymentTable}><div className={styles.paymentTableHead}><span>Kunde</span><span>Rechnungs-Nr.</span><span>Betrag</span><span>Fälligkeitsdatum</span><span>Status</span><span>Zahlungsmethode</span><span>Aktion</span></div>{invoices.map((workspace) => <div className={styles.paymentTableRow} key={workspace.id}><span><strong>{workspace.name}</strong><small>{workspace.id}</small></span><span>{workspace.last_invoice_id ?? "—"}</span><span>{cents(invoiceAmountDue(workspace))}</span><span>—</span><span><span className={invoiceStatusClass(invoiceStatus(workspace))}>{invoiceStatusLabel(invoiceStatus(workspace))}</span></span><span>—</span><span><Link className={styles.buttonSecondary} href={`/admin/billing?tab=payments&workspace=${workspace.id}`}>Details</Link></span></div>)}</div> : <div className={styles.emptyState}>Noch keine Rechnungen vorhanden. Sobald Stripe Rechnungen liefert oder Zahlungen verbucht wurden, erscheinen sie hier.</div>}</article>
-      <aside className={`${styles.card} ${styles.paymentDetailPanel}`}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Details</span><h2>{selected?.last_invoice_id ? `Rechnung ${selected.last_invoice_id}` : "Rechnungsdetails"}</h2></div>{selected ? <span className={invoiceStatusClass(invoiceStatus(selected))}>{invoiceStatusLabel(invoiceStatus(selected))}</span> : null}</div>{selected ? <><dl className={styles.paymentDetailList}><div><dt>Rechnungsempfänger</dt><dd>{selected.name}<small>{selectedOwner?.display_name ?? selectedOwner?.email ?? selected.owner_user_id ?? "Owner nicht hinterlegt"}</small><small>{selectedOwner?.email ?? "E-Mail nicht hinterlegt"}</small></dd></div><div><dt>Paket &amp; Abrechnung</dt><dd>{readablePlan(selected)}<small>{getCommercialOptionLabel(selected.commercial_option ?? "") || "—"}</small><small>Betrag: {cents(invoiceAmountDue(selected))}</small><small>Zeitraum: —</small></dd></div><div><dt>Zahlungshistorie</dt><dd>{history.length ? history.map((item) => <small key={item}>{item}</small>) : <small>Noch kein Zahlungsverlauf gespeichert.</small>}</dd></div><div><dt>Notizen</dt><dd>{selected.billing_admin_note || "Noch keine Zahlungsnotiz vorhanden."}</dd></div></dl><div className={styles.panelActions}>{selected.last_invoice_hosted_url ? <a className={styles.buttonPrimary} href={selected.last_invoice_hosted_url} target="_blank" rel="noreferrer">Rechnung öffnen</a> : <button className={styles.buttonSecondary} disabled>Rechnung öffnen · nicht verfügbar</button>}{selected.last_invoice_pdf_url ? <a className={styles.buttonSecondary} href={selected.last_invoice_pdf_url} target="_blank" rel="noreferrer">PDF öffnen</a> : <button className={styles.buttonSecondary} disabled>PDF öffnen · nicht verfügbar</button>}<Link className={styles.buttonSecondary} href={`/admin/billing/workspaces/${selected.id}`}>Zahlung verbuchen</Link></div></> : <div className={styles.emptyState}>Wähle eine echte Rechnung aus, sobald Billing-Daten vorhanden sind.</div>}</aside>
+      <aside className={`${styles.card} ${styles.paymentDetailPanel}`}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Details</span><h2>{selected?.last_invoice_id ? `Rechnung ${selected.last_invoice_id}` : "Rechnungsdetails"}</h2></div>{selected ? <span className={invoiceStatusClass(invoiceStatus(selected))}>{invoiceStatusLabel(invoiceStatus(selected))}</span> : null}</div>{selected ? <><dl className={styles.paymentDetailList}><div><dt>Rechnungsempfänger</dt><dd>{selected.name}<small>{selectedOwner?.display_name ?? selectedOwner?.email ?? selected.owner_user_id ?? "Owner nicht hinterlegt"}</small><small>{selectedOwner?.email ?? (memberError ? "E-Mail gerade nicht abrufbar" : "E-Mail nicht hinterlegt")}</small></dd></div><div><dt>Paket &amp; Abrechnung</dt><dd>{readablePlan(selected)}<small>{getCommercialOptionLabel(selected.commercial_option ?? "") || "—"}</small><small>Betrag: {cents(invoiceAmountDue(selected))}</small><small>Zeitraum: —</small></dd></div><div><dt>Zahlungshistorie</dt><dd>{history.length ? history.map((item) => <small key={item}>{item}</small>) : <small>Noch kein Zahlungsverlauf gespeichert.</small>}</dd></div><div><dt>Notizen</dt><dd>{selected.billing_admin_note || "Noch keine Zahlungsnotiz vorhanden."}</dd></div></dl><div className={styles.panelActions}>{selected.last_invoice_hosted_url ? <a className={styles.buttonPrimary} href={selected.last_invoice_hosted_url} target="_blank" rel="noreferrer">Rechnung öffnen</a> : <button className={styles.buttonSecondary} disabled>Rechnung öffnen · nicht verfügbar</button>}{selected.last_invoice_pdf_url ? <a className={styles.buttonSecondary} href={selected.last_invoice_pdf_url} target="_blank" rel="noreferrer">PDF öffnen</a> : <button className={styles.buttonSecondary} disabled>PDF öffnen · nicht verfügbar</button>}<Link className={styles.buttonSecondary} href={`/admin/billing/workspaces/${selected.id}`}>Zahlung verbuchen</Link></div></> : <div className={styles.emptyState}>Wähle eine echte Rechnung aus, sobald Billing-Daten vorhanden sind.</div>}</aside>
     </section>
     <section className={styles.paymentBottomGrid}><article className={styles.card}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Zahlungsarten</span><h2>Zahlungsmethoden</h2></div></div><div className={styles.methodList}><div><strong>Kreditkarte</strong><span>Einzige Zahlungsart, über Stripe</span></div></div><p className={styles.muted}>Noch keine Zahlungsstatistik vorhanden.</p></article><article className={styles.card}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Aktueller Zeitraum</span><h2>Zahlungsübersicht</h2></div></div><div className={styles.summaryList}><div><span>Gesamtumsatz</span><strong>{cents(totalDue)}</strong></div><div><span>Erfolgreich vereinnahmt</span><strong>{cents(totalPaid)}</strong></div><div><span>Offene Beträge</span><strong>{cents(openAmount)}</strong></div><div><span>Überfällige Beträge</span><strong>{cents(overdueAmount)}</strong></div></div>{invoices.length ? null : <p className={styles.muted}>Noch keine bestätigten Zahlungsdaten vorhanden.</p>}</article></section>
-  </>;
-}
-
-// An unpaid account Workspace can still receive the free CRM access.
-function isGrantableAccountWorkspace(workspace: AdminBillingWorkspace) {
-  return workspace.test_access_flags?.account_workspace === true && !("capacity_checkout" in workspace.test_access_flags);
-}
-
-function CustomersContent({ workspaces, registeredUserWorkspaces, members, registeredUsers, registeredUsersPage, registeredUsersHasNext, registeredUsersTotal, contactCounts, selectedWorkspaceId, error, memberError, registeredUsersError }: { workspaces: AdminBillingWorkspace[]; registeredUserWorkspaces: AdminBillingWorkspace[]; members: AdminBillingMember[]; registeredUsers: AdminRegisteredUser[]; registeredUsersPage: number; registeredUsersHasNext: boolean; registeredUsersTotal: number | null; contactCounts: Map<string, number>; selectedWorkspaceId?: string; error: string | null; memberError: string | null; registeredUsersError: string | null }) {
-  const selectedWorkspace = workspaces.find((workspace) => workspace.id === selectedWorkspaceId) ?? workspaces[0] ?? null;
-  const workspaceRows = [...workspaces].sort(sortByDateDesc).slice(0, 10);
-  const selectedMembers = selectedWorkspace ? members.filter((member) => member.workspace_id === selectedWorkspace.id) : [];
-  const newRegistrations = registeredUsersTotal ?? (registeredUsersPage === 1 && !registeredUsersHasNext ? registeredUsers.length : `≥ ${(registeredUsersPage - 1) * 50 + registeredUsers.length}`);
-  const suspended = workspaces.filter((workspace) => suspendedStatuses.has(workspace.billing_status ?? "")).length;
-  const internalTestMembers = members.filter((member) => isInternalTestMember(member, workspaces.find((workspace) => workspace.id === member.workspace_id))).length;
-
-  return <>
-    <section className={styles.crmKpiGrid} aria-label="Kunden- und Nutzer-Kennzahlen">
-      <StatCard icon="◎" label="Kunden gesamt" value={workspaces.length} hint={workspaces.length ? "Echte Workspaces" : "Noch keine Daten"} trend="Aus Admin-Billing" tone={styles.toneBlue} />
-      <StatCard icon="👤" label="Aktive Nutzer" value={members.length} hint={members.length ? "Workspace-Mitglieder" : "Keine Mitglieder geladen"} trend="Echte Mitgliedschaften" tone={styles.toneGreen} />
-      <StatCard icon="↗" label="Registrierte Konten" value={newRegistrations} hint="Alle Auth-Registrierungen" trend="Mit und ohne Workspace" tone={styles.toneCyan} />
-      <StatCard icon="⛔" label="Gesperrte Zugänge" value={suspended} hint="Suspended oder manuell gesperrt" trend="Billing-Status" tone={styles.toneRed} />
-      <StatCard icon="T" label="Interne Testzugänge" value={internalTestMembers} hint="Markierte Testnutzer" trend="Admin-only Erkennung" tone={styles.toneRed} />
-    </section>
-    {error ? <p className={styles.badgeWarn}>{error}</p> : null}
-    {memberError ? <p className={styles.badgeWarn}>{memberError}</p> : null}
-    {registeredUsersError ? <p className={styles.badgeWarn}>{registeredUsersError}</p> : null}
-    <section className={styles.customerWorkspaceGrid}>
-      <article className={`${styles.card} ${styles.customerTableCard}`}>
-        <div className={styles.cardHeader}><div><span className={styles.eyebrow}>CRM-Verzeichnis</span><h2>Kunden / Workspaces</h2></div><span className={styles.badge}>{workspaces.length} Einträge</span></div>
-        <div className={styles.filterBar}><input className={styles.input} placeholder="Suchen nach Kunde oder Workspace..." disabled /><select className={styles.select} disabled><option>Alle Pakete</option></select><select className={styles.select} disabled><option>Alle Status</option></select><button className={styles.buttonSecondary} disabled>Filter</button></div>
-        {workspaceRows.length ? <div className={styles.customerTable}><div className={styles.customerTableHead}><span>Kunde</span><span>Workspace</span><span>Paket</span><span>Nutzer</span><span>Status</span><span>Letzte Aktivität</span><span>Aktion</span></div>{workspaceRows.map((workspace) => { const count = members.filter((member) => member.workspace_id === workspace.id).length; const isInternalTest = isInternalTestWorkspace(workspace); return <div className={`${styles.customerTableRow} ${isInternalTest ? styles.internalTestRow : ""}`} key={workspace.id}><span className={styles.identityCell}><span className={styles.avatar}>{initials(workspace.name)}</span><span><strong>{workspace.name}</strong><small>{workspace.owner_user_id ? `Owner ${workspace.owner_user_id.slice(0, 8)}…` : "Owner nicht hinterlegt"}</small></span></span><span><Link className={styles.workspaceLink} href={`/admin/billing?tab=customers&workspace=${workspace.id}`}>{workspace.name}</Link><small>{workspace.id}</small></span><span>{readablePlan(workspace)}</span><span>{count || "—"}</span><span><span className={statusClass(workspace.billing_status)}>{isInternalTest ? "Interner Testzugang" : customerStatusLabel(workspace.billing_status)}</span></span><span>{date(getLastActivityDate(workspace))}</span><span><Link className={styles.buttonSecondary} href={`/admin/billing/workspaces/${workspace.id}`}>Details ansehen</Link></span></div>; })}</div> : <div className={styles.emptyState}>Noch keine echten Workspaces vorhanden.</div>}
-      </article>
-      <aside className={`${styles.card} ${styles.customerDetailPanel}`}>
-        <div className={styles.cardHeader}><div><span className={styles.eyebrow}>Auswahl</span><h2>Kundendetails</h2></div>{selectedWorkspace ? <span className={isInternalTestWorkspace(selectedWorkspace) ? styles.badgeInternalTest : statusClass(selectedWorkspace.billing_status)}>{isInternalTestWorkspace(selectedWorkspace) ? "Interner Testzugang" : customerStatusLabel(selectedWorkspace.billing_status)}</span> : null}</div>
-        {selectedWorkspace ? <><div className={styles.detailHero}><span className={styles.avatarLarge}>{initials(selectedWorkspace.name)}</span><div><strong>{selectedWorkspace.name}</strong><small>{selectedWorkspace.id}</small></div></div><dl className={styles.customerDetailList}><div><dt>Owner</dt><dd>{selectedWorkspace.owner_user_id ?? "Nicht hinterlegt"}</dd></div><div><dt>Paket</dt><dd>{readablePlan(selectedWorkspace)} · {selectedWorkspace.commitment_months ? `${selectedWorkspace.commitment_months} Monate` : "Laufzeit offen"}</dd></div><div><dt>Kontakte/Fans</dt><dd>{contactCounts.get(selectedWorkspace.id) ?? "—"}</dd></div><div><dt>Testzugang</dt><dd>{isInternalTestWorkspace(selectedWorkspace) ? "Interner Testzugang" : "Nein"}</dd></div><div><dt>Notizen</dt><dd>{selectedWorkspace.billing_admin_note || "Noch keine Notiz."}</dd></div><div><dt>Zuletzt bearbeitet</dt><dd>{date(selectedWorkspace.billing_updated_at ?? selectedWorkspace.created_at)}</dd></div></dl><div className={styles.panelActions}><Link className={styles.buttonPrimary} href={`/admin/billing/workspaces/${selectedWorkspace.id}`}>Workspace öffnen</Link>{isAdminCrmAccessWorkspace(selectedWorkspace) ? <span className={styles.muted}>CRM-Zugang in „Registrierte Nutzer“ verwalten.</span> : <><form action={`/api/admin/billing/workspaces/${selectedWorkspace.id}/internal-test`} method="post"><button className={styles.buttonSecondary}>Als internen Testzugang freischalten</button></form><button className={styles.buttonSecondary} disabled>Paket ändern · in Vorbereitung</button><form action={`/api/admin/billing/workspaces/${selectedWorkspace.id}/suspend`} method="post"><button className={styles.buttonDanger}>Zugang sperren</button></form></>}<button className={styles.buttonSecondary} disabled>Einladung senden · in Vorbereitung</button></div>{selectedMembers.length ? <div className={styles.memberMiniList}><strong>Teammitglieder</strong>{selectedMembers.slice(0, 4).map((member) => <span key={member.id}>{member.display_name ?? member.email ?? member.user_id}<small>{member.role ?? "Mitglied"}</small></span>)}</div> : <p className={styles.muted}>Keine Teammitglieder für diesen Workspace geladen.</p>}</> : <div className={styles.emptyState}>Wähle einen Workspace aus, sobald echte Daten vorhanden sind.</div>}
-      </aside>
-    </section>
-    <article className={`${styles.card} ${styles.teamCard}`}>
-      <div className={styles.cardHeader}><div><span className={styles.eyebrow}>Registrierungen</span><h2>Registrierte Nutzer</h2></div><span className={styles.badge}>{registeredUsersTotal ?? registeredUsers.length} Konten</span></div>
-      {registeredUsers.length ? <div className={styles.teamTable}>
-        <div className={styles.teamTableHead}><span>Name</span><span>E-Mail</span><span>Bestätigung</span><span>Workspace</span><span>CRM-Zugang</span><span>Registriert am</span><span>Aktion</span></div>
-        {registeredUsers.map((registeredUser) => {
-          const workspace = registeredUserWorkspaces.find((item) => item.owner_user_id === registeredUser.id) ?? null;
-          const confirmed = Boolean(registeredUser.email_confirmed_at);
-          const controlledAccess = workspace?.test_access_flags?.admin_crm_access === true;
-          return <div className={`${styles.teamTableRow} ${controlledAccess ? styles.internalTestRow : ""}`} key={registeredUser.id}>
-            <span>{registeredUser.display_name ?? "—"}</span>
-            <span>{registeredUser.email ?? "—"}</span>
-            <span><span className={confirmed ? styles.badgeOk : styles.badgeWarn}>{confirmed ? "Bestätigt" : "Nicht bestätigt"}</span></span>
-            <span>{workspace ? <Link className={styles.workspaceLink} href={`/admin/billing/workspaces/${workspace.id}`}>{workspace.name}</Link> : "Noch keiner"}</span>
-            <span><span className={controlledAccess ? styles.badgeInternalTest : workspace ? styles.badge : styles.badgeWarn}>{workspace ? adminCrmAccessLabel(workspace) : "Nicht freigeschaltet"}</span></span>
-            <span>{date(registeredUser.created_at)}</span>
-            <span className={styles.actions}>
-              {!confirmed ? <span className={styles.muted}>Bestätigung erforderlich</span> : !workspace || isGrantableAccountWorkspace(workspace) ? <>
-                <form action={`/api/admin/billing/users/${registeredUser.id}/crm-access`} method="post"><input type="hidden" name="mode" value="permanent" /><button className={styles.buttonPrimary}>Dauerhaft kostenlos freigeben</button></form>
-                <form action={`/api/admin/billing/users/${registeredUser.id}/crm-access`} method="post" className={styles.inlineForm}><input type="hidden" name="mode" value="temporary" /><input className={styles.input} aria-label="Enddatum des ersten befristeten CRM-Zugangs" name="expires_at" type="date" required /><button className={styles.buttonSecondary}>Befristet kostenlos freigeben</button></form>
-              </> : controlledAccess ? <>
-                <form action={`/api/admin/billing/users/${registeredUser.id}/crm-access`} method="post"><input type="hidden" name="mode" value="permanent" /><button className={styles.buttonSecondary}>Dauerhaft kostenlos</button></form>
-                <form action={`/api/admin/billing/users/${registeredUser.id}/crm-access`} method="post" className={styles.inlineForm}><input type="hidden" name="mode" value="temporary" /><input className={styles.input} aria-label="Enddatum des befristeten CRM-Zugangs" name="expires_at" type="date" required /><button className={styles.buttonSecondary}>Befristet kostenlos</button></form>
-                <form action={`/api/admin/billing/users/${registeredUser.id}/crm-access`} method="post"><input type="hidden" name="mode" value="blocked" /><button className={styles.buttonDanger}>Zugang sperren</button></form>
-                {isFreeAccessCodesEnabled() && workspace ? <form action={setFreeAccessAiLimitAction} className={styles.inlineForm}><input type="hidden" name="workspaceId" value={workspace.id} /><input type="hidden" name="usersPage" value={registeredUsersPage} /><label>KI in $/Monat<input className={styles.input} name="usd" type="number" min={0} max={FREE_ACCESS_MAX_MONTHLY_AI_USD} step={1} required defaultValue={freeAccessMonthlyAiCents(workspace.test_access_flags) / 100} /></label><button className={styles.buttonSecondary} aria-label={`KI-Grenze für ${registeredUser.email ?? workspace.name} speichern`}>Speichern</button></form> : null}
-              </> : <Link className={styles.buttonSecondary} href={`/admin/billing/workspaces/${workspace.id}`}>Bestehenden Workspace öffnen</Link>}
-            </span>
-          </div>;
-        })}
-      </div> : <div className={styles.emptyState}>Noch keine Auth-Registrierungen vorhanden.</div>}
-      {registeredUsersPage > 1 || registeredUsersHasNext ? <div className={styles.footerActions} aria-label="Seitennavigation für registrierte Nutzer">
-        {registeredUsersPage > 1 ? <Link className={styles.buttonSecondary} href={`/admin/billing?tab=customers&users_page=${registeredUsersPage - 1}`}>Vorherige Seite</Link> : <button className={styles.buttonSecondary} disabled>Vorherige Seite</button>}
-        <span className={styles.muted}>Seite {registeredUsersPage}</span>
-        {registeredUsersHasNext ? <Link className={styles.buttonSecondary} href={`/admin/billing?tab=customers&users_page=${registeredUsersPage + 1}`}>Nächste Seite</Link> : <button className={styles.buttonSecondary} disabled>Nächste Seite</button>}
-      </div> : null}
-    </article>
-    <article className={`${styles.card} ${styles.teamCard}`}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Nutzerverwaltung</span><h2>Eingeladene Nutzer / Teammitglieder</h2></div><span className={styles.badge}>{members.length} aktive Mitglieder</span></div><div className={styles.filterBar}><input className={styles.input} placeholder="Namen oder E-Mail suchen..." disabled /><select className={styles.select} disabled><option>Alle Rollen</option></select><select className={styles.select} disabled><option>Alle Status</option></select></div>{members.length ? <div className={styles.teamTable}><div className={styles.teamTableHead}><span>Name</span><span>E-Mail</span><span>Rolle</span><span>Kunde / Workspace</span><span>Status</span><span>Eingeladen am</span><span>Aktion</span></div>{members.slice(0, 10).map((member) => { const workspace = workspaces.find((item) => item.id === member.workspace_id); const isInternalTest = isInternalTestMember(member, workspace); return <div className={`${styles.teamTableRow} ${isInternalTest ? styles.internalTestRow : ""}`} key={member.id}><span>{member.display_name ?? "—"}</span><span className={isInternalTest ? styles.internalTestUser : undefined}>{member.email ?? "—"}{isInternalTest ? <small>Interner Testzugang</small> : null}</span><span>{member.role ?? "Mitglied"}</span><span>{workspace?.name ?? member.workspace_id}</span><span><span className={isInternalTest ? styles.badgeInternalTest : styles.badgeOk}>{isInternalTest ? "Interner Testzugang" : "Aktiv"}</span></span><span>{date(member.created_at)}</span><span className={styles.actions}>{workspace ? <Link className={styles.buttonSecondary} href={`/admin/billing/workspaces/${workspace.id}`}>Workspace</Link> : "—"}<form action={`/api/admin/billing/users/${member.user_id}/confirm-email`} method="post"><button className={styles.buttonSecondary}>E-Mail serverseitig bestätigen</button></form></span></div>; })}</div> : <div className={styles.emptyState}>Noch keine offenen Einladungen vorhanden.</div>}<div className={styles.footerActions}><button className={styles.buttonSecondary} disabled>Alle Einladungen anzeigen · in Vorbereitung</button><button className={styles.buttonSecondary} disabled>Nutzerverwaltung öffnen · in Vorbereitung</button></div></article>
   </>;
 }
 
@@ -341,31 +222,36 @@ export default async function AdminBillingPage({ searchParams }: AdminBillingPag
   const tabParam = getSingleParam(params.tab);
   const activeTab = tabParam === "customers" ? "customers" : tabParam === "packages" ? "packages" : tabParam === "payments" ? "payments" : "overview";
   const selectedWorkspaceId = getSingleParam(params.workspace);
-  const registeredUsersPage = positivePage(getSingleParam(params.users_page));
   const crmAccessStatus = getSingleParam(params.crm_access);
-  const needsRegisteredUsers = activeTab === "customers" || activeTab === "overview";
-  const registeredUserResult = needsRegisteredUsers
-    ? await listAdminRegisteredUsers(activeTab === "customers" ? registeredUsersPage : 1)
-    : { users: [] as AdminRegisteredUser[], page: 1, hasNext: false, total: null, error: null };
-  const [{ workspaces, error }, { workspaces: registeredUserWorkspaces, error: registeredUserWorkspaceError }, { members, error: memberError }, { counts: contactCounts }] = await Promise.all([
+  const notice = crmAccessStatus === "updated"
+    ? { ok: true, text: "Gespeichert und protokolliert." }
+    : crmAccessStatus === "failed"
+      ? { ok: false, text: "Nicht gespeichert oder nur teilweise. Bitte prüfe den Stand und versuche es noch einmal." }
+      : crmAccessStatus === "saved"
+        ? { ok: true, text: "Gespeichert." }
+        : crmAccessStatus === "not-saved"
+          ? { ok: false, text: "Nicht gespeichert. Bitte versuche es noch einmal." }
+          : null;
+  const needsCustomers = activeTab === "customers" || activeTab === "overview";
+  const [accounts, { workspaces, error }, { members, complete: membersLoaded, error: memberError }] = await Promise.all([
+    needsCustomers ? listAllAdminRegisteredUsers() : { users: [], complete: true, error: null },
     listAdminBillingWorkspaces(),
-    needsRegisteredUsers ? listAdminBillingWorkspacesForOwners(registeredUserResult.users.map((item) => item.id)) : Promise.resolve({ workspaces: [], error: null }),
     listAdminBillingMembers(),
-    listWorkspaceContactCounts(),
   ]);
-
-  const waitingUsers = registeredUserResult.users.filter((item) => {
-    const workspace = registeredUserWorkspaces.find((candidate) => candidate.owner_user_id === item.id);
-    return Boolean(item.email_confirmed_at) && (!workspace || isGrantableAccountWorkspace(workspace));
-  }).length;
+  const workspacesComplete = !error && workspaces.length < ADMIN_WORKSPACE_LIST_LIMIT;
+  const complete = accounts.complete && workspacesComplete;
+  const customers = needsCustomers ? buildCustomerList(accounts.users, workspaces, members, { workspacesComplete, membersComplete: membersLoaded }) : [];
+  const waiting = customers.filter((customer) => customer.status === "waiting").length;
+  const readable = !accounts.error && !error;
+  // A gap never looks like "nobody is waiting", and without all memberships the number would be too small.
+  const waitingKnown = readable && membersLoaded && (waiting > 0 || complete);
 
   return (
     <AdminBillingShell user={user} title="Adminbereich" subtitle="Kunden, Geld, Einstellungen und Technik an einem Ort.">
       <div className={styles.adminStack}>
         <AdminTabs activeTab={activeTab} />
         {activeTab === "overview" ? <PaymentAlerts workspaces={workspaces} failed={getSingleParam(params.payment_alert) === "failed"} /> : null}
-        {crmAccessStatus === "updated" ? <p className={styles.badgeOk}>CRM-Zugang wurde gespeichert und protokolliert.</p> : crmAccessStatus === "failed" ? <p className={styles.badgeBad}>CRM-Zugang konnte nicht vollständig gespeichert werden. Bitte prüfe den Nutzerstatus und versuche es erneut.</p> : null}
-        {activeTab === "customers" ? <CustomersContent workspaces={workspaces} registeredUserWorkspaces={registeredUserWorkspaces} members={members} registeredUsers={registeredUserResult.users} registeredUsersPage={registeredUserResult.page} registeredUsersHasNext={registeredUserResult.hasNext} registeredUsersTotal={registeredUserResult.total} contactCounts={contactCounts} selectedWorkspaceId={selectedWorkspaceId} error={error} memberError={memberError} registeredUsersError={registeredUserResult.error ?? registeredUserWorkspaceError} /> : activeTab === "packages" ? <PackagesContent /> : activeTab === "payments" ? <PaymentsContent workspaces={workspaces} members={members} selectedWorkspaceId={selectedWorkspaceId} error={error} /> : <AdminOverview workspaces={workspaces} error={error} waitingUsers={registeredUserResult.error || registeredUserWorkspaceError ? null : waitingUsers} moreUsers={registeredUserResult.hasNext} />}
+        {activeTab === "customers" ? <AdminCustomers customers={customers} members={members} membersComplete={membersLoaded} errors={[accounts.error, error, memberError].filter((item) => item !== null)} complete={complete} selectedId={getSingleParam(params.customer) ?? selectedWorkspaceId} status={getSingleParam(params.status)} notice={notice} planLabel={readablePlan} /> : activeTab === "packages" ? <PackagesContent /> : activeTab === "payments" ? <PaymentsContent workspaces={workspaces} members={members} selectedWorkspaceId={selectedWorkspaceId} error={error} memberError={memberError} /> : <AdminOverview workspaces={workspaces} error={error} waitingUsers={waitingKnown ? waiting : null} moreUsers={!complete} customerCount={readable ? `${customers.filter((customer) => customer.status !== "team").length}${complete ? "" : "+"}` : null} />}
       </div>
     </AdminBillingShell>
   );
