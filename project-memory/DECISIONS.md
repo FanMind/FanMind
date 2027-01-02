@@ -307,4 +307,5 @@ The draft uses the admission allowlist for source-only evidence, including the e
 - Safety boundary 2027-01-02: new Daily checkouts on the live site also stay closed until the package sales open. Existing Daily subscriptions and the admin switch are unchanged.
 - Owner decision 2027-01-02: the start price is given through single-use voucher codes that the Owner creates in the admin area and passes on. With Owner approval the live coupon `FanMindStartpreis` was created; no codes exist and sales stay locked.
 - Owner request 2027-01-02: vouchers may also give completely free access, for a chosen time or permanently. Source prepared and switched off; Owner decision the same day: 5 USD of AI per free customer and month to start with, adjustable per customer by an admin.
+- Addition 2027-01-02: a manual, never-run Production install path for the empty voucher table `free_access_codes` is prepared as source. Running it needs the Owner's separate yes.
 - Scope of the source change: no database change, deployment, provider activation or sale is authorized by this record. The coupon above is the only approved Stripe object.
