@@ -72,8 +72,15 @@ No new table is needed for the gate, the support chat or the exchange rate.
 - The monthly included credit is granted only by
   `finish_capacity_sandbox_billing` in step 6. Without it customers have a
   package but no credit. Its Production use needs its own review.
-- Production needs a separate install path, a backup and its own approval. None
-  exists yet.
+- Production has a drafted install path, never run: workflow
+  `capacity-schema-production.yml` with
+  `scripts/operations/capacity-production-schema.mjs`. In one transaction it
+  installs the billing event ledger and steps 1 to 5, with all switches off.
+  `verify` only reads and reports `ABSENT`, `EXACT` or an error. `apply` also needs green checks,
+  a successful database restore drill from the last 30 days, a full database
+  backup from the last 60 minutes and the Owner's separate approval. Anything
+  partial or different stops it without a change. Step 6 is left out on purpose:
+  the release control still requires it to be absent in Production.
 - Afterwards an admin enables usage and the balanced mode and lifts the spend
   freeze. Package sales stay a separate switch.
 
@@ -94,20 +101,28 @@ for 12 months, with the same content as FanMind 99, then 99 EUR.
 with `enabled: false`. The notice always names the later price. Switching it on
 only changes what is displayed, so it must not happen before the charge matches.
 
-Proposed implementation: keep the 99 EUR price and apply a Stripe coupon with
+Implementation: keep the 99 EUR price and apply a Stripe coupon with
 `amount_off` 4910 EUR cents, `duration=repeating`, `duration_in_months=12` and
 `max_redemptions=20`. Stripe documents that such a coupon covers the first 12
 monthly invoices and counts redemptions across all customers
 (https://docs.stripe.com/billing/subscriptions/coupons). Still open:
 
-- create the coupon, in the Sandbox first;
-- pass it to Checkout on the server only, and accept the discount in the
-  canonical billing reconciliation;
+- create the coupon, in the Sandbox first, limited to the FanMind 99 product,
+  without a promotion code, and set its ID as `STRIPE_COUPON_CAPACITY_START`;
+- prove the discounted first invoice, a renewal and month 13 with a Stripe test
+  clock;
 - hide the notice as soon as the 20 places are taken;
 - add the start price and its end to the payment terms and order overview;
 - remind customers before the price rises;
 - decide what happens to the start price when a customer cancels and returns or
   changes the package.
+
+While the offer is enabled, Checkout reads the coupon from Stripe and accepts
+only that exact amount, duration, limit and product. If it is missing, full or
+different, nothing is sold. Customers with the start price can cancel and
+continue; package changes stay closed for them while the discount runs.
+
+New Starter checkouts are refused unless a Stripe test key is configured.
 
 ## Package readiness
 

@@ -42,6 +42,9 @@ import {
   recordCapacityCheckoutSession,
   type CapacityCheckoutPlan,
 } from "@/lib/stripeCapacityCheckout";
+import { CAPACITY_START_PRICE } from "@/config/aiCapacityPackages.mjs";
+import { capacityStartPriceCouponId, isCapacityStartPriceCoupon } from "@/lib/capacityStartPricePolicy.mjs";
+import { isStripeTestSecretKey } from "@/lib/stripeKeyPolicy.mjs";
 import { isCapacityCheckoutWorkspace } from "@/lib/capacityBillingTarget.mjs";
 import { createStripeRetryableIntegrationIdentifier } from "@/lib/stripeIntegrationIdentifierPolicy.mjs";
 import { hasCurrentWorkspacePaymentTermsEvidence } from "@/lib/paymentTermsServerEvidence";
@@ -269,6 +272,12 @@ export async function createStripeCheckoutSession(input: {
       code: STRIPE_BILLING_WRITE_FREEZE_CODE,
     };
   }
+  // The former Starter is no longer sold. Without this boundary only a missing
+  // setting would keep it from charging real money.
+  if (input.plan.billingContract !== "capacity_v2" && input.plan.commercialOption !== "internal_daily_test" &&
+    !isStripeTestSecretKey(process.env.STRIPE_SECRET_KEY)) {
+    return { error: "Dieses Paket wird nicht mehr angeboten.", code: "legacy_plan_closed" };
+  }
   const stripe = getStripeClient();
   const appUrl = getAppUrl();
   const stripeConfig = getStripeConfigStatus();
@@ -289,6 +298,7 @@ export async function createStripeCheckoutSession(input: {
     let idempotencyKey: string | undefined;
     let expiresAt: number | undefined;
     let capacityLivemode = false;
+    let startPriceCoupon: string | undefined;
     if (plan.billingContract === "capacity_v2") {
       const decision = await readCapacityCheckoutPlan(input.workspaceId, input.userId, plan.syntheticChain === true);
       if (decision.kind !== "capacity" || decision.plan.planId !== plan.planId ||
@@ -308,6 +318,15 @@ export async function createStripeCheckoutSession(input: {
         return { error: "Das Paket ist derzeit nicht buchbar." };
       }
       capacityLivemode = plan.livemode === true;
+      if (CAPACITY_START_PRICE.enabled && plan.planId === CAPACITY_START_PRICE.packageId) {
+        const couponId = capacityStartPriceCouponId(process.env);
+        const coupon = couponId ? await stripe.coupons.retrieve(couponId, { expand: ["applies_to"] }) : null;
+        const productId = typeof price.product === "string" ? price.product : price.product.id;
+        if (!couponId || !isCapacityStartPriceCoupon(coupon, { id: couponId, productId, livemode: capacityLivemode })) {
+          return { error: "Der Startpreis ist derzeit nicht verfügbar. Es wurde nichts gebucht.", code: "start_price_unavailable" };
+        }
+        startPriceCoupon = couponId;
+      }
       idempotencyKey = `fanmind:capacity-v2:initial:${input.workspaceId}`;
       if (plan.admittedUntil) {
         // One session per admission. It closes an hour earlier, so a payment
@@ -344,6 +363,7 @@ export async function createStripeCheckoutSession(input: {
       tax_id_collection: { enabled: true },
       automatic_tax: { enabled: true },
       line_items: plan.priceIds.map((price) => ({ price, quantity: 1 })),
+      ...(startPriceCoupon ? { discounts: [{ coupon: startPriceCoupon }] } : {}),
       metadata,
       integration_identifier: idempotencyKey
         ? createStripeRetryableIntegrationIdentifier(idempotencyKey)
