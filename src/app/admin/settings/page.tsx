@@ -33,8 +33,8 @@ export default async function AdminSettingsPage({ searchParams }: AdminSettingsP
   return (
     <AdminBillingShell
       user={user}
-      title="Produktfreigaben"
-      subtitle="Öffentliche Tarife und technische Aktivierung prüfen"
+      title="Einstellungen"
+      subtitle="KI, Pakete und Daily umstellen"
     >
       <main className={styles.adminStack}>
         <AdminTabs activeTab="settings" />

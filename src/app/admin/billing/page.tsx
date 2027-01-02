@@ -4,14 +4,12 @@ import { requirePlatformAdmin } from "@/lib/admin";
 import { adminCrmAccessLabel, isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
 import { isInternalTestMember, isInternalTestWorkspace, listAdminBillingMembers, listAdminBillingWorkspaces, listAdminBillingWorkspacesForOwners, listAdminRegisteredUsers, listWorkspaceContactCounts, type AdminBillingMember, type AdminBillingWorkspace, type AdminRegisteredUser } from "@/lib/adminBilling";
 import { PLANS, type FeatureKey, type FeatureStatus, type PlanId } from "@/config/plans";
-import { roadmapPhases } from "@/config/roadmap";
 import { getBillingStatusLabel } from "@/lib/billing";
 import { getCommercialOptionLabel } from "@/lib/dashboardFeatures";
-import { getStripeConfigStatus } from "@/lib/stripeBilling";
 import { AdminBillingShell } from "./AdminBillingShell";
+import { AdminOverview } from "./AdminOverview";
 import { AdminTabs } from "./AdminTabs";
 import styles from "./adminBilling.module.css";
-import { resolvePublicWorkspacePlanId } from "@/lib/publicDailyPlanPolicy.mjs";
 
 const suspendedStatuses = new Set(["suspended", "manual_suspended"]);
 
@@ -28,14 +26,6 @@ function statusClass(status?: string | null) {
   if (status === "past_due" || status === "payment_failed" || status?.includes("suspended")) return styles.badgeBad;
   if (status?.startsWith("pending")) return styles.badgeWarn;
   return styles.badge;
-}
-
-function overviewStatusLabel(workspace: AdminBillingWorkspace) {
-  if (workspace.billing_status) return getBillingStatusLabel(workspace.billing_status);
-  if (resolvePublicWorkspacePlanId(workspace) === "daily") return "Zahlung offen";
-  if (workspace.plan_id === "pilot") return "Demo/Kostenlos";
-  if (workspace.plan_id === "starter") return "Zahlung offen";
-  return "Unbekannt";
 }
 
 function customerStatusLabel(status?: string | null) {
@@ -170,16 +160,12 @@ function PackagesContent() {
     { id: "growth" as PlanId, icon: "G", title: "Growth", price: "Coming Soon", meta: ["Vorschau / Roadmap", "noch nicht produktiv buchbar"], status: "Coming Soon", tone: styles.packageGrowth },
     { id: "agency" as PlanId, icon: "A", title: "Agency", price: "Coming Soon", meta: ["Roadmap / Agenturen", "noch nicht produktiv buchbar"], status: "Coming Soon", tone: styles.packageAgency },
   ];
-  const visibilityRules = [["App", "Kundensicht"], ["Landingpage", "Öffentlich"], ["Roadmap", "Öffentlich"], ["Admin", "Immer sichtbar"], ["Sales-Demo", "Nur intern"]] as const;
-  const upgradeRules = [["Downgrade-Sperre", "in Vorbereitung"], ["Upgrade-Pfade", "Linearer Pfad"], ["Feature-Entsperrung", "nach Zahlung"], ["Zahlungsprüfung", "Erforderlich"]] as const;
 
   return <>
     <section className={styles.crmKpiGrid} aria-label="Paket- und Feature-Kennzahlen">
       <StatCard icon="◆" label="Aktive Pakete" value={activePackages} hint="Neue Pakete: Aktivierung in Vorbereitung" trend="Aus Plan-Konfiguration" tone={styles.toneGreen} />
       <StatCard icon="◌" label="Versteckte Features" value={hiddenFeatures} hint="Hidden Status/Sichtbarkeit" trend="Keine UI-Secrets" tone={styles.toneRed} />
       <StatCard icon="↗" label="Coming Soon Features" value={comingSoonFeatures} hint="Preview oder Coming Soon" trend="Roadmap ehrlich markiert" tone={styles.toneAmber} />
-      <StatCard icon="⇄" label="Upgrade-Regeln" value="4" hint="Nur Status-Übersicht" trend="Keine Engine geändert" tone={styles.toneCyan} />
-      <StatCard icon="◎" label="Landingpage Sichtbarkeit" value="Öffentlich" hint="Roadmap/Preise kontrolliert" trend="Planlogik unverändert" tone={styles.toneBlue} />
     </section>
     <section className={styles.packageLayout}>
       <div className={styles.packageMain}>
@@ -187,46 +173,11 @@ function PackagesContent() {
         <article className={styles.card}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Freigaben</span><h2>Feature-Matrix</h2></div><span className={styles.badge}>Admin-Übersicht</span></div><div className={styles.featureMatrix}><div className={styles.featureMatrixHead}><span>Feature</span>{packagePlanIds.map((planId) => <span key={planId}>{PLANS[planId].name}</span>)}</div>{matrixFeatures.map((feature, index) => <div className={styles.featureMatrixRow} key={`${feature.key}-${index}`}><strong>{feature.label}</strong>{packagePlanIds.map((planId) => { const label = packageStatusLabel(PLANS[planId].featureConfig[feature.key].status, planId, feature.key); return <span className={matrixChipClass(label)} key={planId}>{label}</span>; })}</div>)}</div><div className={styles.legendRow}><span className={styles.matrixActive}>Aktiv</span><span className={styles.matrixLimited}>Limitiert</span><span className={styles.matrixSoon}>Coming Soon</span><span className={styles.matrixHidden}>Hidden</span><span className={styles.matrixRoadmap}>Roadmap Only</span></div></article>
       </div>
       <aside className={styles.packageAside}>
-        <article className={styles.card}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Sichtbarkeit</span><h2>Sichtbarkeits-Regeln</h2><p className={styles.cardSubtitle}>Steuere, wo Features und Pakete sichtbar sind.</p></div></div><div className={styles.ruleList}>{visibilityRules.map(([label, status]) => <div className={styles.ruleItem} key={label}><span>{label}</span><strong>{status}</strong></div>)}</div><p className={styles.muted}>Anzeige der aktuellen Sichtbarkeit; keine neue Regel-Engine.</p></article>
-        <article className={styles.card}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Upgrades</span><h2>Upgrade-Regeln</h2><p className={styles.cardSubtitle}>Definiere, wie und wann Upgrades möglich sind.</p></div></div><div className={styles.ruleList}>{upgradeRules.map(([label, status]) => <div className={styles.ruleItem} key={label}><span>{label}</span><strong>{status}</strong></div>)}</div><button className={styles.buttonSecondary} disabled>Regeln verwalten · in Vorbereitung</button></article>
         <article className={`${styles.card} ${styles.noticeCard}`}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Hinweis</span><h2>Hinweis</h2></div></div><p>Neue Pakete und Features benötigen vor kostenpflichtiger Aktivierung eine gesonderte Abnahme. Für bestehende Kunden gelten Bestandsschutz-Regeln, sofern vertraglich vereinbart.</p><p>Produktive Freigaben erfolgen erst nach Zahlungs- und Admin-Prüfung.</p></article>
       </aside>
     </section>
   </>;
 }
-
-function OverviewContent({ workspaces, error }: { workspaces: AdminBillingWorkspace[]; error: string | null }) {
-  const stripe = getStripeConfigStatus();
-  const active = workspaces.filter((w) => w.billing_status === "active").length;
-  const pilotDemos = workspaces.filter((w) => resolvePublicWorkspacePlanId(w) !== "daily" && (w.plan_id === "pilot" || w.commercial_option === "pilot")).length;
-  const openPayments = workspaces.filter((w) => w.billing_status?.startsWith("pending") || w.billing_status === "past_due" || w.billing_status === "payment_failed").length;
-  const recentlyUpdated = workspaces.filter((w) => w.billing_updated_at || w.billing_admin_note).length;
-  const aiConfigured = Boolean(process.env.OPENAI_API_KEY);
-  const recentWorkspaces = [...workspaces].sort(sortByDateDesc).slice(0, 5);
-  const activityItems = [...workspaces].filter((w) => w.billing_updated_at || w.billing_admin_note).sort((left, right) => new Date(right.billing_updated_at ?? 0).getTime() - new Date(left.billing_updated_at ?? 0).getTime()).slice(0, 5);
-  const systemStatus = [["Datenbank", error ? "Eingeschränkt" : "Online", error ? styles.badgeWarn : styles.badgeOk], ["API & Dienste", "Online", styles.badgeOk], ["Dateispeicher", "Unbekannt", styles.badge], ["E-Mail Versand", "Nicht konfiguriert", styles.badgeWarn], ["KI-Verarbeitung", aiConfigured ? "Aktiv" : "Nicht konfiguriert", aiConfigured ? styles.badgeOk : styles.badgeWarn], ["Integrationen", "Teilweise", styles.badgeWarn]] as const;
-  const quickActions = [{ icon: "+", label: "Neuen Kunden anlegen", href: "/register", meta: "Kostenlose Registrierung", enabled: true }, { icon: "◆", label: "Kostenlose Demo öffnen", href: "/login", meta: "Temporärer Demo-Zugang", enabled: true }, { icon: "↗", label: "Paket zuweisen", meta: "In Vorbereitung", enabled: false }, { icon: "@", label: "Nutzer einladen", meta: "In Vorbereitung", enabled: false }, { icon: "€", label: "Rechnung erstellen", meta: stripe.readyForCheckout ? "In Vorbereitung" : "Stripe unvollständig", enabled: false }];
-  const roadmapItems = roadmapPhases.slice(0, 4).map((phase) => [phase.title, phase.status] as const);
-
-  return <>
-    <section className={styles.crmKpiGrid} aria-label="Admin-Kennzahlen">
-      <StatCard icon="👥" label="Kunden gesamt" value={workspaces.length} hint={workspaces.length ? "Echte Workspaces" : "Noch keine Daten"} trend="Live aus Admin-Billing" tone={styles.toneBlue} />
-      <StatCard icon="✓" label="Aktive Workspaces" value={active} hint="Billing-Status aktiv" trend="Ohne Demo-Daten" tone={styles.toneGreen} />
-      <StatCard icon="◆" label="Pilot-Demos" value={pilotDemos} hint="Plan oder Option Pilot" trend="Aus Workspace-Daten" tone={styles.toneViolet} />
-      <StatCard icon="€" label="Offene Zahlungen" value={openPayments} hint="Pending, fehlgeschlagen oder überfällig" trend="Billing-Status" tone={styles.toneAmber} />
-      <StatCard icon="AI" label="KI-Status" value={aiConfigured ? "Aktiv" : "Fehlt"} hint={aiConfigured ? "OpenAI-Key vorhanden" : "Nicht konfiguriert"} trend="Konfiguration" tone={aiConfigured ? styles.toneGreen : styles.toneRed} />
-      <StatCard icon="↻" label="Letzte Admin-Aktionen" value={recentlyUpdated} hint={recentlyUpdated ? "Billing-Updates/Notizen" : "Noch keine Daten"} trend="Audit-Signal" tone={styles.toneCyan} />
-    </section>
-    {error ? <p className={styles.badgeWarn}>{error}</p> : null}
-    <section className={styles.dashboardMiddleGrid}>
-      <article className={`${styles.card} ${styles.recentCard}`}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>CRM-Übersicht</span><h2>Kürzlich hinzugekommene Kunden/Workspaces</h2></div><span className={styles.badge}>{workspaces.length} gesamt</span></div>{recentWorkspaces.length ? <div className={styles.compactTable}><div className={styles.compactTableHead}><span>Kunde / Workspace</span><span>Plan</span><span>Nutzer</span><span>Erstellt am</span><span>Status</span></div>{recentWorkspaces.map((workspace) => <div className={styles.compactTableRow} key={workspace.id}><span><Link className={styles.workspaceLink} href={`/admin/billing/workspaces/${workspace.id}`}>{workspace.name}</Link><small>{workspace.id}</small></span><span>{planLabel(workspace.plan_id)}<small>{compactOptionLabel(workspace.commercial_option)}</small></span><span>—</span><span>{date(getWorkspaceDate(workspace))}</span><span><span className={statusClass(workspace.billing_status)}>{overviewStatusLabel(workspace)}</span></span></div>)}</div> : <div className={styles.emptyState}>Noch keine Workspaces vorhanden.</div>}<Link className={styles.textLink} href="/admin/billing?tab=customers">Alle Kunden anzeigen</Link></article>
-      <article className={styles.card}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Direktzugriff</span><h2>Schnellaktionen</h2></div></div><div className={styles.quickActionList}>{quickActions.map((action) => action.enabled && action.href ? <Link className={styles.quickAction} href={action.href} key={action.label}><span className={styles.actionIcon}>{action.icon}</span><span><strong>{action.label}</strong><small>{action.meta}</small></span><b aria-hidden="true">→</b></Link> : <div className={`${styles.quickAction} ${styles.disabledAction}`} key={action.label}><span className={styles.actionIcon}>{action.icon}</span><span><strong>{action.label}</strong><small>{action.meta}</small></span><b aria-hidden="true">→</b></div>)}</div></article>
-      <article className={styles.card}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Betrieb</span><h2>Systemstatus</h2></div></div><div className={styles.statusList}>{systemStatus.map(([label, status, className]) => <div className={styles.statusItem} key={label}><span className={styles.statusLabel}><span className={styles.statusIcon} aria-hidden="true" />{label}</span><span className={className}>{status}</span></div>)}</div><p className={styles.muted}>Status aus vorhandener Konfiguration; unsichere Dienste bleiben neutral.</p></article>
-    </section>
-    <section className={styles.dashboardBottomGrid}><article className={styles.card}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Produkt</span><h2>Feature-Roadmap &amp; Sichtbarkeit</h2></div><Link className={styles.textLink} href="/admin/roadmap">Roadmap öffnen</Link></div><div className={styles.roadmapList}>{roadmapItems.map(([label, status]) => <div className={styles.roadmapItem} key={label}><strong>{label}</strong><span className={status === "In Entwicklung" ? styles.badgeOk : status === "Geplant" ? styles.badgeWarn : styles.badge}>{status}</span></div>)}</div></article><article className={`${styles.card} ${styles.activityCard}`}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Audit</span><h2>Letzte Aktivitäten (Audit-Log)</h2></div></div>{activityItems.length ? <ul className={styles.timeline}>{activityItems.map((workspace) => <li className={styles.timelineItem} key={workspace.id}><span className={styles.timelineDot} /><div><strong>{workspace.name}</strong><p>{workspace.billing_admin_note ? "Admin-Notiz gespeichert" : "Billing-Daten aktualisiert"}</p></div><time>{date(workspace.billing_updated_at)}</time></li>)}</ul> : <div className={styles.emptyState}>Noch keine Admin-Aktivitäten gespeichert.</div>}</article></section>
-  </>;
-}
-
 
 function cents(value?: number | null) {
   return new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" }).format((value ?? 0) / 100);
@@ -297,14 +248,13 @@ function PaymentsContent({ workspaces, members, selectedWorkspaceId, error }: { 
       <StatCard icon="◷" label="Offene Rechnungen" value={openInvoices.length} hint="Status offen/pending" trend="Keine Demo-Rechnungen" tone={styles.toneAmber} />
       <StatCard icon="!" label="Überfällige Zahlungen" value={overdueInvoices.length} hint="Status past_due" trend="Aus Billing-Status" tone={styles.toneRed} />
       <StatCard icon="✓" label="Erfolgreiche Zahlungen" value={paidInvoices.length} hint="Status paid/active" trend="Echt verbucht" tone={styles.toneCyan} />
-      <StatCard icon="M" label="Manuelle Rechnungen" value={0} hint="Keine separate Datenquelle" trend="Sauberer Fallback" tone={styles.toneBlue} />
     </section>
     {error ? <p className={styles.badgeWarn}>{error}</p> : null}
     <section className={styles.paymentsLayout}>
-      <article className={`${styles.card} ${styles.paymentsTableCard}`}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Billing</span><h2>Zahlungen &amp; Rechnungen</h2></div><span className={styles.badge}>{invoices.length} Einträge</span></div><div className={styles.paymentFilterBar}><select className={styles.select} disabled><option>Status: Alle</option></select><button className={styles.buttonSecondary} disabled>Letzte 30 Tage · vorbereitet</button><input className={styles.input} placeholder="Suche nach Kunde, Rechnungs-Nr. ..." disabled /></div>{invoices.length ? <div className={styles.paymentTable}><div className={styles.paymentTableHead}><span>Kunde</span><span>Rechnungs-Nr.</span><span>Betrag</span><span>Fälligkeitsdatum</span><span>Status</span><span>Zahlungsmethode</span><span>Aktion</span></div>{invoices.map((workspace) => <div className={styles.paymentTableRow} key={workspace.id}><span><strong>{workspace.name}</strong><small>{workspace.id}</small></span><span>{workspace.last_invoice_id ?? "—"}</span><span>{cents(invoiceAmountDue(workspace))}</span><span>—</span><span><span className={invoiceStatusClass(invoiceStatus(workspace))}>{invoiceStatusLabel(invoiceStatus(workspace))}</span></span><span>—</span><span><Link className={styles.buttonSecondary} href={`/admin/billing?tab=payments&workspace=${workspace.id}`}>Details</Link></span></div>)}</div> : <div className={styles.emptyState}>Noch keine Rechnungen vorhanden. Sobald Stripe Rechnungen liefert oder Zahlungen verbucht wurden, erscheinen sie hier.</div>}</article>
-      <aside className={`${styles.card} ${styles.paymentDetailPanel}`}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Details</span><h2>{selected?.last_invoice_id ? `Rechnung ${selected.last_invoice_id}` : "Rechnungsdetails"}</h2></div>{selected ? <span className={invoiceStatusClass(invoiceStatus(selected))}>{invoiceStatusLabel(invoiceStatus(selected))}</span> : null}</div>{selected ? <><dl className={styles.paymentDetailList}><div><dt>Rechnungsempfänger</dt><dd>{selected.name}<small>{selectedOwner?.display_name ?? selectedOwner?.email ?? selected.owner_user_id ?? "Owner nicht hinterlegt"}</small><small>{selectedOwner?.email ?? "E-Mail nicht hinterlegt"}</small></dd></div><div><dt>Paket &amp; Abrechnung</dt><dd>{readablePlan(selected)}<small>{getCommercialOptionLabel(selected.commercial_option ?? "") || "—"}</small><small>Betrag: {cents(invoiceAmountDue(selected))}</small><small>Zeitraum: —</small></dd></div><div><dt>Zahlungshistorie</dt><dd>{history.length ? history.map((item) => <small key={item}>{item}</small>) : <small>Noch kein Zahlungsverlauf gespeichert.</small>}</dd></div><div><dt>Notizen</dt><dd>{selected.billing_admin_note || "Noch keine Zahlungsnotiz vorhanden."}</dd></div></dl><div className={styles.panelActions}>{selected.last_invoice_hosted_url ? <a className={styles.buttonPrimary} href={selected.last_invoice_hosted_url} target="_blank" rel="noreferrer">Rechnung öffnen</a> : <button className={styles.buttonSecondary} disabled>Rechnung öffnen · nicht verfügbar</button>}{selected.last_invoice_pdf_url ? <a className={styles.buttonSecondary} href={selected.last_invoice_pdf_url} target="_blank" rel="noreferrer">PDF öffnen</a> : <button className={styles.buttonSecondary} disabled>PDF öffnen · nicht verfügbar</button>}<Link className={styles.buttonSecondary} href={`/admin/billing/workspaces/${selected.id}`}>Zahlung verbuchen</Link><button className={styles.buttonSecondary} disabled>Erinnerung senden · in Vorbereitung</button></div></> : <div className={styles.emptyState}>Wähle eine echte Rechnung aus, sobald Billing-Daten vorhanden sind.</div>}</aside>
+      <article className={`${styles.card} ${styles.paymentsTableCard}`}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Billing</span><h2>Zahlungen &amp; Rechnungen</h2></div><span className={styles.badge}>{invoices.length} Einträge</span></div>{invoices.length ? <div className={styles.paymentTable}><div className={styles.paymentTableHead}><span>Kunde</span><span>Rechnungs-Nr.</span><span>Betrag</span><span>Fälligkeitsdatum</span><span>Status</span><span>Zahlungsmethode</span><span>Aktion</span></div>{invoices.map((workspace) => <div className={styles.paymentTableRow} key={workspace.id}><span><strong>{workspace.name}</strong><small>{workspace.id}</small></span><span>{workspace.last_invoice_id ?? "—"}</span><span>{cents(invoiceAmountDue(workspace))}</span><span>—</span><span><span className={invoiceStatusClass(invoiceStatus(workspace))}>{invoiceStatusLabel(invoiceStatus(workspace))}</span></span><span>—</span><span><Link className={styles.buttonSecondary} href={`/admin/billing?tab=payments&workspace=${workspace.id}`}>Details</Link></span></div>)}</div> : <div className={styles.emptyState}>Noch keine Rechnungen vorhanden. Sobald Stripe Rechnungen liefert oder Zahlungen verbucht wurden, erscheinen sie hier.</div>}</article>
+      <aside className={`${styles.card} ${styles.paymentDetailPanel}`}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Details</span><h2>{selected?.last_invoice_id ? `Rechnung ${selected.last_invoice_id}` : "Rechnungsdetails"}</h2></div>{selected ? <span className={invoiceStatusClass(invoiceStatus(selected))}>{invoiceStatusLabel(invoiceStatus(selected))}</span> : null}</div>{selected ? <><dl className={styles.paymentDetailList}><div><dt>Rechnungsempfänger</dt><dd>{selected.name}<small>{selectedOwner?.display_name ?? selectedOwner?.email ?? selected.owner_user_id ?? "Owner nicht hinterlegt"}</small><small>{selectedOwner?.email ?? "E-Mail nicht hinterlegt"}</small></dd></div><div><dt>Paket &amp; Abrechnung</dt><dd>{readablePlan(selected)}<small>{getCommercialOptionLabel(selected.commercial_option ?? "") || "—"}</small><small>Betrag: {cents(invoiceAmountDue(selected))}</small><small>Zeitraum: —</small></dd></div><div><dt>Zahlungshistorie</dt><dd>{history.length ? history.map((item) => <small key={item}>{item}</small>) : <small>Noch kein Zahlungsverlauf gespeichert.</small>}</dd></div><div><dt>Notizen</dt><dd>{selected.billing_admin_note || "Noch keine Zahlungsnotiz vorhanden."}</dd></div></dl><div className={styles.panelActions}>{selected.last_invoice_hosted_url ? <a className={styles.buttonPrimary} href={selected.last_invoice_hosted_url} target="_blank" rel="noreferrer">Rechnung öffnen</a> : <button className={styles.buttonSecondary} disabled>Rechnung öffnen · nicht verfügbar</button>}{selected.last_invoice_pdf_url ? <a className={styles.buttonSecondary} href={selected.last_invoice_pdf_url} target="_blank" rel="noreferrer">PDF öffnen</a> : <button className={styles.buttonSecondary} disabled>PDF öffnen · nicht verfügbar</button>}<Link className={styles.buttonSecondary} href={`/admin/billing/workspaces/${selected.id}`}>Zahlung verbuchen</Link></div></> : <div className={styles.emptyState}>Wähle eine echte Rechnung aus, sobald Billing-Daten vorhanden sind.</div>}</aside>
     </section>
-    <section className={styles.paymentBottomGrid}><article className={styles.card}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Zahlungsarten</span><h2>Zahlungsmethoden</h2></div></div><div className={styles.methodList}><div><strong>Kreditkarte</strong><span>Einzige Zahlungsart, über Stripe</span></div></div><p className={styles.muted}>Noch keine Zahlungsstatistik vorhanden.</p><button className={styles.buttonSecondary} disabled>Zahlungsmethoden verwalten · in Vorbereitung</button></article><article className={styles.card}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Aktueller Zeitraum</span><h2>Zahlungsübersicht</h2></div></div><div className={styles.summaryList}><div><span>Gesamtumsatz</span><strong>{cents(totalDue)}</strong></div><div><span>Erfolgreich vereinnahmt</span><strong>{cents(totalPaid)}</strong></div><div><span>Offene Beträge</span><strong>{cents(openAmount)}</strong></div><div><span>Überfällige Beträge</span><strong>{cents(overdueAmount)}</strong></div></div>{invoices.length ? null : <p className={styles.muted}>Noch keine bestätigten Zahlungsdaten vorhanden.</p>}<button className={styles.buttonSecondary} disabled>Zur Umsatzanalyse · in Vorbereitung</button></article></section>
+    <section className={styles.paymentBottomGrid}><article className={styles.card}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Zahlungsarten</span><h2>Zahlungsmethoden</h2></div></div><div className={styles.methodList}><div><strong>Kreditkarte</strong><span>Einzige Zahlungsart, über Stripe</span></div></div><p className={styles.muted}>Noch keine Zahlungsstatistik vorhanden.</p></article><article className={styles.card}><div className={styles.cardHeader}><div><span className={styles.eyebrow}>Aktueller Zeitraum</span><h2>Zahlungsübersicht</h2></div></div><div className={styles.summaryList}><div><span>Gesamtumsatz</span><strong>{cents(totalDue)}</strong></div><div><span>Erfolgreich vereinnahmt</span><strong>{cents(totalPaid)}</strong></div><div><span>Offene Beträge</span><strong>{cents(openAmount)}</strong></div><div><span>Überfällige Beträge</span><strong>{cents(overdueAmount)}</strong></div></div>{invoices.length ? null : <p className={styles.muted}>Noch keine bestätigten Zahlungsdaten vorhanden.</p>}</article></section>
   </>;
 }
 
@@ -389,22 +339,28 @@ export default async function AdminBillingPage({ searchParams }: AdminBillingPag
   const selectedWorkspaceId = getSingleParam(params.workspace);
   const registeredUsersPage = positivePage(getSingleParam(params.users_page));
   const crmAccessStatus = getSingleParam(params.crm_access);
-  const registeredUserResult = activeTab === "customers"
-    ? await listAdminRegisteredUsers(registeredUsersPage)
+  const needsRegisteredUsers = activeTab === "customers" || activeTab === "overview";
+  const registeredUserResult = needsRegisteredUsers
+    ? await listAdminRegisteredUsers(activeTab === "customers" ? registeredUsersPage : 1)
     : { users: [] as AdminRegisteredUser[], page: 1, hasNext: false, total: null, error: null };
   const [{ workspaces, error }, { workspaces: registeredUserWorkspaces, error: registeredUserWorkspaceError }, { members, error: memberError }, { counts: contactCounts }] = await Promise.all([
     listAdminBillingWorkspaces(),
-    activeTab === "customers" ? listAdminBillingWorkspacesForOwners(registeredUserResult.users.map((item) => item.id)) : Promise.resolve({ workspaces: [], error: null }),
+    needsRegisteredUsers ? listAdminBillingWorkspacesForOwners(registeredUserResult.users.map((item) => item.id)) : Promise.resolve({ workspaces: [], error: null }),
     listAdminBillingMembers(),
     listWorkspaceContactCounts(),
   ]);
 
+  const waitingUsers = registeredUserResult.users.filter((item) => {
+    const workspace = registeredUserWorkspaces.find((candidate) => candidate.owner_user_id === item.id);
+    return Boolean(item.email_confirmed_at) && (!workspace || isGrantableAccountWorkspace(workspace));
+  }).length;
+
   return (
-    <AdminBillingShell user={user} title="Adminbereich" subtitle="Verwalte Kunden, Workspaces, Pakete und Systemeinstellungen.">
+    <AdminBillingShell user={user} title="Adminbereich" subtitle="Kunden, Geld, Einstellungen und Technik an einem Ort.">
       <div className={styles.adminStack}>
         <AdminTabs activeTab={activeTab} />
         {crmAccessStatus === "updated" ? <p className={styles.badgeOk}>CRM-Zugang wurde gespeichert und protokolliert.</p> : crmAccessStatus === "failed" ? <p className={styles.badgeBad}>CRM-Zugang konnte nicht vollständig gespeichert werden. Bitte prüfe den Nutzerstatus und versuche es erneut.</p> : null}
-        {activeTab === "customers" ? <CustomersContent workspaces={workspaces} registeredUserWorkspaces={registeredUserWorkspaces} members={members} registeredUsers={registeredUserResult.users} registeredUsersPage={registeredUserResult.page} registeredUsersHasNext={registeredUserResult.hasNext} registeredUsersTotal={registeredUserResult.total} contactCounts={contactCounts} selectedWorkspaceId={selectedWorkspaceId} error={error} memberError={memberError} registeredUsersError={registeredUserResult.error ?? registeredUserWorkspaceError} /> : activeTab === "packages" ? <PackagesContent /> : activeTab === "payments" ? <PaymentsContent workspaces={workspaces} members={members} selectedWorkspaceId={selectedWorkspaceId} error={error} /> : <OverviewContent workspaces={workspaces} error={error} />}
+        {activeTab === "customers" ? <CustomersContent workspaces={workspaces} registeredUserWorkspaces={registeredUserWorkspaces} members={members} registeredUsers={registeredUserResult.users} registeredUsersPage={registeredUserResult.page} registeredUsersHasNext={registeredUserResult.hasNext} registeredUsersTotal={registeredUserResult.total} contactCounts={contactCounts} selectedWorkspaceId={selectedWorkspaceId} error={error} memberError={memberError} registeredUsersError={registeredUserResult.error ?? registeredUserWorkspaceError} /> : activeTab === "packages" ? <PackagesContent /> : activeTab === "payments" ? <PaymentsContent workspaces={workspaces} members={members} selectedWorkspaceId={selectedWorkspaceId} error={error} /> : <AdminOverview workspaces={workspaces} error={error} waitingUsers={registeredUserResult.error || registeredUserWorkspaceError ? null : waitingUsers} moreUsers={registeredUserResult.hasNext} />}
       </div>
     </AdminBillingShell>
   );

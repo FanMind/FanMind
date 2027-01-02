@@ -1,0 +1,129 @@
+import Link from "next/link";
+import type { AdminBillingWorkspace } from "@/lib/adminBilling";
+import { adminCrmAccessLabel } from "@/lib/adminCrmAccessPolicy.mjs";
+import { getBillingStatusLabel } from "@/lib/billing";
+import { listPilotInquiries } from "@/lib/inquiries";
+import { getRecentAdminNotifications } from "@/lib/operations";
+import styles from "./adminOverview.module.css";
+
+/** `count: null` means "could not be read" and is never shown as zero. */
+type Task = { count: number | null; more?: boolean; one: string; many: string; href: string; action: string };
+
+const paymentProblems = new Set(["past_due", "payment_failed"]);
+
+const shortcuts = [
+  { label: "Kunden freischalten oder sperren", href: "/admin/billing?tab=customers" },
+  { label: "KI und Pakete einstellen", href: "/admin/settings" },
+  { label: "Sicherung starten", href: "/admin/operations" },
+  { label: "Kostenlose Demo öffnen", href: "/login" },
+];
+
+function accessLabel(workspace: AdminBillingWorkspace) {
+  const label = adminCrmAccessLabel(workspace);
+  return label === "Nicht freigeschaltet" && workspace.billing_status ? getBillingStatusLabel(workspace.billing_status) : label;
+}
+
+function date(value?: string | null) {
+  return value ? new Date(value).toLocaleDateString("de-AT", { timeZone: "Europe/Vienna" }) : "—";
+}
+
+export async function AdminOverview({
+  workspaces,
+  error,
+  waitingUsers,
+  moreUsers,
+}: {
+  workspaces: AdminBillingWorkspace[];
+  error: string | null;
+  waitingUsers: number | null;
+  moreUsers: boolean;
+}) {
+  const [inquiries, notifications] = await Promise.all([
+    listPilotInquiries().catch(() => ({ inquiries: [], error: "unavailable" })),
+    getRecentAdminNotifications(50).catch(() => ({ data: null, error: "unavailable" })),
+  ]);
+
+  const tasks: Task[] = [
+    {
+      count: waitingUsers,
+      more: moreUsers,
+      one: "Konto wartet auf Freischaltung",
+      many: "Konten warten auf Freischaltung",
+      href: "/admin/billing?tab=customers",
+      action: "Freischalten",
+    },
+    {
+      count: inquiries.error ? null : inquiries.inquiries.filter((item) => item.status === "new").length,
+      one: "neue Anfrage",
+      many: "neue Anfragen",
+      href: "/admin/inquiries",
+      action: "Lesen",
+    },
+    {
+      count: error ? null : workspaces.filter((item) => paymentProblems.has(item.billing_status ?? "")).length,
+      one: "Zahlung mit Problem",
+      many: "Zahlungen mit Problem",
+      href: "/admin/billing?tab=payments",
+      action: "Ansehen",
+    },
+    {
+      count: notifications.data
+        ? notifications.data.filter((item) => !item.read_at && (item.severity === "critical" || item.severity === "warning")).length
+        : null,
+      one: "ungelesene Warnung",
+      many: "ungelesene Warnungen",
+      href: "/admin/operations",
+      action: "Ansehen",
+    },
+  ];
+  const open = tasks.filter((task) => task.count === null || task.count > 0);
+  const newest = [...workspaces]
+    .sort((left, right) => new Date(right.created_at ?? 0).getTime() - new Date(left.created_at ?? 0).getTime())
+    .slice(0, 5);
+
+  return (
+    <div className={styles.overview}>
+      <section className={styles.card} aria-labelledby="admin-tasks">
+        <h2 id="admin-tasks">Das wartet auf dich</h2>
+        {open.length ? (
+          <ul className={styles.tasks}>
+            {open.map((task) => (
+              <li key={task.href} data-unknown={task.count === null || undefined}>
+                <strong>{task.count === null ? "?" : `${task.count}${task.more ? "+" : ""}`}</strong>
+                <span>{task.count === null ? `${task.many}: gerade nicht abrufbar` : task.count === 1 && !task.more ? task.one : task.many}</span>
+                <Link href={task.href}>{task.action}</Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className={styles.done}>Alles erledigt. Gerade wartet nichts auf dich.</p>
+        )}
+      </section>
+
+      <section className={styles.card} aria-labelledby="admin-shortcuts">
+        <h2 id="admin-shortcuts">Schnell erledigen</h2>
+        <div className={styles.shortcuts}>
+          {shortcuts.map((item) => <Link key={item.href} href={item.href}>{item.label}</Link>)}
+        </div>
+      </section>
+
+      <section className={`${styles.card} ${styles.wide}`} aria-labelledby="admin-newest">
+        <div className={styles.head}>
+          <h2 id="admin-newest">Neueste Kunden</h2>
+          <Link href="/admin/billing?tab=customers">{error ? "Kundenliste" : `Alle ${workspaces.length} ansehen`}</Link>
+        </div>
+        {error ? <p role="status">{error}</p> : newest.length ? (
+          <ul className={styles.customers}>
+            {newest.map((workspace) => (
+              <li key={workspace.id}>
+                <Link href={`/admin/billing/workspaces/${workspace.id}`}>{workspace.name || "Ohne Namen"}</Link>
+                <span>{accessLabel(workspace)}</span>
+                <time>{date(workspace.created_at)}</time>
+              </li>
+            ))}
+          </ul>
+        ) : <p>Noch keine Kunden.</p>}
+      </section>
+    </div>
+  );
+}
