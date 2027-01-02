@@ -121,23 +121,42 @@ Drafted and never run: workflow `capacity-purchase-production.yml` with
 `scripts/operations/capacity-purchase-production-schema.mjs`. It shares the
 request, source, backup and live checks with the credit tables.
 
-1. On Staging, install step 6 with `capacity-sandbox-schema-staging.yml`. Then
+Values to enter, always without quotes:
+
+| Field | Value |
+|---|---|
+| `reviewed_commit` | Full 40-character commit that `main` shows at the start of the run |
+| `expected_live_commit` | `releaseCommit` from `https://fanmind.ch/api/version` |
+| `package_sha256` | The 64 characters after `=` from `node scripts/operations/capacity-purchase-production-schema.mjs --package`, run in a clean checkout of `reviewed_commit` |
+| `purchase_run_id` | Number after `/actions/runs/` in the address of the successful `capacity-purchase-staging-proof.yml` run |
+| `restore_run_id` | The same number of the successful `restore-drill-database.yml` run |
+| `confirmation` | Proof: `capacity-purchase-staging-proof`. Production: `capacity-purchase-production-verify` or `capacity-purchase-production-apply` |
+
+1. Install the credit tables in Production first, with
+   `capacity-schema-production.yml` and its own approval.
+2. On Staging, install step 6 with `capacity-sandbox-schema-staging.yml`. Then
    buy FanMind 99 twice with a Stripe test card in two different accounts: once
-   for 99 EUR and once with a start-price voucher for 49.90 EUR.
-2. Run `capacity-purchase-staging-proof.yml` with the package digest
-   (`capacity-purchase-production-schema.mjs --package`). It only reads. It
-   passes when FanMind activated both purchases with exactly one credit each and
-   Stripe confirms the exact net amounts through the same four extra fields the
-   first-payment check needs. Buy and prove within 30 days and before a renewal;
-   a changed package needs a new proof.
-3. In Production run `verify`. `ABSENT` means the credit tables are complete and
-   step 6 is missing; `EXACT` means it is installed. Without the credit tables it
-   ends with an error.
-4. `apply` needs the proof run, a restore drill from the last 30 days, a backup
+   for 99 EUR and once with a start-price voucher for 49.90 EUR. Do not refund or
+   cancel these test purchases until the proof run has passed.
+3. Run `capacity-purchase-staging-proof.yml`. It only reads. It passes when
+   FanMind activated both purchases with exactly one credit each and Stripe
+   confirms the exact net amounts through the same four extra fields the
+   first-payment check needs. It also reads the payments at Stripe: a refunded,
+   partly refunded, disputed or missing payment does not count. Buy and prove
+   within 30 days and before a renewal; a changed package needs a new proof.
+4. In Production run `verify`. `ABSENT` means the credit tables are complete and
+   step 6 is missing; `EXACT` means it is installed. `credit_stage_missing` means
+   step 1 is still open; any other error means a partial or changed state.
+5. `apply` needs the proof run, a restore drill from the last 30 days, a backup
    from the last 60 minutes, all switches off, its own confirmation text and the
    Owner's separate approval. One transaction adds empty tables, functions and
    the guard trigger; no row changes and no sale opens. Any difference undoes
    everything. Take a second backup afterwards.
+
+Rollback: `ai_capacity_sandbox_customer_chain_rollback.sql` removes step 6 only
+while it is unused. It stops without a change once a purchase was prepared, a
+sale was configured or the repurchase file is installed. It has no workflow and
+needs the Owner's separate approval. The credit tables stay.
 
 After this apply:
 

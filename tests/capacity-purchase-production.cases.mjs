@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { assertApplySource, assertProductionRequest } from "../scripts/operations/capacity-production-schema.mjs";
+import { installProductionSchema } from "../scripts/operations/capacity-production-schema.mjs";
 import { DEFINITION, PROOF, WORKFLOW, packageSha256 } from "../scripts/operations/capacity-purchase-production-schema.mjs";
 import { assertProofRequest, provePurchases, purchaseKind } from "../scripts/operations/capacity-purchase-staging-proof.mjs";
 import { FIRST_PAYMENT_EXPAND } from "../src/lib/capacitySandboxBilling.mjs";
@@ -68,9 +69,9 @@ const now = 1_800_000_000;
 const discount = { object: "discount", source: { type: "coupon", coupon: "FanMindStartpreis" } };
 const regular = { object: "subscription", livemode: false, id: purchase.subscription, customer: purchase.customer, metadata: { workspace_id: purchase.workspace },
   status: "active", created: now - 60, discounts: [], items: { data: [{ quantity: 1, discounts: [], price: { id: purchase.price, unit_amount: 9900 } }] },
-  latest_invoice: { object: "invoice", livemode: false, status: "paid", billing_reason: "subscription_create", currency: "eur", total: 11880, amount_paid: 11880,
+  latest_invoice: { object: "invoice", id: "in_Regular", livemode: false, status: "paid", billing_reason: "subscription_create", currency: "eur", total: 11880, amount_paid: 11880,
     total_excluding_tax: 9900, discounts: [], total_discount_amounts: [] } };
-const started = { ...regular, discounts: [discount], latest_invoice: { ...regular.latest_invoice, total: 5988, amount_paid: 5988, total_excluding_tax: 4990,
+const started = { ...regular, discounts: [discount], latest_invoice: { ...regular.latest_invoice, id: "in_Start", total: 5988, amount_paid: 5988, total_excluding_tax: 4990,
   discounts: [discount], total_discount_amounts: [{ amount: 4910, discount }] } };
 
 test("only real paid test purchases at exactly 99 and 49.90 EUR count as proof", async () => {
@@ -81,6 +82,8 @@ test("only real paid test purchases at exactly 99 and 49.90 EUR count as proof",
   for (const wrong of [
     { ...regular, livemode: true }, { ...regular, status: "past_due" }, { ...regular, customer: "cus_Other" }, { ...regular, metadata: {} },
     { ...regular, discounts: undefined }, { ...regular, discounts: ["di_NotExpanded"] },
+    { ...regular, items: { data: [{ ...regular.items.data[0], price: { id: "price_Other", unit_amount: 9900 } }] } },
+    invoice({ livemode: true }), invoice({ id: undefined }),
     invoice({ status: "open" }), invoice({ amount_paid: 0, total: 0 }), invoice({ amount_paid: 100 }), invoice({ billing_reason: "subscription_cycle" }),
     invoice({ total_excluding_tax: 4990 }), invoice({ discounts: undefined }), invoice({ total_discount_amounts: [{ discount: "di_NotExpanded" }] }),
     { ...started, discounts: [{ ...discount, source: { type: "coupon", coupon: "Other" } }] }, { ...started, latest_invoice: { ...started.latest_invoice, total_excluding_tax: 5000 } },
@@ -90,12 +93,28 @@ test("only real paid test purchases at exactly 99 and 49.90 EUR count as proof",
 
   const second = { ...purchase, subscription: "sub_Start" };
   const answers = { sub_Test: regular, sub_Start: { ...started, id: "sub_Start" } };
-  const prove = rows => provePurchases(typeof rows === "string" ? rows : JSON.stringify(rows), async id => answers[id], now);
+  const paid = { object: "charge", refunded: false, amount_refunded: 0, disputed: false };
+  const prove = (rows, charges = {}) => provePurchases(typeof rows === "string" ? rows : JSON.stringify(rows),
+    { readSubscription: async id => answers[id], readCharges: async id => charges[id] ?? [paid] }, now);
   assert.equal(await prove([purchase, second]), "PASS");
   await assert.rejects(prove([purchase]), /start_price_purchase_missing/u);
   await assert.rejects(prove([second]), /regular_purchase_missing/u);
   await assert.rejects(prove([]), /regular_purchase_missing/u);
   await assert.rejects(prove("BLOCK"), /schema_not_exact/u);
+  await assert.rejects(prove(Array(51).fill(purchase)), /purchases_invalid/u);
+  for (const charges of [[], [{ ...paid, refunded: true, amount_refunded: 11880 }], [{ ...paid, amount_refunded: 1 }], [{ ...paid, disputed: true }], [undefined],
+    [paid, { ...paid, disputed: true }]]) {
+    await assert.rejects(prove([purchase, second], { in_Regular: charges }), /regular_purchase_missing/u, JSON.stringify(charges));
+    await assert.rejects(prove([purchase, second], { in_Start: charges }), /start_price_purchase_missing/u, JSON.stringify(charges));
+  }
+});
+
+test("a check without the credit tables names exactly that reason and never writes", () => {
+  const run = (action, ...states) => installProductionSchema(action, { assertUnchanged() {}, query: (_, write) => { assert.ok(!write); return states.shift(); } }, DEFINITION);
+  for (const action of ["verify", "apply"]) {
+    assert.throws(() => run(action, "BLOCK", "ABSENT"), /^Error: credit_stage_missing$/u);
+    for (const credit of ["BLOCK", "EXACT"]) assert.throws(() => run(action, "BLOCK", credit), /^Error: schema_partial_or_changed$/u);
+  }
 });
 
 test("the Staging proof accepts only the Staging database and a Stripe test key", () => {
@@ -118,6 +137,8 @@ test("both workflows are manual and owner-only, and the proof names its package"
     assert.ok(source.includes("github.actor_id == '270165082'") && source.includes("github.ref == 'refs/heads/main'"));
   }
   assert.match(install, /default: verify/u);
+  const check = install.slice(install.indexOf("  source-checks:"), install.indexOf("    runs-on:"));
+  for (const gate of ["github.actor_id == '270165082'", "github.ref == 'refs/heads/main'", "inputs.reviewed_commit == github.sha"]) assert.ok(check.includes(gate), gate);
   for (const binding of ["environment: production", "group: fanmind-production-deploy", "needs.source-checks.result == 'success'",
     "RESTORE_RUN_ID: ${{ inputs.restore_run_id }}", "PURCHASE_RUN_ID: ${{ inputs.purchase_run_id }}"]) assert.ok(install.includes(binding), binding);
   assert.doesNotMatch(install, /capacity-schema-production|scripts\/operations\/capacity-production-schema/u);

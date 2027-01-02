@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { AI_CAPACITY_PUBLIC_PACKAGES, CAPACITY_START_PRICE } from '../../src/config/aiCapacityPackages.mjs';
 import { FIRST_PAYMENT_EXPAND } from '../../src/lib/capacitySandboxBilling.mjs';
+import { chargesIntact, readInvoiceCharges } from '../../src/lib/capacityRepurchase.mjs';
 import { hasOnlyCapacityStartPriceDiscount } from '../../src/lib/capacityStartCodes.mjs';
 import { getStripeSecretKeyMode, STRIPE_OUTBOUND_API_VERSION } from '../../src/lib/stripeKeyPolicy.mjs';
 import { packageSha256, purchaseStateSql } from './capacity-purchase-production-schema.mjs';
@@ -54,7 +55,7 @@ export function purchaseKind(subscription, purchase, nowSeconds) {
     customer(subscription.customer) !== purchase.customer || subscription.metadata?.workspace_id !== purchase.workspace || subscription.status !== 'active' ||
     !(subscription.created <= nowSeconds && subscription.created > nowSeconds - MONTH_SECONDS) ||
     !Array.isArray(items) || items.length !== 1 || items[0].quantity !== 1 || items[0].price?.id !== purchase.price || items[0].price.unit_amount !== REGULAR ||
-    invoice?.object !== 'invoice' || invoice.livemode !== false || invoice.status !== 'paid' || invoice.billing_reason !== 'subscription_create' ||
+    invoice?.object !== 'invoice' || !/^in_[A-Za-z0-9]+$/u.test(invoice.id ?? '') || invoice.livemode !== false || invoice.status !== 'paid' || invoice.billing_reason !== 'subscription_create' ||
     invoice.currency !== 'eur' || !(invoice.amount_paid > 0) || invoice.amount_paid !== invoice.total || !(invoice.total >= invoice.total_excluding_tax)) return null;
   // The same four fields the first-payment check reads, each really expanded.
   const lists = [subscription.discounts, items[0].discounts, invoice.discounts,
@@ -64,12 +65,18 @@ export function purchaseKind(subscription, purchase, nowSeconds) {
   return invoice.total_excluding_tax === CAPACITY_START_PRICE.monthlyPriceCents && subscription.discounts.length === 1 && lists[3].length === 1 ? 'start_price' : null;
 }
 
-export async function provePurchases(output, readSubscription, nowSeconds) {
+// The database cannot know a refund or dispute whose Stripe event never arrived,
+// so the payments of each matching purchase are read at Stripe as well.
+export async function provePurchases(output, { readSubscription, readCharges }, nowSeconds) {
   if (output === 'BLOCK') fail('schema_not_exact');
   const purchases = JSON.parse(output);
   if (!Array.isArray(purchases) || purchases.length > 50) fail('purchases_invalid');
   const kinds = new Set();
-  for (const purchase of purchases) kinds.add(purchaseKind(await readSubscription(purchase.subscription), purchase, nowSeconds));
+  for (const purchase of purchases) {
+    const subscription = await readSubscription(purchase.subscription);
+    const kind = purchaseKind(subscription, purchase, nowSeconds);
+    if (kind && chargesIntact(await readCharges(subscription.latest_invoice.id))) kinds.add(kind);
+  }
   if (!kinds.has('regular')) fail('regular_purchase_missing');
   if (!kinds.has('start_price')) fail('start_price_purchase_missing');
   return 'PASS';
@@ -92,13 +99,17 @@ async function run(e) {
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-  const query = FIRST_PAYMENT_EXPAND.map(field => `expand[]=${encodeURIComponent(field)}`).join('&');
-  return provePurchases(output, async id => {
-    const response = await fetch(`https://api.stripe.com/v1/subscriptions/${id}?${query}`, { redirect: 'error', signal: AbortSignal.timeout(20_000),
+  const read = async (path, { expand, ...values }) => {
+    const query = new URLSearchParams([...Object.entries(values), ...expand.map(field => ['expand[]', field])]);
+    const response = await fetch(`https://api.stripe.com/v1/${path}?${query}`, { redirect: 'error', signal: AbortSignal.timeout(20_000),
       headers: { Authorization: `Bearer ${e.STRIPE_SECRET_KEY}`, 'Stripe-Version': STRIPE_OUTBOUND_API_VERSION } });
     // Also how a refused extra field shows up: then no first payment could activate.
     if (!response.ok) fail('stripe_read_refused');
     return response.json();
+  };
+  return provePurchases(output, {
+    readSubscription: id => read(`subscriptions/${id}`, { expand: FIRST_PAYMENT_EXPAND }),
+    readCharges: invoice => readInvoiceCharges({ invoicePayments: { list: values => read('invoice_payments', values) } }, invoice),
   }, Math.floor(Date.now() / 1000));
 }
 

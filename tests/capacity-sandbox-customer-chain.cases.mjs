@@ -425,6 +425,9 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     assert.equal(sql(`select package_id||':'||active from public.ai_capacity_workspace_entitlements where workspace_id='${w}'`),'capacity_99:true');
     // The Staging purchase proof finds exactly this activated purchase.
     assert.deepEqual(JSON.parse(sql(purchasesSql())),[{workspace:w,customer:'cus_Sandbox',subscription:'sub_Sandbox',price:'price_Sandbox99'}]);
+    for (const change of [`update public.workspaces set billing_status='payment_failed' where id='${w}'`, 'update public.ai_capacity_grants set reversed_eur_microcents=1',
+      'update public.ai_capacity_grants set grant_key=grant_key||$$x$$', `insert into public.ai_capacity_grants select (jsonb_populate_record(g,jsonb_build_object('id',gen_random_uuid(),'grant_key','stripe-period:second','billing_period_key',repeat('e',64)))).* from public.ai_capacity_grants g`])
+      assert.equal(sql(`begin; set local session_replication_role=replica; ${change}; set local session_replication_role=origin; ${purchasesSql()}; rollback;`).split('\n').at(-1),'[]',change);
     const originalBudget=sql('select granted_eur_microcents from public.ai_capacity_grants');
     assert.match(originalBudget,/^[1-9][0-9]*$/u);
     sql('update public.ai_capacity_admin_policy set package_99_budget_eur_microcents=package_99_budget_eur_microcents+1');

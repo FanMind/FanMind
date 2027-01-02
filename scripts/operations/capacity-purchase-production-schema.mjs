@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { body, hash } from './ai-capacity-install-contract.mjs';
-import { BACKUP_READY, DORMANT, LEDGER, PAYMENT_METHOD, SETTINGS, SWITCHES, creditInstalled, main, packageSha256 as creditPackage } from './capacity-production-schema.mjs';
+import { BACKUP_READY, DORMANT, LEDGER, PAYMENT_METHOD, SETTINGS, SWITCHES, creditInstalled, main, packageSha256 as creditPackage, productionSchemaQueries } from './capacity-production-schema.mjs';
 import { sandboxSchemaPackage, sandboxSchemaQueries } from './capacity-sandbox-schema-staging.mjs';
 
 export const WORKFLOW = '.github/workflows/capacity-purchase-production.yml';
@@ -52,6 +52,7 @@ export function purchaseSchemaQueries() {
 export const DEFINITION = {
   workflow: WORKFLOW, confirmation: 'capacity-purchase-production', label: 'CAPACITY_PURCHASE_PRODUCTION_SCHEMA', switches: SWITCHES,
   restoreProof: true, purchaseProof: PROOF, packageSha256, queries: purchaseSchemaQueries,
+  base: { queries: productionSchemaQueries, missing: 'credit_stage_missing' },
 };
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main(DEFINITION);

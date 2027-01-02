@@ -208,7 +208,11 @@ export function installProductionSchema(action, { assertUnchanged, query }, defi
   const queries = definition.queries();
   assertUnchanged();
   const before = query(queries.verify);
-  if (!['ABSENT', 'EXACT'].includes(before)) fail('schema_partial_or_changed');
+  if (!['ABSENT', 'EXACT'].includes(before)) {
+    // Name the one harmless reason: the stage below is completely missing.
+    if (definition.base && query(definition.base.queries().verify) === 'ABSENT') fail(definition.base.missing);
+    fail('schema_partial_or_changed');
+  }
   if (action === 'verify' || before === 'EXACT') return before;
   assertUnchanged();
   query(queries.apply, true);

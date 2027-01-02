@@ -2,7 +2,7 @@ import { capacityEntitlementCommand } from './aiCapacityEntitlementWriter.mjs';
 import { buildStripeBillingLedgerCommand } from './stripeBillingEventLedger.mjs';
 import { readCanonicalStripeBillingSnapshot, prepareCanonicalStripeBillingCommand } from './stripeBillingCanonicalSnapshot.mjs';
 import { buildStripeBillingReconciliation } from './stripeBillingReconciliation.mjs';
-import { readInvoiceCharges } from './capacityRepurchase.mjs';
+import { chargesIntact, readInvoiceCharges } from './capacityRepurchase.mjs';
 import { hasOnlyCapacityStartPriceDiscount } from './capacityStartCodes.mjs';
 import { AI_CAPACITY_PUBLIC_PACKAGES, CAPACITY_START_PRICE } from '../config/aiCapacityPackages.mjs';
 
@@ -134,9 +134,7 @@ async function settlePendingPurchase(workspaceId, lookup, { rpc, stripe, testSec
   // An admin decides days later. A refund or dispute may exist at Stripe whose
   // event has not arrived here yet, and then nothing may be granted.
   if (first && acceptedInvoiceId) {
-    const charges = await readInvoiceCharges(stripe, first.invoice.id);
-    if (!charges.length || !charges.every((charge) => charge?.object === 'charge' && charge.refunded === false &&
-      charge.amount_refunded === 0 && charge.disputed === false)) throw new Error('payment_not_intact');
+    if (!chargesIntact(await readInvoiceCharges(stripe, first.invoice.id))) throw new Error('payment_not_intact');
   }
   // The transaction obtains the Capacity revision under the writer lock.
   if (!finishAllowed()) return result('retry');

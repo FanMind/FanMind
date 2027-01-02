@@ -186,6 +186,8 @@ test("the production install runs in one transaction on an empty Supabase-like P
     await context.test("the purchase stage installs empty and switched off on top, or leaves nothing behind", () => {
       const purchase = purchaseSchemaQueries();
       const stage = () => last(sql(purchase.verify));
+      // Everything before the first change, without the install itself.
+      const guards = `${purchase.apply.slice(0, purchase.apply.indexOf('SET LOCAL search_path="$user"'))} ROLLBACK;`;
       assert.equal(stage(), "ABSENT");
       backup("61 minutes");
       assert.throws(() => sql(purchase.apply), "no fresh backup");
@@ -208,6 +210,9 @@ test("the production install runs in one transaction on an empty Supabase-like P
         assert.equal(stage(), "ABSENT", undo);
       }
       const before = sql("select to_jsonb(w) from public.workspaces w;");
+      assert.doesNotThrow(() => sql(guards));
+      for (const change of ["update public.ai_capacity_admin_policy set emergency_spend_freeze=false", "create table public.capacity_public_checkout(id int)"])
+        assert.throws(() => sql(guards.replace(/^BEGIN;/u, `BEGIN; ${change};`)), /division by zero/u, change);
       // A switched-on credit system, an opened sale or a changed trigger at the end undoes everything.
       for (const change of ["insert into public.capacity_public_checkout(terms_version,enabled) values('2027-02-v1',true)",
         "alter table public.workspaces disable trigger guard_capacity_sandbox_billing", "update public.ai_capacity_admin_policy set emergency_spend_freeze=false"]) {
@@ -218,7 +223,37 @@ test("the production install runs in one transaction on an empty Supabase-like P
       }
       sql(purchase.apply);
       assert.equal(stage(), "EXACT");
+      assert.throws(() => sql(guards), /division by zero/u, "a second apply");
       assert.throws(() => sql(purchase.apply), "a second apply");
+      const rollback = readFileSync("supabase/controlled/ai_capacity_sandbox_customer_chain_rollback.sql", "utf8");
+      const repurchase = readFileSync("supabase/controlled/20270102120000_capacity_repurchase.sql", "utf8");
+      sql(repurchase);
+      assert.throws(() => sql(rollback), /capacity_purchase_rollback_repurchase_installed/u);
+      sql(readFileSync("supabase/controlled/20270102120000_capacity_repurchase_rollback.sql", "utf8"));
+      // One row in any of the tables, or the marker on a Workspace, keeps everything.
+      const price = "insert into fanmind_capacity_private.package_prices(price_id,package_id,mapping_revision,active) values('price_A','capacity_99',1,true),('price_B','capacity_199',1,true) on conflict do nothing;";
+      const contract = `${price} insert into public.workspace_capacity_checkout_contracts(workspace_id,owner_user_id,billing_contract_version,package_id,price_id,admitted_until)
+        select id,id,'capacity_v2','capacity_99','price_A',now()+interval '1 hour' from public.workspaces limit 1;`;
+      const tables = { workspace_capacity_checkout_contracts: contract,
+        workspace_capacity_checkout_sessions: `${contract} insert into public.workspace_capacity_checkout_sessions select workspace_id,'cs_test_A' from public.workspace_capacity_checkout_contracts;`,
+        workspace_capacity_package_changes: `${contract} insert into public.workspace_capacity_package_changes(workspace_id,owner_user_id,from_price_id,to_price_id,period_start,effective_at,status)
+          select workspace_id,owner_user_id,'price_A','price_B',1,2,'preparing' from public.workspace_capacity_checkout_contracts;`,
+        workspace_capacity_cancellation_requests: `${contract} insert into public.workspace_capacity_cancellation_requests(workspace_id,desired,period_start,effective_at)
+          select workspace_id,true,1,2 from public.workspace_capacity_checkout_contracts;`,
+        capacity_public_checkout: "insert into public.capacity_public_checkout(terms_version) values('2027-02-v1');",
+        workspaces: "update public.workspaces set test_access_flags=coalesce(test_access_flags,'{}')||'{\"capacity_checkout\":\"public\"}';" };
+      for (const [table, insert] of Object.entries(tables)) {
+        // Only this one table keeps its row, so each condition is proven alone.
+        const only = Object.keys(tables).filter(name => name !== table && !["workspaces", "workspace_capacity_checkout_contracts"].includes(name)).map(name => `delete from public.${name};`).join(" ");
+        const alone = `${insert} ${only} ${table.endsWith("contracts") || ["workspaces", "capacity_public_checkout"].includes(table) ? "" : "set local session_replication_role=replica; delete from public.workspace_capacity_checkout_contracts; set local session_replication_role=origin;"}`;
+        assert.throws(() => sql(rollback.replace(/^begin;/mu, `begin; ${alone}`)), /capacity_purchase_rollback_in_use/u, table);
+        assert.equal(stage(), "EXACT", table);
+      }
+      sql(rollback);
+      assert.equal(stage(), "ABSENT", "the rollback restores exactly the credit stage");
+      assert.equal(state(), "EXACT");
+      sql(purchase.apply);
+      assert.equal(stage(), "EXACT");
       assert.equal(sql("select to_jsonb(w) from public.workspaces w;"), before);
       assert.equal(state(), "BLOCK", "the credit installer no longer acts once the purchase stage is there");
       for (const drift of ["alter table public.workspaces disable trigger guard_capacity_sandbox_billing", "grant select on public.capacity_public_checkout to anon",
