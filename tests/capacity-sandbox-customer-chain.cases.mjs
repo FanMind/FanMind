@@ -8,6 +8,7 @@ import { syncStripeBillingEvent } from '../src/lib/stripeBillingEventSync.mjs';
 import { evaluateWorkspaceProcessingEntitlement } from '../src/lib/workspaceProcessingPolicy.mjs';
 import { markerSql, reconcileSql } from '../scripts/operations/ai-capacity-install-contract.mjs';
 import { assertSandboxSchemaRequest, sandboxSchemaPackage, sandboxSchemaQueries } from '../scripts/operations/capacity-sandbox-schema-staging.mjs';
+import { purchasesSql } from '../scripts/operations/capacity-purchase-staging-proof.mjs';
 import { scheduleCapacityPackageChange, setCapacityCancellation, withdrawCapacityPackageChange } from '../src/lib/capacityPackageChange.mjs';
 
 const owner = '11111111-1111-4111-8111-111111111111';
@@ -422,6 +423,8 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     assert.equal(sql(`select billing_status||':'||last_invoice_id from public.workspaces where id='${w}'`),'active:in_Sandbox');
     assert.equal(evaluateWorkspaceProcessingEntitlement(currentWorkspace()).allowed,true);
     assert.equal(sql(`select package_id||':'||active from public.ai_capacity_workspace_entitlements where workspace_id='${w}'`),'capacity_99:true');
+    // The Staging purchase proof finds exactly this activated purchase.
+    assert.deepEqual(JSON.parse(sql(purchasesSql())),[{workspace:w,customer:'cus_Sandbox',subscription:'sub_Sandbox',price:'price_Sandbox99'}]);
     const originalBudget=sql('select granted_eur_microcents from public.ai_capacity_grants');
     assert.match(originalBudget,/^[1-9][0-9]*$/u);
     sql('update public.ai_capacity_admin_policy set package_99_budget_eur_microcents=package_99_budget_eur_microcents+1');

@@ -7,6 +7,9 @@ import { hasOnlyCapacityStartPriceDiscount } from './capacityStartCodes.mjs';
 import { AI_CAPACITY_PUBLIC_PACKAGES, CAPACITY_START_PRICE } from '../config/aiCapacityPackages.mjs';
 
 const result = (status) => ({ status });
+// Stripe has to accept all four, or no first payment could be activated. The
+// Staging purchase proof reads the test purchases with the same list.
+export const FIRST_PAYMENT_EXPAND = Object.freeze(['discounts', 'items.data.discounts', 'latest_invoice.discounts', 'latest_invoice.total_discount_amounts.discount']);
 
 async function verifyInvoicePaymentIntents(stripe, snapshot, events, livemode) {
   const invoice = snapshot.latestInvoice;
@@ -24,7 +27,7 @@ async function verifyInvoicePaymentIntents(stripe, snapshot, events, livemode) {
 // does a discount on the single position instead of the whole subscription.
 async function readFirstPaymentDiscount(stripe, snapshot) {
   const subscription = await stripe.subscriptions.retrieve(snapshot.subscriptionId, {
-    expand: ['discounts', 'items.data.discounts', 'latest_invoice.discounts', 'latest_invoice.total_discount_amounts.discount'],
+    expand: [...FIRST_PAYMENT_EXPAND],
   });
   const invoice = subscription?.latest_invoice;
   if (subscription?.id !== snapshot.subscriptionId || !invoice?.id || invoice.id !== snapshot.latestInvoice?.id) throw new Error('first_payment_changed');

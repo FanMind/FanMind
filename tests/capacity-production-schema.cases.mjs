@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { assertApplySource, assertProductionRequest, installProductionSchema, packageSha256, productionSchemaQueries, WORKFLOW } from "../scripts/operations/capacity-production-schema.mjs";
+import { purchaseSchemaQueries } from "../scripts/operations/capacity-purchase-production-schema.mjs";
 import { REQUIRED_MAIN_CHECKS, REQUIRED_PR_CHECKS } from "../scripts/operations/production-release-preflight.mjs";
 
 const sha = "a".repeat(40);
@@ -173,6 +174,43 @@ test("the production install runs in one transaction on an empty Supabase-like P
         "grant execute on function public.mark_workspace_stripe_billing_reconciliation(uuid) to anon"]) {
         assert.equal(last(sql(queries.verify.replace(/^BEGIN[^;]*;/u, `BEGIN; ${drift};`))), "BLOCK", drift);
       }
+    });
+
+    await context.test("the purchase stage installs empty and switched off on top, or leaves nothing behind", () => {
+      const purchase = purchaseSchemaQueries();
+      const stage = () => last(sql(purchase.verify));
+      assert.equal(stage(), "ABSENT");
+      backup("61 minutes");
+      assert.throws(() => sql(purchase.apply), "no fresh backup");
+      backup("5 minutes");
+      for (const [change, undo] of [
+        ["create table public.capacity_public_checkout(id int)", "drop table public.capacity_public_checkout"],
+        ["create function public.finish_capacity_sandbox_billing(text,text) returns bigint language sql as 'select 1::bigint'", "drop function public.finish_capacity_sandbox_billing(text,text)"],
+        ["grant select on public.ai_capacity_grants to anon", "revoke select on public.ai_capacity_grants from anon"],
+      ]) {
+        sql(`${change};`);
+        assert.equal(stage(), "BLOCK", change);
+        assert.throws(() => sql(purchase.apply), change);
+        sql(`${undo};`);
+        assert.equal(stage(), "ABSENT", undo);
+      }
+      const before = sql("select to_jsonb(w) from public.workspaces w;");
+      // A switched-on credit system, an opened sale or a changed trigger at the end undoes everything.
+      for (const change of ["insert into public.capacity_public_checkout(terms_version,enabled) values('2027-02-v1',true)",
+        "alter table public.workspaces disable trigger guard_capacity_sandbox_billing", "update public.ai_capacity_admin_policy set emergency_spend_freeze=false"]) {
+        const at = purchase.apply.lastIndexOf("SET LOCAL lock_timeout");
+        assert.ok(at > 0);
+        assert.throws(() => sql(`${purchase.apply.slice(0, at)} ${change}; ${purchase.apply.slice(at)}`), change);
+        assert.equal(stage(), "ABSENT", change);
+      }
+      sql(purchase.apply);
+      assert.equal(stage(), "EXACT");
+      assert.throws(() => sql(purchase.apply), "a second apply");
+      assert.equal(sql("select to_jsonb(w) from public.workspaces w;"), before);
+      assert.equal(state(), "BLOCK", "the credit installer no longer acts once the purchase stage is there");
+      for (const drift of ["alter table public.workspaces disable trigger guard_capacity_sandbox_billing", "grant select on public.capacity_public_checkout to anon",
+        "grant execute on function public.finish_capacity_sandbox_billing(text,text) to anon"])
+        assert.equal(last(sql(purchase.verify.replace(/^BEGIN[^;]*;/u, `BEGIN; ${drift};`))), "BLOCK", drift);
     });
 
     await context.test("existing workspaces can still be changed and deleted", () => {

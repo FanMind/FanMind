@@ -58,6 +58,12 @@
 - Recovery: revert the bounded source change. Issue #1219 live acceptance remains separate/open.
 - Follow-up requested: private Character media inventory with image analysis/search and grounded existing-vs-custom availability. Separate controlled storage/provider scope; only configured/approved prices and delivery windows may support custom-order promises. No media uploaded/analyzed or storage/provider activated by this PR.
 
+## FM-CR-PURCHASE-STAGE-INSTALL-20270102 — Production install path for the purchase stage
+- Date: 2027-01-02. Status: IN_REVIEW. Risk R4.
+- Scope: a manual, owner-only workflow installs `ai_capacity_sandbox_customer_chain.sql` on top of the exact credit tables, empty and with every switch off. Besides the existing checks it needs a restore drill and a green read-only Staging proof of two paid test purchases (99 and 49.90 EUR) for the same package, both from the last 30 days.
+- Open: the release control still expects this stage to be absent in Production; the repurchase file has no install path yet.
+- Boundary: repository only; neither workflow has run, no Staging or Production apply, sales stay locked.
+
 ## FM-CR-CARD-PAYMENT-RULE-20270102 — Allow card payments before the first purchase
 - Date: 2027-01-02. Status: IN_REVIEW. Risk R4.
 - Finding: Production accepts only none, manual_invoice and sepa_direct_debit in `workspaces.payment_collection_method`; the purchase stage stores card, so the first purchase would fail. Staging already accepts card.

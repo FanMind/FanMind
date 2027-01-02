@@ -89,8 +89,7 @@ No new table is needed for the gate, the support chat or the exchange rate.
   `verify` only reads and reports `ABSENT`, `EXACT` or an error. `apply` also needs green checks,
   a successful database restore drill from the last 30 days, a full database
   backup from the last 60 minutes and the Owner's separate approval. Anything
-  partial or different stops it without a change. Step 6 is left out on purpose:
-  the release control still requires it to be absent in Production.
+  partial or different stops it without a change. Step 6 has its own path below.
 - The `card` rule needs no rollback: it may stay and does not affect older code.
   Restore the old rule only while no row in `workspaces` contains `card`, and
   never with `NOT VALID`. Otherwise every later change to a paying customer's
@@ -115,6 +114,42 @@ No new table is needed for the gate, the support chat or the exchange rate.
   contract does not know. Extend the contract first, or backups stop.
 - Afterwards an admin enables usage and the balanced mode and lifts the spend
   freeze. Package sales stay a separate switch.
+
+### Installing the purchase stage (step 6) in Production
+
+Drafted and never run: workflow `capacity-purchase-production.yml` with
+`scripts/operations/capacity-purchase-production-schema.mjs`. It shares the
+request, source, backup and live checks with the credit tables.
+
+1. On Staging, install step 6 with `capacity-sandbox-schema-staging.yml`. Then
+   buy FanMind 99 twice with a Stripe test card in two different accounts: once
+   for 99 EUR and once with a start-price voucher for 49.90 EUR.
+2. Run `capacity-purchase-staging-proof.yml` with the package digest
+   (`capacity-purchase-production-schema.mjs --package`). It only reads. It
+   passes when FanMind activated both purchases with exactly one credit each and
+   Stripe confirms the exact net amounts through the same four extra fields the
+   first-payment check needs. Buy and prove within 30 days and before a renewal;
+   a changed package needs a new proof.
+3. In Production run `verify`. `ABSENT` means the credit tables are complete and
+   step 6 is missing; `EXACT` means it is installed. Without the credit tables it
+   ends with an error.
+4. `apply` needs the proof run, a restore drill from the last 30 days, a backup
+   from the last 60 minutes, all switches off, its own confirmation text and the
+   Owner's separate approval. One transaction adds empty tables, functions and
+   the guard trigger; no row changes and no sale opens. Any difference undoes
+   everything. Take a second backup afterwards.
+
+After this apply:
+
+- `capacity-schema-production.yml` reports an error, because it expects step 6 to
+  be missing. It is no longer needed then.
+- The release control (`monthly-release-control.mjs`) still requires step 6 to be
+  absent and its switches to be off. A release that lists this SQL file would
+  stop. Changing that entry touches pinned files and is a separate reviewed
+  change, due before the package sales open.
+- The repurchase file `20270102120000_capacity_repurchase.sql` is not part of this
+  path. It has no install path for Staging or Production yet and needs one before
+  a refunded customer can buy again in the same Workspace.
 
 ### Needed before the first sale
 
