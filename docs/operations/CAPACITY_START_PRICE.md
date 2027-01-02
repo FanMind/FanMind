@@ -87,6 +87,13 @@ No new table is needed for the gate, the support chat or the exchange rate.
   backup from the last 60 minutes and the Owner's separate approval. Anything
   partial or different stops it without a change. Step 6 is left out on purpose:
   the release control still requires it to be absent in Production.
+- Before `apply`, renew the installed backup worker
+  ([Backup worker](BACKUP_WORKER.md)) with a contract module that knows
+  `REVIEWED_CAPACITY_DEFINER_PROFILE` and run one backup. The older module
+  rejects the new functions, so every later database backup would stop. Run a
+  second backup right after the apply. The same module covers step 6, the
+  repurchase function and the member data boundary, so one renewal is enough as
+  long as none of these function bodies changes.
 - Afterwards an admin enables usage and the balanced mode and lifts the spend
   freeze. Package sales stay a separate switch.
 

@@ -49,6 +49,13 @@
 - Recovery: revert the bounded source change. Issue #1219 live acceptance remains separate/open.
 - Follow-up requested: private Character media inventory with image analysis/search and grounded existing-vs-custom availability. Separate controlled storage/provider scope; only configured/approved prices and delivery windows may support custom-order promises. No media uploaded/analyzed or storage/provider activated by this PR.
 
+## FM-CR-BACKUP-CONTRACT-CAPACITY-20270102 — Backup contract for billing ledger, AI credit and purchase
+- Date: 2027-01-02. Status: IN_REVIEW. Risk R4.
+- Finding: the Stripe billing ledger and the capacity SQL add 20 public SECURITY DEFINER functions the backup contract did not know; after an apply every database backup would have stopped.
+- Scope: the contract accepts these functions and `release_refunded_capacity_purchase` only as nothing or as complete stages in install order (ledger, credit, checkout contract, purchase, repurchase), each function exactly as reviewed. The restore receipts take the accepted function counts from the contract module instead of their own copies. `20270102120000_capacity_repurchase.sql` and its rollback are added as unapplied files; the code that uses them follows separately.
+- Order: install the backup worker with this module once, run one backup, then apply the SQL with its own approval, then run a second backup.
+- Boundary: repository only; no Staging or Production apply, installation or deployment.
+
 ## FM-CR-BACKUP-CONTRACT-MEMBER-20270102 — Backup contract for the member data boundary
 - Date: 2027-01-02. Status: IN_REVIEW. Risk R4.
 - Scope: the backup/restore authorization contract accepts `get_current_workspace_member_safe_dashboard()` from 20260816120000 absent or exactly as reviewed. The restricted function count does not change.

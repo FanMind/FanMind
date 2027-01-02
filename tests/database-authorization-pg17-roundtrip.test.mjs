@@ -2602,7 +2602,55 @@ grant execute on function public.persist_chat_admin_confirmed_reply(uuid,uuid,uu
       await sql116(`drop function ${member};`);
       await expectRestricted(36);
     }
-    context.diagnostic("PG17 39/29 with 116: member boundary, workspace, account deletion and WhatsApp sets accepted; drift rejected.");
+
+    // Billing ledger, AI credit and purchase functions in the order their SQL
+    // is applied: every complete stage is accepted, every other state is not.
+    const capacityFunctions = async (names) => "set check_function_bodies=off;\n" + (await Promise.all(
+      names.map((name) => repositorySql(`controlled/${name}.sql`)),
+    )).flatMap((source) => [
+      ...[...source.matchAll(/^create (?:or replace )?function public\.\w+\([\s\S]*?\bas (\$\w*\$)[\s\S]*?\1[^;]*;/gm)].map((match) => match[0]),
+      ...[...source.matchAll(/^(?:revoke all|grant execute) on function public\.[^;]*;/gm)].map((match) => match[0]),
+    ]).join("\n");
+    const stageFiles = [
+      ["20260816210000_workspace_stripe_billing_event_ledger"],
+      ["ai_capacity_billing_v2", "ai_capacity_reserve_settle", "ai_capacity_entitlement_writer"],
+      ["ai_capacity_checkout_contracts"],
+      ["ai_capacity_sandbox_customer_chain"],
+      ["20270102120000_capacity_repurchase"],
+    ];
+    const stages = await Promise.all(stageFiles.map(capacityFunctions));
+    const sample = [
+      "public.apply_workspace_stripe_billing_projection(uuid,jsonb)",
+      "public.ai_capacity_release(uuid,text)",
+      "public.read_ai_capacity_checkout_contract(uuid,uuid)",
+      "public.finish_capacity_sandbox_billing(text,text)",
+      "public.release_refunded_capacity_purchase(uuid,text,text)",
+    ];
+    await sql116(stages[2]);
+    await assert.rejects(captureContract(sourcePsql, pgpassFile), /authorization_security_definer_boundary_invalid/u, "later stage first");
+    await sql116(`drop function ${sample[2]};`);
+    for (const [index, source] of stages.entries()) {
+      await sql116(source);
+      await expectRestricted(36 + [2, 12, 13, 18, 19][index]);
+      const signature = sample[index];
+      const definition = source.match(new RegExp(`^create (?:or replace )?function ${signature.split("(")[0].replace(".", "\\.")}\\([\\s\\S]*?\\bas (\\$\\w*\\$)[\\s\\S]*?\\1[^;]*;`, "m"))[0];
+      const grants = [...source.matchAll(/^(?:revoke all|grant execute) on function public\.[^;]*;/gm)]
+        .map((match) => match[0]).filter((statement) => statement.includes(signature.split("(")[0] + "("));
+      const restore = `drop function if exists ${signature}; set check_function_bodies=off; ${definition} ${grants.join(" ")}`;
+      for (const drift of [
+        // Without its only function a stage is simply not installed yet.
+        ...(index === 2 || index === 4 ? [] : [`drop function ${signature};`]),
+        `grant execute on function ${signature} to authenticated;`,
+        `alter function ${signature} security invoker;`,
+        `alter function ${signature} set search_path = public;`,
+      ]) await expectRejected(drift, restore);
+      await expectRestricted(36 + [2, 12, 13, 18, 19][index]);
+    }
+    // The ledger helpers stay owner-only; the voucher functions are no definers.
+    await expectRejected(`grant execute on function ${sample[0]} to service_role;`, `revoke execute on function ${sample[0]} from service_role;`);
+    await sql116(await capacityFunctions(["20270102090000_free_access_codes"]));
+    await expectRestricted(55);
+    context.diagnostic("PG17 39/29 with 116: capacity, member boundary, workspace, account deletion and WhatsApp sets accepted; drift rejected.");
 
 
   },
