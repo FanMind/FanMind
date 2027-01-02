@@ -76,4 +76,47 @@ revoke all on function public.redeem_free_access_code(uuid, text)
   from public, anon, authenticated, service_role;
 grant execute on function public.redeem_free_access_code(uuid, text) to service_role;
 
+-- A customer whose temporary free access has ended may choose a package. This is
+-- the reverse of prepare_account_workspace_for_admin_crm: the Workspace becomes
+-- an ordinary unpaid account Workspace again, with all its CRM data. Running,
+-- permanent and blocked free access is never touched.
+create function public.release_expired_free_workspace(p_user_id uuid)
+returns boolean
+language plpgsql security invoker set search_path = '' as $function$
+declare
+  v_workspace_id uuid;
+begin
+  if auth.role() is distinct from 'service_role' or p_user_id is null then
+    raise exception using errcode = '42501', message = 'free_access_service_role_required';
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 0));
+  update public.workspaces w
+     set plan_id = 'pilot', commercial_option = 'pilot_only', billing_status = 'pending_payment_setup',
+         billing_provider = 'stripe', payment_collection_method = 'none', billing_manual_override = false,
+         test_access_flags = '{"account_workspace":true}', billing_admin_note = null,
+         billing_updated_at = statement_timestamp(), billing_updated_by_user_id = p_user_id
+   where w.owner_user_id = p_user_id
+     and w.test_access_flags ->> 'admin_crm_access' = 'true'
+     and w.test_access_flags ->> 'temporary_processing_access' = 'true'
+     and (w.test_access_flags ->> 'temporary_processing_access_expires_at')::timestamptz <= statement_timestamp()
+     and w.billing_status = 'demo_free' and w.billing_suspended_at is null
+     and w.workspace_access_mode = 'active'
+     and w.stripe_customer_id is null and w.stripe_subscription_id is null
+     and w.stripe_checkout_session_id is null and w.stripe_payment_intent_id is null
+     and w.stripe_mandate_id is null and w.last_invoice_id is null
+  returning w.id into v_workspace_id;
+  if v_workspace_id is null then
+    return false;
+  end if;
+  insert into public.operations_audit_log
+    (actor_user_id, action, target_table, target_id, severity, outcome, metadata)
+  values (p_user_id, 'free_access_ended_for_package', 'workspaces', v_workspace_id, 'info', 'success', '{}');
+  return true;
+end
+$function$;
+
+revoke all on function public.release_expired_free_workspace(uuid)
+  from public, anon, authenticated, service_role;
+grant execute on function public.release_expired_free_workspace(uuid) to service_role;
+
 commit;

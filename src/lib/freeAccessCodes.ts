@@ -69,3 +69,9 @@ export async function redeemFreeAccessCode(userId: string, code: string): Promis
     (typeof message === "string" && message.startsWith("admin_crm_access_"))) return "account";
   return "failed";
 }
+
+/** Turns an expired free Workspace into an unpaid one that can choose a package. */
+export async function releaseExpiredFreeWorkspace(userId: string): Promise<boolean> {
+  const response = await request("rpc/release_expired_free_workspace", { method: "POST", body: { p_user_id: userId } });
+  return response.ok && await response.json() === true;
+}

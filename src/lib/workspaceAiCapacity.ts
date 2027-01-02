@@ -11,6 +11,7 @@ import {
 } from "@/lib/aiCapacityRuntime";
 import { currentAiCapacityFx } from "@/lib/aiCapacityFx";
 import { FREE_ACCESS_MONTHLY_AI_USD_CENTS, freeAccessAiCostCents, freeAccessAiMonth } from "@/lib/freeAccessCodePolicy.mjs";
+import { isOwnedByPlatformAdmin } from "@/lib/workspacePlatformOwner";
 import { AiCapacityUnavailableError, parseAiCapacityEntitlement } from "@/lib/workspaceAiCapacityPolicy.mjs";
 import { getSupabaseApiKeyHeaders, getSupabaseRestUrl } from "@/lib/supabase/config";
 
@@ -82,7 +83,8 @@ async function assertFreeAccessAiBudget(workspaceId: string) {
     report("free", error);
     throw new AiCapacityUnavailableError("unavailable");
   }
-  if (spent >= FREE_ACCESS_MONTHLY_AI_USD_CENTS) throw new AiCapacityUnavailableError("exhausted", month.end, true);
+  if (spent < FREE_ACCESS_MONTHLY_AI_USD_CENTS) return;
+  if (!(await isOwnedByPlatformAdmin(workspaceId))) throw new AiCapacityUnavailableError("exhausted", month.end, true);
 }
 
 // Only fixed codes are logged, never provider text, amounts or customer data.

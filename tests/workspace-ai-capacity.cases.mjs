@@ -27,7 +27,7 @@ const request = { model: "legacy-model", store: false, max_output_tokens: 2_048,
 const usage = { input_tokens: 1_000, output_tokens: 100, total_tokens: 1_100 };
 
 // The real gate, runtime and accounting run; only database and network are synthetic.
-function harness({ rows = [entitlement], snapshot = JSON.stringify(fx), reserveError = null, settleError = null, enabled = true } = {}) {
+function harness({ platformOwner = false, rows = [entitlement], snapshot = JSON.stringify(fx), reserveError = null, settleError = null, enabled = true } = {}) {
   const calls = { queries: [], reserve: [], settle: [], release: [], hold: [], log: [] };
   const load = (path, deps) => {
     const exports = {};
@@ -62,6 +62,7 @@ function harness({ rows = [entitlement], snapshot = JSON.stringify(fx), reserveE
     "@/lib/adminCrmAccessPolicy.mjs": adminAccess,
     "@/lib/capacityBillingTarget.mjs": billingTarget,
     "@/lib/freeAccessCodePolicy.mjs": freeAccess,
+    "@/lib/workspacePlatformOwner": { isOwnedByPlatformAdmin: async (id) => { assert.equal(id, workspaceId); return platformOwner; } },
     "@/lib/aiCapacityRuntime": runtime,
     "@/lib/aiCapacityFx": { currentAiCapacityFx: async () => gatePolicy.parseAiCapacityFxSnapshot(snapshot, Date.now()) },
     "@/lib/workspaceAiCapacityPolicy.mjs": gatePolicy,
@@ -100,6 +101,7 @@ test("free customers keep their request until the monthly amount is used up", as
     await assert.rejects(begin(free), (error) => error.reason === "exhausted" && error.freeAccess && error.publicStatus === 402);
     assert.deepEqual(calls.log, []);
   }
+  assert.equal((await harness({ rows: rows(1, 900), platformOwner: true }).begin(free)).request, request, "our own Workspaces keep working");
   for (const broken of [() => new Response(null, { status: 500 }), () => Response.json([{}]), () => Response.json(null)]) {
     await assert.rejects(harness({ rows: broken }).begin(free), { reason: "unavailable", publicStatus: 503 });
   }

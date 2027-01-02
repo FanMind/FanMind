@@ -113,8 +113,13 @@ a chosen time or permanently. Source only; off unless
   calendar month (UTC). This is a proposal; the Owner decides the amount. It is
   a soft limit: parallel calls can exceed it slightly. Without a configured
   model price, 10 USD per million tokens are assumed.
-- Not solved here: a free Workspace cannot buy a package later, because Checkout
-  refuses `admin_crm_access`. That path is needed before sales open.
+- Our own Workspaces are exempt: the limit does not apply when the confirmed
+  owner is listed in `FANMIND_ADMIN_EMAILS`. Any doubt keeps the limit.
+- When temporary free access has ended, the customer can choose a package on the
+  paused page, but only while packages are on sale. `release_expired_free_workspace`
+  turns the Workspace back into an ordinary unpaid account with its data kept.
+  Running access is not cut short; an admin can end permanent access by setting
+  a short time first. Blocked access stays blocked.
 
 Before switching on: apply the SQL with Owner approval after a backup, confirm
 the amount, and redeem one temporary and one permanent code on the test site.

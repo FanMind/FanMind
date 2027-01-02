@@ -94,8 +94,8 @@ test("a confirmed account gets one closed unpaid Workspace and can still receive
     // Free access codes reuse exactly this grant, once per code.
     const controlled = (name) => readFileSync(`supabase/controlled/${name}.sql`, "utf8");
     // Supabase lets the service role read past RLS; this fixture needs it spelled out.
-    sql(`grant select on public.workspaces to service_role;
-      create policy fixture_service_read on public.workspaces for select to service_role using (true);`);
+    sql(`grant select, update on public.workspaces to service_role; grant insert on public.operations_audit_log to service_role;
+      create policy fixture_service_read on public.workspaces to service_role using (true);`);
     sql(controlled("20270102090000_free_access_codes"));
     sql(`grant usage on schema public to service_role;
       create policy fixture_service_codes on public.free_access_codes to service_role using (true) with check (true);`);
@@ -126,6 +126,21 @@ test("a confirmed account gets one closed unpaid Workspace and can still receive
     assert.equal(sql(`select redeemed_by from public.free_access_codes where code='${code("A")}'`), second);
     denied(() => redeem(second, "A"), "free_access_code_invalid");
     denied(() => redeem(second, "B"), "free_access_code_account_not_eligible");
+    // After the free time the customer may choose a package; never before.
+    const release = (user) => as("service_role", admin, `select public.release_expired_free_workspace('${user}')`);
+    denied(() => as("authenticated", second, `select public.release_expired_free_workspace('${second}')`), "permission denied");
+    for (const user of [second, fresh, paid]) assert.equal(release(user), "f");
+    const shape = (user) => sql(`select to_jsonb(w)-'id'-'name'-'owner_user_id'-'created_at'-'billing_updated_at'-'billing_updated_by_user_id'-'billing_retry_count'
+      from public.workspaces w where owner_user_id='${user}'`);
+    sql(`begin; update public.workspaces set test_access_flags=test_access_flags||jsonb_build_object('temporary_processing_access_expires_at',now()-interval '1 minute') where owner_user_id='${second}'; commit;`);
+    const reference = id(8);
+    sql(`insert into auth.users values ('${reference}','reference@example.invalid',now(),null,'{}')`);
+    ensure(reference);
+    assert.equal(release(second), "t");
+    assert.equal(shape(second), shape(reference), "exactly an ordinary unpaid account again, ready for Checkout");
+    assert.equal(release(second), "f");
+    assert.equal(sql("select count(*) from public.operations_audit_log where action='free_access_ended_for_package'"), "1");
+    assert.equal(convert(second), "t");
     // A blocked customer cannot use a code to get back in.
     as("service_role", admin, `select public.admin_set_registered_user_crm_access('${second}','${admin}',null,'blocked')`);
     denied(() => redeem(second, "B"), "free_access_code_account_not_eligible");
