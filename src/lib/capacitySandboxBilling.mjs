@@ -2,6 +2,7 @@ import { capacityEntitlementCommand } from './aiCapacityEntitlementWriter.mjs';
 import { buildStripeBillingLedgerCommand } from './stripeBillingEventLedger.mjs';
 import { readCanonicalStripeBillingSnapshot, prepareCanonicalStripeBillingCommand } from './stripeBillingCanonicalSnapshot.mjs';
 import { buildStripeBillingReconciliation } from './stripeBillingReconciliation.mjs';
+import { readInvoiceCharges } from './capacityRepurchase.mjs';
 import { hasOnlyCapacityStartPriceDiscount } from './capacityStartCodes.mjs';
 import { AI_CAPACITY_PUBLIC_PACKAGES, CAPACITY_START_PRICE } from '../config/aiCapacityPackages.mjs';
 
@@ -78,10 +79,12 @@ export async function activateForeignDiscountPurchase({ workspaceId, invoiceId }
     const before = await adapters.rpc('read_capacity_sandbox_billing_context', lookup);
     if (before?.workspaceId !== workspaceId) return result('not_possible');
     if (before.bound) return result('already_active');
-    const { status } = await settlePendingPurchase(workspaceId, lookup, { clock: Date.now, ...adapters, acceptedInvoiceId: invoiceId,
-      reportForeignDiscount: async () => { throw new Error('other_invoice'); } });
-    const after = status === 'handled' && await adapters.rpc('read_capacity_sandbox_billing_context', lookup);
-    return result(after && after.bound ? 'activated' : 'not_possible');
+    const status = await settlePendingPurchase(workspaceId, lookup, { clock: Date.now, ...adapters, acceptedInvoiceId: invoiceId,
+      reportForeignDiscount: async () => { throw new Error('other_invoice'); } }).then((settled) => settled.status, (error) => error?.message);
+    // A second click or Stripe's own event may have been faster.
+    const after = await adapters.rpc('read_capacity_sandbox_billing_context', lookup);
+    if (after?.bound) return result(status === 'handled' ? 'activated' : 'already_active');
+    return result(status === 'payment_not_intact' ? status : 'not_possible');
   } catch {
     return result('not_possible');
   }
@@ -125,6 +128,13 @@ async function settlePendingPurchase(workspaceId, lookup, { rpc, stripe, testSec
   // lookup above. The canonical SQL still enforces the full pending set and cutoff.
   const command = buildStripeBillingReconciliation({ ...next.input, resolvedEventIds: ledger.pendingEvents.map(row => row.id) });
   const { p_snapshot, p_envelope } = capacityEntitlementCommand({ observation, command, expectedRevision: 0 });
+  // An admin decides days later. A refund or dispute may exist at Stripe whose
+  // event has not arrived here yet, and then nothing may be granted.
+  if (first && acceptedInvoiceId) {
+    const charges = await readInvoiceCharges(stripe, first.invoice.id);
+    if (!charges.length || !charges.every((charge) => charge?.object === 'charge' && charge.refunded === false &&
+      charge.amount_refunded === 0 && charge.disputed === false)) throw new Error('payment_not_intact');
+  }
   // The transaction obtains the Capacity revision under the writer lock.
   if (!finishAllowed()) return result('retry');
   const revision = await rpc('finish_capacity_sandbox_billing', { p_snapshot, p_envelope });

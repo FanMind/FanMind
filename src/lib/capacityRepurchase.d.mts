@@ -1,3 +1,5 @@
+/** The charges that paid this invoice, as Stripe reports them now. */
+export function readInvoiceCharges(stripe: unknown, invoiceId: string): Promise<unknown[]>;
 /** Every status except `released` changed nothing. */
 export function allowCapacityRepurchase(purchase: { workspaceId: string; invoiceId: string }, adapters: {
   stripe: unknown;

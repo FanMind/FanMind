@@ -54,8 +54,10 @@ Rückweg. Die abgenommene Neukauf-Datei bleibt unverändert. Die neue Datei:
   fremden Rabatten. Im Protokoll bleibt die Entscheidung des Admins stehen, nur
   die Rechnungsnummer verschwindet;
 - räumt bei jeder neuen Stripe-Meldung auf, höchstens 100 Einträge je Art. Kommt
-  länger keine Meldung, verschiebt sich das Löschen bis zur nächsten. Ein Fehler
-  beim Aufräumen hält keine Zahlung auf.
+  länger keine Meldung, verschiebt sich das Löschen bis zur nächsten. Die Fristen
+  sind deshalb keine Höchstfristen. Ein Fehler beim Aufräumen verwirft die
+  Stripe-Meldung nicht. Ist eine Tabelle gesperrt, wartet das Aufräumen je Sperre
+  höchstens eine Sekunde und wird dann bis zur nächsten Meldung ausgelassen.
 
 Beide Fristen stehen in einer Zeile der Tabelle `billing_retention_settings` und
 lassen sich ohne neue Version ändern (30 bis 3650 Tage):
@@ -70,4 +72,6 @@ Der Vertrag der Sicherung braucht keine Änderung, lokal geprüft.
 ## Offen
 
 - Steuerberatung: Fristen, und ob die Belege bei Stripe samt Ablage genügen.
-- Bernd und die Inhaberin: Zustimmung zu Punkt 1 bis 4.
+- Bernd und die Inhaberin: Zustimmung zu Punkt 1 bis 4, auch dazu, dass 90 und
+  365 Tage keine Höchstfristen sind.
+- Datenschutzseite ergänzen, bevor der Verkauf öffnet.

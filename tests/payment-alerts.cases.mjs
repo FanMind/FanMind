@@ -44,6 +44,14 @@ test("alerts are stored once, a failed write is reported, and they stay open unt
   response = () => Response.json([{}]);
   assert.equal(await exports.settlePaymentAlert("x", "admin"), true);
   assert.equal(JSON.parse(calls.at(-1).init.body).acknowledged_by_user_id, "admin");
+  const decision = { admin: { id: "admin" }, workspaceId: details.workspaceId, invoiceId: details.invoiceId, action: "allow_capacity_repurchase" };
+  for (const [result, outcome, metadata] of [[undefined, "noop", { stage: "requested" }],
+    [{ status: "released", success: true }, "success", { stage: "finished", status: "released" }],
+    [{ status: "not_refunded", success: false }, "failure", { stage: "finished", status: "not_refunded" }]]) {
+    await exports.recordPaymentAlertDecision({ ...decision, result });
+    const entry = JSON.parse(calls.at(-1).init.body);
+    assert.deepEqual([entry.outcome, entry.metadata], [outcome, metadata]);
+  }
   response = () => new Response(null, { status: 500 });
   await assert.rejects(exports.recordForeignDiscountAlert(details), /payment_alert_not_stored/u);
 });
@@ -52,4 +60,57 @@ test("only a platform admin settles an alert and the overview shows it", () => {
   assert.match(readFileSync("src/app/admin/billing/paymentAlertActions.ts", "utf8"), /await requirePlatformAdmin\(\);[^]*settlePaymentAlert\(/u);
   assert.match(readFileSync("src/app/admin/billing/page.tsx", "utf8"), /activeTab === "overview" \? <PaymentAlerts /u);
   assert.match(readFileSync("src/app/api/stripe/webhook/route.ts", "utf8"), /reportForeignDiscount: recordForeignDiscountAlert/u);
+});
+
+test("the log shows request and result, and a double click still reports the activated package", async () => {
+  const load = ({ open = true, status = "activated", bound = true, logFails = () => false } = {}) => {
+    const log = [], exports = {}, settled = [];
+    let runs = 0;
+    const row = { ...alerts.buildForeignDiscountAlert(details), created_at: "2027-01-02T00:00:00Z" };
+    const modules = {
+      "next/cache": { revalidatePath() {} },
+      "next/navigation": { redirect(url) { throw new Error(url); } },
+      "@/lib/admin": { requirePlatformAdmin: async () => ({ id: "admin" }) },
+      "@/lib/capacityRepurchase.mjs": { allowCapacityRepurchase: async () => { runs += 1; return { status }; } },
+      "@/lib/capacitySandboxBilling.mjs": { activateForeignDiscountPurchase: async () => { runs += 1; return { status }; } },
+      "@/lib/capacitySandboxWorkspace": { capacitySandboxRpc: async () => ({ bound }) },
+      "@/lib/operations": {
+        getPaymentAlert: async (id, done = false) => done !== open ? row : null,
+        recordPaymentAlertDecision: async (entry) => { if (logFails(entry)) throw new Error("log"); log.push(entry.result ? `${entry.result.status}:${entry.result.success}` : "requested"); },
+        settlePaymentAlert: async (id) => { settled.push(id); return true; },
+      },
+      "@/lib/paymentAlerts.mjs": alerts,
+      "@/lib/stripeBillingWriteFreeze.mjs": { isStripeBillingWriteFrozen: () => false },
+      "@/lib/stripeCapacityCheckout": { capacityChainLivemode: () => true, capacitySandboxCustomerChainEnabled: () => true },
+      "@/lib/stripeClient": { getStripeClient: () => ({}) },
+    };
+    runInNewContext(ts.transpileModule(readFileSync("src/app/admin/billing/paymentAlertActions.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,
+      { exports, require: (name) => modules[name], console: { error() {} }, process: { env: {} } });
+    const click = async (action) => {
+      const data = new FormData();
+      data.set("id", row.id);
+      return exports[action](data).then(() => null, (error) => error.message.split("payment_alert=")[1]);
+    };
+    return { click, log, settled, runs: () => runs };
+  };
+  const cases = [["activated", "activated", true], ["already_active", "activated", true], ["payment_not_intact", "activation_not_intact", false], ["not_possible", "activation_failed", false]];
+  for (const [status, shown, success] of cases) {
+    const page = load({ status });
+    assert.equal(await page.click("activatePaymentAlertAction"), shown);
+    assert.deepEqual(page.log, ["requested", `${status}:${success}`]);
+    assert.equal(page.settled.length, success ? 1 : 0);
+    assert.ok(readFileSync("src/app/admin/billing/PaymentAlerts.tsx", "utf8").includes(`  ${shown}: "`));
+  }
+  const repurchase = load({ status: "not_refunded" });
+  assert.equal(await repurchase.click("allowRepurchaseAction"), "repurchase_not_refunded");
+  assert.deepEqual(repurchase.log, ["requested", "not_refunded:false"]);
+
+  const late = load({ open: false });
+  assert.equal(await late.click("activatePaymentAlertAction"), "activated");
+  assert.equal(late.runs(), 0, "a settled alert activates nothing");
+  assert.equal(await load({ open: false, bound: false }).click("activatePaymentAlertAction"), "activation_failed");
+  const unlogged = load({ logFails: () => true });
+  assert.equal(await unlogged.click("activatePaymentAlertAction"), "activation_failed");
+  assert.equal(unlogged.runs(), 0, "no entry, no action");
+  assert.equal(await load({ logFails: (entry) => entry.result }).click("activatePaymentAlertAction"), "activated");
 });

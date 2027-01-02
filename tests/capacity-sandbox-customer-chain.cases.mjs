@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { activateForeignDiscountPurchase, processCapacitySandboxBilling } from '../src/lib/capacitySandboxBilling.mjs';
@@ -753,6 +753,17 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     const gone=sql(`begin;delete from public.workspace_members where workspace_id='${account}';delete from public.workspaces where id='${account}';
       select 'left:'||${oldEvents}||':'||(select count(*) from public.workspace_released_capacity_purchases)||':'||${otherEvents};rollback;`);
     assert.ok(gone.includes(`left:0:0:${others}`),gone);
+    // Supabase deletes an account as supabase_auth_admin, which has no right on the events.
+    for(const role of ['supabase_auth_admin','service_role']) {
+      const account1=sql(`begin;do $$begin if not exists(select from pg_roles where rolname='supabase_auth_admin') then create role supabase_auth_admin nologin;end if;end$$;
+        alter table public.workspaces drop constraint workspaces_owner_user_id_fkey, add constraint workspaces_owner_user_id_fkey foreign key (owner_user_id) references auth.users on delete cascade;
+        delete from public.workspace_members where workspace_id='${account}';delete from public.profiles where id=(select owner_user_id from public.workspaces where id='${account}');
+        revoke delete on public.workspace_stripe_billing_events from service_role;
+        grant usage on schema auth to ${role};grant select,delete on auth.users to ${role};grant select on public.workspaces to ${role};
+        set local role ${role};delete from auth.users where id=(select owner_user_id from public.workspaces where id='${account}');reset role;
+        select 'left:'||${oldEvents}||':'||(select count(*) from public.workspaces where id='${account}')||':'||${otherEvents};rollback;`);
+      assert.ok(account1.includes(`left:0:0:${others}`),`${role}: ${account1}`);
+    }
 
     // Expired references without a Workspace are cleared with the next stored event.
     const missing='99999999-9999-4999-8999-999999999999';
@@ -771,6 +782,14 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     assert.match(expiry('update public.billing_retention_settings set ownerless_event_days=30;'),/kept:evt_AgeBound,evt_AgeExisting,evt_AgeReleased,evt_AgeTrigger/u,'the period is a setting');
     assert.match(expiry('',`select 'admin:'||(select count(*) from public.admin_notifications)||':'||(select count(*)||':'||string_agg(technical_reference,',' order by technical_reference) from public.operations_audit_log)`),/admin:3:4:in_Existing,in_Fresh,in_Other/u);
     assert.match(expiry('drop table public.operations_audit_log;'),/kept:[^\n]*evt_AgeTrigger/u,'a failed cleanup never stops an event');
+    const holder=spawn('docker',['--host=unix:///var/run/docker.sock','exec','-i',container,'psql','-X','-qAt','-U','postgres','-d',database],{stdio:['pipe','pipe','ignore']});
+    const held=new Promise(resolve=>holder.stdout.once('data',resolve));
+    holder.stdin.write("begin;lock table public.operations_audit_log in access exclusive mode;select 'held';\n");
+    await held;
+    const started=Date.now();
+    try { assert.match(sql(`begin;${storedEvent('evt_AgeLocked','cus_New',0)}select 'kept:'||count(*) from public.workspace_stripe_billing_events where event_id='evt_AgeLocked';rollback;`),/kept:1/u,'a locked log never loses an event'); }
+    finally { holder.stdin.end('rollback;\n');await new Promise(resolve=>holder.once('close',resolve)); }
+    assert.ok(Date.now()-started<10_000,'the cleanup gives up on a locked table');
     assert.throws(()=>sql('update public.billing_retention_settings set ownerless_event_days=1'),/check constraint/u);
     assert.throws(()=>sql('insert into public.billing_retention_settings default values'),/duplicate key/u);
     for(const role of ['anon','authenticated']) assert.throws(()=>sql(`begin;set local role ${role};select * from public.billing_retention_settings;rollback;`),/permission denied/u);
@@ -798,8 +817,10 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
       customer:'cus_Public',subscription:'sub_Public',metadata:{workspace_id:account},client_reference_id:account}}},
       projection:{billing_status:'active',workspace_access_mode:'active',stripe_customer_id:'cus_Public',stripe_subscription_id:'sub_Public',
         stripe_checkout_session_id:'cs_live_Public'},signedEventVerified:true};
+    const publicCharge={object:'charge',amount:31200,amount_refunded:0,refunded:false,disputed:false};
+    let publicPayments=[{status:'paid',payment:{payment_intent:{latest_charge:publicCharge}}}];
     const live={...adapters,testSecretKey:'sk_live_synthetic',livemode:true,clock:()=>1000*(paidAt+3),
-      stripe:{...stripe,subscriptions:{...stripe.subscriptions,list:async()=>({object:'list',has_more:false,
+      stripe:{...stripe,invoicePayments:{list:async()=>list(publicPayments)},subscriptions:{...stripe.subscriptions,list:async()=>({object:'list',has_more:false,
         data:[{id:subscription.id,customer:subscription.customer,livemode:true}]})}}};
     // The test-mode chain ignores live money, and the live chain ignores test events.
     assert.deepEqual(await processCapacitySandboxBilling(capturedInput,{...live,livemode:false}),{status:'unhandled'});
@@ -825,9 +846,28 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     assert.deepEqual(await accept(),{status:'not_possible'},'an invoice without payment never activates');
     subscription.latest_invoice.amount_paid=31200;
     subscription.latest_invoice.amount_due=31200;
+    // Stripe already knows a refund or dispute whose event has not arrived here.
+    for(const change of [{refunded:true,amount_refunded:31200},{amount_refunded:100},{disputed:true},{object:undefined}]) {
+      const intact={...publicCharge};
+      Object.assign(publicCharge,change);
+      assert.deepEqual(await accept(),{status:'payment_not_intact'},JSON.stringify(change));
+      Object.assign(publicCharge,intact);
+    }
+    const payments=publicPayments;
+    publicPayments=[];
+    assert.deepEqual(await accept(),{status:'payment_not_intact'},'no payment found');
+    publicPayments=[...payments,{status:'paid',payment:{payment_intent:{latest_charge:{...publicCharge,disputed:true}}}}];
+    assert.deepEqual(await accept(),{status:'payment_not_intact'},'every payment counts');
+    publicPayments=[{status:'canceled',payment:{}},...payments];
     assert.equal(publicState(),'suspended:');
     assert.equal(publicGrants(),'0');
-    assert.deepEqual(await accept(),{status:'activated'});
+    // Two clicks at once: the slower one sees the finished purchase.
+    let second;
+    assert.deepEqual(await accept({rpc:async(name,values)=>{
+      if(name==='finish_capacity_sandbox_billing'&&!second) { second=await accept(); throw Error('slower'); }
+      return live.rpc(name,values);
+    }}),{status:'already_active'});
+    assert.deepEqual(second,{status:'activated'});
     assert.deepEqual(await accept(),{status:'already_active'});
     assert.equal(publicGrants(),'1');
     await lateEvents('Active');

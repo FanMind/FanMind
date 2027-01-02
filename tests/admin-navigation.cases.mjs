@@ -87,7 +87,7 @@ test("every outcome of an admin decision has its own honest message", async () =
   const messages = new Map([...alerts.split("const RESULTS")[1].split("\n};")[0].matchAll(/^ {2}(\w+): "([^"]+)"/gmu)].map((match) => [match[1], match[2]]));
   const outcomes = [...new Set([...repurchase.matchAll(/result\((?:released === true \? )?'(\w+)'(?: : '(\w+)')?\)/gu)].flatMap((match) => [match[1], match[2]]).filter(Boolean))];
   assert.ok(outcomes.length === 6, outcomes.join());
-  assert.deepEqual([...messages.keys()].sort(), ["failed", "activated", "activation_failed", ...outcomes.map((name) => `repurchase_${name}`)].sort());
+  assert.deepEqual([...messages.keys()].sort(), ["failed", "activated", "activation_failed", "activation_not_intact", ...outcomes.map((name) => `repurchase_${name}`)].sort());
   assert.equal(new Set(messages.values()).size, messages.size);
   // "Erledigt" and a removed discount must not read as an activation or a refund.
   assert.match(alerts, /„Erledigt“ blendet diese Meldung samt allen Knöpfen dauerhaft aus\. Es schaltet nichts frei und erstattet nichts\. Soll der Kunde neu kaufen können, klicke zuerst auf „Neuen Kauf erlauben“\./u);

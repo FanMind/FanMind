@@ -59,7 +59,10 @@ create trigger remember_released_capacity_purchase after update on public.worksp
     and new.processing_state = 'ignored' and new.processing_reason = 'stale_event' and new.stripe_subscription_id is not null)
   execute function public.remember_released_capacity_purchase();
 
--- Runs when the Workspace is deleted.
+-- Runs when the Workspace is deleted. It has to run BEFORE the cascade removes
+-- the row: only then PostgreSQL uses the rights of the table owner. An AFTER
+-- trigger would use those of the caller, who may not delete events, and would
+-- stop the deletion of the whole account.
 create function public.forget_released_capacity_purchase()
 returns trigger language plpgsql set search_path = '' as $function$
 begin
@@ -68,17 +71,18 @@ begin
      and e.processing_state = 'ignored' and e.processing_reason = 'stale_event'
      and (e.stripe_subscription_id = old.stripe_subscription_id
        or (e.stripe_subscription_id is null and e.stripe_customer_id = old.stripe_customer_id));
-  return null;
+  return old;
 end
 $function$;
 revoke all on function public.forget_released_capacity_purchase() from public, anon, authenticated, service_role;
-create trigger forget_released_capacity_purchase after delete on public.workspace_released_capacity_purchases
+create trigger forget_released_capacity_purchase before delete on public.workspace_released_capacity_purchases
   for each row execute function public.forget_released_capacity_purchase();
 
 -- Every stored Stripe event also clears what has expired, so no timer is needed.
--- A failure here never stops the event itself.
+-- A failure here never stops the event itself, and a locked table delays it only
+-- briefly: each wait ends after one second and is then such a failure.
 create function public.expire_ownerless_billing_references()
-returns trigger language plpgsql set search_path = '' as $function$
+returns trigger language plpgsql set search_path = '' set lock_timeout = '1s' as $function$
 declare
   v_event_days integer;
   v_admin_days integer;

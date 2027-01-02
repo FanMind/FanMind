@@ -233,8 +233,10 @@ Owner creates voucher codes in the admin area and passes them on.
   subscription therefore activates nothing at once, only the next paid invoice
   without a foreign discount does. An admin can accept one invoice with
   "Trotzdem freischalten": the same checks run again and only the discount is
-  ignored, so the package and its credit start at once. The decision is written to
-  the audit log first. The foreign discount keeps running at Stripe. An invoice
+  ignored, so the package and its credit start at once. Directly before that every
+  payment of the invoice is read again at Stripe: a refund, a partial refund or a
+  dispute stops it, also when its event has not arrived yet. The audit log gets one
+  entry before the decision runs (`noop`) and one with its result. The foreign discount keeps running at Stripe. An invoice
   without a payment cannot be accepted. After the admin has
   canceled the subscription and refunded every payment at Stripe, "Neuen Kauf
   erlauben" checks both there and frees the Workspace for a new Checkout. The

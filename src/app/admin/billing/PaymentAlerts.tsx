@@ -9,6 +9,7 @@ const RESULTS: Record<string, string> = {
   failed: "„Erledigt“ konnte nicht gespeichert werden. Bitte versuche es erneut.",
   activated: "Das Paket ist freigeschaltet.",
   activation_failed: "Das Paket konnte nicht freigeschaltet werden. Prüfe bei Stripe, ob das Abo aktiv und die Rechnung bezahlt ist, und versuche es erneut.",
+  activation_not_intact: "Nicht freigeschaltet: Die Zahlung wurde bei Stripe erstattet oder zurückgefordert, oder sie ist dort nicht zu finden.",
   repurchase_released: "Der Kunde kann jetzt neu kaufen.",
   repurchase_not_canceled: "Das Abo läuft bei Stripe noch. Kündige es dort zuerst sofort.",
   repurchase_not_refunded: "Das Geld ist bei Stripe noch nicht vollständig erstattet.",

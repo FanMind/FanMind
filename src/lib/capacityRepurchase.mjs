@@ -8,6 +8,12 @@ function complete(list) {
 
 const fullyRefunded = (charge) => charge?.object === 'charge' && charge.refunded === true && charge.amount_refunded >= charge.amount;
 
+// Every charge that really paid this invoice. Empty means: no payment found.
+export async function readInvoiceCharges(stripe, invoiceId) {
+  return complete(await stripe.invoicePayments.list({ invoice: invoiceId, limit: LIMIT, expand: ['data.payment.payment_intent.latest_charge'] }))
+    .filter((payment) => payment.status === 'paid').map(({ payment }) => payment?.payment_intent?.latest_charge);
+}
+
 // FanMind refunds and cancels nothing. An admin does both at Stripe first; this
 // reads the result and only then frees the Workspace for a new purchase.
 export async function allowCapacityRepurchase({ workspaceId, invoiceId }, { stripe, rpc, livemode, releaseAllowed }) {
@@ -27,9 +33,8 @@ export async function allowCapacityRepurchase({ workspaceId, invoiceId }, { stri
       // An open invoice could still be paid after the new purchase.
       if (status !== 'paid' && status !== 'void') return result('invoice_open');
       if (status === 'void' || amountPaid === 0) continue;
-      const payments = complete(await stripe.invoicePayments.list({ invoice: id, limit: LIMIT, expand: ['data.payment.payment_intent.latest_charge'] }))
-        .filter((payment) => payment.status === 'paid');
-      if (!payments.length || !payments.every(({ payment }) => fullyRefunded(payment?.payment_intent?.latest_charge))) return result('not_refunded');
+      const charges = await readInvoiceCharges(stripe, id);
+      if (!charges.length || !charges.every(fullyRefunded)) return result('not_refunded');
     }
     if (!releaseAllowed()) return result('not_possible');
     const released = await rpc('release_refunded_capacity_purchase', { p_workspace: workspaceId, p_customer: customerId, p_subscription: subscriptionId });
