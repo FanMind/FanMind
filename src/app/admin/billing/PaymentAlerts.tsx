@@ -15,7 +15,7 @@ const RESULTS: Record<string, string> = {
   repurchase_not_refunded: "Das Geld ist bei Stripe noch nicht vollständig erstattet.",
   repurchase_invoice_open: "Bei Stripe ist noch eine Rechnung offen. Storniere sie dort zuerst.",
   repurchase_not_reported: "Stripe hat FanMind die Kündigung noch nicht gemeldet. Versuche es in ein paar Minuten noch einmal.",
-  repurchase_not_possible: "Ein neuer Kauf konnte nicht erlaubt werden. Es wurde nichts geändert.",
+  repurchase_not_possible: "Ob ein neuer Kauf erlaubt ist, steht nicht fest. Bitte Seite neu laden und prüfen.",
 };
 
 /** Purchases with a foreign discount, so without a package. Stays until an admin settles it. */

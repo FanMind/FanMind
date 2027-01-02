@@ -239,7 +239,9 @@ Owner creates voucher codes in the admin area and passes them on.
   entry before the decision runs (`noop`) and one with its result. The foreign discount keeps running at Stripe. An invoice
   without a payment cannot be accepted. After the admin has
   canceled the subscription and refunded every payment at Stripe, "Neuen Kauf
-  erlauben" checks both there and frees the Workspace for a new Checkout. The
+  erlauben" checks both there and frees the Workspace for a new Checkout. A fully
+  refunded purchase is released even while a dispute is still open at Stripe. A
+  lost dispute without a refund stays locked. The
   signed events stay in the ledger without their Workspace. The release also
   needs the recorded `customer.subscription.deleted` of exactly this subscription
   and no other lock on the Workspace. Later events of the released purchase are
