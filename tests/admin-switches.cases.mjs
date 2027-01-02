@@ -56,25 +56,63 @@ test("without a saved choice today's state counts, a file that was never readabl
   }
 });
 
-test("a failed read keeps the last known choice and saves nothing", () => {
+/** A server process whose reads fail while `fail.code` is set. */
+function restartWithFailingReads() {
   const fs = require("node:fs");
-  let code = null;
+  const fail = { code: null };
   restart({ imports: { "node:fs": { ...fs, readFileSync(...args) {
-    if (code) throw Object.assign(new Error(code), { code });
+    if (fail.code) throw Object.assign(new Error(fail.code), { code: fail.code });
     return fs.readFileSync(...args);
   } } } });
+  return fail;
+}
+
+test("a failed read keeps the last known choice and never overwrites the file", () => {
+  const fail = restartWithFailingReads();
   switches.saveFeatureSwitch("publicHelp", false, "admin");
   const before = readFileSync(file, "utf8");
-  for (code of ["EACCES", "EMFILE", "EIO"]) {
+  for (const code of ["EACCES", "EMFILE", "EIO"]) {
+    fail.code = code;
     assert.deepEqual(on(), ["aiReplies", "publicDemo"], code);
     assert.equal(switches.getSwitchFileState().problem, "unreadable");
-    assert.throws(() => switches.saveFeatureSwitch("publicDemo", false, "admin"), /feature_switches_unreadable/u);
+    assert.throws(() => switches.saveFeatureSwitch("publicHelp", true, "admin"), /feature_switches_unreadable/u);
     assert.throws(() => switches.saveAdminNumber("aiMonthlyWarningUsd", 50, "admin"), /feature_switches_unreadable/u);
+    assert.throws(() => switches.confirmSwitches("admin"), /feature_switches_unreadable/u);
   }
   assert.equal(readFileSync(file, "utf8"), before);
   assert.deepEqual(errors, ["feature_switches_unreadable"], "logged once, with a fixed code");
-  code = null;
+  fail.code = null;
   assert.equal(switches.getSwitchFileState().problem, null);
+});
+
+test("a choice that was only read after a restart also survives a failed read", () => {
+  switches.saveFeatureSwitch("publicDemo", false, "admin");
+  const fail = restartWithFailingReads();
+  assert.deepEqual(on(), ["aiReplies", "publicHelp"]);
+  fail.code = "EIO";
+  assert.deepEqual(on(), ["aiReplies", "publicHelp"]);
+});
+
+test("turning off works without saving, until a save or a restart", async () => {
+  const fail = restartWithFailingReads();
+  switches.saveFeatureSwitch("publicHelp", true, "admin");
+  const before = readFileSync(file, "utf8");
+  fail.code = "EIO";
+  const off = { feature: "aiReplies", enabled: "false", confirmed: "yes" };
+  history.length = 0;
+  assert.equal(await press("switchFeatureAction", off), "/admin/settings?switch=off_unsaved");
+  assert.deepEqual(history[0][0], { setting: "aiReplies", from: true, to: false, saved: false });
+  assert.deepEqual([on(), switches.isHeldOff("aiReplies")], [["publicHelp", "publicDemo"], true]);
+  assert.equal(await press("switchFeatureAction", { ...off, enabled: "true" }), "/admin/settings?switch=unreadable");
+  fail.code = null;
+  assert.equal(readFileSync(file, "utf8"), before);
+  assert.deepEqual(on(), ["publicHelp", "publicDemo"], "still off when the file is back");
+  assert.equal(await problem([]), "unsaved");
+  // The next save of anything writes it down.
+  switches.saveAdminNumber("aiMonthlyWarningUsd", 50, "admin");
+  assert.equal(await problem([]), null);
+  restart();
+  assert.deepEqual(on(), ["publicHelp", "publicDemo"]);
 });
 
 test("only a switch replaces a damaged file, and it turns nothing else on", () => {
@@ -91,19 +129,32 @@ test("only a switch replaces a damaged file, and it turns nothing else on", () =
   assert.deepEqual(on(), ["publicDemo"]);
 });
 
-test("a lost file is reported, also after a restart, and keeps the choice until then", async () => {
-  const problem = (history) => load("src/app/admin/settings/switchProblem.ts", { imports: {
-    "@/lib/featureSwitches": switches, "@/lib/operations": { getSwitchHistory: async () => history },
-  } }).findSwitchProblem();
+const problem = (changed) => load("src/app/admin/settings/switchProblem.ts", { imports: {
+  "@/lib/featureSwitches": switches, "@/lib/operations": { getChangedSettings: async () => changed },
+} }).findSwitchProblem();
+
+test("a lost file stays reported until every earlier choice is saved again", async () => {
   assert.equal(await problem([]), null);
-  assert.equal(await problem(null), null);
   switches.saveFeatureSwitch("publicDemo", false, "admin");
-  assert.equal(await problem([{}]), null);
+  switches.saveFeatureSwitch("publicHelp", false, "admin");
+  switches.saveAdminNumber("aiMonthlyWarningUsd", 50, "admin");
+  const changed = ["publicDemo", "publicHelp", "aiMonthlyWarningUsd", "all", "removedLater"];
+  assert.equal(await problem(changed), null);
   rmSync(file);
   assert.equal(await problem([]), "lost");
-  assert.deepEqual(on(), ["aiReplies", "publicHelp"]);
+  assert.deepEqual(on(), ["aiReplies"], "until a restart the choice stays");
+
   restart();
-  assert.equal(await problem([{}]), "lost");
+  assert.equal(await problem(changed), "lost");
+  switches.saveFeatureSwitch("publicDemo", false, "admin");
+  assert.equal(await problem(changed), "lost", "one switch is not enough");
+  const shown = JSON.stringify(switches.currentSwitchState());
+  assert.equal(await press("confirmSwitchesAction", { shown }, { admin: false }), "/dashboard");
+  assert.equal(await press("confirmSwitchesAction", { shown: "{}" }), "/admin/settings?switch=changed");
+  assert.equal(await problem(changed), "lost");
+  assert.equal(await press("confirmSwitchesAction", { shown }), "/admin/settings?switch=confirmed");
+  assert.equal(await problem(changed), null);
+  assert.equal(JSON.stringify(switches.currentSwitchState()), shown, "confirming changes nothing");
   assert.match(readFileSync("src/app/admin/billing/AdminOverview.tsx", "utf8"), /if \(switchProblem\)[\s\S]*\/admin\/settings/u);
 });
 
@@ -149,7 +200,6 @@ async function press(action, values, { admin = true, env = ready, historyWorks =
     "@/lib/admin": { requirePlatformAdmin: async () => (admin ? { id: "admin", email: "admin@example.test" } : stop("/dashboard")) },
     "@/lib/featureSwitches": switches,
     "@/lib/operations": { recordSwitchChange: async (change, by) => { if (historyWorks) history.push([change, by.email]); return historyWorks; } },
-    "./switchProblem": { findSwitchProblem: async () => switches.getSwitchFileState().problem },
     "./switchReadiness": load("src/app/admin/settings/switchReadiness.ts", { env, imports: {
       "@/lib/featureSwitches": switches, "@/lib/supabase/config": {},
     } }),
@@ -208,11 +258,13 @@ test("every change is kept with person, old and new value, and a failed entry st
   const row = JSON.parse(sent.body);
   assert.ok(sent.url.endsWith("/operations_audit_log"));
   assert.deepEqual([row.actor_user_id, row.actor_email, row.outcome, row.metadata], ["admin", "admin@example.test", "success", change]);
+  assert.deepEqual(await operations(() => Response.json([{ technical_reference: "aiReplies" }, { technical_reference: "aiReplies" }])).getChangedSettings(), ["aiReplies"]);
   // The table refuses actions that contain these words.
   assert.doesNotMatch(row.action, /secret|token|apikey|api_key|password|bearer/iu);
   for (const broken of [() => new Response("", { status: 500 }), () => { throw new Error("offline"); }]) {
     assert.equal(await operations(broken).recordSwitchChange(change, admin), false);
     assert.equal(await operations(broken).getSwitchHistory(), null);
+    assert.deepEqual(await operations(broken).getChangedSettings(), []);
   }
 });
 

@@ -306,14 +306,18 @@ Wurde nie etwas gespeichert, gilt der bisherige Zustand. Probleme mit der Datei
 stehen in der Adminübersicht, auf der Einstellungsseite und im Serverprotokoll:
 
 - `feature_switches_unreadable`: nicht lesbar, zum Beispiel wegen falscher
-  Rechte. Die letzte bekannte Auswahl gilt weiter, Speichern ist gesperrt. Kennt
+  Rechte. Die letzte bekannte Auswahl gilt weiter, Einschalten und Speichern sind
+  gesperrt. Ausschalten wirkt trotzdem, aber nur bis zum Neustart
+  (`feature_switch_off_not_saved`). Kennt
   der Server nach einem Neustart keine Auswahl, sind alle Schalter aus.
 - `feature_switches_damaged`: kein gültiges JSON. Es gilt dasselbe, aber das
   Umstellen eines Schalters legt die Datei neu an. Der Warnbetrag tut das nie.
 - `feature_switches_lost`: Die Datei fehlt. Bis zum Neustart gilt die letzte
   bekannte Auswahl, danach wieder der Ausgangszustand. **Ausgeschaltetes ist dann
-  wieder an.** Deshalb sofort alle Schalter prüfen und neu einstellen. Nach einem
-  Neustart erkennt nur die Adminseite den Verlust, am Verlauf in der Datenbank.
+  wieder an.** Deshalb sofort alle Schalter prüfen, richtig stellen und „Stand so
+  übernehmen“ drücken. Der Hinweis bleibt, bis jede früher geänderte Einstellung
+  wieder gespeichert ist. Nach einem Neustart erkennt ihn nur die Adminseite, am
+  Verlauf in der Datenbank.
 
 Warnstufen:
 
