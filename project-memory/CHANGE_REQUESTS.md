@@ -1133,3 +1133,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: follow-ups of an archived fan are not open in the list, today's list, the counters and the fan page; they stay stored and return with the fan. Archived fans are not counted as contacts and do not block the duplicate check. The fan page shows German status labels and a note for archived fans, without edit and follow-up actions. A Mobile CI step checks the query addresses.
 - Boundary: only reading and display; no stored data is changed. Server push delivery and the website are unchanged. Not built or tested on a device; the filters were not run against a real database.
 - Recovery: revert the commit.
+
+## FM-CR-INSTAGRAM-CUSTOMER-ACCESS-20270101 — Instagram token renewal
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Bernd wants Instagram reception for all customers, not only the own account.
+- Risk: R3 (stored provider tokens); no permission, switch or sending change.
+- Scope: renew Instagram Login tokens within 30 days of expiry, checked twice a day by the server process; expiry date and reconnect notice on the channel page. The indexes Production lacks are in `20270101120000_production_instagram_receive.sql`, a separate change.
+- Boundary: source only; no SQL, no deployment, no Meta setting changed, App Review not submitted. Renewal is not tested against Meta.
+- Recovery: revert the merge commit; renewed tokens stay valid.

@@ -134,6 +134,22 @@ Provider subscription changes also save a private durable prechange inventory.
 requires configured WhatsApp and the nginx log boundary; see
 `docs/integrations/WHATSAPP_CLOUD_INBOUND.md`.
 
+## Instagram token renewal
+
+Instagram Login tokens expire after 60 days. FanMind renews every connected
+account whose token runs out within 30 days (Meta requires an age of at least
+24 hours). The server process checks this itself five minutes after its start
+and then every twelve hours (`src/instrumentation.ts`); no cron, service or
+credential is needed. Workspaces without processing entitlement are skipped
+before the token is decrypted, also when the entitlement cannot be read. The new
+token is saved only if it lasts longer and the connection was not renewed or
+reconnected meanwhile. A refusal keeps the old token and is tried again at the
+next check. The channel page shows the expiry date and, from 14 days before the
+expiry on, a notice with a button to reconnect. Only one
+run at a time; after 30 minutes it stops and the next check continues with the
+rest. `FANMIND_INSTAGRAM_WORKSPACE_ID` decides which Workspaces are renewed, as
+everywhere else. Logs contain counts only. Not yet tested against Meta.
+
 ## Instagram for one own workspace first
 
 **Deploy first, then switch on.** The live release must already contain this

@@ -73,6 +73,7 @@ type InstagramConnection = {
   has_access_token: boolean;
   scopes: string[] | null;
   token_expires_at: string | null;
+  reconnect_notice: "soon" | "expired" | null;
   webhook_subscribed: boolean;
   last_messenger_sync_at: string | null;
   last_messenger_sync_checked_count: number | null;
@@ -1197,6 +1198,9 @@ export function ChannelsGrid({
                             newMessages={(instagramConnection.last_messenger_sync_imported_inbound_count ?? 0) + (instagramConnection.last_messenger_sync_imported_outbound_count ?? 0)}
                             commentsApproved={instagramCommentsAuthorized}
                           >
+                            {instagramConnection.token_expires_at ? (
+                              <li>{wt(locale, "Verbindung gültig bis:")} {formatSyncTimestamp(locale, instagramConnection.token_expires_at)}</li>
+                            ) : null}
                             {showUnfinished.insightsPermissions ? (
                               <li>{wt(locale, "Eigene Posts/Insights: als Workspace-Cache vorgesehen")}</li>
                             ) : null}
@@ -1207,6 +1211,14 @@ export function ChannelsGrid({
                               </li>
                             ) : null}
                           </MetaConnectionSummary>
+                          {instagramConnection.reconnect_notice && metaChannelsEnabled.instagram ? (
+                            <div role="status">
+                              <p>{wt(locale, instagramConnection.reconnect_notice === "expired"
+                                ? "Die Instagram-Verbindung ist abgelaufen. Es kommen keine neuen Nachrichten an."
+                                : "Die Instagram-Verbindung läuft bald ab und wurde nicht automatisch verlängert.")}</p>
+                              <button type="button" disabled={demoConnectionsDisabled || !instagramOAuthConfigured} onClick={() => beginMetaAuthorization("instagram", "messages")}>{wt(locale, "Instagram neu verbinden")}</button>
+                            </div>
+                          ) : null}
                           {instagramConnection.unified ? <StagingInstagramIngressControls locale={locale} /> : null}
                           <div className={styles.connectionCardActions}>
                             <form action={syncInstagramMessengerHistoryFromChannelPage}>
