@@ -1167,6 +1167,6 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
 - Source: Bernd, "Der admin sollte generell etwas schnell Einstellungen und umstellen können".
 - Risk: R2 (a platform admin can stop AI, visitor help and new demos for everyone).
-- Scope: `/admin/settings` starts with switches for AI, visitor help and the free demo and with the AI cost warning amount; every switch asks before it changes anything for customers. `src/lib/featureSwitches.ts` stores the choice next to the runtime settings file. Channels and sales are shown with their state only.
+- Scope: `/admin/settings` starts with switches for AI, visitor help and the free demo and with the AI cost warning amount; every switch asks before it changes anything for customers. `src/lib/featureSwitches.ts` stores the choice next to the runtime settings file. Channels and sales are shown with their state only. The "Betrieb" menu takes its color from the worst open warning of all, a cut-off warning count shows "+", and blocked buttons look blocked.
 - Boundary: a switch adds a stop and never overrides a server setting; without a saved choice nothing changes; unreadable settings mean off. No database change, no environment change, no deployment, no sales or channel activation.
 - Recovery: turn the switch back, delete `.fanmind-feature-switches.json` to return to the server settings, or revert the merge commit.

@@ -665,3 +665,14 @@
 /* Narrow action column: fields and their save button wrap instead of being cut off. */
 .actions .inlineForm { min-width: 0; }
 .actions .inlineForm label, .actions .inlineForm input { box-sizing: border-box; width: 100%; }
+
+/* A blocked button must not look like one that works. */
+.buttonPrimary:disabled, .buttonSecondary:disabled, .buttonDanger:disabled {
+  border-color: rgba(148,163,184,.35);
+  border-style: dashed;
+  background: transparent;
+  color: #94a3b8;
+  box-shadow: none;
+  transform: none;
+  cursor: not-allowed;
+}

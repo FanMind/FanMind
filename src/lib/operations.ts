@@ -64,15 +64,25 @@ export const OPEN_ADMIN_WARNINGS_LIMIT = 200;
  * Every warning that still needs the admin, however old it is: a reopened case
  * keeps its first date. Critical ones come first and stay until acknowledged.
  */
-export async function getOpenAdminWarnings() {
+export async function getOpenAdminWarnings(limit = OPEN_ADMIN_WARNINGS_LIMIT) {
   const query = new URLSearchParams({
     select: "*",
     status: "not.in.(resolved,dismissed)",
     or: "(and(severity.eq.critical,acknowledged_at.is.null),and(severity.eq.warning,read_at.is.null))",
     order: "severity.asc,created_at.desc,id.asc",
-    limit: String(OPEN_ADMIN_WARNINGS_LIMIT),
+    limit: String(limit),
   });
   return rest<AdminNotification[]>("admin_notifications", `?${query}`);
+}
+/** A full list may be cut off, so its number is only a minimum. */
+export const formatOpenWarningCount = (count: number) => `${count}${count >= OPEN_ADMIN_WARNINGS_LIMIT ? "+" : ""}`;
+export type OpenWarningLevel = "critical" | "warning" | "none" | "unknown";
+/** The worst open warning of all, not only of the newest messages. */
+export async function getOpenWarningLevel(): Promise<OpenWarningLevel> {
+  const { data } = await getOpenAdminWarnings(1).catch(() => ({ data: null }));
+  if (!data) return "unknown";
+  if (!data.length) return "none";
+  return data[0].severity === "critical" ? "critical" : "warning";
 }
 export async function getUnreadAdminNotificationCount() { const result = await rest<AdminNotification[]>("admin_notifications", `?select=id&read_at=is.null&limit=1000`); return { count: result.data?.length ?? 0, error: result.error }; }
 export async function markAdminNotificationRead(id: string, userId: string, acknowledge = false) {

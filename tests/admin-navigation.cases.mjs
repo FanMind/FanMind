@@ -125,20 +125,28 @@ test("an old reopened critical warning stays open behind any number of newer mes
     ...Array.from({ length: 250 }, (_, index) => row(`warning-${index}`, "warning", "12-29")),
     row("critical-old", "critical", "01-01", { read_at: "2026-01-02T00:00:00Z" }),
     row("critical-done", "critical", "12-31", { acknowledged_at: "2026-12-31T00:00:00Z" }),
+    row("critical-dismissed", "critical", "12-31", { status: "dismissed" }),
     row("critical-resolved", "critical", "12-31", { status: "resolved" }),
     row("warning-dismissed", "warning", "12-31", { status: "dismissed" }),
   ];
-  const { getOpenAdminWarnings, markAdminNotificationRead, OPEN_ADMIN_WARNINGS_LIMIT } = await operations(rows);
+  const { formatOpenWarningCount, getOpenAdminWarnings, getOpenWarningLevel, markAdminNotificationRead, OPEN_ADMIN_WARNINGS_LIMIT } = await operations(rows);
   const open = async () => (await getOpenAdminWarnings()).data.map((item) => item.id);
   assert.equal((await open())[0], "critical-old");
   assert.equal((await open()).length, OPEN_ADMIN_WARNINGS_LIMIT);
+  assert.equal(formatOpenWarningCount((await open()).length), "200+");
+  assert.equal(formatOpenWarningCount(199), "199");
+  assert.equal(await getOpenWarningLevel(), "critical");
 
   await markAdminNotificationRead("critical-old", "admin");
   assert.ok((await open()).includes("critical-old"), "reading is not enough for a critical case");
   await markAdminNotificationRead("critical-old", "admin", true);
   assert.ok(!(await open()).includes("critical-old"));
+  assert.equal(await getOpenWarningLevel(), "warning");
   await markAdminNotificationRead("warning-0", "admin");
   assert.ok(rows.find((item) => item.id === "warning-0").read_at);
+  for (const item of rows) item.status = "dismissed";
+  assert.deepEqual(await open(), [], "a closed case never counts as open");
+  assert.equal(await getOpenWarningLevel(), "none");
   assert.equal((await markAdminNotificationRead("missing", "admin", true)).error, "admin_notification_not_found");
 });
 
@@ -146,6 +154,11 @@ test("the overview counts and the operations page lists the same open warnings",
   const overview = await read("src/app/admin/billing/AdminOverview.tsx");
   const page = await read("src/app/admin/operations/page.tsx");
   for (const source of [overview, page]) assert.match(source, /getOpenAdminWarnings\(\)\.catch/u);
+  for (const path of ["src/app/admin/billing/AdminBillingShell.tsx", "src/app/api/admin/notifications/route.ts"]) {
+    assert.match(await read(path), /getOpenWarningLevel\(\)/u, path);
+  }
+  assert.match(overview, /task\.more \? "\+" : ""/u);
+  assert.match(page, /formatOpenWarningCount\(warnings\.data\.length\)/u);
   assert.match(page, /<NotificationActions item=\{warning\} \/>/u);
   assert.match(await read("src/app/admin/operations/NotificationActions.tsx"), /if \(!response\.ok\) throw[\s\S]*role="alert"/u);
 });

@@ -5,6 +5,7 @@ import { AdminNotificationsBell } from "@/app/admin/operations/AdminNotification
 import { isPlatformAdminEmail } from "@/lib/admin";
 import { getCommercialOptionLabel } from "@/lib/dashboardFeatures";
 import {
+  getOpenWarningLevel,
   getRecentAdminNotifications,
   getUnreadAdminNotificationCount,
 } from "@/lib/operations";
@@ -55,12 +56,13 @@ export async function AdminBillingShell({
   const workspaceResult = await getUserWorkspaceDashboard(user);
   const workspace = workspaceResult.workspace;
 
-  const [contactsResult, openFollowupCountResult, notificationResult, unreadResult] =
+  const [contactsResult, openFollowupCountResult, notificationResult, unreadResult, openLevel] =
     await Promise.all([
       workspace ? getWorkspaceContacts(workspace.id) : Promise.resolve(null),
       workspace ? getOpenFollowupCount(workspace.id) : Promise.resolve(null),
       getRecentAdminNotifications(8),
       getUnreadAdminNotificationCount(),
+      getOpenWarningLevel(),
     ]);
 
   const { mainNavigation, settingsNavigation, savedViews } = getWorkspaceNavigation(
@@ -93,6 +95,7 @@ export async function AdminBillingShell({
           <AdminNotificationsBell
             initialItems={notificationResult.data ?? []}
             initialUnread={unreadResult.count}
+            initialLevel={openLevel}
           />
         ) : undefined,
       }}
