@@ -311,6 +311,11 @@ test("a name cannot turn around or fake what the question shows", async () => {
   for (const { asks } of asked) assert.equal(asks, "Studio dilavni.leipsieb@a (fremd@beispiel.invalid) | echt@beispiel.invalid");
 });
 
+test("a name cannot fake a second line with wide gaps", () => {
+  assert.equal(list.readableText(" Studio  \n\t\u00A0\u2003\u3164\u2800 E-Mail: fremd@beispiel.invalid "), "Studio E-Mail: fremd@beispiel.invalid");
+  assert.equal(list.readableText("\u3164"), "");
+});
+
 test("the internal test is not saved when the e-mail confirmation failed", async () => {
   const run = async (confirmed) => {
     const changes = [];
