@@ -36,6 +36,37 @@ was die eigene Seite verfasst hat. Nichts wird gespeichert oder protokolliert.
 
 Ohne Tabelle wird nichts gesendet (`storage_unavailable`).
 
+## Testseite (staging.fanmind.ch)
+
+Beide Läufe starten nur von `main`, mit dem exakten Main-Commit als
+`reviewed_commit`. Sie teilen die Sperrgruppe `fanmind-staging-deploy` mit der
+Auslieferung und laufen daher nie gleichzeitig mit ihr. GitHub hält je Gruppe nur
+einen wartenden Lauf; ein neuerer verdrängt ihn.
+
+Einschalten:
+
+1. „FanMind Meta Reply Schema Staging“: `verify`
+   (`verify-meta-reply-schema`), bei `META_REPLY_SCHEMA_STATE=absent` danach
+   `apply` (`apply-meta-reply-schema`). Ziel ist nur die Testdatenbank
+   `vshyhvgcmrlagvfnvomc`.
+2. Denselben Commit auf der Testseite bereitstellen.
+3. Repository- oder Environment-Variable
+   `FANMIND_STAGING_META_REPLY_WORKSPACE_ID` setzen (eigener Arbeitsbereich).
+   Nur diese Variable zählt; ohne sie bricht `enable-meta-reply` ohne Änderung
+   ab (`STAGING_META_CONFIGURATION=FAIL`).
+4. „FanMind Staging Meta Runtime“: `enable-meta-reply`
+   (`staging-meta-enable-meta-reply`, `app_id` wie bisher). Ohne lesbare
+   Tabelle bricht der Lauf ohne Änderung ab
+   (`STAGING_META_REPLY_TABLE=UNAVAILABLE`).
+
+Ausschalten: `disable-meta-reply` (`staging-meta-disable-meta-reply`). Die
+Tabelle und das Sendeprotokoll bleiben. Das Entfernen der Tabelle
+(`..._rollback.sql`) hat bewusst keine Workflow-Aktion.
+
+Die beiden Aktionen sichern vorher `.env.production`
+(`.env.production.meta-before-<Lauf>`) und stellen sie bei einem Fehler wieder
+her. Auf Produktion gibt es keine entsprechende Aktion.
+
 ## Meta-Quellen
 
 - https://developers.facebook.com/docs/messenger-platform/send-messages/

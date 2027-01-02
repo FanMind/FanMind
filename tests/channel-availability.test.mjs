@@ -10,6 +10,7 @@ import {
   isMetaChannelEnabledForWorkspace,
 } from "../src/lib/channelAvailability.mjs";
 import { selectMetaReplyBoxes } from "../src/lib/metaReplyPolicy.mjs";
+import { instagramReviewState } from "../scripts/operations/channel-runtime-policy.mjs";
 import { isSocialPilotEnabled } from "../src/lib/socialProviderPolicy.mjs";
 import { isWhatsAppEnabledForWorkspace } from "../src/lib/whatsappCloudSendPolicy.mjs";
 
@@ -75,7 +76,7 @@ async function load(path, imports) {
 }
 
 async function withEnvironment(values, run) {
-  const names = ["FANMIND_RUNTIME_ENVIRONMENT", "FANMIND_WHATSAPP_ENABLED", "FANMIND_WHATSAPP_WORKSPACE_ID", "FANMIND_INSTAGRAM_WORKSPACE_ID", ...Object.values(channels)];
+  const names = ["FANMIND_RUNTIME_ENVIRONMENT", "FANMIND_WHATSAPP_ENABLED", "FANMIND_WHATSAPP_WORKSPACE_ID", "FANMIND_INSTAGRAM_WORKSPACE_ID", "FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID", "FANMIND_INSTAGRAM_REVIEW_UNTIL", ...Object.values(channels)];
   const before = names.map((name) => [name, process.env[name]]);
   for (const name of names) delete process.env[name];
   Object.assign(process.env, values);
@@ -508,4 +509,53 @@ test("the contact page offers no Instagram refresh and says not available while 
   assert.match(page, /notice === "instagram_sync_failed" && !instagramAvailable\s*\? instagramUnavailableText\(locale\)/u);
   assert.match(page, /instagramAvailable=\{isMetaChannelEnabledForWorkspace\(\s*process\.env,\s*"instagram",\s*workspace\.id,\s*\)\}/u);
   assert.match(page, /"Instagram ist noch nicht verfügbar\."/u);
+});
+
+const REVIEW = "33333333-3333-4333-8333-333333333333";
+const day = (offset) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+
+test("one review workspace joins only a limit to one other workspace, until its date", async () => {
+  const review = { ...LIMITED, FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID: REVIEW, FANMIND_INSTAGRAM_REVIEW_UNTIL: "2027-02-10" };
+  const now = Date.parse("2027-01-10T15:00:00Z");
+  const allowed = (environment, id = REVIEW, at = now) => isInstagramWorkspaceAllowed(environment, id, at);
+  assert.equal(allowed(review), true);
+  assert.equal(allowed(review, OWN), true);
+  assert.equal(allowed(review, FOREIGN), false);
+  assert.equal(allowed(review, REVIEW, Date.parse("2027-02-10T23:59:59Z")), true);
+  assert.equal(allowed(review, REVIEW, Date.parse("2027-02-11T00:00:00Z")), false);
+  for (const patch of [
+    { FANMIND_INSTAGRAM_REVIEW_UNTIL: undefined }, { FANMIND_INSTAGRAM_REVIEW_UNTIL: "" },
+    { FANMIND_INSTAGRAM_REVIEW_UNTIL: "2027-01-09" }, { FANMIND_INSTAGRAM_REVIEW_UNTIL: "2027-03-12" },
+    { FANMIND_INSTAGRAM_REVIEW_UNTIL: "2027-02-30" }, { FANMIND_INSTAGRAM_REVIEW_UNTIL: "10.02.2027" },
+    { FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID: undefined }, { FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID: "all" },
+    { FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID: `${REVIEW},${FOREIGN}` },
+    { FANMIND_INSTAGRAM_ENABLED: "false" }, { FANMIND_INSTAGRAM_ENABLED: undefined },
+    { FANMIND_INSTAGRAM_WORKSPACE_ID: undefined }, { FANMIND_INSTAGRAM_WORKSPACE_ID: "" },
+    { FANMIND_INSTAGRAM_WORKSPACE_ID: "invalid" },
+  ]) {
+    assert.equal(allowed({ ...review, ...patch }), false, JSON.stringify(patch));
+    // A broken review entry never takes away the own access.
+    if (!Object.keys(patch).some((name) => !name.includes("REVIEW"))) assert.equal(allowed({ ...review, ...patch }, OWN), true);
+  }
+  // "all" already admits everyone; the entry changes nothing there.
+  assert.equal(allowed({ ...review, FANMIND_INSTAGRAM_WORKSPACE_ID: "all", FANMIND_INSTAGRAM_REVIEW_UNTIL: "2020-01-01" }, FOREIGN), true);
+
+  // The same rule reaches connecting, callback, the page and receiving through the shared check.
+  const live = { ...review, FANMIND_INSTAGRAM_REVIEW_UNTIL: day(5) };
+  assert.match((await instagramRoute(START, REVIEW, live)).location, /^https:\/\/www\.instagram\.com\//u);
+  assert.ok((await instagramRoute(CALLBACK, REVIEW, live)).calls.includes("save"));
+  assert.match((await instagramRoute(START, REVIEW, { ...live, FANMIND_INSTAGRAM_REVIEW_UNTIL: day(-1) })).location, /channel_unavailable/u);
+
+  // Controller and settings check judge a date the same way as the app.
+  for (const offset of [-1, 0, 1, 60, 61]) {
+    const values = { ...live, FANMIND_INSTAGRAM_REVIEW_UNTIL: day(offset) };
+    assert.equal(instagramReviewState(values) === "active", isInstagramWorkspaceAllowed(values, REVIEW), String(offset));
+  }
+});
+
+test("replying stays bound to its own workspace setting during the review", () => {
+  const messages = [{ direction: "inbound", source_platform: "instagram", message_type: "dm", source_type: "instagram_messages", external_message_id: "m", conversation_id: "c" }];
+  const environment = { ...LIMITED, FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID: REVIEW, FANMIND_INSTAGRAM_REVIEW_UNTIL: day(5), FANMIND_META_REPLY_ENABLED: "true", FANMIND_META_REPLY_WORKSPACE_ID: OWN };
+  assert.equal(selectMetaReplyBoxes(environment, REVIEW, messages).length, 0);
+  assert.equal(selectMetaReplyBoxes(environment, OWN, messages).length, 1);
 });
