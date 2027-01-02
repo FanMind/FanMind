@@ -329,6 +329,19 @@ Owner creates voucher codes in the admin area and passes them on.
   The overview in `/admin/billing` shows customer, amount and a Stripe link until
   an admin marks it as done, which only hides the alert and its buttons for good. If this alert cannot be stored, the webhook asks
   Stripe to send the event again. FanMind never refunds on its own.
+- A refund or dispute locks a running package at once. Stripe names only the
+  payment in these events, so the webhook reads its customer at Stripe first and
+  asks Stripe to send the event again if that fails. The overview in
+  `/admin/billing` then shows customer, amount and a Stripe link.
+  "Prüfen und freischalten" continues the package only if the subscription is
+  active, its current invoice is paid and not fully refunded, and no dispute is
+  open. A lost dispute on the current invoice stays locked until the next paid
+  invoice or the end of the subscription. A partial refund may continue. No
+  second credit is granted. An ended subscription needs no decision. Each further
+  refund locks again and opens the same alert again. FanMind never refunds or
+  cancels anything itself. A customer whose running package has ended cannot buy
+  again in the same Workspace yet. Before sales start, test a refund and a
+  dispute once in Stripe test mode on Staging.
 - A referral discount never replaces the start price. It is skipped while any
   other discount runs and applied by a later reconciliation.
 - A start-price customer can cancel and continue. Package changes stay closed

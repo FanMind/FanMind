@@ -9,7 +9,7 @@ import { AdminBillingShell } from "./AdminBillingShell";
 import { AdminCustomers } from "./AdminCustomers";
 import { AdminOverview } from "./AdminOverview";
 import { AdminTabs } from "./AdminTabs";
-import { PaymentAlerts } from "./PaymentAlerts";
+import { PaymentAlerts, ReversalAlerts } from "./PaymentAlerts";
 import styles from "./adminBilling.module.css";
 
 type AdminBillingPageProps = {
@@ -253,6 +253,7 @@ export default async function AdminBillingPage({ searchParams }: AdminBillingPag
       <div className={styles.adminStack}>
         <AdminTabs activeTab={activeTab} />
         {activeTab === "overview" ? <PaymentAlerts workspaces={workspaces} result={getSingleParam(params.payment_alert)} /> : null}
+        {activeTab === "overview" ? <ReversalAlerts workspaces={workspaces} result={getSingleParam(params.payment_alert)} /> : null}
         {activeTab === "customers" ? <AdminCustomers customers={customers} members={members} membersComplete={membersLoaded} errors={[accounts.error, error, memberError].filter((item) => item !== null)} complete={complete} selectedId={getSingleParam(params.customer) ?? selectedWorkspaceId} status={getSingleParam(params.status)} notice={notice} planLabel={readablePlan} /> : activeTab === "packages" ? <PackagesContent /> : activeTab === "payments" ? <PaymentsContent workspaces={workspaces} members={members} selectedWorkspaceId={selectedWorkspaceId} error={error} memberError={memberError} /> : <AdminOverview workspaces={workspaces} error={error} waitingUsers={waitingKnown ? waiting : null} moreUsers={!complete} customerCount={readable && membersLoaded ? `${customers.filter((customer) => customer.status !== "team").length}${complete ? "" : "+"}` : null} />}
       </div>
     </AdminBillingShell>

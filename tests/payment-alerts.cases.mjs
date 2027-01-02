@@ -4,8 +4,41 @@ import { runInNewContext } from "node:vm";
 import test from "node:test";
 import ts from "typescript";
 import * as alerts from "../src/lib/paymentAlerts.mjs";
+import { withReversalCustomer } from "../src/lib/stripeReversalCustomer.mjs";
 
 const details = { workspaceId: "11111111-1111-4111-8111-111111111111", invoiceId: "in_Synthetic", amountPaid: 5940, currency: "eur", livemode: true };
+
+const reversal = { workspaceId: details.workspaceId, paymentId: "pi_Synthetic", dispute: true, amount: 9900, currency: "eur", livemode: true };
+
+test("a refund or dispute finds its customer through the payment, or Stripe has to send it again", async () => {
+  const event = { type: "charge.dispute.created", livemode: true, data: { object: { id: "du_1", charge: "ch_1", payment_intent: "pi_1" } } };
+  const stripe = { paymentIntents: { retrieve: async (id) => ({ id, livemode: true, customer: { id: "cus_1" } }) }, charges: { retrieve: async (id) => ({ id, livemode: true, customer: "cus_2" }) } };
+  assert.equal((await withReversalCustomer(event, stripe)).data.object.customer, "cus_1");
+  assert.equal(event.data.object.customer, undefined);
+  const refund = { type: "refund.created", livemode: true, data: { object: { id: "re_1", charge: "ch_1", payment_intent: null } } };
+  assert.equal((await withReversalCustomer(refund, stripe)).data.object.customer, "cus_2");
+  for (const same of [{ type: "invoice.paid", data: { object: { payment_intent: "pi_1" } } }, { type: "charge.refunded", data: { object: { customer: "cus_3" } } }]) {
+    assert.equal(await withReversalCustomer(same, null), same);
+  }
+  await assert.rejects(withReversalCustomer({ ...event, livemode: false }, stripe), /mismatch/u);
+  await assert.rejects(withReversalCustomer(event, { paymentIntents: { retrieve: async () => { throw new Error("down"); } } }), /down/u);
+  const route = readFileSync("src/app/api/stripe/webhook/route.ts", "utf8");
+  assert.ok(route.indexOf("await processStripeTopupEvent(event)") < route.indexOf("await withReversalCustomer(event"));
+  assert.ok(route.indexOf("await withReversalCustomer(event") < route.indexOf("const object = event.data?.object ?? {};"));
+  assert.match(route, /reportReversal: recordReversalAlert/u);
+});
+
+test("a reversal alert shows amount, kind and Stripe link and stays one per payment", () => {
+  const row = alerts.buildReversalAlert(reversal);
+  assert.equal(row.id, alerts.buildReversalAlert({ ...reversal, dispute: false, amount: 1 }).id);
+  assert.notEqual(row.id, alerts.buildReversalAlert({ ...reversal, paymentId: "pi_Other" }).id);
+  assert.doesNotMatch(`${row.title} ${row.message}`, /secret|token|apikey|api_key|password|bearer/iu);
+  const view = alerts.readReversalAlert({ ...row, created_at: "y" });
+  assert.match(view.amount, /99,00/u);
+  assert.equal(view.dispute, true);
+  assert.equal(view.stripeUrl, "https://dashboard.stripe.com/payments/pi_Synthetic");
+  assert.equal(alerts.readReversalAlert({ ...row, technical_reference: "pi_/../x" }).stripeUrl, null);
+});
 
 test("one invoice gives one alert with amount and Stripe link, without the customer's name", () => {
   const row = alerts.buildForeignDiscountAlert(details);
@@ -38,6 +71,12 @@ test("alerts are stored once, a failed write is reported, and they stay open unt
   await exports.recordForeignDiscountAlert(details);
   assert.equal(calls[0].url, "admin_notifications?on_conflict=id");
   assert.match(calls[0].init.headers.Prefer, /ignore-duplicates/u);
+  await exports.recordReversalAlert(reversal);
+  assert.match(calls[1].init.headers.Prefer, /merge-duplicates/u);
+  assert.equal(JSON.parse(calls[1].init.body).acknowledged_at, null, "a further refund opens the alert again");
+  await exports.getOpenReversalAlerts();
+  assert.match(calls.pop().url, /source=eq\.capacity_payment_reversal&acknowledged_at=is\.null/u);
+  calls.pop();
   await exports.getOpenPaymentAlerts();
   assert.match(calls[1].url, /source=eq\.capacity_foreign_discount&acknowledged_at=is\.null/u);
   assert.equal(await exports.settlePaymentAlert("x", "admin"), false, "an unknown alert is not reported as settled");
@@ -72,10 +111,11 @@ test("the log shows request and result, and a double click still reports the act
       "next/navigation": { redirect(url) { throw new Error(url); } },
       "@/lib/admin": { requirePlatformAdmin: async () => ({ id: "admin" }) },
       "@/lib/capacityRepurchase.mjs": { allowCapacityRepurchase: async () => { runs += 1; return { status }; } },
-      "@/lib/capacitySandboxBilling.mjs": { activateForeignDiscountPurchase: async () => { runs += 1; return { status }; } },
+      "@/lib/capacitySandboxBilling.mjs": { activateForeignDiscountPurchase: async () => { runs += 1; return { status }; }, resolveReversedPurchase: async () => { runs += 1; return { status }; } },
       "@/lib/capacitySandboxWorkspace": { capacitySandboxRpc: async () => ({ bound }) },
       "@/lib/operations": {
         getPaymentAlert: async (id, done = false) => done !== open ? row : null,
+        getReversalAlert: async () => ({ ...alerts.buildReversalAlert(reversal), created_at: "2027-01-02T00:00:00Z" }),
         recordPaymentAlertDecision: async (entry) => { if (logFails(entry)) throw new Error("log"); log.push(entry.result ? `${entry.result.status}:${entry.result.success}` : "requested"); },
         settlePaymentAlert: async (id) => { settled.push(id); return true; },
       },
@@ -104,6 +144,13 @@ test("the log shows request and result, and a double click still reports the act
   const repurchase = load({ status: "not_refunded" });
   assert.equal(await repurchase.click("allowRepurchaseAction"), "repurchase_not_refunded");
   assert.deepEqual(repurchase.log, ["requested", "not_refunded:false"]);
+
+  for (const [status, done] of [["resumed", true], ["ended", true], ["already_resolved", true], ["dispute_open", false], ["payment_reversed", false], ["not_possible", false]]) {
+    const page = load({ status });
+    assert.equal(await page.click("resolveReversalAction"), `reversal_${status}`);
+    assert.deepEqual(page.log, ["requested", `${status}:${done}`]);
+    assert.equal(page.settled.length, done ? 1 : 0, "an unresolved lock stays visible");
+  }
 
   const late = load({ open: false });
   assert.equal(await late.click("activatePaymentAlertAction"), "activated");

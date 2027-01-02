@@ -105,7 +105,7 @@ begin
 
   delete from public.admin_notifications where id in (
     select n.id from public.admin_notifications n
-     where n.source = 'capacity_foreign_discount'
+     where n.source in ('capacity_foreign_discount', 'capacity_payment_reversal')
        and n.created_at < statement_timestamp() - make_interval(days => v_admin_days)
        and not exists (select 1 from public.workspaces w where w.id::text = n.metadata ->> 'workspace_id')
      order by n.created_at limit 100 for update of n skip locked);
@@ -113,7 +113,7 @@ begin
   -- The decision itself stays in the log, only the invoice number goes.
   update public.operations_audit_log set technical_reference = null where id in (
     select a.id from public.operations_audit_log a
-     where a.action in ('allow_capacity_repurchase', 'activate_foreign_discount_purchase')
+     where a.action in ('allow_capacity_repurchase', 'activate_foreign_discount_purchase', 'resolve_payment_reversal')
        and a.technical_reference is not null
        and a.created_at < statement_timestamp() - make_interval(days => v_admin_days)
        and not exists (select 1 from public.workspaces w where w.id = a.target_id)

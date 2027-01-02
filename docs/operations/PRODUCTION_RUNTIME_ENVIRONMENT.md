@@ -21,7 +21,7 @@ concurrency group as `Deploy FanMind`.
 The operations monitor and server error controls rewrite the same file and share
 this concurrency group, so they cannot run at the same time. Waiting
 runs of this group, including the scheduled Support control, run one after the
-other (`queue: max`); none cancels another.
+other (`queue: max`); none cancels another. GitHub does not guarantee the order.
 
 ## Actions
 

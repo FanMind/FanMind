@@ -148,6 +148,20 @@ test("workflow is manual, main-, commit-, Owner- and production-bound", async ()
   ]);
 });
 
+test("a waiting apply stops when main has moved on, a rollback does not ask", async () => {
+  const workflow = await read(workflowPath);
+  const start = workflow.indexOf("      - name: Stop an apply that main has overtaken\n");
+  const step = workflow.slice(start, workflow.indexOf("\n      - name:", start + 10));
+  assert.ok(start > workflow.indexOf("actions/checkout@") && start < workflow.indexOf("- name: Verify Production DNS target"));
+  assert.match(step, /\n {8}if: inputs\.action == 'apply'\n/u);
+  const script = step.slice(step.indexOf("run: |\n") + 7).replace(/^ {10}/gmu, "");
+  const run = (git) => spawnSync("bash", ["-c", `git() { ${git}; }\n${script}`], { encoding: "utf8", env: { ...process.env, GITHUB_SHA: "a".repeat(40) } }).status;
+  const main = (sha) => `printf '%s\\trefs/heads/main\\n' ${sha}`;
+  assert.equal(run(main("a".repeat(40))), 0);
+  assert.equal(run(main("b".repeat(40))), 1);
+  assert.notEqual(run("return 2"), 0, "an unreadable main never counts as current");
+});
+
 // Runs the reviewed step script itself. Host commands are shell functions; the
 // nginx paths point into a fresh temporary directory.
 async function runStep({ action = "apply", configuration = site, env = {}, root }) {

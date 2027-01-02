@@ -31,7 +31,8 @@ import {
 import { isHandledStripeWebhookEventType } from "@/lib/stripeWebhookEventPolicy.mjs";
 import { processStripeTopupEvent } from "@/lib/stripeAiTopup";
 import { getStripeClient } from "@/lib/stripeClient";
-import { recordForeignDiscountAlert } from "@/lib/operations";
+import { recordForeignDiscountAlert, recordReversalAlert } from "@/lib/operations";
+import { withReversalCustomer } from "@/lib/stripeReversalCustomer.mjs";
 import { capacitySandboxRpc } from "@/lib/capacitySandboxWorkspace";
 import { capacityChainLivemode, capacitySandboxCustomerChainEnabled } from "@/lib/stripeCapacityCheckout";
 import { processCapacitySandboxBilling } from "@/lib/capacitySandboxBilling.mjs";
@@ -265,6 +266,7 @@ async function updateOrWarn(input: {
         livemode: capacityChainLivemode(),
         finishAllowed: () => !isStripeBillingWriteFrozen(),
         reportForeignDiscount: recordForeignDiscountAlert,
+        reportReversal: recordReversalAlert,
       });
       if (capacity.status === "handled") return;
       if (capacity.status === "retry") throw new StripeWebhookRetryableError();
@@ -451,7 +453,7 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const event = JSON.parse(rawBody) as StripeEvent;
+  let event = JSON.parse(rawBody) as StripeEvent;
   if (!isHandledStripeWebhookEventType(event.type)) {
     return NextResponse.json({ received: true });
   }
@@ -465,7 +467,6 @@ export async function POST(request: NextRequest) {
       { status: 503, headers: { "Retry-After": "60", "Cache-Control": "no-store" } },
     );
   }
-  const object = event.data?.object ?? {};
   // One-time capacity purchases cannot activate/suspend the base subscription,
   // overwrite its invoice/payment references or alter referral eligibility.
   try {
@@ -476,6 +477,16 @@ export async function POST(request: NextRequest) {
     });
   }
   const eventLedgerCaptureEnabled = isStripeBillingEventLedgerCaptureEnabled();
+  if (eventLedgerCaptureEnabled && capacitySandboxCustomerChainEnabled()) {
+    try {
+      event = await withReversalCustomer(event, getStripeClient());
+    } catch {
+      return NextResponse.json({ error: "stripe_reversal_retry_required" }, {
+        status: 503, headers: { "Retry-After": "60", "Cache-Control": "no-store" },
+      });
+    }
+  }
+  const object = event.data?.object ?? {};
   const ledgerEventCreated = eventLedgerCaptureEnabled
     ? event.created
     : undefined;

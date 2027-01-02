@@ -1,5 +1,5 @@
 import { getSupabaseHeaders, getSupabasePublicConfig, getSupabaseRestUrl } from "@/lib/supabase/config";
-import { buildForeignDiscountAlert, PAYMENT_ALERT_SOURCE } from "@/lib/paymentAlerts.mjs";
+import { buildForeignDiscountAlert, buildReversalAlert, PAYMENT_ALERT_SOURCE, REVERSAL_ALERT_SOURCE } from "@/lib/paymentAlerts.mjs";
 
 export type OperationsStatus = "healthy" | "degraded" | "unavailable" | "unknown";
 export type NotificationSeverity = "critical" | "warning" | "info" | "resolved";
@@ -180,9 +180,16 @@ export async function recordForeignDiscountAlert(details: Parameters<typeof buil
   const result = await rest("admin_notifications", "?on_conflict=id", { method:"POST", body: JSON.stringify(buildForeignDiscountAlert(details)), headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, signal: timeoutSignal(5000) });
   if (result.error) throw new Error("payment_alert_not_stored");
 }
-export async function getOpenPaymentAlerts() { return rest<PaymentAlertRow[]>("admin_notifications", `?select=id,created_at,technical_reference,metadata&source=eq.${PAYMENT_ALERT_SOURCE}&acknowledged_at=is.null&order=created_at.asc&limit=50`, { signal: timeoutSignal(5000) }); }
-export async function getPaymentAlert(id: string, settled = false) { return (await rest<PaymentAlertRow[]>("admin_notifications", `?select=id,created_at,technical_reference,metadata&source=eq.${PAYMENT_ALERT_SOURCE}&acknowledged_at=${settled ? "not.is.null" : "is.null"}&id=eq.${encodeURIComponent(id)}`, { signal: timeoutSignal(5000) })).data?.[0] ?? null; }
-/** Who decided on a purchase with a foreign discount. Written before the action, which stops if this fails, and again with its `result`. */
+/** Opens the alert again if it was settled: every further refund locks the Workspace again. */
+export async function recordReversalAlert(details: Parameters<typeof buildReversalAlert>[0]) {
+  const result = await rest("admin_notifications", "?on_conflict=id", { method:"POST", body: JSON.stringify(buildReversalAlert(details)), headers: { Prefer: "resolution=merge-duplicates,return=representation" }, signal: timeoutSignal(5000) });
+  if (result.error) throw new Error("payment_alert_not_stored");
+}
+export async function getOpenReversalAlerts() { return getOpenPaymentAlerts(REVERSAL_ALERT_SOURCE); }
+export async function getReversalAlert(id: string) { return getPaymentAlert(id, false, REVERSAL_ALERT_SOURCE); }
+export async function getOpenPaymentAlerts(source = PAYMENT_ALERT_SOURCE) { return rest<PaymentAlertRow[]>("admin_notifications", `?select=id,created_at,technical_reference,metadata&source=eq.${source}&acknowledged_at=is.null&order=created_at.asc&limit=50`, { signal: timeoutSignal(5000) }); }
+export async function getPaymentAlert(id: string, settled = false, source = PAYMENT_ALERT_SOURCE) { return (await rest<PaymentAlertRow[]>("admin_notifications", `?select=id,created_at,technical_reference,metadata&source=eq.${source}&acknowledged_at=${settled ? "not.is.null" : "is.null"}&id=eq.${encodeURIComponent(id)}`, { signal: timeoutSignal(5000) })).data?.[0] ?? null; }
+/** Who decided on a purchase with a foreign discount, a refund or a dispute. `invoiceId` may be the payment. Written before the action, which stops if this fails, and again with its `result`. */
 export async function recordPaymentAlertDecision(input: { admin: { id: string; email?: string | null }; workspaceId: string; invoiceId: string; action: string; result?: { status: string; success: boolean } }) {
   const result = await rest("operations_audit_log", "", { method:"POST", body: JSON.stringify({ actor_user_id: input.admin.id, actor_email: input.admin.email ?? null, action: input.action, target_table: "workspaces", target_id: input.workspaceId, severity: "warning", outcome: !input.result ? "noop" : input.result.success ? "success" : "failure", technical_reference: input.invoiceId, metadata: input.result ? { stage: "finished", status: input.result.status } : { stage: "requested" } }), signal: timeoutSignal(5000) });
   if (result.error) throw new Error("payment_alert_decision_not_stored");

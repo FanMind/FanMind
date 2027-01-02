@@ -181,6 +181,7 @@ async function auditSubscriptionChange(input: { userId: string; workspaceId: str
     method: "POST",
     headers: { ...getSupabaseApiKeyHeaders(serviceKey), Prefer: "return=minimal" },
     body: JSON.stringify({ actor_user_id: input.userId, action: input.action, target_table: "workspaces", target_id: input.workspaceId, severity: "info", outcome: input.outcome, metadata: input.metadata }),
+    signal: AbortSignal.timeout(5000),
   }).catch(() => undefined);
 }
 

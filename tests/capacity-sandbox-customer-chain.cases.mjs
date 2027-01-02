@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { activateForeignDiscountPurchase, processCapacitySandboxBilling } from '../src/lib/capacitySandboxBilling.mjs';
+import { activateForeignDiscountPurchase, processCapacitySandboxBilling, resolveReversedPurchase } from '../src/lib/capacitySandboxBilling.mjs';
+import { withReversalCustomer } from '../src/lib/stripeReversalCustomer.mjs';
 import { allowCapacityRepurchase } from '../src/lib/capacityRepurchase.mjs';
 import { syncStripeBillingEvent } from '../src/lib/stripeBillingEventSync.mjs';
 import { evaluateWorkspaceProcessingEntitlement } from '../src/lib/workspaceProcessingPolicy.mjs';
@@ -780,13 +781,13 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
       ${storedEvent('evt_AgeDeleted','cus_Gone',91,`'${missing}'`)}${storedEvent('evt_AgeFresh','cus_Gone',89)}${storedEvent('evt_AgeExisting','cus_Else',400,`'${account}'`)}
       ${storedEvent('evt_AgeBound','cus_Sandbox',400)}${storedEvent('evt_AgeReleased','cus_Old',400)}
       insert into public.admin_notifications(source,created_at,metadata) select s,now()-make_interval(days=>d),jsonb_build_object('workspace_id',x) from
-        (values('capacity_foreign_discount',366,'${missing}'),('capacity_foreign_discount',364,'${missing}'),('capacity_foreign_discount',900,'${account}'),('other',900,'${missing}')) v(s,d,x);
+        (values('capacity_foreign_discount',366,'${missing}'),('capacity_payment_reversal',366,'${missing}'),('capacity_foreign_discount',364,'${missing}'),('capacity_foreign_discount',900,'${account}'),('other',900,'${missing}')) v(s,d,x);
       insert into public.operations_audit_log(action,created_at,target_id,technical_reference) select a,now()-make_interval(days=>d),x::uuid,'in_'||n from
-        (values('allow_capacity_repurchase',366,'${missing}','Gone'),('allow_capacity_repurchase',364,'${missing}','Fresh'),('activate_foreign_discount_purchase',900,'${account}','Existing'),('other',900,'${missing}','Other')) v(a,d,x,n);
+        (values('allow_capacity_repurchase',366,'${missing}','Gone'),('resolve_payment_reversal',366,'${missing}','Cleared'),('allow_capacity_repurchase',364,'${missing}','Fresh'),('activate_foreign_discount_purchase',900,'${account}','Existing'),('other',900,'${missing}','Other')) v(a,d,x,n);
       ${change}${storedEvent('evt_AgeTrigger','cus_New',0)}${check};rollback;`);
     assert.match(expiry(),/kept:evt_AgeBound,evt_AgeExisting,evt_AgeFresh,evt_AgeReleased,evt_AgeTrigger/u);
     assert.match(expiry('update public.billing_retention_settings set ownerless_event_days=30;'),/kept:evt_AgeBound,evt_AgeExisting,evt_AgeReleased,evt_AgeTrigger/u,'the period is a setting');
-    assert.match(expiry('',`select 'admin:'||(select count(*) from public.admin_notifications)||':'||(select count(*)||':'||string_agg(technical_reference,',' order by technical_reference) from public.operations_audit_log)`),/admin:3:4:in_Existing,in_Fresh,in_Other/u);
+    assert.match(expiry('',`select 'admin:'||(select count(*) from public.admin_notifications)||':'||(select count(*)||':'||string_agg(technical_reference,',' order by technical_reference) from public.operations_audit_log)`),/admin:3:5:in_Existing,in_Fresh,in_Other/u);
     assert.match(expiry('drop table public.operations_audit_log;'),/kept:[^\n]*evt_AgeTrigger/u,'a failed cleanup never stops an event');
     const holder=spawn('docker',['--host=unix:///var/run/docker.sock','exec','-i',container,'psql','-X','-qAt','-U','postgres','-d',database],{stdio:['pipe','pipe','ignore']});
     const held=new Promise(resolve=>holder.stdout.once('data',resolve));
@@ -812,7 +813,7 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     assert.equal(isReleased('null','null'),'f');
     Object.assign(subscription,keep.subscription);
 
-    const paidAt=Math.floor(Date.now()/1000)-20;
+    const paidAt=Math.floor(Date.now()/1000)-120;
     Object.assign(subscription,{id:'sub_Public',customer:'cus_Public',livemode:true,status:'active',schedule:null,created:paidAt,
       metadata:{workspace_id:account},cancel_at_period_end:false,canceled_at:null,ended_at:null,
       items:{object:'list',has_more:false,data:[{id:'si_Public',subscription:'sub_Public',quantity:1,discounts:[],
@@ -883,4 +884,71 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     assert.equal(sql(`select billing_status||':'||stripe_subscription_id from public.workspaces where id='${account}'`),'active:sub_Public');
     assert.equal(sql(`select package_id||':'||active from public.ai_capacity_workspace_entitlements where workspace_id='${account}'`),'capacity_312:true');
     assert.throws(()=>choose(99),/capacity_sandbox_admission_conflict/u);
+
+    // A refund or dispute names only its payment. The package locks until an admin decides.
+    const reversed=[];
+    let tick=10;
+    const intent={id:'pi_Public',livemode:true,customer:'cus_Public',latest_charge:Object.assign(publicCharge,{id:'ch_Public'})};
+    let disputes=[];
+    Object.assign(live.stripe,{paymentIntents:{retrieve:async()=>intent},charges:{retrieve:async()=>({...publicCharge,livemode:true,customer:'cus_Public'})},
+      disputes:{list:async()=>list(disputes)}});
+    const at=()=>({...live,clock:()=>1000*(paidAt+tick),reportReversal:async alert=>{reversed.push(alert);}});
+    const reverse=async(id,type,object,change={})=>{
+      tick+=2;
+      subscription.lastResponse.requestId=`req_Rev${tick}`;
+      const event=await withReversalCustomer({id:`evt_${id}`,type,livemode:true,created:paidAt+tick-1,data:{object}},live.stripe);
+      capturedInput={event,projection:{stripe_customer_id:event.data.object.customer,billing_note:'synthetic'},signedEventVerified:true};
+      return processCapacitySandboxBilling(capturedInput,{...at(),...change});
+    };
+    const resolve=(change={})=>{tick+=2;subscription.lastResponse.requestId=`req_Rev${tick}`;return resolveReversedPurchase({workspaceId:account},{...at(),...change});};
+    const packageState=()=>sql(`select w.billing_status||':'||w.workspace_access_mode||':'||e.active from public.workspaces w join public.ai_capacity_workspace_entitlements e on e.workspace_id=w.id where w.id='${account}'`);
+    const refund={id:'re_Public',status:'succeeded',amount:1000,currency:'eur',payment_intent:'pi_Public',charge:'ch_Public'};
+    assert.equal(packageState(),'active:active:true');
+    publicCharge.amount_refunded=1000;
+    assert.deepEqual(await reverse('RefundUnstored','refund.created',refund,{reportReversal:async()=>{throw Error('down');}}),{status:'retry'},'no alert, no acknowledgement');
+    assert.equal(packageState(),'suspended:archived_readonly:false');
+    tick+=2;
+    assert.deepEqual(await processCapacitySandboxBilling(capturedInput,at()),{status:'handled'},'the repeated event stores the alert');
+    assert.deepEqual(reversed.pop(),{workspaceId:account,paymentId:'pi_Public',dispute:false,amount:1000,currency:'eur',livemode:true});
+    assert.deepEqual(await resolve({finishAllowed:()=>false}),{status:'not_possible'});
+    assert.deepEqual(await resolve(),{status:'resumed'},'a partial refund keeps the package');
+    assert.equal(packageState(),'active:active:true');
+    assert.equal(publicGrants(),'1','no second credit');
+    assert.deepEqual(await resolve(),{status:'already_resolved'});
+    assert.deepEqual(await processCapacitySandboxBilling(capturedInput,at()),{status:'handled'},'a repeated settled event changes nothing');
+    assert.equal(packageState(),'active:active:true');
+    assert.equal(reversed.length,0);
+
+    Object.assign(publicCharge,{disputed:true});
+    disputes=[{status:'needs_response'}];
+    assert.deepEqual(await reverse('Dispute','charge.dispute.created',{id:'du_Public',status:'needs_response',amount:31200,currency:'eur',payment_intent:'pi_Public',charge:'ch_Public'}),{status:'handled'});
+    assert.equal(packageState(),'suspended:archived_readonly:false');
+    assert.equal(reversed.pop().dispute,true);
+    assert.deepEqual(await resolve(),{status:'dispute_open'});
+    disputes=[{status:'lost'}];
+    assert.deepEqual(await resolve(),{status:'payment_reversed'});
+    disputes=[];
+    assert.deepEqual(await resolve(),{status:'not_possible'},'an unreadable dispute never unlocks');
+    assert.equal(packageState(),'suspended:archived_readonly:false');
+    disputes=[{status:'won'}];
+    assert.deepEqual(await resolve(),{status:'resumed'});
+
+    Object.assign(publicCharge,{amount_refunded:31200,refunded:true});
+    assert.deepEqual(await reverse('RefundFull','charge.refunded',{id:'ch_Public',customer:'cus_Public',amount_refunded:31200,currency:'eur',payment_intent:'pi_Public'}),{status:'handled'});
+    assert.equal(reversed.pop().amount,31200);
+    assert.deepEqual(await resolve(),{status:'payment_reversed'});
+    subscription.status='past_due';
+    Object.assign(subscription.latest_invoice,{status:'open',amount_remaining:31200,amount_paid:0});
+    assert.deepEqual(await resolve(),{status:'payment_open'});
+    Object.assign(subscription.latest_invoice,{status:'paid',amount_remaining:0,amount_paid:31200});
+    // The end of the subscription settles its refunds without an admin.
+    subscription.status='canceled';
+    subscription.ended_at=paidAt+tick;
+    assert.deepEqual(await reverse('RefundEnded','customer.subscription.deleted',subscription),{status:'handled'});
+    assert.equal(packageState(),'cancelled:archived_readonly:false');
+    assert.deepEqual(await reverse('RefundLate','refund.updated',refund),{status:'handled'});
+    assert.equal(packageState(),'cancelled:archived_readonly:false');
+    assert.equal(reversed.length,0,'nothing left to decide');
+    assert.deepEqual(await resolve(),{status:'already_resolved'});
+    assert.equal(publicGrants(),'1');
 });

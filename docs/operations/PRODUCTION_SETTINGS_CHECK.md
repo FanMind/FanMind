@@ -13,9 +13,9 @@ Manual only, on `main`, by the Owner account, environment `production`.
 | `confirmation` | `run-production-settings-check` |
 | `expected_current_release` | `releaseCommit` from `https://fanmind.ch/api/version` |
 
-It shares the concurrency group `fanmind-production-deploy`. Do not start it
-while another Production run is queued: GitHub keeps only one pending run per
-group and cancels the older one.
+It shares the concurrency group `fanmind-production-deploy`. If
+another Production run is active or waiting, it waits too (`queue: max`, up to
+100 waiting runs); none cancels another. GitHub does not guarantee the order.
 
 ## Result
 

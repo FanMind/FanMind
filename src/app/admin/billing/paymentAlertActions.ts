@@ -4,10 +4,10 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requirePlatformAdmin } from "@/lib/admin";
 import { allowCapacityRepurchase } from "@/lib/capacityRepurchase.mjs";
-import { activateForeignDiscountPurchase } from "@/lib/capacitySandboxBilling.mjs";
+import { activateForeignDiscountPurchase, resolveReversedPurchase } from "@/lib/capacitySandboxBilling.mjs";
 import { capacitySandboxRpc } from "@/lib/capacitySandboxWorkspace";
-import { getPaymentAlert, recordPaymentAlertDecision, settlePaymentAlert } from "@/lib/operations";
-import { readForeignDiscountAlert } from "@/lib/paymentAlerts.mjs";
+import { getPaymentAlert, getReversalAlert, recordPaymentAlertDecision, settlePaymentAlert } from "@/lib/operations";
+import { readForeignDiscountAlert, readReversalAlert } from "@/lib/paymentAlerts.mjs";
 import { isStripeBillingWriteFrozen } from "@/lib/stripeBillingWriteFreeze.mjs";
 import { capacityChainLivemode, capacitySandboxCustomerChainEnabled } from "@/lib/stripeCapacityCheckout";
 import { getStripeClient } from "@/lib/stripeClient";
@@ -35,6 +35,14 @@ export async function allowRepurchaseAction(formData: FormData) {
   const status = await allowRepurchase(String(formData.get("id") ?? ""), admin).catch(() => "not_possible");
   revalidatePath(PAGE);
   redirect(`${PAGE}?payment_alert=repurchase_${status}`);
+}
+
+/** After a refund or dispute: checks Stripe and lifts the lock only if the package is still paid. Refunds nothing itself. */
+export async function resolveReversalAction(formData: FormData) {
+  const admin = await requirePlatformAdmin();
+  const status = await resolveReversal(String(formData.get("id") ?? ""), admin).catch(() => "not_possible");
+  revalidatePath(PAGE);
+  redirect(`${PAGE}?payment_alert=reversal_${status}`);
 }
 
 type Admin = { id: string; email?: string | null };
@@ -66,6 +74,25 @@ async function allowRepurchase(id: string, admin: Admin) {
   return decide({ admin, workspaceId, invoiceId, action: "allow_capacity_repurchase" }, () => allowCapacityRepurchase({ workspaceId, invoiceId }, {
     stripe, rpc: capacitySandboxRpc, livemode: capacityChainLivemode(), releaseAllowed: () => !isStripeBillingWriteFrozen(),
   }), ["released"]);
+}
+
+async function resolveReversal(id: string, admin: Admin) {
+  const row = await getReversalAlert(id);
+  const stripe = getStripeClient();
+  if (!row || !stripe || !capacitySandboxCustomerChainEnabled()) return "not_possible";
+  const { workspaceId, paymentId } = readReversalAlert(row);
+  if (!workspaceId) return "not_possible";
+  const done = ["resumed", "ended", "already_resolved"];
+  const status = await decide({ admin, workspaceId, invoiceId: paymentId ?? id, action: "resolve_payment_reversal" }, () => resolveReversedPurchase({ workspaceId }, {
+    rpc: capacitySandboxRpc,
+    stripe,
+    testSecretKey: process.env.STRIPE_SECRET_KEY,
+    livemode: capacityChainLivemode(),
+    finishAllowed: () => !isStripeBillingWriteFrozen(),
+  }), done);
+  // An alert that could not be closed stays visible; the next click closes it.
+  if (done.includes(status)) await settlePaymentAlert(id, admin.id).catch(() => false);
+  return status;
 }
 
 async function activate(id: string, admin: Admin) {

@@ -342,6 +342,7 @@ Meta sends `hub.verify_token` in the query string. The manual workflow
 `fanmind.ch` out of the nginx logs. It runs only from `main`, in the
 `production` environment, with `reviewed_commit` set to the current `main` SHA
 and `confirmation` set to `ACTION-fanmind-production-webhook-log-boundary`.
+`apply` stops if `main` has moved on while the run was waiting.
 Every run needs its own Owner approval.
 
 1. `inspect` changes nothing. It sends marked test requests and reports yes/no:
