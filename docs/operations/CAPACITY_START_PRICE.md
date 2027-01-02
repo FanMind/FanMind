@@ -128,6 +128,27 @@ Before switching on: the database needs `prepare_account_workspace_for_admin_crm
 (`20260915221500`); without them the SQL stops and installs nothing. Apply the
 SQL with Owner approval after a backup, confirm the amount, and redeem one temporary and one permanent code on the test site.
 
+### Installing the voucher table in Production
+
+Drafted and never run: workflow `free-access-codes-production.yml` with
+`scripts/operations/free-access-codes-production-schema.mjs`. It shares the
+request, backup, source and live checks with the credit tables above.
+
+- `verify` only reads. It reports `ABSENT` (ready to install), `EXACT` (already
+  installed) or an error. Run it first.
+- `apply` needs green checks on the merged source, a full backup from the last
+  60 minutes, the exact package digest (`--package`), its own confirmation text
+  and the Owner's separate approval for this table.
+- It stops without a change unless both earlier functions have exactly the
+  reviewed body, or if any part of the table already exists.
+- One transaction adds an empty table and three functions. No existing row
+  changes. Afterwards every column, rule, right and function body is compared
+  with the reviewed state; any difference undoes everything.
+- No restore drill is required here, because nothing existing is changed.
+- `FANMIND_FREE_ACCESS_CODES_ENABLED` must still be off and is not switched on.
+- To remove an unused table run `20270102090000_free_access_codes_rollback.sql`
+  through a separately approved step. It deletes the codes, not granted access.
+
 ## Start price
 
 Owner decision of 2027-01-01: the first 20 customers pay 49.90 EUR net per month

@@ -319,6 +319,7 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
       "enable-production-webhook-log-boundary.yml",
       "enable-staging-tls.yml",
       "enable-staging-webhook-log-boundary.yml",
+      "free-access-codes-production.yml",
       "install-production-audit-policy.yml",
       DAILY_PRODUCTION_CONTROL_WORKFLOW,
       "production-account-deletion.yml",
