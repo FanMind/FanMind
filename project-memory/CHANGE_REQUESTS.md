@@ -1179,3 +1179,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: without an explicit path the Staging runtime reads and writes `/var/www/fanmind-staging/.fanmind-runtime-settings.json`; both deploy copies and the release recovery exclude it.
 - Boundary: the live path and the Daily rules stay the same; a missing file still means Daily is off. No database, environment or deployment change.
 - Recovery: revert the merge commit.
+
+## FM-CR-ADMIN-WARNING-GROUPS-20270102 — Equal admin warnings as one row
+- Date: 2027-01-02
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: coordinator finding from live operation: 527 open old warnings, 515 of them the same failed backup.
+- Risk: R2 (a platform admin confirms several messages at once).
+- Scope: the admin overview and `/admin/operations` show identical open warnings as one row with number, first and last date and a confirmed "acknowledge all" for exactly that row. Switch follow-ups: turning something off works even when the file cannot be read, then until a restart and marked as not saved; after a lost file the warning stays until every earlier choice is saved again, for example with "Stand so übernehmen".
+- Boundary: only the ids of the row, and of those only what is still open, of the same severity and unchanged since it was shown. Nothing is deleted. No database schema, access rule, environment or deployment change; no message is confirmed by this change itself.
+- Recovery: revert the merge commit; every message keeps its row with the time and the admin who confirmed it.

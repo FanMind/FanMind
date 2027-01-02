@@ -3,9 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requirePlatformAdmin } from "@/lib/admin";
-import { getAdminNumber, isAdminNumberKey, isFeatureKey, isFeatureOn, parseAdminNumber, saveAdminNumber, saveFeatureSwitch } from "@/lib/featureSwitches";
+import { confirmSwitches, currentSwitchState, getAdminNumber, isAdminNumberKey, isFeatureKey, isFeatureOn, parseAdminNumber, saveAdminNumber, saveFeatureSwitch } from "@/lib/featureSwitches";
 import { recordSwitchChange } from "@/lib/operations";
-import { findSwitchProblem } from "./switchProblem";
 import { featureBlockedReason } from "./switchReadiness";
 
 const failures: Record<string, string> = { feature_switches_unreadable: "unreadable", feature_switches_damaged: "damaged" };
@@ -30,8 +29,9 @@ export async function switchFeatureAction(formData: FormData) {
     } else {
       try {
         const before = isFeatureOn(key);
-        saveFeatureSwitch(key, enabled, admin.id);
-        result = `${enabled ? "on" : "off"}${historyNote(await recordSwitchChange({ setting: key, from: before, to: enabled }, admin))}`;
+        const saved = saveFeatureSwitch(key, enabled, admin.id) === "saved";
+        const written = await recordSwitchChange({ setting: key, from: before, to: enabled, ...(saved ? {} : { saved: false as const }) }, admin);
+        result = `${enabled ? "on" : saved ? "off" : "off_unsaved"}${historyNote(written)}`;
         // The menu of every page depends on the switches.
         revalidatePath("/", "layout");
       } catch (error) {
@@ -50,12 +50,26 @@ export async function saveAdminNumberAction(formData: FormData) {
   if (isAdminNumberKey(key) && value !== null) {
     try {
       const before = getAdminNumber(key);
-      // A new file made for an amount would hide that the switches are gone.
-      if ((await findSwitchProblem()) === "lost") throw new Error("feature_switches_damaged");
       saveAdminNumber(key, value, admin.id);
       result = `saved${historyNote(await recordSwitchChange({ setting: key, from: before, to: value }, admin))}`;
     } catch (error) {
       result = failed(error, "admin_number_save_failed");
+    }
+  }
+  redirect(`/admin/settings?switch=${result}`);
+}
+
+/** Saves the state the admin has just seen. Nothing is turned on or off. */
+export async function confirmSwitchesAction(formData: FormData) {
+  const admin = await requirePlatformAdmin();
+  const state = currentSwitchState();
+  let result = "changed";
+  if (formData.get("shown") === JSON.stringify(state)) {
+    try {
+      confirmSwitches(admin.id);
+      result = `confirmed${historyNote(await recordSwitchChange({ setting: "all", from: null, to: null, state }, admin))}`;
+    } catch (error) {
+      result = failed(error, "feature_switch_confirm_failed");
     }
   }
   redirect(`/admin/settings?switch=${result}`);
