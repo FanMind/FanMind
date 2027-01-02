@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { activateForeignDiscountPurchase, processCapacitySandboxBilling } from '../src/lib/capacitySandboxBilling.mjs';
+import { allowCapacityRepurchase } from '../src/lib/capacityRepurchase.mjs';
 import { syncStripeBillingEvent } from '../src/lib/stripeBillingEventSync.mjs';
 import { evaluateWorkspaceProcessingEntitlement } from '../src/lib/workspaceProcessingPolicy.mjs';
 import { markerSql, reconcileSql } from '../scripts/operations/ai-capacity-install-contract.mjs';
@@ -625,6 +626,65 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
       `Account:public:${terms}`);
     assert.throws(()=>sql(`update public.workspaces set test_access_flags='{}' where id='${account}'`));
     assert.throws(()=>sql(`update public.workspaces set billing_status='active' where id='${account}'`),/capacity_sandbox_requires_atomic_finish/u);
+
+    // A stopped purchase, canceled and refunded at Stripe, frees the Workspace again.
+    assert.throws(()=>sql(service(`select public.release_refunded_capacity_purchase('${account}','cus_Old','sub_Old')`)));
+    sql(file('20270102120000_capacity_repurchase.sql'));
+    assert.equal(state(),'EXACT','the chain check still accepts the schema');
+    const oldPurchase={...adapters,testSecretKey:'sk_live_synthetic',livemode:true};
+    const oldEvent=(id,type,object)=>{capturedInput={event:{id,type,livemode:true,created:seconds,data:{object}},projection:{billing_status:'active'},signedEventVerified:true};return capturedInput;};
+    const oldCheckout=oldEvent('evt_OldCheckout','checkout.session.completed',{id:'cs_live_Old',customer:'cus_Old',subscription:'sub_Old',metadata:{workspace_id:account},client_reference_id:account});
+    const oldEnded={id:'sub_Old',customer:'cus_Old',metadata:{workspace_id:account}};
+    const keep={subscription:structuredClone(subscription)};
+    checkoutSession('cs_live_Old',context().admittedUntil);
+    Object.assign(subscription,{id:'sub_Old',customer:'cus_Old',livemode:true,status:'canceled',metadata:{workspace_id:account}});
+    assert.notEqual((await processCapacitySandboxBilling(oldCheckout,oldPurchase)).status,'unhandled');
+    const accountState=()=>sql(`select billing_status||':'||workspace_access_mode from public.workspaces where id='${account}'`);
+    assert.equal(accountState(),'suspended:archived_readonly');
+    assert.throws(()=>choose(99,'cs_live_Old'),/capacity_sandbox_admission_conflict/u);
+    await processCapacitySandboxBilling(oldEvent('evt_OldEnded','customer.subscription.deleted',oldEnded),oldPurchase);
+    const charge={object:'charge',amount:5000,amount_refunded:0,refunded:false};
+    const oldInvoices=[{id:'in_Old',status:'paid',amount_paid:5000},{id:'in_OldVoid',status:'void',amount_paid:0}];
+    const list=data=>({object:'list',has_more:false,data});
+    const oldSubscription={id:'sub_Old',customer:'cus_Old',livemode:true,status:'active',metadata:{workspace_id:account}};
+    const repurchase=(target=account,change={})=>allowCapacityRepurchase({workspaceId:target,invoiceId:'in_Old'},{livemode:true,releaseAllowed:()=>true,rpc:adapters.rpc,stripe:{
+      subscriptions:{retrieve:async()=>oldSubscription},
+      invoices:{retrieve:async id=>({id,livemode:true,customer:'cus_Old',parent:{subscription_details:{subscription:'sub_Old'}}}),list:async()=>list(oldInvoices)},
+      invoicePayments:{list:async()=>list([{status:'paid',payment:{payment_intent:{latest_charge:charge}}}])}},...change});
+    assert.deepEqual(await repurchase(),{status:'not_canceled'});
+    oldSubscription.status='canceled';
+    assert.deepEqual(await repurchase(),{status:'not_refunded'});
+    Object.assign(charge,{amount_refunded:2500});
+    assert.deepEqual(await repurchase(),{status:'not_refunded'},'a partial refund is not enough');
+    Object.assign(charge,{amount_refunded:5000,refunded:true});
+    oldInvoices.push({id:'in_OldOpen',status:'open',amount_paid:0});
+    assert.deepEqual(await repurchase(),{status:'invoice_open'});
+    oldInvoices.pop();
+    assert.deepEqual(await repurchase(w),{status:'not_possible'},'the invoice belongs to another Workspace');
+    assert.deepEqual(await repurchase(account,{releaseAllowed:()=>false}),{status:'not_possible'});
+    assert.deepEqual(await repurchase(account,{livemode:false}),{status:'not_possible'});
+    const releaseSql=(customer,sub,target=account)=>sql(service(`select public.release_refunded_capacity_purchase('${target}','${customer}','${sub}')`));
+    assert.throws(()=>releaseSql('cus_Other','sub_Old'),/capacity_repurchase_conflict/u);
+    assert.throws(()=>releaseSql('cus_Old','sub_Other'),/capacity_repurchase_conflict/u);
+    assert.throws(()=>releaseSql('cus_Sandbox','sub_Sandbox',w),/capacity_repurchase_conflict/u,'a package that was active is never released');
+    for(const role of ['anon','authenticated']) assert.throws(()=>sql(`begin;set local role ${role};select public.release_refunded_capacity_purchase('${account}','cus_Old','sub_Old');rollback;`),/permission denied/u);
+    assert.equal(accountState(),'suspended:archived_readonly');
+    assert.deepEqual(await repurchase(),{status:'released'});
+    assert.equal(accountState(),'pending_payment_setup:active');
+    assert.equal(sql(`select string_agg(event_id||':'||processing_state||':'||(workspace_id is null and workspace_id_candidate is null),',' order by event_id)
+      from public.workspace_stripe_billing_events where stripe_customer_id='cus_Old'`),'evt_OldCheckout:ignored:true,evt_OldEnded:ignored:true','the evidence stays');
+    capturedInput=oldCheckout;
+    assert.deepEqual(await processCapacitySandboxBilling(oldCheckout,oldPurchase),{status:'handled'},'a repeated old event changes nothing');
+    assert.equal(accountState(),'pending_payment_setup:active');
+    assert.deepEqual(await repurchase(),{status:'not_possible'},'nothing left to release');
+    // A late event of the old purchase blocks the choice until the second click.
+    await processCapacitySandboxBilling(oldEvent('evt_OldLate','customer.subscription.updated',oldEnded),oldPurchase);
+    assert.throws(()=>choose(312),/capacity_sandbox_admission_conflict/u);
+    assert.deepEqual(await repurchase(),{status:'released'});
+    assert.equal(checkoutSession(),'');
+    assert.equal(choose(312),account);
+    assert.equal(context().bound,false);
+    Object.assign(subscription,keep.subscription);
 
     const paidAt=Math.floor(Date.now()/1000)-20;
     Object.assign(subscription,{id:'sub_Public',customer:'cus_Public',livemode:true,status:'active',schedule:null,created:paidAt,

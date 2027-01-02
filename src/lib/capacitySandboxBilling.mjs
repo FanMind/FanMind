@@ -53,7 +53,7 @@ export async function processCapacitySandboxBilling(input, { rpc, capture, strip
     if (!before) return result('unhandled');
     const captured = await capture();
     if (captured.status === 'retry') return result('retry');
-    if (captured.status === 'ignored' && captured.reason === 'reconciled_event') return result('handled');
+    if (captured.status === 'ignored' && (captured.reason === 'reconciled_event' || captured.reason === 'stale_event')) return result('handled');
     if (captured.status === 'reconciliation_needed' && captured.reason !== 'reconciliation_pending') return result('handled');
     if (captured.status !== 'unresolved' && captured.status !== 'reconciliation_needed') return result('retry');
     return await settlePendingPurchase(before.workspaceId, lookup, { rpc, stripe, testSecretKey, livemode, finishAllowed, reportForeignDiscount, clock });

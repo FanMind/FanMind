@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requirePlatformAdmin } from "@/lib/admin";
+import { allowCapacityRepurchase } from "@/lib/capacityRepurchase.mjs";
 import { activateForeignDiscountPurchase } from "@/lib/capacitySandboxBilling.mjs";
 import { capacitySandboxRpc } from "@/lib/capacitySandboxWorkspace";
 import { getOpenPaymentAlert, recordPaymentAlertDecision, settlePaymentAlert } from "@/lib/operations";
@@ -28,13 +29,37 @@ export async function activatePaymentAlertAction(formData: FormData) {
   redirect(`${PAGE}?payment_alert=${activated ? "activated" : "activation_failed"}`);
 }
 
-async function activate(id: string, admin: { id: string; email?: string | null }) {
+/** After cancellation and refund at Stripe the customer may buy again. Refunds nothing itself. */
+export async function allowRepurchaseAction(formData: FormData) {
+  const admin = await requirePlatformAdmin();
+  const status = await allowRepurchase(String(formData.get("id") ?? ""), admin).catch(() => "not_possible");
+  revalidatePath(PAGE);
+  redirect(`${PAGE}?payment_alert=repurchase_${status}`);
+}
+
+async function readPurchase(id: string) {
   const row = await getOpenPaymentAlert(id);
   const stripe = getStripeClient();
-  if (!row || !stripe || !capacitySandboxCustomerChainEnabled()) return false;
-  const { canActivate, workspaceId } = readForeignDiscountAlert(row);
-  const invoiceId = row.technical_reference;
-  if (!canActivate || !workspaceId || !invoiceId) return false;
+  if (!row || !stripe || !capacitySandboxCustomerChainEnabled()) return null;
+  const { canActivate, workspaceId, invoiceId } = readForeignDiscountAlert(row);
+  return workspaceId && invoiceId ? { stripe, canActivate, workspaceId, invoiceId } : null;
+}
+
+async function allowRepurchase(id: string, admin: { id: string; email?: string | null }) {
+  const purchase = await readPurchase(id);
+  if (!purchase) return "not_possible";
+  const { stripe, workspaceId, invoiceId } = purchase;
+  await recordPaymentAlertDecision({ admin, workspaceId, invoiceId, action: "allow_capacity_repurchase" });
+  // The alert stays open: a late Stripe event can make a second click necessary.
+  return (await allowCapacityRepurchase({ workspaceId, invoiceId }, {
+    stripe, rpc: capacitySandboxRpc, livemode: capacityChainLivemode(), releaseAllowed: () => !isStripeBillingWriteFrozen(),
+  })).status;
+}
+
+async function activate(id: string, admin: { id: string; email?: string | null }) {
+  const purchase = await readPurchase(id);
+  if (!purchase?.canActivate) return false;
+  const { stripe, workspaceId, invoiceId } = purchase;
   await recordPaymentAlertDecision({ admin, workspaceId, invoiceId, action: "activate_foreign_discount_purchase" });
   const { status } = await activateForeignDiscountPurchase({ workspaceId, invoiceId }, {
     rpc: capacitySandboxRpc,

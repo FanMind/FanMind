@@ -218,9 +218,13 @@ Owner creates voucher codes in the admin area and passes them on.
   "Trotzdem freischalten": the same checks run again and only the discount is
   ignored, so the package and its credit start at once. The decision is written to
   the audit log first. The foreign discount keeps running at Stripe. An invoice
-  without a payment cannot be accepted. After a cancellation, with or without a refund,
-  the customer currently cannot buy again in the same Workspace. That needs a
-  solution before sales start.
+  without a payment cannot be accepted. After the admin has
+  canceled the subscription and refunded every payment at Stripe, "Neuen Kauf
+  erlauben" checks both there and frees the Workspace for a new Checkout. The
+  signed events stay in the ledger without their Workspace. A late Stripe event of
+  the old purchase can block the new one; a second click clears it. This needs
+  `20270102120000_capacity_repurchase.sql`, which is not applied. Extend the
+  backup authorization contract for it and the other Capacity functions first.
   The overview in `/admin/billing` shows customer, amount and a Stripe link until
   an admin marks it as done, which only hides the alert. If this alert cannot be stored, the webhook asks
   Stripe to send the event again. FanMind never refunds on its own.

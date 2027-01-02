@@ -17,10 +17,12 @@ test("one invoice gives one alert with amount and Stripe link, without the custo
   const view = alerts.readForeignDiscountAlert({ ...row, created_at: "2027-01-02T00:00:00Z" });
   assert.equal(view.workspaceId, details.workspaceId);
   assert.match(view.amount, /59,40/u);
+  assert.equal(view.canActivate, true);
+  assert.equal(alerts.readForeignDiscountAlert({ ...row, metadata: { ...row.metadata, amount_paid: 0 } }).canActivate, false, "no payment, no package");
   assert.equal(view.stripeUrl, "https://dashboard.stripe.com/invoices/in_Synthetic");
   assert.equal(alerts.readForeignDiscountAlert({ ...row, metadata: { ...row.metadata, livemode: false } }).stripeUrl, "https://dashboard.stripe.com/test/invoices/in_Synthetic");
   assert.deepEqual(alerts.readForeignDiscountAlert({ id: "x", created_at: "y", technical_reference: "in_/../x", metadata: null }),
-    { id: "x", createdAt: "y", workspaceId: null, amount: null, stripeUrl: null });
+    { id: "x", createdAt: "y", workspaceId: null, invoiceId: null, amount: null, canActivate: false, stripeUrl: null });
   assert.throws(() => alerts.buildForeignDiscountAlert({ ...details, invoiceId: undefined }));
 });
 
