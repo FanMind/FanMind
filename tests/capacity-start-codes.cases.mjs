@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { CAPACITY_START_PRICE } from "../src/config/aiCapacityPackages.mjs";
-import { createStartCode, hasOnlyCapacityStartPriceDiscount, listStartCodes, revokeStartCode } from "../src/lib/capacityStartCodes.mjs";
+import { createStartCode, hasOnlyCapacityStartPriceDiscount, hasOnlyStartCodes, listStartCodes, revokeStartCode } from "../src/lib/capacityStartCodes.mjs";
 
 const requestId = "11111111-1111-4111-8111-111111111111";
 const input = { requestId, priceId: "price_99", livemode: true };
@@ -23,7 +23,10 @@ function provider() {
     coupons: { retrieve: async (id) => { assert.equal(id, coupon.id); return coupon; } },
     prices: { retrieve: async () => price },
     promotionCodes: {
-      list: (params) => { assert.equal(params.coupon, "FanMindStartpreis"); return { autoPagingToArray: async () => codes }; },
+      list: (params) => {
+        assert.ok(params.active === true || params.coupon === "FanMindStartpreis");
+        return { autoPagingToArray: async () => params.active ? codes.filter((code) => code.active) : codes };
+      },
       retrieve: async (id) => codes.find((code) => code.id === id),
       update: async (id, params) => Object.assign(codes.find((code) => code.id === id), params),
       create: async (params, { idempotencyKey }) => {
@@ -65,6 +68,17 @@ test("no code is created unless the discount in Stripe is exactly the agreed one
   const p = provider();
   await assert.rejects(createStartCode(p.stripe, { ...input, priceId: undefined }), /^Error: coupon$/u);
   await assert.rejects(createStartCode(p.stripe, { ...input, requestId: "" }), /^Error: invalid$/u);
+});
+
+test("any other active code in the account keeps the code field closed", async () => {
+  const p = provider();
+  assert.equal(await hasOnlyStartCodes(p.stripe), true);
+  p.add();
+  assert.equal(await hasOnlyStartCodes(p.stripe), true);
+  const foreign = p.add({ promotion: { type: "coupon", coupon: "Other" } });
+  assert.equal(await hasOnlyStartCodes(p.stripe), false);
+  foreign.active = false;
+  assert.equal(await hasOnlyStartCodes(p.stripe), true);
 });
 
 test("only an unused code of this offer can be revoked", async () => {

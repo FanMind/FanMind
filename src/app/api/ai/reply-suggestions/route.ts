@@ -491,6 +491,11 @@ export async function POST(request: NextRequest) {
               ...(feedback ? [{ role: "user", content: feedback }] : [])],
             text: { format: { type: "json_schema", name: "fanmind_reply_suggestions", strict: true, schema: replySuggestionsSchema } },
           } });
+        // The user left while the credit was being reserved: nothing was sent yet.
+        if (signal.aborted) {
+          await attempt.cancelled();
+          signal.throwIfAborted();
+        }
         model = attempt.request.model;
         providerAttemptStarted = true;
         let openAiResponse: Response;

@@ -99,7 +99,8 @@ test("the voucher table installs in one transaction on a Supabase-like PostgreSQ
       create table public.backup_runs(backup_type text,environment text,status text,validation_status text,offsite_status text,finished_at timestamptz);`);
     const queries = freeAccessCodesQueries();
     const state = () => last(sql(queries.verify));
-    const backup = age => sql(`truncate public.backup_runs; insert into public.backup_runs values('database','production','succeeded','passed','uploaded',now()-interval '${age}');`);
+    const backup = (age, validation = "passed", offsite = "uploaded") => sql(`truncate public.backup_runs;
+      insert into public.backup_runs values('database','production','succeeded','${validation}','${offsite}',now()-interval '${age}');`);
     const migration = name => sql(readFileSync(`supabase/migrations/${name}.sql`, "utf8"));
     backup("5 minutes");
     assert.equal(state(), "BLOCK", "without the two earlier functions");
@@ -109,9 +110,12 @@ test("the voucher table installs in one transaction on a Supabase-like PostgreSQ
     migration("20261228220000_account_workspace_provisioning");
     assert.equal(state(), "ABSENT");
 
-    await context.test("an old backup or a leftover object leaves nothing behind", () => {
-      backup("61 minutes");
-      assert.throws(() => sql(queries.apply));
+    await context.test("an unusable backup or a leftover object leaves nothing behind", () => {
+      for (const unusable of [["61 minutes"], ["5 minutes", "failed"], ["5 minutes", "passed", "failed"], ["5 minutes", "passed", "pending"]]) {
+        backup(...unusable);
+        assert.throws(() => sql(queries.apply), /division by zero/u, unusable.join(" "));
+        assert.equal(state(), "ABSENT", unusable.join(" "));
+      }
       backup("5 minutes");
       for (const [leftover, undo] of [["create table public.free_access_codes(id int)", "drop table public.free_access_codes"],
         ["create function public.set_free_access_ai_limit() returns int language sql as 'select 1'", "drop function public.set_free_access_ai_limit()"]]) {
@@ -121,6 +125,12 @@ test("the voucher table installs in one transaction on a Supabase-like PostgreSQ
         sql(`${undo};`);
       }
       assert.equal(state(), "ABSENT");
+    });
+
+    await context.test("the check cannot write, even by mistake", () => {
+      assert.match(queries.verify, /^BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;/u);
+      assert.match(queries.verify, /ROLLBACK;$/u);
+      assert.throws(() => sql(queries.verify.replace(/ROLLBACK;$/u, "truncate public.backup_runs; ROLLBACK;")), /read-only transaction/u);
     });
 
     await context.test("the install matches the reviewed state, repeats safely and detects any later change", () => {

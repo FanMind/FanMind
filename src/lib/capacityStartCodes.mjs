@@ -16,6 +16,15 @@ async function readCodes(stripe, offer) {
     .map((row) => ({ id: row.id, code: row.code, created: row.created, state: startCodeState(row) }));
 }
 
+/**
+ * Stripe's code field accepts every active code of the account. It may appear
+ * only while all active codes belong to this offer.
+ */
+export async function hasOnlyStartCodes(stripe, offer = CAPACITY_START_PRICE) {
+  const active = await stripe.promotionCodes.list({ active: true, limit: 100 }).autoPagingToArray({ limit: 1000 });
+  return active.length < 1000 && active.every((code) => couponOf(code) === offer.couponId);
+}
+
 async function couponReady(stripe, { priceId, livemode }, offer) {
   if (!priceId) return false;
   const [coupon, price] = await Promise.all([

@@ -57,6 +57,19 @@ export function isFreeAiWorkspace(flags) {
   return flags?.admin_crm_access === true || flags?.billing_disabled === true;
 }
 
+/**
+ * New flags once an admin records a received payment, so the free AI limit ends.
+ * Null means nothing to change. Goodwill credits and corrections are no payment.
+ * @param {Record<string, unknown> | null | undefined} flags
+ * @param {string} paymentSource
+ * @returns {Record<string, unknown> | null}
+ */
+export function flagsAfterRecordedPayment(flags, paymentSource) {
+  if (!["bank_transfer", "stripe_confirmed", "cash_or_other"].includes(paymentSource)) return null;
+  if (flags?.billing_disabled !== true || flags.admin_crm_access === true) return null;
+  return { ...flags, billing_disabled: false };
+}
+
 /** The customer's own limit when an admin set one. @param {Record<string, unknown> | null | undefined} flags */
 export function freeAccessMonthlyAiCents(flags) {
   const usd = flags?.free_ai_monthly_usd;

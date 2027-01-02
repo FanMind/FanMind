@@ -26,12 +26,12 @@ const request = { model: "legacy-model", store: false, max_output_tokens: 2_048,
 const usage = { input_tokens: 1_000, output_tokens: 100, total_tokens: 1_100 };
 
 // The real gate, runtime and accounting run; only database and network are synthetic.
-function harness({ platformOwner = false, rows = [entitlement], snapshot = JSON.stringify(fx), reserveError = null, settleError = null, enabled = true, paused = false } = {}) {
+function harness({ platformOwner = false, slowReserve = null, slowSettle = null, rows = [entitlement], snapshot = JSON.stringify(fx), reserveError = null, settleError = null, enabled = true, paused = false } = {}) {
   const calls = { queries: [], reserve: [], settle: [], release: [], hold: [], log: [] };
   const load = (path, deps) => {
     const exports = {};
     const code = ts.transpileModule(readFileSync(path, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
-    runInNewContext(code, { exports, Error, Buffer, URLSearchParams, AbortSignal,
+    runInNewContext(code, { exports, clearTimeout, setTimeout: (run) => setTimeout(run, 20), Error, Buffer, URLSearchParams, AbortSignal,
       console: { error: (...args) => calls.log.push(args) },
       process: { env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic", FANMIND_AI_CAPACITY_FX_SNAPSHOT: snapshot } },
       fetch: async (url) => { calls.queries.push(String(url)); return typeof rows === "function" ? rows(String(url)) : Response.json(rows); },
@@ -49,9 +49,9 @@ function harness({ platformOwner = false, rows = [entitlement], snapshot = JSON.
       packageSalesEnabled: { capacity_99: true, capacity_199: true, capacity_312: true },
     } }) },
     "@/lib/aiCapacityLedger": {
-      reserveAiCapacity: async (input) => { calls.reserve.push(input); if (reserveError) throw Error(reserveError);
+      reserveAiCapacity: async (input) => { calls.reserve.push(input); await slowReserve; if (reserveError) throw Error(reserveError);
         return { reservationId: "r1", reservedEurMicrocents: input.reservedEurMicrocents, created: true, state: "reserved" }; },
-      settleAiCapacity: async (input) => { calls.settle.push(input); if (settleError) throw Error(settleError); return {}; },
+      settleAiCapacity: async (input) => { calls.settle.push(input); await slowSettle; if (settleError) throw Error(settleError); return {}; },
       releaseAiCapacity: async (...args) => { calls.release.push(args); },
       markAiCapacityIndeterminate: async (...args) => { calls.hold.push(args); },
     },
@@ -123,6 +123,21 @@ test("free customers keep their request until the monthly amount is used up", as
   const message = gatePolicy.aiCapacityMessage(new gatePolicy.AiCapacityUnavailableError("exhausted", "2027-02-01T00:00:00.000Z", true));
   assert.match(message, /kostenlosen Zugang.*Ab 1\. Februar 2027/u);
   assert.doesNotMatch(message, /Paket/u);
+});
+
+test("a slow ledger stops waiting, and a reservation that arrives late is freed", async () => {
+  let arrive;
+  const late = harness({ slowReserve: new Promise((resolve) => { arrive = resolve; }) });
+  await assert.rejects(late.begin(), { reason: "unavailable" });
+  assert.equal(late.calls.release.length, 0);
+  arrive();
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.equal(late.calls.release.length, 1);
+
+  const slow = harness({ slowSettle: new Promise(() => {}) });
+  const attempt = await slow.begin();
+  await attempt.answered({ ok: true, status: 200, usage });
+  assert.match(JSON.stringify(slow.calls.log), /ai_capacity_ledger_timeout/u);
 });
 
 test("capacity customers reserve first and pay the real usage afterwards", async () => {

@@ -8,6 +8,7 @@ import {
   getTrustedClientIpValue,
   normalizeClientIp,
   resolveTrustedClientIp,
+  visitorNetwork,
 } from "../src/lib/clientIpPolicy.mjs";
 
 function headers(values = {}) {
@@ -29,6 +30,15 @@ test("single IP normalization accepts IPv4, IPv6 and mapped IPv4 only", () => {
   assert.equal(normalizeClientIp("client.example"), null);
   assert.equal(normalizeClientIp("198.51.100.1, 203.0.113.9"), null);
   assert.equal(normalizeClientIp("198.51.100.1:1234"), null);
+});
+
+test("an IPv6 visitor counts by /64 network, an IPv4 visitor by address", () => {
+  const network = "2001:db8:1:2::/64";
+  for (const ip of ["2001:db8:1:2::1", "2001:db8:1:2:ffff:aaaa:1:9", "2001:0db8:0001:0002::"]) assert.equal(visitorNetwork(ip), network);
+  assert.notEqual(visitorNetwork("2001:db8:1:3::1"), network);
+  assert.equal(visitorNetwork("2001:db8::1"), "2001:db8:0:0::/64");
+  assert.equal(visitorNetwork("::1"), "0:0:0:0::/64");
+  for (const value of ["203.0.113.42", "anonymous", "fe80::1%eth0"]) assert.equal(visitorNetwork(value), value);
 });
 
 test("canonical X-Real-IP wins over spoofed forwarding and Cloudflare headers", () => {
