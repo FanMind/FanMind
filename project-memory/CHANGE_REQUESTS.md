@@ -49,6 +49,12 @@
 - Recovery: revert the bounded source change. Issue #1219 live acceptance remains separate/open.
 - Follow-up requested: private Character media inventory with image analysis/search and grounded existing-vs-custom availability. Separate controlled storage/provider scope; only configured/approved prices and delivery windows may support custom-order promises. No media uploaded/analyzed or storage/provider activated by this PR.
 
+## FM-CR-CARD-PAYMENT-RULE-20270102 — Allow card payments before the first purchase
+- Date: 2027-01-02. Status: IN_REVIEW. Risk R4.
+- Finding: Production accepts only none, manual_invoice and sepa_direct_debit in `workspaces.payment_collection_method`; the purchase stage stores card, so the first purchase would fail. Staging already accepts card.
+- Scope: `20270102130000_workspace_card_payment_method.sql` widens this one rule inside the reviewed Production install path for the credit tables. Its check accepts only the two known rules before and only the widened one after the install. The purchase chain test now carries the value rules Production has.
+- Boundary: repository only; no Staging or Production apply, no row changes, sales stay locked.
+
 ## FM-CR-BACKUP-CONTRACT-CAPACITY-20270102 — Backup contract for billing ledger, AI credit and purchase
 - Date: 2027-01-02. Status: IN_REVIEW. Risk R4.
 - Finding: the Stripe billing ledger and the capacity SQL add 20 public SECURITY DEFINER functions the backup contract did not know; after an apply every database backup would have stopped.

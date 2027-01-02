@@ -82,6 +82,10 @@ No new table is needed for the gate, the support chat or the exchange rate.
   `capacity-schema-production.yml` with
   `scripts/operations/capacity-production-schema.mjs`. In one transaction it
   installs the billing event ledger and steps 1 to 5, with all switches off.
+  It also lets `workspaces.payment_collection_method` store `card`
+  (`20270102130000_workspace_card_payment_method.sql`). Production allows only
+  `none`, `manual_invoice` and `sepa_direct_debit` today, so the first purchase
+  would fail in step 6. Any other rule on this column stops before the write.
   `verify` only reads and reports `ABSENT`, `EXACT` or an error. `apply` also needs green checks,
   a successful database restore drill from the last 30 days, a full database
   backup from the last 60 minutes and the Owner's separate approval. Anything
