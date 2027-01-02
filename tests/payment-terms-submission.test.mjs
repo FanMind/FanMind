@@ -893,6 +893,26 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
     assert.equal((await start(starterPlan)).code,"legacy_plan_closed",key);
   }
   assert.equal(created.length,calls);
+  // A test key does not open the former Starter on the live site.
   env.STRIPE_SECRET_KEY = "sk_test_Example";
+  for (const patch of [{FANMIND_RUNTIME_ENVIRONMENT:"Production"},{NEXT_PUBLIC_APP_URL:"https://fanmind.ch"},{NEXT_PUBLIC_APP_URL:"https://www.fanmind.ch/"}]) {
+    const before = {FANMIND_RUNTIME_ENVIRONMENT:undefined,NEXT_PUBLIC_APP_URL:env.NEXT_PUBLIC_APP_URL};
+    Object.assign(env,patch);
+    for (const commercialOption of ["starter_paid_setup","starter_no_setup_commitment"]) {
+      assert.equal((await start({...starterPlan,commercialOption})).code,"legacy_plan_closed",JSON.stringify(patch));
+    }
+    Object.assign(env,before);
+  }
+  assert.equal(created.length,calls);
   assert.equal((await start(starterPlan)).id,"cs_test_Example");
+
+  // Daily follows the sales opening on the live site; the test site keeps it.
+  const { isLegacyCheckoutClosed } = await import("../src/lib/capacityBillingTarget.mjs");
+  const site = (key,url,runtime) => ({STRIPE_SECRET_KEY:key,NEXT_PUBLIC_APP_URL:url,FANMIND_RUNTIME_ENVIRONMENT:runtime});
+  for (const live of [site("sk_live_Example","https://fanmind.ch","production"),site("sk_test_Example","https://fanmind.ch"),site("sk_live_Example","https://staging.fanmind.ch","staging"),site()]) {
+    assert.equal(isLegacyCheckoutClosed(live,"internal_daily_test"),true);
+    assert.equal(isLegacyCheckoutClosed(live,"internal_daily_test","reviewed-terms"),false);
+    assert.equal(isLegacyCheckoutClosed(live,"starter_paid_setup","reviewed-terms"),true);
+  }
+  assert.equal(isLegacyCheckoutClosed(site("sk_test_Example","https://staging.fanmind.ch","staging"),"internal_daily_test"),false);
 });

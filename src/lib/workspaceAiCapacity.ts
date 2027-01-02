@@ -60,7 +60,7 @@ function report(step: string, error: unknown) {
  * customers need enough credit first; otherwise this throws and nothing is sent.
  */
 export async function beginWorkspaceAiAttempt<T extends OpenAiRequest>(input: {
-  workspace: { id: string; test_access_flags?: Record<string, unknown> | null };
+  workspace: { id: string; test_access_flags?: Record<string, unknown> | null; };
   feature: string;
   request: T;
   /** Same key, same credit: a repeated request never starts a second paid call. */

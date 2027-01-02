@@ -44,8 +44,7 @@ import {
 } from "@/lib/stripeCapacityCheckout";
 import { CAPACITY_START_PRICE } from "@/config/aiCapacityPackages.mjs";
 import { capacityStartPriceCouponId, isCapacityStartPriceCoupon } from "@/lib/capacityStartPricePolicy.mjs";
-import { isStripeTestSecretKey } from "@/lib/stripeKeyPolicy.mjs";
-import { isCapacityCheckoutWorkspace } from "@/lib/capacityBillingTarget.mjs";
+import { isCapacityCheckoutWorkspace, isLegacyCheckoutClosed } from "@/lib/capacityBillingTarget.mjs";
 import { createStripeRetryableIntegrationIdentifier } from "@/lib/stripeIntegrationIdentifierPolicy.mjs";
 import { hasCurrentWorkspacePaymentTermsEvidence } from "@/lib/paymentTermsServerEvidence";
 import { STAGING_CAPACITY_PRICE_CONTRACTS, validateStripeTestPrice } from "@/lib/stagingStripeCatalogPolicy.mjs";
@@ -272,10 +271,9 @@ export async function createStripeCheckoutSession(input: {
       code: STRIPE_BILLING_WRITE_FREEZE_CODE,
     };
   }
-  // The former Starter is no longer sold. Without this boundary only a missing
-  // setting would keep it from charging real money.
-  if (input.plan.billingContract !== "capacity_v2" && input.plan.commercialOption !== "internal_daily_test" &&
-    !isStripeTestSecretKey(process.env.STRIPE_SECRET_KEY)) {
+  // The former Starter is no longer sold, and Daily waits for the sales opening.
+  // Without this boundary only a missing setting would keep them closed.
+  if (input.plan.billingContract !== "capacity_v2" && isLegacyCheckoutClosed(process.env, input.plan.commercialOption)) {
     return { error: "Dieses Paket wird nicht mehr angeboten.", code: "legacy_plan_closed" };
   }
   const stripe = getStripeClient();

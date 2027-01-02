@@ -99,7 +99,9 @@ for 12 months, with the same content as FanMind 99, then 99 EUR.
 
 `CAPACITY_START_PRICE` in `src/config/aiCapacityPackages.mjs` holds the values
 with `enabled: false`. The notice always names the later price. Switching it on
-only changes what is displayed, so it must not happen before the charge matches.
+shows the offer and makes Checkout verify the coupon and apply it to FanMind 99;
+without a matching coupon no Checkout starts. It must not happen before the
+coupon, its limit and the payment terms are ready.
 
 Implementation: keep the 99 EUR price and apply a Stripe coupon with
 `amount_off` 4910 EUR cents, `duration=repeating`, `duration_in_months=12` and
@@ -122,7 +124,10 @@ only that exact amount, duration, limit and product. If it is missing, full or
 different, nothing is sold. Customers with the start price can cancel and
 continue; package changes stay closed for them while the discount runs.
 
-New Starter checkouts are refused unless a Stripe test key is configured.
+New Starter checkouts are refused unless a Stripe test key is configured outside
+the live site. The live site is recognised by its runtime name or its address.
+New Daily checkouts on the live site stay closed until the package sales open;
+afterwards Daily keeps its own admission. Existing subscriptions are unaffected.
 
 ## Package readiness
 

@@ -62,3 +62,6 @@ next-env.d.ts
 .monthly-release.lock
 
 .monthly-release-prepared/
+
+# Python bytecode
+__pycache__/

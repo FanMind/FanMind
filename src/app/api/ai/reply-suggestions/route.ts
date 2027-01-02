@@ -545,7 +545,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(normalizeSuggestions(suggestions));
   } catch (error) {
-    if (error instanceof AiCapacityUnavailableError) return jsonError(aiCapacityMessage(error), error.publicStatus);
+    if (error instanceof AiCapacityUnavailableError) {
+      return NextResponse.json({ error: aiCapacityMessage(error), errorEn: aiCapacityMessage(error, "en") }, { status: error.publicStatus });
+    }
     if (error instanceof ReplyQualityError && error.issues.some(issue => issue === "identity_disclosure" || issue === "ai_help_denied")) return jsonError("Die Vorschläge haben sich als KI ausgegeben oder KI-Hilfe abgestritten. Bitte erneut erzeugen oder eine eigene Antwort schreiben.", 502);
     if (error instanceof ReplyQualityError) return jsonError("Die Vorschläge waren zu ähnlich. Bitte erneut erzeugen oder eine eigene Antwort schreiben.", 502);
     return jsonError("Antwortvorschläge konnten gerade nicht erzeugt werden.",
