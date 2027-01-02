@@ -1071,6 +1071,16 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: older unlinked entries whose handles are spelled differently are listed on their own and suggested as possible duplicates when the name is the same. Incoming messages and the import find a contact by the exact sender id and do not use this comparison. No stored data is changed by this release.
 - Recovery: revert the commit.
 
+## FM-CR-PRODUCTION-INSTAGRAM-RECEIVE-SCHEMA-20270101 — Database addition for the Instagram receipt
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: the Production schema is older than the Staging schema the automatic Instagram receipt was tested on.
+- Risk: R4 source (customer data, access tokens); nothing applied.
+- Scope: `20270101120000_production_instagram_receive.sql` with rollback: two paging columns, unique external message and comment ids, one active binding per external account, and the two `(id, workspace_id)` keys the reply send log needs. It replaces the separate index file of draft PR 1733. Operator guide with backup contract in `docs/operations/PRODUCTION_INSTAGRAM_RECEIVE_SCHEMA.md`.
+- Boundary: source only; no Production or Staging SQL, workflow run, deployment or channel switch. No catch-up queue, reply, WhatsApp, Threads or sales state.
+- Evidence: `tests/production-instagram-schema-pg17.cases.mjs` on a rebuild of the older schema (before, target check, aborts including wrong index filters, column type and constraint, write lock, twice, reply send log afterwards, rollback). Runs in the PostgreSQL 17 job of `ci-fanmind.yml`, together with the reply log proof.
+- Recovery: switch Instagram off, then run the rollback file; revert the commit.
+
 ## FM-CR-INSTAGRAM-OPEN-FOR-ALL-20270101 — Open Instagram for every customer later without a rebuild
 - Date: 2027-01-01
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
@@ -1123,3 +1133,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: follow-ups of an archived fan are not open in the list, today's list, the counters and the fan page; they stay stored and return with the fan. Archived fans are not counted as contacts and do not block the duplicate check. The fan page shows German status labels and a note for archived fans, without edit and follow-up actions. A Mobile CI step checks the query addresses.
 - Boundary: only reading and display; no stored data is changed. Server push delivery and the website are unchanged. Not built or tested on a device; the filters were not run against a real database.
 - Recovery: revert the commit.
+
+## FM-CR-INSTAGRAM-CUSTOMER-ACCESS-20270101 — Instagram token renewal
+- Date: 2027-01-01
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Bernd wants Instagram reception for all customers, not only the own account.
+- Risk: R3 (stored provider tokens); no permission, switch or sending change.
+- Scope: renew Instagram Login tokens within 30 days of expiry, checked twice a day by the server process; expiry date and reconnect notice on the channel page. The indexes Production lacks are in `20270101120000_production_instagram_receive.sql`, a separate change.
+- Boundary: source only; no SQL, no deployment, no Meta setting changed, App Review not submitted. Renewal is not tested against Meta.
+- Recovery: revert the merge commit; renewed tokens stay valid.

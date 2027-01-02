@@ -191,6 +191,30 @@ test("a stored fetch error shows only its step and numbers, in both languages", 
   }
 });
 
+test("the Instagram dialog shows the expiry and asks to reconnect before and after it", async () => {
+  const { grid, render } = await setUp();
+  const { ChannelsGrid, channelGroups } = grid;
+  const instagram = channelGroups[0].channels.find(({ key }) => key === "instagram");
+  globalThis.document = { body: {} };
+  try {
+    const page = (locale, reconnect_notice, on = true) =>
+      render(ChannelsGrid, {
+        facebookLiveSetupStatus: ready, metaChannelsEnabled: { ...bothOn, instagram: on }, instagramOAuthConfigured: true, ...connected, locale,
+        instagramConnection: { ...connected.instagramConnection, token_expires_at: "2027-03-01T12:00:00+00:00", reconnect_notice },
+      }, "global", instagram, "").replaceAll("<!-- -->", "");
+    assert.match(page("de", null), /Verbindung gültig bis: [^<]*2027/u);
+    assert.match(page("en", null), /Connection valid until: [^<]*2027/u);
+    assert.doesNotMatch(page("de", null), /neu verbinden/u);
+    assert.match(page("de", "soon"), /läuft bald ab[^<]*<\/p><button type="button">Instagram neu verbinden/u);
+    assert.match(page("de", "expired"), /ist abgelaufen[^<]*<\/p><button type="button">Instagram neu verbinden/u);
+    assert.match(page("en", "soon"), /expires soon[^<]*<\/p><button type="button">Reconnect Instagram/u);
+    assert.match(page("en", "expired"), /has expired[^<]*<\/p><button type="button">Reconnect Instagram/u);
+    assert.doesNotMatch(page("de", "expired", false), /Instagram neu verbinden/u);
+  } finally {
+    delete globalThis.document;
+  }
+});
+
 test("connection steps and the social provider panel name the platform in both languages", async () => {
   const { shared, render } = await setUp();
   const { SocialProviderConnection } = shared["./SocialProviderConnection"];

@@ -1,5 +1,6 @@
 import "./instagram-unified.cases.mjs";
 import "./instagram-login.cases.mjs";
+import "./instagram-token-refresh.cases.mjs";
 import './facebook-staging-ingress.cases.mjs';
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

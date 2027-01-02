@@ -305,6 +305,12 @@ jobs:
           FANMIND_CAPACITY_PG17_REQUIRED: "true"
         run: node --test --test-concurrency=1 tests/ai-capacity-lifecycle-pg17.test.mjs tests/ai-capacity-staging-preflight.test.mjs
 
+      - name: Prove the Instagram receipt and reply log files in PostgreSQL 17
+        env:
+          FANMIND_CREATOR_PG17_CONTAINER_ID: ${{ job.services.pg17_source.id }}
+          FANMIND_CREATOR_PG17_REQUIRED: "true"
+        run: node --test --test-concurrency=1 tests/production-instagram-schema-pg17.cases.mjs tests/meta-reply-send.test.mjs
+
       - name: Prove full monthly release rehearsal with PostgreSQL 17
         env:
           FANMIND_MONTHLY_PG17_CONTAINER_ID: ${{ job.services.pg17_source.id }}
