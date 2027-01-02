@@ -2,7 +2,8 @@ import { capacityEntitlementCommand } from './aiCapacityEntitlementWriter.mjs';
 import { buildStripeBillingLedgerCommand } from './stripeBillingEventLedger.mjs';
 import { readCanonicalStripeBillingSnapshot, prepareCanonicalStripeBillingCommand } from './stripeBillingCanonicalSnapshot.mjs';
 import { buildStripeBillingReconciliation } from './stripeBillingReconciliation.mjs';
-import { AI_CAPACITY_PUBLIC_PACKAGES } from '../config/aiCapacityPackages.mjs';
+import { hasOnlyCapacityStartPriceDiscount } from './capacityStartCodes.mjs';
+import { AI_CAPACITY_PUBLIC_PACKAGES, CAPACITY_START_PRICE } from '../config/aiCapacityPackages.mjs';
 
 const result = (status) => ({ status });
 
@@ -14,6 +15,16 @@ async function verifyInvoicePaymentIntents(stripe, snapshot, events, livemode) {
   const attached = new Set(payments.data.filter(item => item.invoice === invoice.id && item.livemode === livemode && item.payment?.type === 'payment_intent')
     .map(item => item.payment.payment_intent));
   return events.every(event => typeof event.paymentIntentId === 'string' && attached.has(event.paymentIntentId));
+}
+
+// Stripe's code field accepts every active code of the account, and one could be
+// created between our check and the payment. A code for one payment is already
+// gone from the subscription by then, so its first invoice counts as well.
+async function paidWithKnownDiscount(stripe, snapshot) {
+  const subscription = await stripe.subscriptions.retrieve(snapshot.subscriptionId, { expand: ['discounts', 'latest_invoice.discounts'] });
+  return subscription?.id === snapshot.subscriptionId && subscription.latest_invoice?.id === snapshot.latestInvoice?.id &&
+    [subscription, subscription.latest_invoice].every(({ discounts }) => Array.isArray(discounts) &&
+      hasOnlyCapacityStartPriceDiscount(discounts, CAPACITY_START_PRICE.couponId));
 }
 
 // Called after Stripe signature verification. Existing Billing owns capture and
@@ -57,6 +68,12 @@ export async function processCapacitySandboxBilling(input, { rpc, capture, strip
     }, testSecretKey, livemode, clock });
     if (observation.status !== 'read') return result('retry');
     if (!ledger.bound && observation.snapshot.status !== 'active') return result('handled');
+    if (!ledger.bound && !await paidWithKnownDiscount(stripe, observation.snapshot)) {
+      // The payment stays pending in the ledger and grants nothing. The next
+      // Stripe event after an admin has corrected it picks it up again.
+      console.error('Stripe webhook capacity activation stopped', 'foreign_discount');
+      return result('handled');
+    }
     const paymentEvents = ledger.pendingEvents.filter(row => row.type.startsWith('payment_intent.'));
     if (paymentEvents.length && !await verifyInvoicePaymentIntents(stripe, observation.snapshot, paymentEvents, livemode)) return result('handled');
     const supportedEvents = ledger.pendingEvents.filter(row => !row.type.startsWith('payment_intent.'));

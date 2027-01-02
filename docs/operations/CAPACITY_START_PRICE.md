@@ -190,6 +190,11 @@ Owner creates voucher codes in the admin area and passes them on.
 - Stripe's field accepts every active code of the account. So no Checkout for
   FanMind 99 starts while any active code belongs to another coupon, and
   `/admin/gutscheine` shows a warning. Create no other codes while it is on sale.
+- The first payment is checked again before the package is activated: the
+  subscription and its first invoice may carry no discount or only
+  `FanMindStartpreis`. Otherwise nothing is activated and no credit is granted,
+  although the customer has paid. The payment stays pending in the ledger, the
+  log shows `foreign_discount`, and an admin has to correct or refund it at Stripe.
 - A referral discount never replaces the start price. It is skipped while any
   other discount runs and applied by a later reconciliation.
 - A start-price customer can cancel and continue. Package changes stay closed
