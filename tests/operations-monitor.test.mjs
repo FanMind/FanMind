@@ -61,6 +61,8 @@ function lifecycleFetchStore() {
         const id = url.searchParams.get("id")?.replace(/^eq\./u, "");
         const row = notifications.find((item) => item.id === id);
         if (!row) return response({ code: "not_found" }, 404);
+        // No trigger sets it: the admin page relies on it to notice a change.
+        assert.ok(Date.parse(parseBody(init).updated_at), "a changed notification carries its time");
         Object.assign(row, parseBody(init));
         return response([row]);
       }

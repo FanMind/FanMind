@@ -9,7 +9,7 @@ import {
   type AdminNumberKey,
   type FeatureKey,
 } from "@/lib/featureSwitches";
-import { getSwitchHistory, type SwitchHistoryEntry } from "@/lib/operations";
+import { getSwitchHistory, SWITCHES_CONFIRMED, type SwitchHistoryEntry } from "@/lib/operations";
 import { confirmSwitchesAction, saveAdminNumberAction, switchFeatureAction } from "./actions";
 import styles from "./quickSettings.module.css";
 import { channelStatus, type ServerStatus } from "./serverStatus";
@@ -35,6 +35,7 @@ const problems: Record<SwitchProblem, string> = {
   unreadable: "Die gespeicherten Schalter sind gerade nicht lesbar. Einschalten und Speichern geht erst wieder, wenn sie lesbar sind. Ausschalten geht, gilt dann aber nur bis zum Neustart des Servers.",
   damaged: "Die gespeicherten Schalter sind beschädigt. Bitte prüfe alle Werte und übernimm den Stand oder stelle einen Schalter neu ein.",
   unsaved: "Ein ausgeschalteter Schalter ist noch nicht gespeichert und wäre nach einem Neustart wieder an. Bitte übernimm den Stand.",
+  on_again: "Ein Schalter, den du ausgeschaltet hattest, ist nach einem Neustart des Servers wieder an, denn das Ausschalten war nicht gespeichert. Bitte prüfe alle Schalter und übernimm dann den Stand.",
   lost: "Gespeicherte Einstellungen sind verloren gegangen. Was du ausgeschaltet hattest, kann wieder an sein. Bitte prüfe alle Werte und übernimm dann den Stand.",
 };
 
@@ -148,7 +149,7 @@ function History({ entries }: { entries: SwitchHistoryEntry[] | null }) {
         <ul>
           {entries.map(({ id, created_at, actor_email, metadata }) => (
             <li key={id}>
-              {changedAt.format(new Date(created_at))}: {metadata?.setting === "all" ? "Stand übernommen" : <>{names[metadata?.setting ?? ""]?.name ?? "Einstellung"} von „{historyValue(metadata?.from)}“ auf „{historyValue(metadata?.to)}“{metadata?.saved === false ? " (nicht gespeichert, nur bis zum Neustart)" : ""}</>}, {actor_email ?? "Admin"}
+              {changedAt.format(new Date(created_at))}: {metadata?.setting === SWITCHES_CONFIRMED ? "Stand übernommen" : <>{names[metadata?.setting ?? ""]?.name ?? "Einstellung"} von „{historyValue(metadata?.from)}“ auf „{historyValue(metadata?.to)}“{metadata?.saved === false ? " (nicht gespeichert, nur bis zum Neustart)" : ""}</>}, {actor_email ?? "Admin"}
             </li>
           ))}
         </ul>

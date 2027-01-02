@@ -113,7 +113,27 @@ test("turning off works without saving, until a save or a restart", async () => 
   assert.equal(await problem([]), null);
   restart();
   assert.deepEqual(on(), ["publicHelp", "publicDemo"]);
+  assert.equal(await problem([history[0][0]]), null, "it was saved in the end");
 });
+
+test("an unsaved off that is on again after a restart is reported until the admin decides", async () => {
+  const fail = restartWithFailingReads();
+  switches.saveFeatureSwitch("publicHelp", true, "admin");
+  fail.code = "EIO";
+  history.length = 0;
+  await press("switchFeatureAction", { feature: "publicHelp", enabled: "false", confirmed: "yes" });
+  restart();
+  assert.equal(switches.isFeatureOn("publicHelp"), true);
+  const changes = async () => latestChanges(history.map(([metadata]) => ({ metadata })).reverse());
+  assert.equal(await problem(await changes()), "on_again");
+  await press("confirmSwitchesAction", { shown: JSON.stringify(switches.currentSwitchState()) });
+  assert.equal(await problem(await changes()), null);
+});
+
+const latestChanges = (rows) => load("src/lib/operations.ts", {
+  env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic" }, fetch: async () => Response.json(rows),
+  imports: { "@/lib/paymentAlerts.mjs": {}, "@/lib/supabase/config": { getSupabaseHeaders: () => ({}), getSupabaseRestUrl: (table) => `https://example.test/${table}` } },
+}).getLatestSwitchChanges();
 
 test("only a switch replaces a damaged file, and it turns nothing else on", () => {
   switches.saveFeatureSwitch("aiReplies", false, "admin");
@@ -130,7 +150,7 @@ test("only a switch replaces a damaged file, and it turns nothing else on", () =
 });
 
 const problem = (changed) => load("src/app/admin/settings/switchProblem.ts", { imports: {
-  "@/lib/featureSwitches": switches, "@/lib/operations": { getChangedSettings: async () => changed },
+  "@/lib/featureSwitches": switches, "@/lib/operations": { getLatestSwitchChanges: async () => changed.map((item) => (typeof item === "string" ? { setting: item } : item)) },
 } }).findSwitchProblem();
 
 test("a lost file stays reported until every earlier choice is saved again", async () => {
@@ -199,7 +219,7 @@ async function press(action, values, { admin = true, env = ready, historyWorks =
     "next/navigation": { redirect: stop },
     "@/lib/admin": { requirePlatformAdmin: async () => (admin ? { id: "admin", email: "admin@example.test" } : stop("/dashboard")) },
     "@/lib/featureSwitches": switches,
-    "@/lib/operations": { recordSwitchChange: async (change, by) => { if (historyWorks) history.push([change, by.email]); return historyWorks; } },
+    "@/lib/operations": { SWITCHES_CONFIRMED: "all", recordSwitchChange: async (change, by) => { if (historyWorks) history.push([change, by.email]); return historyWorks; } },
     "./switchReadiness": load("src/app/admin/settings/switchReadiness.ts", { env, imports: {
       "@/lib/featureSwitches": switches, "@/lib/supabase/config": {},
     } }),
@@ -258,13 +278,13 @@ test("every change is kept with person, old and new value, and a failed entry st
   const row = JSON.parse(sent.body);
   assert.ok(sent.url.endsWith("/operations_audit_log"));
   assert.deepEqual([row.actor_user_id, row.actor_email, row.outcome, row.metadata], ["admin", "admin@example.test", "success", change]);
-  assert.deepEqual(await operations(() => Response.json([{ technical_reference: "aiReplies" }, { technical_reference: "aiReplies" }])).getChangedSettings(), ["aiReplies"]);
+  assert.deepEqual(await latestChanges([{ metadata: change }, { metadata: { ...change, to: true } }, { metadata: null }]), [change], "only the newest counts");
   // The table refuses actions that contain these words.
   assert.doesNotMatch(row.action, /secret|token|apikey|api_key|password|bearer/iu);
   for (const broken of [() => new Response("", { status: 500 }), () => { throw new Error("offline"); }]) {
     assert.equal(await operations(broken).recordSwitchChange(change, admin), false);
     assert.equal(await operations(broken).getSwitchHistory(), null);
-    assert.deepEqual(await operations(broken).getChangedSettings(), []);
+    assert.deepEqual(await operations(broken).getLatestSwitchChanges(), []);
   }
 });
 

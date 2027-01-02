@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requirePlatformAdmin } from "@/lib/admin";
 import { confirmSwitches, currentSwitchState, getAdminNumber, isAdminNumberKey, isFeatureKey, isFeatureOn, parseAdminNumber, saveAdminNumber, saveFeatureSwitch } from "@/lib/featureSwitches";
-import { recordSwitchChange } from "@/lib/operations";
+import { recordSwitchChange, SWITCHES_CONFIRMED } from "@/lib/operations";
 import { featureBlockedReason } from "./switchReadiness";
 
 const failures: Record<string, string> = { feature_switches_unreadable: "unreadable", feature_switches_damaged: "damaged" };
@@ -67,7 +67,7 @@ export async function confirmSwitchesAction(formData: FormData) {
   if (formData.get("shown") === JSON.stringify(state)) {
     try {
       confirmSwitches(admin.id);
-      result = `confirmed${historyNote(await recordSwitchChange({ setting: "all", from: null, to: null, state }, admin))}`;
+      result = `confirmed${historyNote(await recordSwitchChange({ setting: SWITCHES_CONFIRMED, from: null, to: null, state }, admin))}`;
     } catch (error) {
       result = failed(error, "feature_switch_confirm_failed");
     }

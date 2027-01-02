@@ -564,13 +564,13 @@ async function syncCheck(checkResult, previousEvent, env = process.env) {
     const copy = notificationCopy(checkResult);
     await rest("admin_notifications", `?id=eq.${encodeURIComponent(active.id)}`, {
       method: "PATCH",
-      body: JSON.stringify({ ...copy, status: "open", read_at: null, read_by_user_id: null, acknowledged_at: null, acknowledged_by_user_id: null, resolved_at: null, metadata: { component: checkResult.component, status: checkResult.status } }),
+      body: JSON.stringify({ ...copy, status: "open", updated_at: new Date().toISOString(), read_at: null, read_by_user_id: null, acknowledged_at: null, acknowledged_by_user_id: null, resolved_at: null, metadata: { component: checkResult.component, status: checkResult.status } }),
     }, env);
   } else if (plan.notification === "resolve" && active) {
     const copy = notificationCopy(checkResult, true);
     await rest("admin_notifications", `?id=eq.${encodeURIComponent(active.id)}`, {
       method: "PATCH",
-      body: JSON.stringify({ ...copy, status: "resolved", resolved_at: new Date().toISOString(), metadata: { component: checkResult.component, status: "healthy" } }),
+      body: JSON.stringify({ ...copy, status: "resolved", updated_at: new Date().toISOString(), resolved_at: new Date().toISOString(), metadata: { component: checkResult.component, status: "healthy" } }),
     }, env);
   }
 

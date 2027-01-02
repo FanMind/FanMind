@@ -9,7 +9,7 @@ import { getStripeConfigStatus } from "@/lib/stripeBilling";
 import { AdminBillingShell } from "../billing/AdminBillingShell";
 import { AdminTabs } from "../billing/AdminTabs";
 import { BackupJobActions } from "./BackupJobActions";
-import { acknowledgeWarningsAction } from "./actions";
+import { AcknowledgeGroup } from "./AcknowledgeGroup";
 import { NotificationActions } from "./NotificationActions";
 import { OperationsAutoRefresh } from "./OperationsAutoRefresh";
 import { ServerErrorGroupsCard } from "./ServerErrorGroupsCard";
@@ -123,7 +123,7 @@ export default async function AdminOperationsPage({ searchParams }: AdminOperati
           </div>
           {acknowledged === null ? null : (
             <p role="status" className={params.failed ? styles.badgeBad : styles.badgeOk}>
-              {params.failed ? `Nicht alles gespeichert, ${acknowledged} quittiert.` : `${acknowledged} quittiert.`}
+              {params.failed ? `Nicht alles gespeichert, ${acknowledged} quittiert.` : acknowledged ? `${acknowledged} quittiert.` : "Nichts geändert. Diese Meldungen sind schon erledigt oder haben sich geändert."}
             </p>
           )}
           {openWarnings?.groups.length ? (
@@ -138,17 +138,7 @@ export default async function AdminOperationsPage({ searchParams }: AdminOperati
                 </span>
                 <p>{latest.message}</p>
                 {ids.length === 1 ? <NotificationActions item={latest} /> : (
-                  <details className={styles.confirmGroup}>
-                    <summary>Alle {ids.length} quittieren</summary>
-                    <form action={acknowledgeWarningsAction}>
-                      <input type="hidden" name="ids" value={ids.join(",")} />
-                      <input type="hidden" name="severity" value={latest.severity} />
-                      <input type="hidden" name="seenUntil" value={seenUntil} />
-                      <input type="hidden" name="confirmed" value="yes" />
-                      <p>Diese {ids.length} Meldungen gelten danach als erledigt. Gelöscht wird nichts, und neue Meldungen bleiben offen.</p>
-                      <button className={styles.buttonPrimary}>Ja, alle {ids.length} quittieren</button>
-                    </form>
-                  </details>
+                  <AcknowledgeGroup ids={ids} severity={latest.severity} seenUntil={seenUntil} />
                 )}
               </article>
             ))
