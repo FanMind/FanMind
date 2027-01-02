@@ -22,7 +22,8 @@ suggestions, fan analysis, the website assistant and the signed-in support chat.
 - All capacity customers use the `balanced` mode until a selection exists.
 - Website visitors only see that the assistant is unavailable. At most 40 AI
   answers per visitor and 200 per Workspace start per UTC day, so visitors
-  cannot drain the owner's credit. An IPv6 visitor counts by /64 network.
+  cannot drain the owner's credit. An IPv6 visitor counts by /64 network,
+  and a whole /56 connection gets at most 80 (15 for a free customer).
 - Leaving while the credit is being reserved frees it. Once a request was sent,
   its cost is unknown and the amount stays held. Ledger calls stop waiting after
   8 seconds; a reservation that succeeds later is freed.

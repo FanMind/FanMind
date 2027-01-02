@@ -9,6 +9,7 @@ import {
   normalizeClientIp,
   resolveTrustedClientIp,
   visitorNetwork,
+  visitorSite,
 } from "../src/lib/clientIpPolicy.mjs";
 
 function headers(values = {}) {
@@ -39,6 +40,20 @@ test("an IPv6 visitor counts by /64 network, an IPv4 visitor by address", () => 
   assert.equal(visitorNetwork("2001:db8::1"), "2001:db8:0:0::/64");
   assert.equal(visitorNetwork("::1"), "0:0:0:0::/64");
   for (const value of ["203.0.113.42", "anonymous", "fe80::1%eth0"]) assert.equal(visitorNetwork(value), value);
+});
+
+test("switching between the networks of one IPv6 connection keeps the same site", () => {
+  for (const ip of ["2001:db8:1:200::1", "2001:db8:1:2ff::9"]) assert.equal(visitorSite(ip), "2001:db8:1:200::/56");
+  assert.equal(visitorSite("2001:db8:1:300::1"), "2001:db8:1:300::/56");
+  assert.equal(visitorSite("2001:db8:1:2::1"), "2001:db8:1:0::/56");
+  for (const value of ["203.0.113.42", "::ffff:c633:6401", "anonymous", "fe80::1%eth0"]) assert.equal(visitorSite(value), null);
+});
+
+test("every spelling of an IPv4 address in IPv6 counts as that address", () => {
+  for (const ip of ["::ffff:c633:6401", "::FFFF:198.51.100.1", "0:0:0:0:0:ffff:c633:6401"]) {
+    assert.equal(normalizeClientIp(ip), "198.51.100.1");
+    assert.equal(visitorNetwork(ip), "198.51.100.1");
+  }
 });
 
 test("canonical X-Real-IP wins over spoofed forwarding and Cloudflare headers", () => {
