@@ -10,9 +10,10 @@ import { AdminTabs } from "@/app/admin/billing/AdminTabs";
 import styles from "@/app/admin/billing/adminBilling.module.css";
 import { QuickSettings } from "./QuickSettings";
 import quickStyles from "./quickSettings.module.css";
+import { package99Status } from "./serverStatus";
 
 type AdminSettingsPageProps = {
-  searchParams: Promise<{ daily_test_plan?: string | string[]; ai_capacity?: string | string[]; switch?: string | string[] }>;
+  searchParams: Promise<{ daily_test_plan?: string | string[]; ai_capacity?: string | string[]; switch?: string | string[]; history?: string | string[] }>;
 };
 
 export default async function AdminSettingsPage({ searchParams }: AdminSettingsPageProps) {
@@ -58,11 +59,8 @@ export default async function AdminSettingsPage({ searchParams }: AdminSettingsP
         ) : null}
         <QuickSettings
           result={[params.switch].flat()[0]}
-          sale={{
-            capacityInstalled: aiCapacity.installed,
-            package99Released: aiCapacity.policy.packageSalesEnabled.capacity_99,
-            taxReady: stripe.readyForTax,
-          }}
+          historyFailed={[params.history].flat()[0] === "failed"}
+          sale={package99Status(aiCapacity, stripe.readyForTax)}
         />
         <details className={quickStyles.more} open={Boolean(aiResult)}>
         <summary>Pakete und KI-Guthaben</summary>

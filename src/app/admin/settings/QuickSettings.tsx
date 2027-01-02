@@ -1,5 +1,3 @@
-import { CAPACITY_COMMERCIAL_TERMS_VERSION } from "@/lib/capacityBillingTarget.mjs";
-import { INSTAGRAM_ALL_WORKSPACES, isMetaChannelEnabled } from "@/lib/channelAvailability.mjs";
 import {
   adminNumbers,
   featureSwitches,
@@ -8,9 +6,13 @@ import {
   isFeatureOn,
   type AdminNumberKey,
   type FeatureKey,
+  type SwitchFileProblem,
 } from "@/lib/featureSwitches";
+import { getSwitchHistory, type SwitchHistoryEntry } from "@/lib/operations";
 import { saveAdminNumberAction, switchFeatureAction } from "./actions";
 import styles from "./quickSettings.module.css";
+import { channelStatus, type ServerStatus } from "./serverStatus";
+import { findSwitchProblem } from "./switchProblem";
 import { featureBlockedReason } from "./switchReadiness";
 
 const results: Record<string, { text: string; ok?: true }> = {
@@ -20,7 +22,15 @@ const results: Record<string, { text: string; ok?: true }> = {
   not_ready: { text: "Nicht eingeschaltet, weil dafür noch etwas fehlt. Der Grund steht beim Schalter." },
   range: { text: "Nicht gespeichert. Bitte gib eine ganze Zahl im erlaubten Bereich ein." },
   failed: { text: "Nicht gespeichert. Bitte versuche es noch einmal." },
+  unreadable: { text: "Nicht gespeichert, weil die Schalter gerade nicht lesbar sind. Bitte versuche es gleich noch einmal." },
+  damaged: { text: "Nicht gespeichert. Bitte prüfe zuerst die Schalter und stelle einen davon neu ein." },
   invalid: { text: "Es wurde nichts geändert." },
+};
+
+const problems: Record<SwitchFileProblem, string> = {
+  unreadable: "Die gespeicherten Schalter sind gerade nicht lesbar. Speichern geht erst wieder, wenn sie lesbar sind.",
+  damaged: "Die gespeicherten Schalter sind beschädigt. Stell einen Schalter neu ein, dann werden sie neu gespeichert.",
+  lost: "Die gespeicherten Schalter sind verloren gegangen. Was du ausgeschaltet hattest, kann wieder an sein. Bitte prüfe alle Schalter und stelle sie neu ein.",
 };
 
 const groups: Array<{ title: string; switches: FeatureKey[]; numbers: AdminNumberKey[] }> = [
@@ -106,7 +116,7 @@ function NumberRow({ number }: { number: AdminNumberKey }) {
   );
 }
 
-function StatusRow({ name, text, state }: { name: string; text: string; state: "on" | "off" | "blocked" }) {
+function StatusRow({ name, text, state }: ServerStatus) {
   return (
     <li className={styles.row}>
       <div>
@@ -118,52 +128,54 @@ function StatusRow({ name, text, state }: { name: string; text: string; state: "
   );
 }
 
-/** Channels and sales only show their state: their own checks decide, not this page. */
-function channelRows() {
-  const environment = process.env;
-  const instagram = isMetaChannelEnabled(environment, "instagram");
-  const facebook = isMetaChannelEnabled(environment, "facebook");
-  const whatsapp = environment.FANMIND_WHATSAPP_ENABLED?.trim() === "true";
-  const own = "Nur für freigegebene eigene Konten.";
-  return [
-    {
-      name: "Instagram",
-      on: instagram,
-      text: environment.FANMIND_INSTAGRAM_WORKSPACE_ID === INSTAGRAM_ALL_WORKSPACES ? "Für alle Kunden." : own,
-    },
-    { name: "Facebook", on: facebook, text: "Nachrichten der verbundenen Facebook-Seite." },
-    {
-      name: "WhatsApp",
-      on: whatsapp,
-      text: environment.FANMIND_WHATSAPP_WORKSPACE_ID?.trim() ? own : "Für alle Kunden.",
-    },
-  ].map(({ name, on, text }) => ({ name, text: on ? text : "Am Server ausgeschaltet.", state: on ? "on" as const : "off" as const }));
+function historyValue(value: unknown): string {
+  if (typeof value === "boolean") return value ? "An" : "Aus";
+  return typeof value === "number" ? value.toLocaleString("de-AT") : "Server-Einstellung";
+}
+
+function History({ entries }: { entries: SwitchHistoryEntry[] | null }) {
+  const names: Record<string, { name: string } | undefined> = { ...featureSwitches, ...adminNumbers };
+  return (
+    <details className={styles.more}>
+      <summary>Letzte Änderungen</summary>
+      {entries?.length ? (
+        <ul>
+          {entries.map(({ id, created_at, actor_email, metadata }) => (
+            <li key={id}>
+              {changedAt.format(new Date(created_at))}: {names[metadata?.setting ?? ""]?.name ?? "Einstellung"} von „{historyValue(metadata?.from)}“ auf „{historyValue(metadata?.to)}“, {actor_email ?? "Admin"}
+            </li>
+          ))}
+        </ul>
+      ) : <p>{entries ? "Noch nichts geändert." : "Gerade nicht abrufbar."}</p>}
+    </details>
+  );
 }
 
 export async function QuickSettings({
   result,
+  historyFailed,
   sale,
 }: {
   result?: string;
-  sale: { capacityInstalled: boolean; package99Released: boolean; taxReady: boolean };
+  historyFailed: boolean;
+  sale: ServerStatus;
 }) {
   const saved = getSavedSwitches();
+  const [problem, history] = await Promise.all([findSwitchProblem(), getSwitchHistory()]);
   const message = result && Object.hasOwn(results, result) ? results[result] : null;
-  const missing = [
-    CAPACITY_COMMERCIAL_TERMS_VERSION === null ? "Zahlungsbedingungen" : null,
-    sale.taxReady ? null : "Steuer",
-    sale.capacityInstalled ? null : "KI-Guthaben in der Datenbank",
-    sale.package99Released ? null : "Freigabe des Pakets",
-  ].filter(Boolean);
 
   return (
     <>
-      {message ? <p className={styles.message} data-ok={message.ok} role="status">{message.text}</p> : null}
-      {saved ? null : (
-        <p className={styles.message} role="alert">
-          Die gespeicherten Schalter sind nicht lesbar. Zur Sicherheit ist gerade alles aus, was du hier schalten kannst.
+      {message ? (
+        <p className={styles.message} data-ok={message.ok} role="status">
+          {message.text}{historyFailed && message.ok ? " Nur der Eintrag unter „Letzte Änderungen“ hat nicht geklappt." : ""}
         </p>
-      )}
+      ) : null}
+      {problem ? (
+        <p className={styles.message} role="alert">
+          {problems[problem]} {saved ? (problem === "lost" ? "" : "Bis dahin gilt die letzte bekannte Auswahl.") : "Zur Sicherheit ist gerade alles aus, was du hier schalten kannst."}
+        </p>
+      ) : null}
       {groups.map(({ title, switches, numbers }) => (
         <section className={styles.group} key={title}>
           <h2>{title}</h2>
@@ -177,10 +189,10 @@ export async function QuickSettings({
         <h2>Kanäle und Verkauf</h2>
         <p>Hier siehst du nur den Stand. Umgestellt wird beides erst nach den nötigen Prüfungen.</p>
         <ul>
-          {channelRows().map((row) => <StatusRow key={row.name} {...row} />)}
-          {missing.length ? <StatusRow name="Paket 99 verkaufen" text={`Es fehlt noch: ${missing.join(", ")}.`} state="blocked" /> : null}
+          {[...channelStatus(), sale].map((row) => <StatusRow key={row.name} {...row} />)}
         </ul>
       </section>
+      <History entries={history} />
     </>
   );
 }
