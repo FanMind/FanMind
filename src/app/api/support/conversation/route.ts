@@ -9,6 +9,7 @@ import { isSupportUuid } from "@/lib/supportCentrePolicy";
 import { consumeSharedRateLimit } from "@/lib/sharedRateLimit";
 import { isRetiredCreatorSupportTurn } from "@/lib/supportHistoryPolicy";
 import { supportAnswer } from "@/lib/supportKnowledge";
+import { isAiHelpOn,markCustomerHelp } from "@/lib/customerHelp";
 const headers={"Cache-Control":"no-store"};
 const fail=(status:number)=>NextResponse.json({error:"support_unavailable"},{status,headers});
 export async function GET(request:NextRequest){
@@ -47,13 +48,15 @@ export async function POST(request:NextRequest){
       const [now,latest]=await Promise.all([supportCustomer(),consent?readSupportAIConsent(identity.actor):null]);
       return !request.signal.aborted&&now?.scope===identity.scope&&(!consent||(latest?.granted===true&&latest.revision===consent.revision));
      }});
+    // Paused for everyone: the stored help answers, as it does without credit.
+    }else if(!isAiHelpOn()){generated={status:402,credit:"credit_unavailable"};
     }else{
      const {POST:answerQuestion}=await import("../../public-support/route");
      const forwarded=new Headers(request.headers);forwarded.delete("content-length");forwarded.set("Content-Type","application/json");
-     const forwardedReply=await answerQuestion(new NextRequest(new URL("/api/public-support",request.url),{
+     const forwardedReply=await answerQuestion(markCustomerHelp(new NextRequest(new URL("/api/public-support",request.url),{
       method:"POST",headers:forwarded,signal:request.signal,
       body:JSON.stringify({question:body.question,history,consent:true,language}),
-     }));
+     })));
      generated={status:forwardedReply.status,reply:forwardedReply.ok?(await forwardedReply.json()).reply:undefined};
     }
     if(consent){const latest=await readSupportAIConsent(identity.actor);if(!latest.granted||latest.revision!==consent.revision)return fail(409);}

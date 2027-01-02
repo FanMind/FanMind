@@ -9,6 +9,7 @@ import { AdminBillingShell } from "./AdminBillingShell";
 import { AdminCustomers } from "./AdminCustomers";
 import { AdminOverview } from "./AdminOverview";
 import { AdminTabs } from "./AdminTabs";
+import { PaymentAlerts } from "./PaymentAlerts";
 import styles from "./adminBilling.module.css";
 
 type AdminBillingPageProps = {
@@ -240,6 +241,7 @@ export default async function AdminBillingPage({ searchParams }: AdminBillingPag
     <AdminBillingShell user={user} title="Adminbereich" subtitle="Kunden, Geld, Einstellungen und Technik an einem Ort.">
       <div className={styles.adminStack}>
         <AdminTabs activeTab={activeTab} />
+        {activeTab === "overview" ? <PaymentAlerts workspaces={workspaces} failed={getSingleParam(params.payment_alert) === "failed"} /> : null}
         {activeTab === "customers" ? <AdminCustomers customers={customers} members={members} errors={[accounts.error, error, memberError].filter((item) => item !== null)} complete={complete} selectedId={getSingleParam(params.customer) ?? selectedWorkspaceId} status={getSingleParam(params.status)} notice={notice} planLabel={readablePlan} /> : activeTab === "packages" ? <PackagesContent /> : activeTab === "payments" ? <PaymentsContent workspaces={workspaces} members={members} selectedWorkspaceId={selectedWorkspaceId} error={error} /> : <AdminOverview workspaces={workspaces} error={error} waitingUsers={accounts.error || error ? null : customers.filter((customer) => customer.status === "waiting").length} moreUsers={!complete} />}
       </div>
     </AdminBillingShell>

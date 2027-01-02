@@ -340,7 +340,7 @@ jobs:
           if [ "$AUTOMATIC_STAGING_DEPLOY" = true ]; then
             RUNTIME_MODE="$(stat -c '%a' "$SOURCE_DIR")"
             rsync --archive --delete --exclude '.git/' --exclude '.env.production' --exclude '.release.env' \
-              --exclude '.creator-runtime-recovery.env' --exclude '.next/cache/' \
+              --exclude '.creator-runtime-recovery.env' --exclude '.fanmind-feature-switches.json' --exclude '.next/cache/' \
               "$BUILD_DIR/" "$SOURCE_DIR/"
             chmod "$RUNTIME_MODE" "$SOURCE_DIR"
             rm -rf -- "$BUILD_DIR"
@@ -351,6 +351,7 @@ jobs:
               --exclude '.env.production' \
               --exclude '.release.env' \
               --exclude '.creator-runtime-recovery.env' \
+              --exclude '.fanmind-feature-switches.json' \
               --exclude '.next/' \
               "$GITHUB_WORKSPACE/" "$SOURCE_DIR/"
           fi

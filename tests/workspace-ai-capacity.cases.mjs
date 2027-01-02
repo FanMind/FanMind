@@ -340,7 +340,8 @@ function supportHarness(options = {}) {
     "@/lib/supportKnowledge": { supportAnswer: () => ({ answer: "Gespeicherte Hilfe", unanswered: false }) },
     "@/lib/publicSupportPolicy.mjs": supportPolicy,
     "@/lib/creatorSupportReply": creator,
-    "../../public-support/route": { POST: async () => { state.publicCalls++; return Response.json({ reply: "Öffentlicher Weg" }); } },
+    "@/lib/customerHelp": { isAiHelpOn: () => !state.paused, markCustomerHelp: (request) => { state.marked = request; return request; } },
+    "../../public-support/route": { POST: async (request) => { assert.equal(request, state.marked); state.publicCalls++; return Response.json({ reply: "Öffentlicher Weg" }); } },
   });
   const ask = (extra = {}) => route.POST(new Request("https://example.test/api/support/conversation", { method: "POST",
     body: JSON.stringify({ requestId: "request", scope: "own", question: "Wie prüfe ich eine Antwort?", context: "support", aiConsent: true, ...extra }) }));
@@ -361,6 +362,12 @@ test("support AI of a capacity customer spends that customer's credit, others ke
   const legacy = supportHarness({ legacy: true });
   assert.equal((await legacy.ask()).body.answerMode, "ai");
   assert.deepEqual([legacy.state.publicCalls, legacy.state.provider, legacy.calls.reserve.length], [1, 0, 0]);
+
+  // With the AI switched off, a customer without a package gets the stored help, not an error.
+  const paused = supportHarness({ legacy: true, state: { paused: true } });
+  const stored = await paused.ask();
+  assert.deepEqual([stored.status, stored.body.answerMode, paused.state.turns[0].answer], [200, "credit_unavailable", "Gespeicherte Hilfe"]);
+  assert.equal(paused.state.publicCalls, 0);
 });
 
 test("support without credit still answers from the local help and says why", async () => {

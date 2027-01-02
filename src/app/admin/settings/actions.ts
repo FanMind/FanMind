@@ -3,8 +3,20 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requirePlatformAdmin } from "@/lib/admin";
-import { isAdminNumberKey, isFeatureKey, parseAdminNumber, saveAdminNumber, saveFeatureSwitch } from "@/lib/featureSwitches";
+import { getAdminNumber, isAdminNumberKey, isFeatureKey, isFeatureOn, parseAdminNumber, saveAdminNumber, saveFeatureSwitch } from "@/lib/featureSwitches";
+import { recordSwitchChange } from "@/lib/operations";
+import { findSwitchProblem } from "./switchProblem";
 import { featureBlockedReason } from "./switchReadiness";
+
+const failures: Record<string, string> = { feature_switches_unreadable: "unreadable", feature_switches_damaged: "damaged" };
+
+function failed(error: unknown, code: string): string {
+  console.error(code);
+  return failures[error instanceof Error ? error.message : ""] ?? "failed";
+}
+
+/** The history never stops a change: turning off must always work. */
+const historyNote = (written: boolean) => (written ? "" : "&history=failed");
 
 export async function switchFeatureAction(formData: FormData) {
   const admin = await requirePlatformAdmin();
@@ -17,13 +29,13 @@ export async function switchFeatureAction(formData: FormData) {
       result = "not_ready";
     } else {
       try {
+        const before = isFeatureOn(key);
         saveFeatureSwitch(key, enabled, admin.id);
-        result = enabled ? "on" : "off";
+        result = `${enabled ? "on" : "off"}${historyNote(await recordSwitchChange({ setting: key, from: before, to: enabled }, admin))}`;
         // The menu of every page depends on the switches.
         revalidatePath("/", "layout");
-      } catch {
-        console.error("feature_switch_save_failed");
-        result = "failed";
+      } catch (error) {
+        result = failed(error, "feature_switch_save_failed");
       }
     }
   }
@@ -37,11 +49,13 @@ export async function saveAdminNumberAction(formData: FormData) {
   let result = "range";
   if (isAdminNumberKey(key) && value !== null) {
     try {
+      const before = getAdminNumber(key);
+      // A new file made for an amount would hide that the switches are gone.
+      if ((await findSwitchProblem()) === "lost") throw new Error("feature_switches_damaged");
       saveAdminNumber(key, value, admin.id);
-      result = "saved";
-    } catch {
-      console.error("admin_number_save_failed");
-      result = "failed";
+      result = `saved${historyNote(await recordSwitchChange({ setting: key, from: before, to: value }, admin))}`;
+    } catch (error) {
+      result = failed(error, "admin_number_save_failed");
     }
   }
   redirect(`/admin/settings?switch=${result}`);
