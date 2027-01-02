@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import ts from "typescript";
 import * as crmAccess from "../src/lib/adminCrmAccessPolicy.mjs";
+import * as capacity from "../src/lib/capacityBillingTarget.mjs";
 import * as codes from "../src/lib/freeAccessCodePolicy.mjs";
 
 const require = createRequire(import.meta.url);
@@ -20,7 +21,7 @@ async function load(path, deps, globals = {}) {
 }
 
 const bounded = await import("../src/lib/httpMutationPolicy.mjs");
-const lock = await load("src/lib/adminAccessLock.ts", { "@/lib/httpMutationPolicy.mjs": bounded, "@/lib/freeAccessCodePolicy.mjs": codes }, { Request });
+const lock = await load("src/lib/adminAccessLock.ts", { "@/lib/capacityBillingTarget.mjs": capacity, "@/lib/httpMutationPolicy.mjs": bounded, "@/lib/freeAccessCodePolicy.mjs": codes }, { Request });
 const list = await load("src/lib/adminCustomerList.ts", {
   "@/lib/adminCrmAccessPolicy.mjs": crmAccess,
   "@/lib/billing": { getBillingStatusLabel: (status) => `Status ${status}` },
@@ -325,7 +326,7 @@ test("blocking, the internal test and the e-mail confirmation report a failure",
   }
   const meanwhile = await run(`${base}/workspaces/[workspaceId]/unsuspend/route.ts`, "unsuspendAdminWorkspace", { workspaceId: uuid(1) }, false, { error: "access_changed" });
   assert.equal(meanwhile.searchParams.get("result"), "changed");
-  for (const [ok, extra, value] of [[false, { error: "unlock_choice_needed" }, "choose"], [true, { locked: false }, "not-locked"], [true, { locked: "payment" }, "unlocked-unpaid"]]) {
+  for (const [ok, extra, value] of [[false, { error: "unlock_choice_needed" }, "choose"], [true, { locked: false }, "not-locked"], [true, { locked: "payment" }, "unlocked-unpaid"], [true, { locked: "purchase" }, "unlocked-purchase"], [false, { error: "purchase_locked" }, "purchase-open"]]) {
     const url = await run(`${base}/workspaces/[workspaceId]/unsuspend/route.ts`, "unsuspendAdminWorkspace", { workspaceId: uuid(1) }, ok, extra);
     assert.equal(url.searchParams.get("result"), value);
   }
@@ -333,6 +334,8 @@ test("blocking, the internal test and the e-mail confirmation report a failure",
   assert.deepEqual([listChanged.searchParams.get("customer"), listChanged.searchParams.getAll("crm_access")], [uuid(2), ["changed"]]);
   const partly = await run(`${base}/workspaces/[workspaceId]/internal-test/route.ts`, "markWorkspaceAsInternalTestAccess", { workspaceId: uuid(1) }, false, { partly: true });
   assert.equal(partly.searchParams.get("result"), "partly-saved");
+  const openPurchase = await run(`${base}/workspaces/[workspaceId]/internal-test/route.ts`, "markWorkspaceAsInternalTestAccess", { workspaceId: uuid(1) }, false, { error: "purchase_locked" });
+  assert.equal(openPurchase.searchParams.get("result"), "purchase-open");
   for (const page of ["page.tsx", "workspaces/[workspaceId]/page.tsx"]) assert.match(await readFile(`src/app/admin/billing/${page}`, "utf8"), /=== "not-saved"[^]{0,90}Nicht gespeichert\./u, page);
   const lost = await billing(async () => { throw new Error("offline"); });
   assert.equal((await lost.confirmAdminBillingUserEmail(uuid(1))).ok, false);
@@ -594,34 +597,34 @@ test("a very long name wraps on the customer page instead of covering the amount
   assert.match(await customerDetail(workspace("w", "a", { name })), new RegExp(`class="crmHeroMain">[^]*<h1>${name}</h1>[^]*class="crmHeroAside"`, "u"));
 });
 
-test("unlocking gives back exactly the access from before the lock, or asks", async () => {
-  const admin = { id: "admin" };
-  /** A small database: conditional PATCH requests save only when their filters match. */
-  const store = async (row, { meanwhile } = {}) => {
-    const state = { row: workspace(uuid(1), uuid(2), { billing_suspended_at: null, billing_suspended_reason: null, ...row }), patches: 0, meanwhile };
-    const api = await billing(async (value, { method = "GET", body } = {}) => {
-      const url = new URL(value);
-      if (url.pathname.startsWith("/admin/users/")) return Response.json({ id: uuid(2), email: "a@beispiel.invalid" });
-      if (method !== "PATCH") return Response.json([state.row]);
-      if (state.meanwhile) state.row = { ...state.row, ...state.meanwhile.shift() };
-      if (!state.meanwhile?.length) state.meanwhile = null;
-      for (const [column, filter] of url.searchParams) {
-        if (["id", "select"].includes(column)) continue;
-        const current = state.row[column] ?? null;
-        if (filter !== (current === null ? "is.null" : `eq.${typeof current === "string" ? current : JSON.stringify(current)}`)) return Response.json([]);
-      }
-      state.patches += 1;
-      state.row = { ...state.row, ...JSON.parse(body) };
-      return Response.json([{ id: uuid(1) }]);
-    });
-    const access = () => [state.row.billing_status, state.row.billing_suspended_at, state.row.billing_suspended_reason, state.row.billing_manual_override];
-    return { state, access, lock: () => api.suspendAdminWorkspace(uuid(1), admin), unlock: (choice = null, seen = lock.accessState(state.row)) => api.unsuspendAdminWorkspace(uuid(1), admin, seen, choice) };
-  };
+const lockAdmin = { id: "admin" };
+/** A small database: conditional PATCH requests save only when their filters match. */
+const store = async (row, { meanwhile } = {}) => {
+  const state = { row: workspace(uuid(1), uuid(2), { billing_suspended_at: null, billing_suspended_reason: null, ...row }), patches: 0, meanwhile };
+  const api = await billing(async (value, { method = "GET", body } = {}) => {
+    const url = new URL(value);
+    if (url.pathname.startsWith("/admin/users/")) return Response.json({ id: uuid(2), email: "a@beispiel.invalid" });
+    if (method !== "PATCH") return Response.json([state.row]);
+    if (state.meanwhile) state.row = { ...state.row, ...state.meanwhile.shift() };
+    if (!state.meanwhile?.length) state.meanwhile = null;
+    for (const [column, filter] of url.searchParams) {
+      if (["id", "select"].includes(column)) continue;
+      const current = state.row[column] ?? null;
+      if (filter !== (current === null ? "is.null" : `eq.${typeof current === "string" ? current : JSON.stringify(current)}`)) return Response.json([]);
+    }
+    state.patches += 1;
+    state.row = { ...state.row, ...JSON.parse(body) };
+    return Response.json([{ id: uuid(1) }]);
+  });
+  const access = () => [state.row.billing_status, state.row.billing_suspended_at, state.row.billing_suspended_reason, state.row.billing_manual_override];
+  return { state, access, internal: (seen = lock.accessState(state.row)) => api.markWorkspaceAsInternalTestAccess(uuid(1), lockAdmin, seen), lock: () => api.suspendAdminWorkspace(uuid(1), lockAdmin), unlock: (choice = null, seen = lock.accessState(state.row)) => api.unsuspendAdminWorkspace(uuid(1), lockAdmin, seen, choice) };
+};
 
+test("unlocking gives back exactly the access from before the lock, or asks", async () => {
   const at = "2026-12-20T10:00:00+00:00";
   for (const before of [
     { billing_status: "active" }, { billing_status: "pending_payment_setup" }, { billing_status: "cancelled" }, { billing_status: "past_due" }, { billing_status: null },
-    { billing_status: "demo_free", billing_manual_override: true }, { billing_status: "suspended", billing_suspended_at: at, billing_suspended_reason: "stripe_reconciliation_required" },
+    { billing_status: "demo_free", billing_manual_override: true }, { billing_status: "suspended", billing_suspended_at: at, billing_suspended_reason: "payment" },
   ]) {
     const db = await store(before);
     const original = db.access();
@@ -651,7 +654,7 @@ test("unlocking gives back exactly the access from before the lock, or asks", as
     }
   }
   // Stripe may have reported something during the lock that was discarded.
-  for (const ids of [{ stripe_subscription_id: "sub_1" }, { stripe_checkout_session_id: "cs_1" }]) {
+  for (const ids of [{ stripe_subscription_id: "sub_1" }, { stripe_checkout_session_id: "cs_1" }, { test_access_flags: { capacity_checkout: "public" } }]) {
     const db = await store({ billing_status: "active", ...ids });
     await db.lock();
     assert.equal((await db.unlock()).error, "unlock_choice_needed");
@@ -702,4 +705,45 @@ test("the customer page says what unlocking restores, or asks for it", async () 
   assert.ok(!forms(open).some((form) => form.action.endsWith("/unsuspend")));
   for (const html of [open, await customerPage([account("a")], [workspace("w", "a", { billing_status: "active" })], { selectedId: "w" })]) assert.match(html, /Neue Fan-Nachrichten werden in dieser Zeit nicht gespeichert\./u);
   for (const [result, text] of [["choose", "Nicht entsperrt"], ["not-locked", "keine Sperre mehr"], ["unlocked-unpaid", "wegen einer offenen Zahlung gesperrt"]]) assert.match(await customerDetail(before("active"), result), new RegExp(text, "u"));
+});
+
+const purchaseReasons = ["stripe_reconciliation_required", "stripe_canonical_canceled"];
+const purchaseIds = [{}, { stripe_subscription_id: "sub_1" }, { test_access_flags: { capacity_checkout: "public" } }];
+
+test("an open purchase at Stripe is never unlocked here, also not underneath a lock set by hand", async () => {
+  const at = "2026-12-20T10:00:00+00:00";
+  for (const reason of purchaseReasons) for (const ids of purchaseIds) {
+    const purchase = { billing_status: "suspended", billing_suspended_at: at, billing_suspended_reason: reason, ...ids };
+    const name = `${reason} ${JSON.stringify(ids)}`;
+    const direct = await store(purchase);
+    for (const choice of [null, "before", "active", "unpaid", "cancelled"]) assert.equal((await direct.unlock(choice)).error, "purchase_locked", name);
+    assert.equal((await direct.internal()).error, "purchase_locked", name);
+    assert.equal(direct.state.patches, 0, name);
+
+    const db = await store(purchase);
+    const original = db.access();
+    await db.lock();
+    assert.equal((await db.internal()).error, "purchase_locked", name);
+    assert.deepEqual(lock.changeAccessBeforeLock(db.state.row, { billing_status: "active", billing_suspended_at: null, billing_suspended_reason: null }), {}, "a payment keeps it");
+    const result = await db.unlock("active");
+    assert.deepEqual([result.ok, result.locked], [true, "purchase"], name);
+    assert.deepEqual(db.access(), original, name);
+  }
+});
+
+test("the customer page explains an open purchase instead of offering a choice", async () => {
+  for (const reason of purchaseReasons) for (const ids of purchaseIds) {
+    const purchase = workspace("w", "a", { billing_status: "suspended", billing_suspended_at: "2026-12-20T10:00:00Z", billing_suspended_reason: reason, ...ids });
+    const direct = await customerDetail(purchase);
+    assert.match(direct, /Gesperrt, weil der Abgleich mit Stripe offen ist/u);
+    assert.ok(!forms(direct).some((form) => form.action.endsWith("/unsuspend")));
+    const byHand = await customerDetail({ ...purchase, billing_status: "manual_suspended", billing_suspended_reason: lock.manualLockReason(purchase) });
+    assert.match(byHand, /Nach dem Entsperren bleibt der Zugang gesperrt/u);
+    assert.ok(forms(byHand).some((form) => form.action.endsWith("/unsuspend")));
+    for (const html of [direct, byHand]) {
+      assert.doesNotMatch(html, /name="access_after"/u);
+      assert.match(html, /<input type="checkbox" disabled="" name="lift_payment_suspension"/u);
+    }
+  }
+  for (const [result, text] of [["purchase-open", "Nicht gespeichert, weil der Abgleich"], ["unlocked-purchase", "Deine Sperre ist aufgehoben. Der Zugang bleibt gesperrt"], ["payment-saved-purchase", "Die Zahlung ist verbucht. Der Zugang bleibt gesperrt"]]) assert.match(await customerDetail(workspace("w", "a"), result), new RegExp(text, "u"));
 });

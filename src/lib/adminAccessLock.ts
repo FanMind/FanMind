@@ -1,3 +1,4 @@
+import { isCapacityCheckoutWorkspace } from "@/lib/capacityBillingTarget.mjs";
 import { freeAccessMonthlyAiCents } from "@/lib/freeAccessCodePolicy.mjs";
 import { readBoundedFormDataRequest } from "@/lib/httpMutationPolicy.mjs";
 
@@ -45,10 +46,27 @@ export function accessBeforeLock(workspace: Lockable | null | undefined): Access
   } catch { return null; }
 }
 
+export const PURCHASE_LOCKED = "purchase_locked";
+
+/**
+ * A purchase at Stripe is not settled, directly or underneath a lock set by hand. Only the two
+ * actions of the payment alert may end this, otherwise the customer could not buy again.
+ */
+export function isPurchaseLocked(workspace: Lockable | null | undefined): boolean {
+  if (!workspace || !isAccessLocked(workspace)) return false;
+  const before = accessBeforeLock(workspace);
+  return Boolean((before ? before.billing_suspended_reason : workspace.billing_suspended_reason)?.startsWith("stripe_"));
+}
+
 /** What changes during a lock also has to hold after it. Nothing to save when the access before is unknown. */
 export function changeAccessBeforeLock(workspace: Lockable, change: Partial<AccessBefore>): { billing_suspended_reason?: string } {
-  const before = accessBeforeLock(workspace);
+  const before = isPurchaseLocked(workspace) ? null : accessBeforeLock(workspace);
   return before ? { billing_suspended_reason: remember({ ...before, ...change }) } : {};
+}
+
+/** Stripe may have reported something about this Workspace that a lock discarded. */
+export function hasStripePurchase(workspace: Lockable): boolean {
+  return Boolean(workspace.stripe_subscription_id || workspace.stripe_checkout_session_id) || isCapacityCheckoutWorkspace(workspace.test_access_flags as Record<string, unknown> | null | undefined);
 }
 
 export type UnlockChoice = { value: string; label: string; access: AccessBefore };
@@ -59,7 +77,9 @@ export type UnlockChoice = { value: string; label: string; access: AccessBefore 
  */
 export function unlockOptions(workspace: Lockable, statusLabel: (status: string | null) => string): { known: AccessBefore | null; choices: UnlockChoice[] } {
   const before = accessBeforeLock(workspace);
-  if (before && !workspace.stripe_subscription_id && !workspace.stripe_checkout_session_id) return { known: before, choices: [] };
+  // An open purchase comes back as it was; without a lock on top there is nothing to unlock here.
+  if (isPurchaseLocked(workspace)) return { known: before, choices: [] };
+  if (before && !hasStripePurchase(workspace)) return { known: before, choices: [] };
   const to = (billing_status: string, billing_manual_override = false): AccessBefore => ({ billing_status, billing_suspended_at: null, billing_suspended_reason: null, billing_manual_override });
   const internal = (workspace.test_access_flags as Record<string, unknown> | null | undefined)?.internal === true;
   return { known: null, choices: [

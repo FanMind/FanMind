@@ -8,7 +8,7 @@ import {
   isAdminCrmAccessWorkspace,
   resolveAdminCrmAccessTransition,
 } from "@/lib/adminCrmAccessPolicy.mjs";
-import { ACCESS_CHANGED, MANUAL_LOCK_REASON, accessReached, accessState, accessUnchanged, changeAccessBeforeLock, isAccessLocked, manualLockReason, unlockOptions } from "@/lib/adminAccessLock";
+import { ACCESS_CHANGED, MANUAL_LOCK_REASON, PURCHASE_LOCKED, isPurchaseLocked, accessReached, accessState, accessUnchanged, changeAccessBeforeLock, isAccessLocked, manualLockReason, unlockOptions } from "@/lib/adminAccessLock";
 import { isInternalDailyTestBillingRuntimeReady, isInternalDailyTestStripeReady } from "@/lib/internalDailyTestReadinessPolicy.mjs";
 import { STRIPE_BILLING_WRITE_FREEZE_CODE } from "@/lib/stripeBillingWriteFreeze.mjs";
 import { getStripeClient } from "@/lib/stripeClient";
@@ -327,17 +327,17 @@ export async function suspendAdminWorkspace(workspaceId: string, admin: Supabase
 
 export const UNLOCK_CHOICE_NEEDED = "unlock_choice_needed";
 
-/** `locked`: false when there was nothing to unlock, "payment" when the lock of an open payment applies again. */
-export async function unsuspendAdminWorkspace(workspaceId: string, admin: SupabaseServerUser, seen: string | null, choice: string | null): Promise<{ ok: boolean; status: number; error: string | null; locked?: false | "payment" }> {
+/** `locked`: false when there was nothing to unlock, "payment" or "purchase" when that earlier lock applies again. */
+export async function unsuspendAdminWorkspace(workspaceId: string, admin: SupabaseServerUser, seen: string | null, choice: string | null): Promise<{ ok: boolean; status: number; error: string | null; locked?: false | "payment" | "purchase" }> {
   const { workspace, error } = await getAdminBillingWorkspace(workspaceId);
   if (!workspace) return { ok: false, status: error ? 503 : 404, error: error ?? "Workspace wurde nicht gefunden." };
   if (!isAccessLocked(workspace)) return { ok: true, status: 200, error: null, locked: false };
   if (!accessUnchanged(workspace, seen)) return { ok: false, status: 409, error: ACCESS_CHANGED };
   const { known, choices } = unlockOptions(workspace, (status) => status ?? "");
   const access = known ?? choices.find((item) => item.value === choice)?.access;
-  if (!access) return { ok: false, status: 409, error: UNLOCK_CHOICE_NEEDED };
+  if (!access) return { ok: false, status: 409, error: isPurchaseLocked(workspace) ? PURCHASE_LOCKED : UNLOCK_CHOICE_NEEDED };
   const result = await updateAdminBillingWorkspace(workspaceId, admin, access, seen, true);
-  return result.ok && isAccessLocked({ ...workspace, ...access }) ? { ...result, locked: "payment" } : result;
+  return result.ok && isAccessLocked({ ...workspace, ...access }) ? { ...result, locked: isPurchaseLocked(workspace) ? "purchase" : "payment" } : result;
 }
 
 export async function getAdminBillingWorkspace(workspaceId: string): Promise<{ workspace: (AdminBillingWorkspace & { owner_email?: string | null }) | null; error: string | null }> {
@@ -660,6 +660,7 @@ export async function markWorkspaceAsInternalTestAccess(workspaceId: string, adm
     return isInternalTestWorkspace(current.workspace) && accessReached(current.workspace, INTERNAL_TEST_ACCESS)
       ? { ok: true, status: 200, error: null } : { ok: false, status: 409, error: ACCESS_CHANGED };
   }
+  if (isPurchaseLocked(current.workspace)) return { ok: false, status: 409, error: PURCHASE_LOCKED };
   // The note below says that the address is confirmed, so nothing is saved without it.
   if (current.workspace.owner_user_id) {
     const confirmed = await confirmAdminBillingUserEmail(current.workspace.owner_user_id);
