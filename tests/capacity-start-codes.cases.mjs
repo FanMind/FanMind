@@ -85,6 +85,6 @@ test("the offer stays switched off and both admin actions check the admin first"
   assert.equal(hasOnlyCapacityStartPriceDiscount([], null), true);
   const actions = readFileSync("src/app/admin/gutscheine/actions.ts", "utf8");
   assert.match(actions, /async function run\([^)]*\)[^{]*\{\n {2}await requirePlatformAdmin\(\);/u);
-  assert.equal(actions.match(/export async function/gu).length, actions.match(/FormData\) \{\n {2}await run(?:Free)?\(/gu).length);
+  assert.equal(actions.match(/export async function/gu).length, actions.match(/FormData\) \{\n {2}(?:await run(?:Free)?\(|const admin = await requirePlatformAdmin\(\);)/gu).length);
   assert.match(readFileSync("src/app/admin/gutscheine/page.tsx", "utf8"), /const user = await requirePlatformAdmin\(\);/u);
 });

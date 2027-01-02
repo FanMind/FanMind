@@ -75,3 +75,13 @@ export async function releaseExpiredFreeWorkspace(userId: string): Promise<boole
   const response = await request("rpc/release_expired_free_workspace", { method: "POST", body: { p_user_id: userId } });
   return response.ok && await response.json() === true;
 }
+
+/** Returns false when the Workspace has no free access. */
+export async function setFreeAccessAiLimit(adminUserId: string, workspaceId: string, usd: number): Promise<boolean> {
+  if (!UUID.test(workspaceId)) throw new Error("free_access_workspace_id_invalid");
+  const response = await request("rpc/set_free_access_ai_limit", {
+    method: "POST", body: { p_actor_user_id: adminUserId, p_workspace_id: workspaceId, p_usd: usd },
+  });
+  if (!response.ok) throw new Error("free_access_ai_limit_failed");
+  return await response.json() === true;
+}

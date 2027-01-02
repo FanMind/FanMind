@@ -212,6 +212,7 @@ function harness({
     "@/lib/workspaceAuthorization": { getUserAuthorizedWorkspaceDashboard: async () => existingWorkspaceResult },
     "@/lib/internalDailyTestReadinessPolicy.mjs": { ...dailyReadinessPolicy, isInternalDailyTestBillingRuntimeReady: () => true },
     "@/lib/dailyAccess": { canBookDaily: () => true },
+    "@/lib/capacityBillingTarget.mjs": billingTarget,
     "@/lib/runtimeProductSettings": { getPublicDailyTestPlanEnabled: async () => dailyEnabled },
     "@/lib/stripeBilling": { getStripeConfigStatus: () => stripeConfig },
     "@/lib/supabase/server": {
@@ -224,6 +225,7 @@ function harness({
     const exports = {};
     runInNewContext(source, {
       exports, Date, Response,
+      process: { env: { STRIPE_SECRET_KEY: "sk_test_Example", FANMIND_RUNTIME_ENVIRONMENT: "staging", NEXT_PUBLIC_APP_URL: "https://staging.fanmind.ch" } },
       require(name) {
         assert.ok(Object.hasOwn(dependencies, name), `Unexpected dependency: ${name}`);
         return dependencies[name];
@@ -892,12 +894,13 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
     Object.assign(env,before);
   }
   assert.equal(created.length,calls);
+  env.FANMIND_RUNTIME_ENVIRONMENT="staging";
   assert.equal((await start(starterPlan)).id,"cs_test_Example");
 
   // Daily follows the sales opening on the live site; the test site keeps it.
   const { isLegacyCheckoutClosed } = await import("../src/lib/capacityBillingTarget.mjs");
   const site = (key,url,runtime) => ({STRIPE_SECRET_KEY:key,NEXT_PUBLIC_APP_URL:url,FANMIND_RUNTIME_ENVIRONMENT:runtime});
-  for (const live of [site("sk_live_Example","https://fanmind.ch","production"),site("sk_test_Example","https://fanmind.ch"),site("sk_live_Example","https://staging.fanmind.ch","staging"),site()]) {
+  for (const live of [site("sk_live_Example","https://fanmind.ch","production"),site("sk_test_Example","https://fanmind.ch"),site("sk_test_Example","https://staging.fanmind.ch"),site("sk_live_Example","https://staging.fanmind.ch","staging"),site()]) {
     assert.equal(isLegacyCheckoutClosed(live,"internal_daily_test"),true);
     assert.equal(isLegacyCheckoutClosed(live,"internal_daily_test","reviewed-terms"),false);
     assert.equal(isLegacyCheckoutClosed(live,"starter_paid_setup","reviewed-terms"),true);

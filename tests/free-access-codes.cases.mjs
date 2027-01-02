@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
 import ts from "typescript";
+import * as policy from "../src/lib/freeAccessCodePolicy.mjs";
 import { formatFreeAccessCode, freeAccessAiMonth, freeAccessCodeState, isFreeAccessCodesEnabled, normalizeFreeAccessCode, parseFreeAccessDuration } from "../src/lib/freeAccessCodePolicy.mjs";
 
 test("free access codes are off by default, readable and forgiving when typed", () => {
@@ -32,6 +33,12 @@ test("only platform admins manage codes and every redemption attempt is limited"
   assert.match(actions, /async function runFree[^]*?await requirePlatformAdmin\(\);[^]*?isFreeAccessCodesEnabled\(\)[^]*?await change\(/u);
   const redeem = readFileSync("src/app/billing/start/page.tsx", "utf8").match(/async function redeemVoucher[^]*?\n\}/u)?.[0] ?? "";
   assert.match(redeem, /getSupabaseServerUser\(\)[^]*?isFreeAccessCodesEnabled\(\)[^]*?consumeSharedRateLimit\([^]*?!limit\.allowed \? "wait"[^]*?redeemFreeAccessCode\(data\.user\.id, code\)/u);
+});
+
+test("an admin limit accepts only whole dollars in range, anything else keeps the default", () => {
+  assert.deepEqual(["0", "15", "100", "101", "-1", "1.5", "", null].map(policy.parseFreeAccessMonthlyAiUsd), [0, 15, 100, null, null, null, null, null]);
+  for (const usd of [undefined, "15", -1, 101, 1.5]) assert.equal(policy.freeAccessMonthlyAiCents({ free_ai_monthly_usd: usd }), 500);
+  assert.equal(policy.freeAccessMonthlyAiCents({ free_ai_monthly_usd: 0 }), 0);
 });
 
 test("only a confirmed platform admin owner lifts the AI limit, and any doubt does not", async () => {

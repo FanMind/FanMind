@@ -3,7 +3,7 @@ const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const FREE_ACCESS_MAX_DAYS = 730;
 
 // What one free customer may cost FanMind in AI per calendar month (UTC).
-// Proposed value; the Owner decides it before the codes are switched on.
+// Owner decision 2027-01-02: start with 5 US dollars, adjustable per customer.
 export const FREE_ACCESS_MONTHLY_AI_USD_CENTS = 500;
 // Used only when no model price is configured, so that the limit still works.
 const FALLBACK_USD_CENTS_PER_MILLION_TOKENS = 1_000;
@@ -38,6 +38,21 @@ export function parseFreeAccessDuration(mode, days) {
 /** @param {{ redeemed_at: string | null, revoked_at: string | null }} row @returns {"open" | "used" | "revoked"} */
 export function freeAccessCodeState(row) {
   return row.redeemed_at ? "used" : row.revoked_at ? "revoked" : "open";
+}
+
+export const FREE_ACCESS_MAX_MONTHLY_AI_USD = 100;
+
+/** Whole US dollars from the admin form. @param {unknown} value */
+export function parseFreeAccessMonthlyAiUsd(value) {
+  if (typeof value !== "string" || !/^\d{1,3}$/u.test(value)) return null;
+  return Number(value) <= FREE_ACCESS_MAX_MONTHLY_AI_USD ? Number(value) : null;
+}
+
+/** The customer's own limit when an admin set one. @param {Record<string, unknown> | null | undefined} flags */
+export function freeAccessMonthlyAiCents(flags) {
+  const usd = flags?.free_ai_monthly_usd;
+  return typeof usd === "number" && Number.isInteger(usd) && usd >= 0 && usd <= FREE_ACCESS_MAX_MONTHLY_AI_USD
+    ? usd * 100 : FREE_ACCESS_MONTHLY_AI_USD_CENTS;
 }
 
 /** @param {number} now */

@@ -10,7 +10,7 @@ import {
   settlePreparedAiCapacityReservation,
 } from "@/lib/aiCapacityRuntime";
 import { currentAiCapacityFx } from "@/lib/aiCapacityFx";
-import { FREE_ACCESS_MONTHLY_AI_USD_CENTS, freeAccessAiCostCents, freeAccessAiMonth } from "@/lib/freeAccessCodePolicy.mjs";
+import { freeAccessMonthlyAiCents, freeAccessAiCostCents, freeAccessAiMonth } from "@/lib/freeAccessCodePolicy.mjs";
 import { isOwnedByPlatformAdmin } from "@/lib/workspacePlatformOwner";
 import { AiCapacityUnavailableError, parseAiCapacityEntitlement } from "@/lib/workspaceAiCapacityPolicy.mjs";
 import { getSupabaseApiKeyHeaders, getSupabaseRestUrl } from "@/lib/supabase/config";
@@ -56,13 +56,13 @@ async function readEntitlement(workspaceId: string) {
 // Free customers pay nothing, so FanMind pays their AI. The recorded usage of
 // the month is the limit. Calls that run at the same moment can exceed it
 // slightly; the short-window rate limits bound that.
-async function assertFreeAccessAiBudget(workspaceId: string) {
+async function assertFreeAccessAiBudget(workspaceId: string, limitCents: number) {
   const month = freeAccessAiMonth(Date.now());
   let spent = 0;
   try {
     const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
     if (!key) throw new Error("free_access_service_role_missing");
-    for (let offset = 0; spent < FREE_ACCESS_MONTHLY_AI_USD_CENTS; offset += FREE_USAGE_PAGE) {
+    for (let offset = 0; spent < limitCents; offset += FREE_USAGE_PAGE) {
       const query = new URLSearchParams({
         select: "estimated_cost_cents,estimated_total_tokens",
         workspace_id: `eq.${workspaceId}`,
@@ -83,7 +83,7 @@ async function assertFreeAccessAiBudget(workspaceId: string) {
     report("free", error);
     throw new AiCapacityUnavailableError("unavailable");
   }
-  if (spent < FREE_ACCESS_MONTHLY_AI_USD_CENTS) return;
+  if (spent < limitCents) return;
   if (!(await isOwnedByPlatformAdmin(workspaceId))) throw new AiCapacityUnavailableError("exhausted", month.end, true);
 }
 
@@ -107,7 +107,7 @@ export async function beginWorkspaceAiAttempt<T extends OpenAiRequest>(input: {
   attemptKey?: string;
 }): Promise<WorkspaceAiAttempt<T>> {
   if (!isCapacityCheckoutWorkspace(input.workspace.test_access_flags)) {
-    if (isAdminCrmAccessWorkspace(input.workspace)) await assertFreeAccessAiBudget(input.workspace.id);
+    if (isAdminCrmAccessWorkspace(input.workspace)) await assertFreeAccessAiBudget(input.workspace.id, freeAccessMonthlyAiCents(input.workspace.test_access_flags));
     return { request: input.request, answered: async () => {}, unanswered: async () => {}, cancelled: async () => {} };
   }
 

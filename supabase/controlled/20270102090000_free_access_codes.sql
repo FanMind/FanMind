@@ -115,6 +115,44 @@ begin
 end
 $function$;
 
+-- One customer's own monthly AI limit in whole US dollars. Changing the access
+-- itself (permanent, temporary, blocked) resets it to the default.
+create function public.set_free_access_ai_limit(p_actor_user_id uuid, p_workspace_id uuid, p_usd integer)
+returns boolean
+language plpgsql security invoker set search_path = '' as $function$
+declare
+  v_owner_user_id uuid;
+begin
+  if auth.role() is distinct from 'service_role' or p_actor_user_id is null then
+    raise exception using errcode = '42501', message = 'free_access_service_role_required';
+  end if;
+  if p_usd is null or p_usd not between 0 and 100 then
+    raise exception using errcode = '22023', message = 'free_access_ai_limit_invalid';
+  end if;
+  select w.owner_user_id into v_owner_user_id from public.workspaces w where w.id = p_workspace_id;
+  if v_owner_user_id is null then
+    return false;
+  end if;
+  perform pg_advisory_xact_lock(hashtextextended(v_owner_user_id::text, 0));
+  update public.workspaces w
+     set test_access_flags = w.test_access_flags || jsonb_build_object('free_ai_monthly_usd', p_usd),
+         billing_updated_at = statement_timestamp(), billing_updated_by_user_id = p_actor_user_id
+   where w.id = p_workspace_id and w.test_access_flags ->> 'admin_crm_access' = 'true';
+  if not found then
+    return false;
+  end if;
+  insert into public.operations_audit_log
+    (actor_user_id, action, target_table, target_id, severity, outcome, metadata)
+  values (p_actor_user_id, 'free_access_ai_limit_changed', 'workspaces', p_workspace_id, 'info', 'success',
+    jsonb_build_object('usd', p_usd));
+  return true;
+end
+$function$;
+
+revoke all on function public.set_free_access_ai_limit(uuid, uuid, integer)
+  from public, anon, authenticated, service_role;
+grant execute on function public.set_free_access_ai_limit(uuid, uuid, integer) to service_role;
+
 revoke all on function public.release_expired_free_workspace(uuid)
   from public, anon, authenticated, service_role;
 grant execute on function public.release_expired_free_workspace(uuid) to service_role;

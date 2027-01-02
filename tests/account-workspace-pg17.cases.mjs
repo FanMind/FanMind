@@ -130,6 +130,12 @@ test("a confirmed account gets one closed unpaid Workspace and can still receive
     const release = (user) => as("service_role", admin, `select public.release_expired_free_workspace('${user}')`);
     denied(() => as("authenticated", second, `select public.release_expired_free_workspace('${second}')`), "permission denied");
     for (const user of [second, fresh, paid]) assert.equal(release(user), "f");
+    const limit = (role, user, usd) => as(role, admin, `select public.set_free_access_ai_limit('${admin}',(select id from public.workspaces where owner_user_id='${user}'),${usd})`);
+    assert.equal(limit("service_role", second, 15), "t");
+    assert.equal(sql(`select test_access_flags->>'free_ai_monthly_usd' from public.workspaces where owner_user_id='${second}'`), "15");
+    denied(() => limit("service_role", second, 101), "free_access_ai_limit_invalid");
+    denied(() => limit("authenticated", second, 20), "permission denied");
+    assert.equal(limit("service_role", paid, 15), "f", "only Workspaces with free access");
     const shape = (user) => sql(`select to_jsonb(w)-'id'-'name'-'owner_user_id'-'created_at'-'billing_updated_at'-'billing_updated_by_user_id'-'billing_retry_count'
       from public.workspaces w where owner_user_id='${user}'`);
     sql(`begin; update public.workspaces set test_access_flags=test_access_flags||jsonb_build_object('temporary_processing_access_expires_at',now()-interval '1 minute') where owner_user_id='${second}'; commit;`);

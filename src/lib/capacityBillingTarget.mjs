@@ -38,7 +38,7 @@ export function resolveCapacityBillingTarget(env, {
 
 // Whether a checkout outside the 99/199/312 packages must be refused. On the
 // live site the key alone does not decide: a test key there could still set a
-// real Workspace to active. The former Starter stays closed for good; Daily
+// real Workspace to active. A test key therefore counts only on Staging. The former Starter stays closed for good; Daily
 // opens together with the package sales and then keeps its own admission.
 /**
  * @param {Record<string, string | undefined>} env
@@ -46,7 +46,7 @@ export function resolveCapacityBillingTarget(env, {
  */
 export function isLegacyCheckoutClosed(env, commercialOption, commercialTermsVersion = CAPACITY_COMMERCIAL_TERMS_VERSION) {
   const live = getStripeSecretKeyMode(env.STRIPE_SECRET_KEY) !== "test" ||
-    env.FANMIND_RUNTIME_ENVIRONMENT?.trim().toLowerCase() === "production" ||
+    env.FANMIND_RUNTIME_ENVIRONMENT?.trim().toLowerCase() !== "staging" ||
     /^https?:\/\/(?:www\.)?fanmind\.ch(?:[:/]|$)/iu.test(env.NEXT_PUBLIC_APP_URL?.trim() ?? "");
   return live && (commercialOption !== "internal_daily_test" || commercialTermsVersion === null);
 }

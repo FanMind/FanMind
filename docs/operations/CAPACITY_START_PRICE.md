@@ -110,9 +110,11 @@ a chosen time or permanently. Source only; off unless
   Only the service role can read the table; browsers cannot.
 - FanMind pays the AI of free customers. The gate stops every Workspace with
   `admin_crm_access`, including existing ones, at 5 USD of recorded usage per
-  calendar month (UTC). This is a proposal; the Owner decides the amount. It is
+  calendar month (UTC). Owner decision 2027-01-02. It is
   a soft limit: parallel calls can exceed it slightly. Without a configured
   model price, 10 USD per million tokens are assumed.
+- An admin can set another limit for one customer, 0 to 100 US dollars, on the
+  admin customer list. Changing the access itself resets it to the default.
 - Our own Workspaces are exempt: the limit does not apply when the confirmed
   owner is listed in `FANMIND_ADMIN_EMAILS`. Any doubt keeps the limit.
 - When temporary free access has ended, the customer can choose a package on the

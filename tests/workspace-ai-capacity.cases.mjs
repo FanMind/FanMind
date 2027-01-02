@@ -101,6 +101,9 @@ test("free customers keep their request until the monthly amount is used up", as
     await assert.rejects(begin(free), (error) => error.reason === "exhausted" && error.freeAccess && error.publicStatus === 402);
     assert.deepEqual(calls.log, []);
   }
+  const raised = { ...free, free_ai_monthly_usd: 15 };
+  assert.equal((await harness({ rows: rows(1, 900) }).begin(raised)).request, request, "an admin can raise one customer's limit");
+  await assert.rejects(harness({ rows: rows(1, 1500) }).begin(raised), (error) => error.reason === "exhausted");
   assert.equal((await harness({ rows: rows(1, 900), platformOwner: true }).begin(free)).request, request, "our own Workspaces keep working");
   for (const broken of [() => new Response(null, { status: 500 }), () => Response.json([{}]), () => Response.json(null)]) {
     await assert.rejects(harness({ rows: broken }).begin(free), { reason: "unavailable", publicStatus: 503 });

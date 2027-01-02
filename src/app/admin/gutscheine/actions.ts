@@ -3,8 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requirePlatformAdmin } from "@/lib/admin";
-import { isFreeAccessCodesEnabled, parseFreeAccessDuration } from "@/lib/freeAccessCodePolicy.mjs";
-import { createFreeAccessCode, revokeFreeAccessCode } from "@/lib/freeAccessCodes";
+import { isFreeAccessCodesEnabled, parseFreeAccessDuration, parseFreeAccessMonthlyAiUsd } from "@/lib/freeAccessCodePolicy.mjs";
+import { createFreeAccessCode, revokeFreeAccessCode, setFreeAccessAiLimit } from "@/lib/freeAccessCodes";
 import { createStartCode, revokeStartCode } from "@/lib/capacityStartCodes.mjs";
 import { isStripeBillingWriteFrozen } from "@/lib/stripeBillingWriteFreeze.mjs";
 import { getStripeClient } from "@/lib/stripeClient";
@@ -66,4 +66,15 @@ export async function createFreeAccessCodeAction(formData: FormData) {
 
 export async function revokeFreeAccessCodeAction(formData: FormData) {
   await runFree(async () => await revokeFreeAccessCode(String(formData.get("id") ?? "")) ? "revoked" : "used");
+}
+
+// Used in the customer list, next to the access buttons.
+export async function setFreeAccessAiLimitAction(formData: FormData) {
+  const admin = await requirePlatformAdmin();
+  const usd = parseFreeAccessMonthlyAiUsd(formData.get("usd"));
+  const saved = isFreeAccessCodesEnabled() && usd !== null &&
+    await setFreeAccessAiLimit(admin.id, String(formData.get("workspaceId") ?? ""), usd).catch(() => false);
+  const page = Number(formData.get("usersPage"));
+  revalidatePath("/admin/billing");
+  redirect(`/admin/billing?tab=customers&users_page=${Number.isInteger(page) && page > 0 ? page : 1}&crm_access=${saved ? "updated" : "failed"}`);
 }
