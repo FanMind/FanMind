@@ -10,9 +10,9 @@
 -- A writer that still uses the old contact id after the merge has committed
 -- leaves its row on the archived contact; repeating the merge moves it.
 --
--- Works with and without 20261230140000_contact_reference_workspace_binding.sql
--- (website-chat receipts are moved in both cases) and with or without the
--- column contacts.whatsapp_phone. Needs the website-chat ingestion migration.
+-- Works with and without 20261230140000_contact_reference_workspace_binding.sql,
+-- the column contacts.whatsapp_phone and the website-chat ingestion migration
+-- (website-chat receipts are moved where their table exists).
 -- Safe to run again. Changes no rows. Rollback: suffix _rollback.sql.
 begin;
 set local lock_timeout = '5s';
@@ -28,8 +28,7 @@ begin
       from unnest(array[
         'contacts', 'conversations', 'conversation_messages', 'memories',
         'followups', 'contact_reply_targets', 'conversation_summaries',
-        'contact_ai_profiles', 'fan_analysis_reports',
-        'website_chat_message_receipts'
+        'contact_ai_profiles', 'fan_analysis_reports'
       ]) as required(name)
      where to_regclass('public.' || required.name) is null
   ) then
@@ -40,7 +39,9 @@ begin
     select 1 from pg_proc
      where pronamespace = 'public'::regnamespace
        and proname = 'merge_workspace_contacts'
-       and md5(replace(prosrc, E'\r', '')) <> '6d19358332af793df41b4e9185f9ea72'
+       -- The first value is the previous version, replaced by this script.
+       and md5(replace(prosrc, E'\r', '')) not in (
+         '6d19358332af793df41b4e9185f9ea72', '9c328366288d93c4b9ab1b52d58cea79')
   ) then
     raise exception 'contact_merge_function_unexpected_function';
   end if;
@@ -227,11 +228,13 @@ begin
            + (select count(*) from public.memories where workspace_id = p_workspace_id and contact_id = v_id)
            + (select count(*) from public.followups where workspace_id = p_workspace_id and contact_id = v_id)
            + (select count(*) from public.conversation_summaries where workspace_id = p_workspace_id and contact_id = v_id)
-           + (select count(*) from public.website_chat_message_receipts where workspace_id = p_workspace_id and contact_id = v_id)
            + (select count(*) from public.contact_ai_profiles where workspace_id = p_workspace_id and contact_id = v_id)
            + (select count(*) from public.fan_analysis_reports where workspace_id = p_workspace_id and contact_id = v_id)
            + (select count(*) from public.contact_reply_targets where workspace_id = p_workspace_id and contact_id = v_id)
         into v_before;
+      if to_regclass('public.website_chat_message_receipts') is not null then
+        v_before := v_before + (select count(*) from public.website_chat_message_receipts where workspace_id = p_workspace_id and contact_id = v_id);
+      end if;
     end if;
 
     update public.conversations set contact_id = p_target_contact_id
@@ -244,8 +247,10 @@ begin
       where workspace_id = p_workspace_id and contact_id = v_id;
     update public.conversation_summaries set contact_id = p_target_contact_id
       where workspace_id = p_workspace_id and contact_id = v_id;
-    update public.website_chat_message_receipts set contact_id = p_target_contact_id
-      where workspace_id = p_workspace_id and contact_id = v_id;
+    if to_regclass('public.website_chat_message_receipts') is not null then
+      update public.website_chat_message_receipts set contact_id = p_target_contact_id
+        where workspace_id = p_workspace_id and contact_id = v_id;
+    end if;
     if to_regclass('public.website_chat_handoffs') is not null then
       update public.website_chat_handoffs set contact_id = p_target_contact_id
         where workspace_id = p_workspace_id and contact_id = v_id;
@@ -291,11 +296,13 @@ begin
            + (select count(*) from public.memories where workspace_id = p_workspace_id and contact_id = v_id)
            + (select count(*) from public.followups where workspace_id = p_workspace_id and contact_id = v_id)
            + (select count(*) from public.conversation_summaries where workspace_id = p_workspace_id and contact_id = v_id)
-           + (select count(*) from public.website_chat_message_receipts where workspace_id = p_workspace_id and contact_id = v_id)
            + (select count(*) from public.contact_ai_profiles where workspace_id = p_workspace_id and contact_id = v_id)
            + (select count(*) from public.fan_analysis_reports where workspace_id = p_workspace_id and contact_id = v_id)
            + (select count(*) from public.contact_reply_targets where workspace_id = p_workspace_id and contact_id = v_id)
         into v_after;
+      if to_regclass('public.website_chat_message_receipts') is not null then
+        v_after := v_after + (select count(*) from public.website_chat_message_receipts where workspace_id = p_workspace_id and contact_id = v_id);
+      end if;
       if v_after < v_before then
         v_merged := v_merged || v_id;
       end if;
@@ -465,7 +472,7 @@ begin
   if not exists (
        select 1 from pg_proc
         where oid = merge_function
-          and md5(replace(prosrc, E'\r', '')) = '6d19358332af793df41b4e9185f9ea72'
+          and md5(replace(prosrc, E'\r', '')) = '9c328366288d93c4b9ab1b52d58cea79'
           and not prosecdef
           and proconfig = array['search_path=public, pg_temp']::text[]
      )

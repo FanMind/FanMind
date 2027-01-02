@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { buildSocialApply, buildSocialVerification, SOCIAL_STATE_SQL } from "../scripts/operations/social-provider-schema-sql.mjs";
+import { buildSocialApply, buildSocialThreadsApply, buildSocialThreadsVerification, buildSocialVerification, SOCIAL_STATE_SQL, SOCIAL_THREADS_STATE_SQL } from "../scripts/operations/social-provider-schema-sql.mjs";
 
 const container=process.env.FANMIND_CREATOR_PG17_CONTAINER_ID ?? "";
 const enabled=process.env.FANMIND_CREATOR_PG17_REQUIRED === "true";
 const database="fanmind_social_schema_ci";
 const artifact=readFileSync(new URL("../supabase/controlled/social_provider_connections.sql",import.meta.url),"utf8");
+const threadsArtifact=readFileSync(new URL("../supabase/controlled/social_provider_threads.sql",import.meta.url),"utf8");
 function sql(query,db=database) {
  assert.match(container,/^[0-9a-f]{12,64}$/u);
  return execFileSync("docker",["exec","-i",container,"psql","-X","-U","postgres","-d",db,"-v","ON_ERROR_STOP=1","-At"],{input:query,encoding:"utf8",timeout:60000,maxBuffer:2*1024*1024,stdio:["pipe","pipe","pipe"]});
@@ -57,5 +58,20 @@ test("PG17 proves controlled Social schema apply, rollback and exact drift rejec
   assert.match(sql("begin; drop function public.fanmind_social_finish_read(uuid,uuid,text,uuid,uuid); "+SOCIAL_STATE_SQL+" rollback;"),/STATE=partial/u);
   assert.match(sql(verify.verify),/POSTFLIGHT=PASS/u);
   assert.equal(sql("select (select count(*) from public.social_provider_connections)+(select count(*) from public.social_provider_oauth_attempts);").trim(),"0");
+  // Threads extension: atomic, exact, and the base proof no longer claims it.
+  const threadsApply=buildSocialThreadsApply(artifact,threadsArtifact);
+  const threadsVerify=buildSocialThreadsVerification(artifact,threadsArtifact);
+  assert.match(sql(SOCIAL_THREADS_STATE_SQL),/STATE=base/u);
+  assert.throws(()=>sql(threadsVerify.verify),error=>/social_.*drift/u.test(String(error.stderr)));
+  assert.throws(()=>sql(threadsApply.replace("end $verify$;","raise exception 'forced_threads_failure'; end $verify$;")),error=>String(error.stderr).includes("forced_threads_failure"));
+  assert.match(sql(SOCIAL_THREADS_STATE_SQL),/STATE=base/u);
+  assert.match(sql(threadsApply),/SOCIAL_THREADS_SCHEMA_APPLY=COMMITTED/u);
+  assert.match(sql(SOCIAL_THREADS_STATE_SQL),/STATE=extended/u);
+  assert.match(sql(SOCIAL_STATE_SQL),/STATE=present/u);
+  assert.match(sql(threadsVerify.verify),/POSTFLIGHT=PASS/u);
+  assert.throws(()=>sql(verify.verify),error=>/social_.*drift/u.test(String(error.stderr)));
+  for(const mutation of [...mutations,"alter table public.social_provider_oauth_attempts drop constraint social_provider_oauth_attempts_provider_check;"])
+   assert.throws(()=>sql(`begin; ${mutation} ${threadsVerify.reference} ${threadsVerify.body} rollback;`),error=>/social_.*drift/u.test(String(error.stderr)),mutation);
+  assert.match(sql(`begin; alter table public.social_provider_oauth_attempts drop constraint social_provider_oauth_attempts_provider_check; ${SOCIAL_THREADS_STATE_SQL} rollback;`),/STATE=partial/u);
  } finally { sql(`drop database ${database};`,"postgres"); }
 });

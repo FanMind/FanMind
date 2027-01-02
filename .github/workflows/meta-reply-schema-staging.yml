@@ -1,0 +1,105 @@
+name: FanMind Meta Reply Schema Staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Read-only verification or controlled isolated Staging installation'
+        required: true
+        default: verify
+        type: choice
+        options: [verify, apply]
+      reviewed_commit:
+        description: 'Exact reviewed main commit containing the pinned controlled SQL'
+        required: true
+        type: string
+      confirmation:
+        description: 'Type verify-meta-reply-schema or apply-meta-reply-schema for the selected action'
+        required: true
+        type: string
+
+concurrency:
+  group: fanmind-staging-deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  meta-reply-schema:
+    name: Verify or install the reply send log on isolated Staging
+    if: >-
+      ${{
+        github.ref == 'refs/heads/main' &&
+        inputs.reviewed_commit == github.sha &&
+        inputs.confirmation == format('{0}-meta-reply-schema', inputs.action)
+      }}
+    timeout-minutes: 8
+    runs-on: ubuntu-24.04
+    environment: staging
+    env:
+      FANMIND_RUNTIME_ENVIRONMENT: staging
+      NEXT_PUBLIC_APP_URL: ${{ vars.FANMIND_STAGING_APP_URL }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.FANMIND_STAGING_SUPABASE_URL }}
+      FANMIND_TARGET_API_ORIGIN: ${{ vars.FANMIND_STAGING_APP_URL }}
+      FANMIND_PRODUCTION_API_ORIGIN: https://fanmind.ch
+      FANMIND_TARGET_SUPABASE_PROJECT_REF: ${{ vars.FANMIND_STAGING_SUPABASE_PROJECT_REF }}
+      FANMIND_PRODUCTION_SUPABASE_PROJECT_REF: ${{ vars.FANMIND_PRODUCTION_SUPABASE_PROJECT_REF }}
+      FANMIND_ENABLE_NON_PRODUCTION_WRITES: ${{ inputs.action == 'apply' && 'true' || 'false' }}
+      FANMIND_NON_PRODUCTION_WRITE_ACK: ${{ inputs.action == 'apply' && 'I_UNDERSTAND_NON_PRODUCTION_ONLY' || '' }}
+      FANMIND_META_REPLY_SCHEMA_REVIEWED_COMMIT: ${{ inputs.reviewed_commit }}
+      FANMIND_META_REPLY_SCHEMA_CONFIRM: ${{ inputs.confirmation }}
+      PGHOST: ${{ secrets.FANMIND_STAGING_DB_HOST }}
+      FANMIND_TARGET_DB_HOST: ${{ secrets.FANMIND_STAGING_DB_HOST }}
+      PGPORT: '5432'
+      PGDATABASE: ${{ vars.FANMIND_STAGING_DB_NAME }}
+      PGUSER: ${{ format('postgres.{0}', vars.FANMIND_STAGING_SUPABASE_PROJECT_REF) }}
+      PGSSLMODE: verify-full
+      PGSSLROOTCERT: ${{ github.workspace }}/config/certificates/supabase-root-2021-ca.crt
+
+    steps:
+      - name: Checkout reviewed main commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '24'
+
+      - name: Verify pinned controlled SQL offline
+        run: node scripts/operations/meta-reply-schema-staging-runner.mjs --check
+
+      - name: Prepare dedicated private database password file
+        env:
+          FANMIND_STAGING_DB_PASSWORD: ${{ secrets.FANMIND_STAGING_DB_PASSWORD }}
+          PGPASSFILE: ${{ runner.temp }}/fanmind-meta-reply-schema.pgpass
+        run: |
+          set -euo pipefail
+          umask 077
+          case "$FANMIND_STAGING_DB_PASSWORD" in
+            ''|*$'\n'*|*$'\r'*) exit 1 ;;
+          esac
+          ESCAPED="${FANMIND_STAGING_DB_PASSWORD//\\/\\\\}"
+          ESCAPED="${ESCAPED//:/\\:}"
+          printf '%s:%s:%s:%s:%s\n' \
+            "$PGHOST" "$PGPORT" "$PGDATABASE" "$PGUSER" "$ESCAPED" > "$PGPASSFILE"
+          chmod 600 "$PGPASSFILE"
+
+      - name: Verify or install the pinned reply send log
+        env:
+          PGPASSFILE: ${{ runner.temp }}/fanmind-meta-reply-schema.pgpass
+          META_REPLY_SCHEMA_ACTION: ${{ inputs.action }}
+        run: |
+          case "$META_REPLY_SCHEMA_ACTION" in
+            verify) node scripts/operations/meta-reply-schema-staging-runner.mjs --verify ;;
+            apply) node scripts/operations/meta-reply-schema-staging-runner.mjs --apply ;;
+            *) exit 1 ;;
+          esac
+
+      - name: Remove dedicated private database password file
+        if: ${{ always() }}
+        env:
+          PGPASSFILE: ${{ runner.temp }}/fanmind-meta-reply-schema.pgpass
+        run: rm -f -- "$PGPASSFILE"

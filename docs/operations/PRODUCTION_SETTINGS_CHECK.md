@@ -37,7 +37,18 @@ The run is red (`PRODUCTION_SETTINGS_BLOCKING=<name>|<reason>`) when:
   `FANMIND_PRODUCTION_CAPACITY_CHECKOUT_READY`,
   `FANMIND_ENABLE_REFERRAL_BILLING`, `FANMIND_ENABLE_GROWTH_AGENCY_BILLING` or
   `FANMIND_ENABLE_TELEGRAM_SEND`
-  is effectively `true` (also for a `duplicate`; `missing` is fine);
+  is effectively `true` (also for a `duplicate`; `missing` is fine).
+  The one exception: `FANMIND_INSTAGRAM_ENABLED` may be `true` while
+  `FANMIND_INSTAGRAM_WORKSPACE_ID` is set exactly once to one workspace ID or
+  exactly to `all` (see `META_PRODUCTION_OAUTH.md`). The run then shows
+  `PRODUCTION_SETTINGS_INSTAGRAM=one_workspace` or `all_workspaces`. The ID is
+  not printed. Without the variable the app admits nobody in Production, and the
+  run is red because the switch is on without a stated scope;
+- the review settings `FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID` and
+  `FANMIND_INSTAGRAM_REVIEW_UNTIL` are set but unusable
+  (`review_workspace|invalid`). Every run shows
+  `PRODUCTION_SETTING=review_workspace|active`, `expired` or `none`, never the
+  ID. An expired entry is not red;
 - a listed name uses a `$` reference, in any quoting, which the check does not
   evaluate.
 

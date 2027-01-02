@@ -67,7 +67,7 @@ test("FansPage applies tag, text and channel within the authorized member worksp
       getWorkspaceKpiStatsFromContacts: () => ({ totalFans: 4 }),
       getWorkspaceFollowupKpis: async (id) => { kpiReads.push(id); return { openFollowupCount: 1, followupCompletionRate: null }; },
     },
-    "@/lib/fanIdentity": { getFanGroupKey: (contact) => contact.id },
+    "@/lib/fanIdentity": { getFanGroupKey: (contact) => contact.id, indexContacts: () => new Map() },
     "@/lib/contactDeletionScope.mjs": { pickPrimaryContact: (contacts) => contacts[0] },
     "@/lib/contactPlatform": { PLATFORM_OPTIONS: [], normalizePlatform: (v) => v, formatPlatformLabel: (v) => v },
   });
@@ -116,7 +116,7 @@ test("the Fans list opens the entry with the data after a merge, not the newer c
     "@/lib/workspaceNavigation": { getWorkspaceNavigationForUser: () => ({}) },
     "@/lib/workspaceCopy": { wt: (_, label) => label },
     "@/lib/workspaceKpiStats": { getWorkspaceKpiStatsFromContacts: () => ({ totalFans: 1 }), getWorkspaceFollowupKpis: empty },
-    "@/lib/fanIdentity": { getFanGroupKey: () => "anna" },
+    "@/lib/fanIdentity": { getFanGroupKey: () => "anna", indexContacts: () => new Map() },
     "@/lib/contactDeletionScope.mjs": await import("../src/lib/contactDeletionScope.mjs"),
     "@/lib/contactPlatform": { PLATFORM_OPTIONS: [], normalizePlatform: (v) => v, formatPlatformLabel: (v) => v },
   });

@@ -9,14 +9,18 @@ import Link from "next/link";
 import { ComingSoonMark } from "@/components/ComingSoonMark";
 import { getPlatformLogoLabel, PlatformLogo } from "@/components/PlatformLogo";
 import { showUnfinished } from "@/lib/unfinishedFeatures";
-import { SocialProviderConnection } from "./SocialProviderConnection";
+import { SocialProviderConnection, type SocialProviderKey } from "./SocialProviderConnection";
 import { ChannelConnectionSteps } from "./ChannelConnectionSteps";
 import { FacebookCommentSyncForm } from "./FacebookCommentSyncForm";
 import styles from "./channels.module.css";
 import { type TelegramWebhookStatus } from "@/lib/telegramStatus";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
 import { wt } from "@/lib/workspaceCopy";
-import { readMetaSyncFailureDetail } from "@/lib/metaProviderErrorPolicy.mjs";
+import {
+  formatMetaThrottleNotice,
+  readMetaSyncFailureDetail,
+  readMetaThrottleUntil,
+} from "@/lib/metaProviderErrorPolicy.mjs";
 import {
   syncFacebookMessengerHistoryFromChannelPage,
   syncInstagramMessengerHistoryFromChannelPage,
@@ -69,6 +73,7 @@ type InstagramConnection = {
   has_access_token: boolean;
   scopes: string[] | null;
   token_expires_at: string | null;
+  reconnect_notice: "soon" | "expired" | null;
   webhook_subscribed: boolean;
   last_messenger_sync_at: string | null;
   last_messenger_sync_checked_count: number | null;
@@ -154,7 +159,7 @@ const demoNotice =
 const phase3ChannelKeys = new Set(["facebook", "instagram", "whatsapp"]);
 const phase7ChannelKeys = new Set(["tiktok", "twitter", "discord", "discord-server", "onlyfans"]);
 const currentChannelKeys = new Set(["email", "website-chat", "webform", "manual"]);
-const preparedPhase8ChannelKeys = new Set(["telegram"]);
+const preparedPhase8ChannelKeys = new Set(["telegram", "threads"]);
 
 function isMetaPilotChannel(key: string) {
   return key === "facebook" || key === "instagram";
@@ -427,7 +432,7 @@ const channelGroups: ChannelGroup[] = [
         "threads",
         "Threads",
         "Kommentare",
-        "Threads-Kommentare und Antworten sind vorgemerkt.",
+        "Antworten auf deine Beiträge und Erwähnungen als Lesevorschau. Direktnachrichten gibt Threads nicht frei.",
       ),
       makeChannel(
         "Globale Hauptkanäle",
@@ -640,7 +645,13 @@ const plainChannelTexts = new Map([
 /** Step and error numbers of the last fetch; the stored text itself is not shown. */
 function MetaSyncFailureDetail({ locale, stored }: { locale: FanMindLanguage; stored: string }) {
   const detail = readMetaSyncFailureDetail(stored, locale);
-  return detail ? <small> ({detail})</small> : null;
+  const pausedUntil = readMetaThrottleUntil(stored);
+  return (
+    <>
+      {pausedUntil ? <small> {formatMetaThrottleNotice(pausedUntil, locale)}</small> : null}
+      {detail ? <small> ({detail})</small> : null}
+    </>
+  );
 }
 
 function channelText(locale: FanMindLanguage, text: string): string {
@@ -684,6 +695,14 @@ function BodyPortal({ children }: { children: ReactNode }) {
   return createPortal(children, document.body);
 }
 
+const threadsChannel = channelGroups.flatMap((group) => group.channels).find((channel) => channel.key === "threads");
+
+/** The Threads card exists only while its server switch is on or an account is still connected. */
+function withThreads(groups: ChannelGroup[]): ChannelGroup[] {
+  if (!threadsChannel || groups.some((group) => group.channels.some((channel) => channel.key === "threads"))) return groups;
+  return groups.map((group) => group.label === threadsChannel.category ? { ...group, channels: [...group.channels, threadsChannel] } : group);
+}
+
 export function ChannelsGrid({
   facebookConnection,
   facebookError,
@@ -691,8 +710,10 @@ export function ChannelsGrid({
   instagramConnection,
   instagramError,
   connectedSocialChannels = [],
+  threadsEnabled = false,
   instagramOAuthConfigured,
   metaChannelsEnabled = { facebook: false, instagram: false },
+  instagramCommentsOffered = true,
   demoConnectionsDisabled = false,
   locale,
   whatsappEnabled = false,
@@ -712,7 +733,11 @@ export function ChannelsGrid({
   instagramOAuthConfigured: boolean;
   /** Which Meta channels take new connections. The server routes enforce it. */
   metaChannelsEnabled?: { facebook: boolean; instagram: boolean };
+  /** False where comments are not subscribed, as on Production. */
+  instagramCommentsOffered?: boolean;
   connectedSocialChannels?: string[];
+  /** Switched on for this test account, or still connected. The server routes enforce it. */
+  threadsEnabled?: boolean;
   metaWebhookEvents: MetaWebhookEvent[];
   metaWebhookError?: string | null;
   metaWebhookStorageHealth: MetaWebhookStorageHealth;
@@ -724,7 +749,8 @@ export function ChannelsGrid({
   demoConnectionsDisabled?: boolean;
   locale: FanMindLanguage;
 }) {
-  const shownChannelGroups = whatsappEnabled ? whatsappChannelGroups : visibleChannelGroups;
+  const baseChannelGroups = whatsappEnabled ? whatsappChannelGroups : visibleChannelGroups;
+  const shownChannelGroups = threadsEnabled ? withThreads(baseChannelGroups) : baseChannelGroups;
   const [activeGroupId, setActiveGroupId] = useState(shownChannelGroups[0].id);
   const [activeChannel, setActiveChannel] = useState<Channel | null>(null);
   const [notice, setNotice] = useState("");
@@ -752,7 +778,7 @@ export function ChannelsGrid({
     Object.fromEntries(connectedSocialChannels.map((key) => [key, true])),
   );
   // The dialog reports a change, so the card behind it stays right.
-  const onSocialConnection = useCallback((provider: "tiktok" | "x", connected: boolean) => {
+  const onSocialConnection = useCallback((provider: SocialProviderKey, connected: boolean) => {
     setSocialConnected((current) => ({ ...current, [provider === "x" ? "twitter" : provider]: connected }));
   }, []);
 
@@ -802,7 +828,7 @@ export function ChannelsGrid({
       const instagramReturn = ["instagram_messages", "instagram_comments", "instagram_insights"].includes(connected ?? "") || (query.has("instagram_error") && Boolean(instagramError));
       const facebookReturn = ["facebook_messages", "facebook_comments", "facebook_insights"].includes(connected ?? "") || (query.has("facebook_error") && Boolean(facebookError));
       const whatsappReturn = connected === "whatsapp" || query.has("whatsapp_error") || query.get("disconnected") === "whatsapp";
-      const key = provider === "x" ? "twitter" : provider === "tiktok" ? "tiktok" : instagramReturn ? "instagram" : facebookReturn ? "facebook" : whatsappReturn ? "whatsapp" : null;
+      const key = provider === "x" ? "twitter" : provider === "tiktok" ? "tiktok" : provider === "threads" && threadsEnabled ? "threads" : instagramReturn ? "instagram" : facebookReturn ? "facebook" : whatsappReturn ? "whatsapp" : null;
       if (!key) return;
       const group = channelGroups.find(group => group.channels.some(channel => channel.key === key));
       // The beta texts of the WhatsApp dialog only apply while the switch is on.
@@ -813,7 +839,7 @@ export function ChannelsGrid({
     const frame = window.requestAnimationFrame(openReturnedChannel);
     window.addEventListener("popstate", openReturnedChannel);
     return () => { window.cancelAnimationFrame(frame); window.removeEventListener("popstate", openReturnedChannel); };
-  }, [facebookError, instagramError, whatsappEnabled]);
+  }, [facebookError, instagramError, threadsEnabled, whatsappEnabled]);
 
   useEffect(() => {
     if (!activeChannel) return;
@@ -1150,7 +1176,7 @@ export function ChannelsGrid({
                         <ChannelConnectionSteps name="Instagram" locale={locale} />
                       ) : (
                         <p role="status">{instagramConnection
-                          ? wt(locale, "Neue Verbindungen und erneute Freigaben sind derzeit nicht verfügbar. Deine bestehende Verbindung kannst du weiter abgleichen und trennen.")
+                          ? wt(locale, "Deine Verbindung besteht weiter. Neue Verbindungen sind derzeit nicht möglich.")
                           : wt(locale, "Derzeit nicht verfügbar. Eine neue Verbindung ist noch nicht möglich.")}</p>
                       )}
                       {instagramError && instagramError !== "channel_unavailable" ? (
@@ -1172,6 +1198,9 @@ export function ChannelsGrid({
                             newMessages={(instagramConnection.last_messenger_sync_imported_inbound_count ?? 0) + (instagramConnection.last_messenger_sync_imported_outbound_count ?? 0)}
                             commentsApproved={instagramCommentsAuthorized}
                           >
+                            {instagramConnection.token_expires_at ? (
+                              <li>{wt(locale, "Verbindung gültig bis:")} {formatSyncTimestamp(locale, instagramConnection.token_expires_at)}</li>
+                            ) : null}
                             {showUnfinished.insightsPermissions ? (
                               <li>{wt(locale, "Eigene Posts/Insights: als Workspace-Cache vorgesehen")}</li>
                             ) : null}
@@ -1182,15 +1211,24 @@ export function ChannelsGrid({
                               </li>
                             ) : null}
                           </MetaConnectionSummary>
+                          {instagramConnection.reconnect_notice && metaChannelsEnabled.instagram ? (
+                            <div role="status">
+                              <p>{wt(locale, instagramConnection.reconnect_notice === "expired"
+                                ? "Die Instagram-Verbindung ist abgelaufen. Es kommen keine neuen Nachrichten an."
+                                : "Die Instagram-Verbindung läuft bald ab und wurde nicht automatisch verlängert.")}</p>
+                              <button type="button" disabled={demoConnectionsDisabled || !instagramOAuthConfigured} onClick={() => beginMetaAuthorization("instagram", "messages")}>{wt(locale, "Instagram neu verbinden")}</button>
+                            </div>
+                          ) : null}
                           {instagramConnection.unified ? <StagingInstagramIngressControls locale={locale} /> : null}
                           <div className={styles.connectionCardActions}>
                             <form action={syncInstagramMessengerHistoryFromChannelPage}>
-                              <button type="submit" disabled={demoConnectionsDisabled}>{wt(locale, "Instagram-DMs jetzt synchronisieren")}</button>
+                              {/* The server refuses to fetch while Instagram is off for this workspace. */}
+                              <button type="submit" disabled={demoConnectionsDisabled || !metaChannelsEnabled.instagram}>{wt(locale, "Instagram-DMs jetzt synchronisieren")}</button>
                             </form>
                             {metaChannelsEnabled.instagram ? (
                               <>
                                 <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("instagram", "messages")}>{wt(locale, "DM-Zugriff prüfen")}</button>
-                                {instagramCommentsAuthorized ? null : (
+                                {instagramCommentsAuthorized || !instagramCommentsOffered ? null : (
                                   <button type="button" disabled={demoConnectionsDisabled} onClick={() => beginMetaAuthorization("instagram", "comments")}>{wt(locale, "Kommentare freigeben")}</button>
                                 )}
                               </>
@@ -1236,8 +1274,8 @@ export function ChannelsGrid({
                     />
                   ) : null}
 
-                  {activeChannel.key === "tiktok" || activeChannel.key === "twitter" ? (
-                    <SocialProviderConnection key={activeChannel.key} provider={activeChannel.key === "twitter" ? "x" : "tiktok"} demo={demoConnectionsDisabled} locale={locale} onConnection={onSocialConnection} />
+                  {activeChannel.key === "tiktok" || activeChannel.key === "twitter" || (activeChannel.key === "threads" && threadsEnabled) ? (
+                    <SocialProviderConnection key={activeChannel.key} provider={activeChannel.key === "twitter" ? "x" : activeChannel.key === "threads" ? "threads" : "tiktok"} demo={demoConnectionsDisabled} locale={locale} onConnection={onSocialConnection} />
                   ) : null}
 
                   <div className={styles.releaseBox}>
@@ -1259,7 +1297,7 @@ export function ChannelsGrid({
                           <li>{wt(locale, "Nachrichten werden erst nach erfolgreicher Kontoautorisierung importiert; Kommentare benötigen eine separate Berechtigung.")}</li>
                           <li>{wt(locale, "Automatisches Senden bleibt deaktiviert.")}</li>
                         </>
-                      ) : activeChannel.key === "tiktok" || activeChannel.key === "twitter" ? (
+                      ) : activeChannel.key === "tiktok" || activeChannel.key === "twitter" || (activeChannel.key === "threads" && threadsEnabled) ? (
                         activeStatus?.connected ? null : <li>{wt(locale, "Offizielle Kontoanbindung in Vorbereitung; Nutzung erst nach Testfreigabe.")}</li>
                       ) : whatsappEnabled && activeChannel.key === "whatsapp" ? (
                         <li>{locale === "en" ? "Receiving text messages; replies only by your own click." : "Empfang von Textnachrichten; Antworten nur mit eigenem Klick."}</li>

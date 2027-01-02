@@ -40,6 +40,10 @@ import {
   buildMessageChannelOptions,
   filterMessagesByChannel,
 } from "@/lib/contactMessageChannelPolicy.mjs";
+import {
+  contactStatusLabel,
+  isArchivedContactStatus,
+} from "@/lib/contactStatusPolicy.mjs";
 import { addLocalDaysDate } from "@/lib/localDate";
 import { normalizeManualFollowupDraft } from "@/lib/manualFollowupPolicy.mjs";
 import { replyLabels } from "@/lib/replyLabels.mjs";
@@ -609,6 +613,8 @@ export default function ContactDetailScreen() {
     );
   }
 
+  const archived = isArchivedContactStatus(contact.status);
+
   return (
     <Screen>
       <AiConsentDialog
@@ -630,7 +636,7 @@ export default function ContactDetailScreen() {
           </Text>
         </View>
         <View style={styles.headerActions}>
-          {workspace.role === "owner" ? (
+          {workspace.role === "owner" && !archived ? (
             <SecondaryButton
               onPress={() => router.push(`/(app)/contacts/${contact.id}/edit`)}
             >
@@ -640,6 +646,12 @@ export default function ContactDetailScreen() {
           <SecondaryButton onPress={() => router.back()}>Zurück</SecondaryButton>
         </View>
       </View>
+
+      {archived ? (
+        <Text style={mobileStyles.muted}>
+          Dieser Fan ist archiviert. Du verwaltest ihn auf fanmind.ch. Seine Follow-ups bleiben gespeichert.
+        </Text>
+      ) : null}
 
       <ScrollView
         horizontal
@@ -672,7 +684,7 @@ export default function ContactDetailScreen() {
       {activeSection === "knowledge" ? (
         <>
           <View style={styles.pills}>
-            <StatusPill tone="accent">{contact.status || "neu"}</StatusPill>
+            <StatusPill tone="accent">{contactStatusLabel(contact.status)}</StatusPill>
             <StatusPill>{contact.language || "de"}</StatusPill>
             {tags.map((tag) => <StatusPill key={tag}>{tag}</StatusPill>)}
           </View>
@@ -789,7 +801,16 @@ export default function ContactDetailScreen() {
       </Card>
       ) : null}
 
-      {activeSection === "followups" ? (
+      {activeSection === "followups" && archived ? (
+        <Card>
+          <SectionTitle eyebrow="Archiviert">Follow-ups ruhen</SectionTitle>
+          <Text style={mobileStyles.muted}>
+            Solange der Fan archiviert ist, sind seine Follow-ups nicht offen. Sie bleiben gespeichert.
+          </Text>
+        </Card>
+      ) : null}
+
+      {activeSection === "followups" && !archived ? (
         <>
           <Card>
             <SectionTitle eyebrow="Offen">Follow-ups dieses Fans</SectionTitle>
@@ -1088,7 +1109,7 @@ export default function ContactDetailScreen() {
             </Card>
           ) : null}
 
-          {workspace.role === "owner" && suggestions.suggested_followup.recommended ? (
+          {workspace.role === "owner" && !archived && suggestions.suggested_followup.recommended ? (
             <Card>
               <SectionTitle eyebrow="Vorschlag">Follow-up einplanen?</SectionTitle>
               <Text style={mobileStyles.body}>

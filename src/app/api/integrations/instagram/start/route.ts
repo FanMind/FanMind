@@ -1,6 +1,10 @@
 import { assertUnifiedOperator } from "@/lib/instagramUnifiedPolicy.mjs";
 import { redirect } from "next/navigation";
-import { isMetaChannelEnabled } from "@/lib/channelAvailability.mjs";
+import {
+  isInstagramCommentsOffered,
+  isMetaChannelEnabled,
+  isMetaChannelEnabledForWorkspace,
+} from "@/lib/channelAvailability.mjs";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
 import {
   createInstagramOAuthState,
@@ -30,6 +34,9 @@ export async function GET(request: Request) {
     redirect("/channels?instagram_error=channel_unavailable");
   if (connectionType === "instagram_insights" && !showUnfinished.insightsPermissions)
     redirect("/channels");
+  // The channel page hides the approval there too; the address alone is refused.
+  if (connectionType === "instagram_comments" && !isInstagramCommentsOffered(process.env))
+    redirect("/channels");
 
   let activeContext;
   try {
@@ -38,6 +45,8 @@ export async function GET(request: Request) {
     redirect("/channels?instagram_error=workspace_inactive");
   }
   const workspace = activeContext.workspace;
+  if (!isMetaChannelEnabledForWorkspace(process.env, "instagram", workspace.id))
+    redirect("/channels?instagram_error=channel_unavailable");
   if (activeContext.user.id !== data.user.id)
     redirect("/channels?instagram_error=workspace");
   if (!canManageMetaConnections(workspace.role))

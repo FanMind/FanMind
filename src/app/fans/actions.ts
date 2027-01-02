@@ -21,6 +21,7 @@ import {
   getWorkspaceContacts,
   getWorkspaceConversations,
   updateWorkspaceContactServer,
+  updateWorkspaceContactStatusServer,
   updateContactTopFanMarkServer,
   updateContactInternalNotesServer,
   upsertContactReplyTarget,
@@ -28,7 +29,7 @@ import {
   type ContactUpdateResult,
 } from "@/lib/supabase/server";
 import { contactMergeOutcome } from "@/lib/contactMergePolicy.mjs";
-import { channelEntryNote, isArchived } from "@/lib/contactDeletionScope.mjs";
+import { channelEntryNote, channelParentId, isArchived, keepChannelLink, mergedIntoId, statusBeforeArchive } from "@/lib/contactDeletionScope.mjs";
 import {
   requireActiveAuthorizedWorkspace,
   requireContactInActiveAuthorizedWorkspace,
@@ -39,7 +40,7 @@ import {
   normalizePlatform,
   type PlatformValue,
 } from "@/lib/contactPlatform";
-import { getFanGroupKey } from "@/lib/fanIdentity";
+import { getFanGroupKey, indexContacts, normalizeFanHandle } from "@/lib/fanIdentity";
 import {
   allowsManualMessages,
   manualMessageContentError,
@@ -47,7 +48,7 @@ import {
 } from "@/lib/manualEntry.mjs";
 import { freshAddress } from "@/lib/freshAddress";
 import { isAllowedManualFacebookThreadUrl } from "@/lib/sourceContext";
-import { isProviderHandle } from "./filtering.mjs";
+import { FAN_STATUS_LABELS, isProviderHandle, normalizeFanTag } from "./filtering.mjs";
 import { runManualSave, type ManualSaveState } from "./manualSave";
 
 type SuggestedSaveResult = {
@@ -137,10 +138,11 @@ export async function saveContactInternalNotes(
   return runManualSave("notes_save_failed", async () => {
     const { workspace } = await requireActiveAuthorizedWorkspace();
     const contactId = formValue(formData, "contact_id");
-    await ensureContactInWorkspace(workspace.id, contactId);
+    const contact = await ensureContactInWorkspace(workspace.id, contactId);
 
-    const internalNotes = formValue(formData, "internal_notes");
-    if (!internalNotes) return { ok: false, code: "notes_empty" };
+    const enteredNotes = formValue(formData, "internal_notes");
+    if (!enteredNotes) return { ok: false, code: "notes_empty" };
+    const internalNotes = keepChannelLink(contact, enteredNotes);
 
     const result = await updateContactInternalNotesServer({
       workspaceId: workspace.id,
@@ -514,13 +516,14 @@ export async function updateFan(formData: FormData) {
     !primaryContactId ||
     !platforms.length ||
     !baseContact.displayName ||
-    // Archiving is a step of its own: it also closes open work.
+    // Archiving is a step of its own: it also closes the conversations.
     isArchived(baseContact)
   ) {
     redirectFanUpdateFailed();
   }
 
   let successRedirect = "/fans?notice=fan_updated#fans-list";
+  let outdated = false;
 
   try {
     const group = await loadFanGroup(workspace.id, primaryContactId);
@@ -528,22 +531,57 @@ export async function updateFan(formData: FormData) {
       throw new Error("contact_archived");
     }
     const primaryContact = group.find(({ id }) => id === primaryContactId)!;
-    const fanKey = getFanGroupKey(primaryContact);
     const selectedPlatforms = new Set(platforms);
     const archivedPlatforms = new Set<PlatformValue>();
+    // The form shows one value for the whole fan. What the user left as it was
+    // must not replace a different value of another channel.
+    // The form shows a tag once, whatever its upper and lower case is.
+    const tagKeys = (tags: string[]) => [...new Set(tags.map(normalizeFanTag))].sort().join(",");
+    const kept = {
+      displayName: baseContact.displayName === primaryContact.display_name?.trim(),
+      language: baseContact.language === (primaryContact.language ?? "de"),
+      status: baseContact.status === statusOf(primaryContact),
+      tags:
+        tagKeys(baseContact.tags) ===
+        tagKeys(group.flatMap(({ tags }) => parseTags((tags ?? []).join(",")))),
+    };
+    const shownHandle = formData.has("shown_handle")
+      ? formValue(formData, "shown_handle")
+      : primaryContact.handle;
+    const sameHandle = (left?: string | null, right?: string | null) =>
+      normalizeFanHandle(left) === normalizeFanHandle(right);
+    const handleChanged =
+      formData.has("handle") && baseContact.handle !== (shownHandle ?? "").trim();
+    // The handle was changed in another window meanwhile: save nothing and say so.
+    outdated =
+      handleChanged &&
+      formData.has("shown_handle") &&
+      !group.some(({ handle }) => sameHandle(handle, baseContact.handle)) &&
+      (shownHandle
+        ? !group.some(({ handle }) => sameHandle(handle, shownHandle))
+        : group.some(({ handle }) => handle?.trim()));
+    if (outdated) throw new Error("contact_form_outdated");
     // Every entry keeps its own note, its exact channel and its sender id, which
     // incoming messages use to find the contact.
-    const updateEntry = async (contact: ContactRow) => {
+    const updateEntry = async (contact: ContactRow, returning = false) => {
       const updated = await updateWorkspaceContactServer({
-        ...baseContact,
+        displayName:
+          kept.displayName && !returning && contact.display_name
+            ? contact.display_name
+            : baseContact.displayName,
+        language: kept.language && !returning ? contact.language : baseContact.language,
+        status: kept.status && !returning ? contact.status : baseContact.status,
+        tags: kept.tags && !returning ? (contact.tags ?? []) : baseContact.tags,
         workspaceId: workspace.id,
         contactId: contact.id,
         sourcePlatform: contact.source_platform,
+        // Only the handle that the form showed is replaced, not that of another channel.
         handle:
-          !formData.has("handle") ||
-          isProviderHandle(contact.handle, normalizePlatform(contact.source_platform))
-            ? contact.handle
-            : baseContact.handle,
+          handleChanged &&
+          sameHandle(contact.handle, shownHandle) &&
+          !isProviderHandle(contact.handle, normalizePlatform(contact.source_platform))
+            ? baseContact.handle
+            : contact.handle,
         summary:
           contact.id === primaryContactId
             ? baseContact.summary
@@ -574,7 +612,7 @@ export async function updateFan(formData: FormData) {
     );
     const addedPlatforms = platforms.filter((platform) => !existingPlatforms.has(platform));
     const retired = addedPlatforms.length
-      ? await loadDeselectedEntries(workspace.id, fanKey)
+      ? await loadDeselectedEntries(workspace.id, primaryContact, group)
       : [];
     for (const platform of addedPlatforms) {
       // Selecting a channel again brings its entry back, with its history.
@@ -587,7 +625,7 @@ export async function updateFan(formData: FormData) {
           contactId: entry.id,
         });
         assertUpdatedContact(restored, "contact_channel_restore_failed");
-        await updateEntry(restored.contact);
+        await updateEntry(restored.contact, true);
       }
       if (returning.length) continue;
       const created = await createWorkspaceContactServer({
@@ -598,7 +636,8 @@ export async function updateFan(formData: FormData) {
           : primaryContact.handle,
         workspaceId: workspace.id,
         sourcePlatform: platform,
-        internalNotes: channelEntryNote(primaryContact.id),
+        // All channel entries of a fan name the same contact.
+        internalNotes: channelEntryNote(channelParentId(primaryContact) ?? primaryContact.id),
       });
       if (created.error || !created.contact) {
         throw new Error(`contact_channel_create_failed_${platform}`);
@@ -613,6 +652,7 @@ export async function updateFan(formData: FormData) {
     }
     successRedirect = `/fans?notice=fan_updated&active=${encodeURIComponent([...selectedPlatforms].sort().join(","))}&archived=${archivedPlatforms.size}#fans-list`;
   } catch {
+    if (outdated) redirect(freshAddress("/fans?notice=fan_form_outdated_failed#fans-list"));
     redirectFanUpdateFailed();
   }
 
@@ -652,8 +692,9 @@ export async function restoreFan(formData: FormData) {
     const { contacts, error } = await getArchivedWorkspaceContacts(workspace.id);
     const contact = contacts.find(({ id }) => id === contactId);
     if (error || !contact) throw new Error("contact_restore_failed");
-    const key = getFanGroupKey(contact);
-    for (const entry of contacts.filter((row) => getFanGroupKey(row) === key)) {
+    const known = indexContacts(contacts);
+    const key = getFanGroupKey(contact, known);
+    for (const entry of contacts.filter((row) => getFanGroupKey(row, known) === key)) {
       const result = await restoreWorkspaceContactServer({
         workspaceId: workspace.id,
         contactId: entry.id,
@@ -673,7 +714,8 @@ export async function restoreFan(formData: FormData) {
 export async function mergeFanContacts(formData: FormData) {
   const returnTo = getMergeReturnPath(formValue(formData, "return_to"));
   let targetContactId = "";
-  let outcome: "merged" | "blocked" | "busy" | "failed" = "failed";
+  let outcome: "merged" | "blocked" | "busy" | "failed" | "status_choice" = "failed";
+  let statusSaved = true;
 
   try {
     const workspace = await getCurrentWorkspaceOrThrow();
@@ -696,27 +738,49 @@ export async function mergeFanContacts(formData: FormData) {
     if (targetResult.error) throw new Error("merge_target_load_failed");
     if (!targetResult.contact) throw new Error("merge_target_missing");
 
-    const sourceGroup = (await loadFanGroup(workspace.id, sourceContactId)).filter(
-      (contact) => contact.id !== targetContactId,
-    );
+    const sourceFan = await loadFanGroup(workspace.id, sourceContactId);
+    const sourceGroup = sourceFan.filter((contact) => contact.id !== targetContactId);
 
     if (!sourceGroup.length) {
       throw new Error("Keine Quellkontakte zum Zusammenführen gefunden.");
     }
 
-    const { error } = await mergeWorkspaceContactsAtomic({
-      workspaceId: workspace.id,
-      targetContactId,
-      sourceContactIds: Array.from(
-        new Set([sourceContactId, ...sourceGroup.map(({ id }) => id)]),
-      ),
-    });
-    outcome = contactMergeOutcome(error);
+    // The database keeps the status of the target. The user sees both before and decides.
+    const source = sourceFan.find(({ id }) => id === sourceContactId);
+    const targetStatus = statusOf(targetResult.contact);
+    const status = formValue(formData, "merge_status");
+    const mergedInto = source ? mergedIntoId(source) : null;
+    // Archived by hand meanwhile: the form still showed the status before.
+    const sourceStatus = source && isArchived(source) ? statusBeforeArchive(source) : statusOf(source);
+    // A repeated request and an archived target are left to the database.
+    const undecided = !mergedInto && !isArchived(targetResult.contact);
+    if (undecided && status !== targetStatus && status !== sourceStatus) {
+      outcome = "status_choice";
+    } else {
+      const { error } = await mergeWorkspaceContactsAtomic({
+        workspaceId: workspace.id,
+        targetContactId,
+        sourceContactIds: Array.from(
+          new Set([sourceContactId, ...sourceGroup.map(({ id }) => id)]),
+        ),
+      });
+      outcome = contactMergeOutcome(error);
+      // A repeated request also completes a status that was saved only in part.
+      if (outcome === "merged" && status && (mergedInto || status !== targetStatus)) {
+        // A merged source no longer shows its status, so only known values are taken.
+        statusSaved =
+          (!mergedInto || Object.hasOwn(FAN_STATUS_LABELS, status)) &&
+          (await saveMergedStatus(workspace.id, targetContactId, status));
+      }
+    }
   } catch {
     redirectMergeFailed(returnTo);
   }
 
   if (outcome === "failed") redirectMergeFailed(returnTo);
+  if (outcome === "status_choice") {
+    redirect(freshAddress(`${returnTo}?notice=contacts_merge_status_choice_failed#fans-list`));
+  }
   if (outcome === "busy") {
     redirect(freshAddress(`${returnTo}?notice=contacts_merge_retry_failed#fans-list`));
   }
@@ -728,7 +792,29 @@ export async function mergeFanContacts(formData: FormData) {
   revalidatePath("/dashboard");
   revalidatePath("/inbox");
   revalidatePath(`/fans/${targetContactId}`);
+  if (!statusSaved) {
+    redirect(freshAddress(`${returnTo}?notice=contacts_merged_status_failed#fans-list`));
+  }
   redirect(freshAddress(`${returnTo}?notice=contacts_merged#fans-list`));
+}
+
+function statusOf(contact?: ContactRow | null): string {
+  return contact?.status ?? "new";
+}
+
+/** The merge itself is done by now, so a failure is only reported. */
+async function saveMergedStatus(workspaceId: string, contactId: string, status: string) {
+  try {
+    let saved = true;
+    for (const contact of await loadFanGroup(workspaceId, contactId)) {
+      if (statusOf(contact) === status) continue;
+      const result = await updateWorkspaceContactStatusServer({ workspaceId, contactId: contact.id, status });
+      if (result.error || !result.contact) saved = false;
+    }
+    return saved;
+  } catch {
+    return false;
+  }
 }
 
 async function getExistingOrNewConversation(
@@ -830,8 +916,9 @@ async function loadFanGroup(
     if (single.error || !single.contact) throw new Error("contact_missing");
     return [single.contact];
   }
-  const key = getFanGroupKey(contact);
-  return contacts.filter((entry) => getFanGroupKey(entry) === key);
+  const known = indexContacts(contacts);
+  const key = getFanGroupKey(contact, known);
+  return contacts.filter((entry) => getFanGroupKey(entry, known) === key);
 }
 
 function channelDeselectedReason(platform: PlatformValue): string {
@@ -841,17 +928,20 @@ function channelDeselectedReason(platform: PlatformValue): string {
 /** Entries of this fan that were archived by deselecting their channel. */
 async function loadDeselectedEntries(
   workspaceId: string,
-  fanKey: string,
+  fan: ContactRow,
+  group: ContactRow[],
 ): Promise<ContactRow[]> {
   const { contacts, error } = await getArchivedWorkspaceContacts(workspaceId);
   if (error) throw new Error("contact_archive_load_failed");
+  const known = indexContacts([...contacts, ...group]);
+  const fanKey = getFanGroupKey(fan, known);
   return contacts.filter((entry) => {
     const lastArchiveLine = (entry.internal_notes ?? "")
       .split("\n")
       .filter((line) => line.startsWith("[Archiviert]"))
       .at(-1);
     return (
-      getFanGroupKey(entry) === fanKey &&
+      getFanGroupKey(entry, known) === fanKey &&
       lastArchiveLine?.startsWith(
         `[Archiviert] ${channelDeselectedReason(normalizePlatform(entry.source_platform))}`,
       )

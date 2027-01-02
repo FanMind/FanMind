@@ -1,9 +1,11 @@
 import { stagingFacebookIngressEnabled } from "@/lib/facebookStagingIngressPolicy.mjs";
 import { stagingInstagramIngressEnabled } from "@/lib/instagramUnifiedPolicy.mjs";
 import { redirect } from "next/navigation";
+import { instagramReconnectNotice, type InstagramReconnectNotice } from "@/lib/instagramTokenRefreshPolicy.mjs";
 import { getPreActivationRedirect } from "@/lib/preActivation";
 import {
   checkMetaWebhookStorageHealth,
+  getInstagramTokenExpiry,
   getSupabaseServerUser,
   getUserWorkspaceDashboard,
   getWorkspaceContacts,
@@ -30,6 +32,7 @@ import {
 import dashboardStyles from "../dashboard/dashboard.module.css";
 import { knownChannelError } from "./channelNotices";
 import { ChannelsGrid } from "./ChannelsGrid";
+import { isSocialPilotEnabled } from "@/lib/socialProviderPolicy.mjs";
 import { getConnectedSocialChannels } from "./connectedSocialChannels";
 import { getTelegramWebhookStatus, type TelegramWebhookStatus } from "@/lib/telegramStatus";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
@@ -39,7 +42,11 @@ import {
   isTokenEncryptionConfigured,
 } from "@/lib/facebookIntegration";
 import { isWhatsAppEnabledForWorkspace } from "@/lib/whatsappCloudSendPolicy.mjs";
-import { isMetaChannelEnabled } from "@/lib/channelAvailability.mjs";
+import {
+  isInstagramCommentsOffered,
+  isMetaChannelEnabled,
+  isMetaChannelEnabledForWorkspace,
+} from "@/lib/channelAvailability.mjs";
 import type { WhatsAppConnection } from "./WhatsAppConnectionBox";
 
 export { generateAccountMetadata as generateMetadata } from "../settings/accountMetadata";
@@ -56,6 +63,7 @@ type SafeInstagramConnection = {
   has_access_token: boolean;
   scopes: string[] | null;
   token_expires_at: string | null;
+  reconnect_notice: InstagramReconnectNotice;
   webhook_subscribed: boolean;
   last_messenger_sync_at: string | null;
   last_messenger_sync_checked_count: number | null;
@@ -89,6 +97,7 @@ type ChannelsWorkspaceProps = {
   instagramError?: string | null;
   instagramOAuthConfigured: boolean;
   metaChannelsEnabled: { facebook: boolean; instagram: boolean };
+  instagramCommentsOffered: boolean;
   metaWebhookEvents: MetaWebhookEventRow[];
   metaWebhookError?: string | null;
   metaWebhookStorageHealth: {
@@ -101,6 +110,7 @@ type ChannelsWorkspaceProps = {
   telegramMessagesError?: string | null;
   telegramSetupStatus: TelegramWebhookStatus;
   connectedSocialChannels: string[];
+  threadsEnabled: boolean;
   telegramCheckRequested: boolean;
   demoConnectionsDisabled: boolean;
   locale: FanMindLanguage;
@@ -130,6 +140,7 @@ function ChannelsWorkspace({
   instagramError,
   instagramOAuthConfigured,
   metaChannelsEnabled,
+  instagramCommentsOffered,
   metaWebhookEvents,
   metaWebhookError,
   metaWebhookStorageHealth,
@@ -138,6 +149,7 @@ function ChannelsWorkspace({
   telegramMessagesError,
   telegramSetupStatus,
   connectedSocialChannels,
+  threadsEnabled,
   telegramCheckRequested,
   demoConnectionsDisabled,
   locale,
@@ -193,6 +205,7 @@ function ChannelsWorkspace({
         instagramError={instagramError}
         instagramOAuthConfigured={instagramOAuthConfigured}
         metaChannelsEnabled={metaChannelsEnabled}
+        instagramCommentsOffered={instagramCommentsOffered}
         metaWebhookEvents={metaWebhookEvents}
         metaWebhookError={metaWebhookError}
         metaWebhookStorageHealth={metaWebhookStorageHealth}
@@ -201,6 +214,7 @@ function ChannelsWorkspace({
         telegramMessagesError={telegramMessagesError}
         telegramSetupStatus={telegramSetupStatus}
         connectedSocialChannels={connectedSocialChannels}
+        threadsEnabled={threadsEnabled}
         telegramCheckRequested={telegramCheckRequested}
         demoConnectionsDisabled={demoConnectionsDisabled}
         locale={locale}
@@ -287,6 +301,10 @@ export default async function ChannelsPage({
       (connection) =>
         connection.platform === "instagram" && connection.status === "connected",
     ) ?? null;
+  const instagramTokenExpiresAt = workspace && instagramConnection
+    ? await getInstagramTokenExpiry(workspace.id, instagramConnection.id)
+    : null;
+  const requestTime = new Date().getTime();
 
   const whatsappConnection =
     socialConnectionsResult?.connections.find(
@@ -301,6 +319,13 @@ export default async function ChannelsPage({
           {locale === "en"
             ? "The first message import is not complete. Check the import status in your channel and continue with the manual sync if needed."
             : "Der erste Nachrichtenimport ist noch nicht vollständig. Prüfe den Importstatus im Kanal und setze den Abgleich bei Bedarf manuell fort."}
+        </p>
+      ) : null}
+      {instagramConnection && singleSearchParam(params.instagram_webhook) === "failed" ? (
+        <p role="status">
+          {locale === "en"
+            ? "Instagram is connected, but automatic receiving could not be switched on. Please connect Instagram again."
+            : "Instagram ist verbunden, aber der automatische Empfang konnte nicht eingeschaltet werden. Bitte verbinde Instagram noch einmal."}
         </p>
       ) : null}
       {workspace ? (
@@ -339,7 +364,8 @@ export default async function ChannelsPage({
             account_id: instagramConnection.external_account_id ?? instagramConnection.page_id,
             has_access_token: Boolean(instagramConnection.token_last_four),
             scopes: instagramConnection.scopes ?? [],
-            token_expires_at: instagramConnection.token_expires_at,
+            token_expires_at: instagramTokenExpiresAt,
+            reconnect_notice: instagramReconnectNotice(instagramTokenExpiresAt, requestTime),
             webhook_subscribed: instagramConnection.webhook_subscribed,
             last_messenger_sync_at: instagramConnection.last_messenger_sync_at,
             last_messenger_sync_checked_count: instagramConnection.last_messenger_sync_checked_count,
@@ -350,9 +376,10 @@ export default async function ChannelsPage({
           } : null}
           instagramError={knownChannelError("instagram", singleSearchParam(params.instagram_error))}
           instagramOAuthConfigured={isInstagramOAuthConfigured() && isTokenEncryptionConfigured()}
+          instagramCommentsOffered={isInstagramCommentsOffered(process.env)}
           metaChannelsEnabled={{
             facebook: isMetaChannelEnabled(process.env, "facebook"),
-            instagram: isMetaChannelEnabled(process.env, "instagram"),
+            instagram: isMetaChannelEnabledForWorkspace(process.env, "instagram", workspace.id),
           }}
           metaWebhookEvents={metaWebhookEventsResult?.events ?? []}
           metaWebhookError={metaWebhookEventsResult?.error?.message ?? null}
@@ -367,6 +394,7 @@ export default async function ChannelsPage({
           telegramMessagesError={telegramMessagesResult?.error?.message ?? null}
           telegramSetupStatus={telegramSetupStatus}
           connectedSocialChannels={connectedSocialChannels}
+          threadsEnabled={isSocialPilotEnabled("threads", workspace.id) || connectedSocialChannels.includes("threads")}
           telegramCheckRequested={telegramCheckRequested}
           demoConnectionsDisabled={areDemoConnectionsDisabled(data.user, workspace)}
           locale={locale}

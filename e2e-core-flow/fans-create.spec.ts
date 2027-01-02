@@ -140,12 +140,13 @@ for (const viewport of [
     await expect(page).toHaveURL(listUrl("fan_restored"));
     await expect(fanList(page).getByText(NAMES[0], { exact: true }).first()).toBeVisible();
 
-    // Two fans of the same name are pointed out, with the merge prepared.
+    // Two fans of the same name stay two fans and are pointed out, with the merge prepared.
     await page.locator('a[href="#new-fan-modal"]:visible').first().click();
     await nameField(page).fill(NAMES[0]);
-    await modal(page).locator('input[name="handle"]').fill("@anna.synthetic");
+    await modal(page).locator('select[name="status"]').selectOption("paused");
     await modal(page).locator('button[type="submit"]').click();
     await expect(page).toHaveURL(listUrl("fan_created"));
+    await expect(totalFans(page)).toHaveText("3");
     await page.getByText("Mögliche Doppelte (1)").click();
     await page.getByRole("link", { name: "Prüfen und zusammenführen" }).click();
     await expect(page.getByRole("dialog", { name: NAMES[0] })).toBeVisible();
@@ -167,10 +168,16 @@ for (const viewport of [
     const review = page.getByRole("link", { name: "Prüfen und zusammenführen" });
     if (!(await review.isVisible())) await page.getByText("Mögliche Doppelte (1)").click();
     await review.click();
+    // The two differ in their status: nothing is sent before one is chosen.
+    await editor.getByRole("button", { name: "Zusammenführen bestätigen" }).click();
+    await expect(editor.locator('input[name="merge_status"]:invalid')).toHaveCount(2);
+    await editor.getByRole("radio", { name: /^Pausiert/u }).check();
+    expect(await editor.evaluate((node) => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1);
     page.once("dialog", (question) => question.accept());
     await editor.getByRole("button", { name: "Zusammenführen bestätigen" }).click();
     await expect(page).toHaveURL(listUrl("contacts_merged"));
     await expect(totalFans(page)).toHaveText(String(fansBefore - 1));
+    await expect(fanList(page).getByText("Pausiert", { exact: true }).first()).toBeVisible();
     await expect(page.getByText(/^Mögliche Doppelte/u)).toHaveCount(0);
     expect(errors).toEqual([]);
   });

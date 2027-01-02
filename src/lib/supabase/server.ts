@@ -10,6 +10,7 @@ import {
   statusBeforeArchive,
   type ContactDeletionPlan,
 } from "@/lib/contactDeletionScope.mjs";
+import { instagramTokenRefreshRange } from "@/lib/instagramTokenRefreshPolicy.mjs";
 import type { FirstStepSignals } from "@/lib/firstSteps";
 import { isWhatsAppEnabledForWorkspace } from "@/lib/whatsappCloudSendPolicy.mjs";
 import {
@@ -1596,6 +1597,102 @@ export async function getWorkspaceSocialConnectionsServer(
   }
 
   return { connections: result.data ?? [], error: null };
+}
+
+/**
+ * Expiry of the connected Instagram login. Read with the service role, because
+ * the user role may not read this column everywhere. The caller must have
+ * authorized the user for the workspace.
+ */
+export async function getInstagramTokenExpiry(
+  workspaceId: string,
+  connectionId: string,
+): Promise<string | null> {
+  const serviceAccessToken = getServiceAccessToken();
+  if (!serviceAccessToken) return null;
+  const result = await postgrestSelect<{ token_expires_at: string | null }>(
+    "social_connections",
+    serviceAccessToken,
+    "token_expires_at",
+    [
+      ["id", connectionId],
+      ["workspace_id", workspaceId],
+      ["oauth_login_type", "instagram_login"],
+    ],
+    1,
+    true,
+  );
+  return result.data?.token_expires_at ?? null;
+}
+
+/**
+ * All connected Instagram accounts whose token runs out soon, page by page, so
+ * that accounts Meta keeps refusing never crowd out the others.
+ */
+export async function listInstagramConnectionsDueForTokenRefresh(
+  now: number,
+  onlyWorkspaceId?: string,
+): Promise<SocialConnectionRow[]> {
+  const serviceAccessToken = getServiceAccessToken();
+  if (!serviceAccessToken) throw new Error("service_access_missing");
+  const { from, to } = instagramTokenRefreshRange(now);
+  const pageSize = 100;
+  const due: SocialConnectionRow[] = [];
+  for (;;) {
+    const after = due.length ? `,id.gt."${due[due.length - 1].id}"` : "";
+    const result = await postgrestSelect<SocialConnectionRow[]>(
+      "social_connections",
+      serviceAccessToken,
+      SOCIAL_CONNECTION_SECRET_COLUMNS,
+      [
+        ["platform", "instagram"],
+        ["status", "connected"],
+        ["oauth_login_type", "instagram_login"],
+        ...(onlyWorkspaceId
+          ? [["workspace_id", onlyWorkspaceId] as [string, string]]
+          : []),
+      ],
+      pageSize,
+      false,
+      "id.asc",
+      `(and(token_expires_at.gt."${from}",token_expires_at.lte."${to}"${after}))`,
+    );
+    if (result.error) throw result.error;
+    const page = result.data ?? [];
+    due.push(...page);
+    if (page.length < pageSize) return due;
+  }
+}
+
+/**
+ * Writes only while the connection is still the one that was renewed. Every new
+ * login and every renewal changes connected_at or token_expires_at.
+ */
+export async function saveRefreshedInstagramToken(
+  connection: SocialConnectionRow,
+  value: { encrypted: string; lastFour: string; expiresAt: string },
+): Promise<boolean> {
+  const serviceAccessToken = getServiceAccessToken();
+  if (!serviceAccessToken) return false;
+  const result = await postgrestUpdate<{ id: string }>(
+    "social_connections",
+    {
+      page_access_token_encrypted: value.encrypted,
+      token_last_four: value.lastFour,
+      token_expires_at: value.expiresAt,
+    },
+    serviceAccessToken,
+    [
+      ["id", connection.id],
+      ["workspace_id", connection.workspace_id],
+      ["platform", "instagram"],
+      ["status", "connected"],
+      ["connected_at", connection.connected_at],
+      ["token_expires_at", connection.token_expires_at],
+    ],
+    { select: "id", single: true },
+  );
+  return !result.error && result.data?.id === connection.id;
 }
 
 export async function enqueueMetaConversationCatchup(input: {
@@ -3278,7 +3375,7 @@ export async function getArchivedWorkspaceContacts(
   };
 }
 
-/** Undoes an archiving. Follow-ups that were closed with it stay closed. */
+/** Undoes an archiving. Its open follow-ups were only hidden and show up again. */
 export async function restoreWorkspaceContactServer(input: {
   workspaceId: string;
   contactId: string;
@@ -3609,6 +3706,35 @@ export async function updateWorkspaceContact(
   return { contact: contactResult.data, error: null };
 }
 
+/** Changes the status only; archiving is a step of its own. */
+export async function updateWorkspaceContactStatusServer(input: {
+  workspaceId: string;
+  contactId: string;
+  status: string;
+}): Promise<ContactUpdateResult> {
+  const workspaceError = assertContactWorkspaceInput(input.workspaceId);
+  if (workspaceError) return contactUpdateError(workspaceError.message);
+  const accessToken = getContactServiceAccessToken();
+  if (!accessToken) return contactUpdateError(missingContactServiceRoleError().message);
+  if (!input.status.trim() || isArchived(input)) {
+    return contactUpdateError("Status konnte nicht gespeichert werden.");
+  }
+
+  const result = await postgrestUpdate<ContactRow>(
+    "contacts",
+    { status: input.status },
+    accessToken,
+    [
+      ["workspace_id", input.workspaceId],
+      ["id", input.contactId],
+    ],
+    { select: CONTACT_COLUMNS, single: true },
+  );
+  return result.error
+    ? contactUpdateError("Status konnte nicht gespeichert werden.")
+    : { contact: result.data, error: null };
+}
+
 export async function updateWorkspaceContactServer(
   input: UpdateContactInput,
 ): Promise<ContactUpdateResult> {
@@ -3676,6 +3802,7 @@ export async function updateWorkspaceContactServer(
 /** Marks conversations that were closed by archiving their contact. */
 const ARCHIVED_NEXT_STEP = "Kontakt archiviert";
 
+/** Open follow-ups stay as they are: the lists and counts leave out archived contacts. */
 async function archiveContactActiveWorkItems(input: {
   workspaceId: string;
   contactId: string;
@@ -3705,23 +3832,6 @@ async function archiveContactActiveWorkItems(input: {
         `Offene Conversations konnten nicht archiviert werden: ${withOptionalSchemaHint(result.error.message, "conversations")}`,
       );
     }
-  }
-
-  const followupsResult = await postgrestUpdate<FollowupRow[]>(
-    "followups",
-    { status: "done" },
-    input.accessToken,
-    [
-      ["workspace_id", input.workspaceId],
-      ["contact_id", input.contactId],
-      ["status", "open"],
-    ],
-  );
-
-  if (followupsResult.error) {
-    return new Error(
-      `Offene Follow-ups konnten nicht geschlossen werden: ${withOptionalSchemaHint(followupsResult.error.message, "followups")}`,
-    );
   }
 
   return null;
@@ -6502,7 +6612,7 @@ export async function getOpenFollowupCount(
   const countResult = await postgrestCount("followups", accessToken, [
     ["workspace_id", workspaceId],
     ["status", "open"],
-  ]);
+  ], true);
 
   if (countResult.error) {
     return {
@@ -6535,7 +6645,7 @@ export async function getFollowupCompletionCounts(
     postgrestCount("followups", accessToken, [
       ["workspace_id", workspaceId],
       ["status", "open"],
-    ]),
+    ], true),
     postgrestCount("followups", accessToken, [
       ["workspace_id", workspaceId],
       ["status", "completed"],
@@ -6587,6 +6697,8 @@ export async function getWorkspaceOpenFollowups(
     undefined,
     false,
     "due_date.asc.nullslast,created_at.desc",
+    undefined,
+    true,
   );
 
   if (followupsResult.error) {
@@ -6626,6 +6738,8 @@ export async function getWorkspaceFollowups(
     undefined,
     false,
     "due_date.asc.nullslast,created_at.desc",
+    undefined,
+    normalizedStatus === "open",
   );
 
   if (followupsResult.error) {
@@ -7992,14 +8106,22 @@ async function postgrestDelete(
   }
 }
 
+/** Only rows whose contact is not archived; a contact without a status counts as active. */
+function leaveOutArchivedContacts(url: URL): void {
+  url.searchParams.set("select", `${url.searchParams.get("select")},contacts!inner(id)`);
+  url.searchParams.set("contacts.or", "(status.is.null,status.neq.archived)");
+}
+
 async function postgrestCount(
   table: string,
   accessToken: string,
   filters: [string, SupabaseFilterValue][],
+  activeContactsOnly = false,
 ): Promise<PostgrestCountResult> {
   try {
     const url = new URL(getSupabaseRestUrl(table));
     url.searchParams.set("select", "id");
+    if (activeContactsOnly) leaveOutArchivedContacts(url);
 
     for (const [column, value] of filters) {
       url.searchParams.set(
@@ -8048,10 +8170,12 @@ async function postgrestSelect<T>(
   single?: boolean,
   order?: string,
   matchAny?: string,
+  activeContactsOnly = false,
 ): Promise<PostgrestResult<T>> {
   try {
     const url = new URL(getSupabaseRestUrl(table));
     url.searchParams.set("select", columns);
+    if (activeContactsOnly) leaveOutArchivedContacts(url);
 
     for (const [column, value] of filters) {
       url.searchParams.set(

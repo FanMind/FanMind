@@ -11,6 +11,7 @@ import * as instagramLinks from '../src/lib/instagramCommentTarget.mjs';
 import { isTrustedFanMindMutationRequest } from '../src/lib/httpMutationPolicy.mjs';
 import { canManageMetaConnections } from '../src/lib/metaIntegrationPolicy.mjs';
 
+import * as channelAvailability from '../src/lib/channelAvailability.mjs';
 const PAGE='1208778912321696', FAN='123456789', WORKSPACE='synthetic-workspace', CONTACT='synthetic-contact';
 const compile = source => ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 function load(path, dependencies={}, extra={}) {
@@ -37,7 +38,8 @@ function processor(options={}) {
     '@/lib/metaCatchupQueuePolicy.mjs':{isMetaCatchupQueueEnabled:()=>false},
     '@/lib/facebookCommentTarget.mjs':{facebookCommentTarget},
     '@/lib/instagramCommentTarget.mjs':instagramLinks,
-  });return {...api,calls};
+    '@/lib/channelAvailability.mjs':channelAvailability,
+  },{process:{env:{FANMIND_RUNTIME_ENVIRONMENT:'test'}}});return {...api,calls};
 }
 function declarationHarness(names,extra={}) {
   const path='src/lib/supabase/server.ts';const file=ts.createSourceFile(path,readFileSync(path,'utf8'),ts.ScriptTarget.Latest,true);

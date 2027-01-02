@@ -108,7 +108,8 @@ snapshot is saved before the atomic env update. PM2 reload retains the existing
 release and Support setting; health/version failure invokes rollback.
 
 `subscribe-webhook` separately checks the exact Production Page app subscription
-and may request only messages/feed. Conflicting callbacks/extra Page fields fail
+and may request only messages/feed. It first requires the nginx log boundary for
+`/api/webhooks/meta` (see below) and otherwise calls Meta not at all. Conflicting callbacks/extra Page fields fail
 closed. It does not subscribe a Page or enable a local connection. The normal
 Creator OAuth flow performs its own explicit Page selection and Page subscription;
 verify that separately after user authorization. Never use a Staging Operator
@@ -132,6 +133,207 @@ Provider subscription changes also save a private durable prechange inventory.
 `whatsapp_business_account` for `https://fanmind.ch/api/webhooks/whatsapp`. It
 requires configured WhatsApp and the nginx log boundary; see
 `docs/integrations/WHATSAPP_CLOUD_INBOUND.md`.
+
+## Instagram token renewal
+
+Instagram Login tokens expire after 60 days. FanMind renews every connected
+account whose token runs out within 30 days (Meta requires an age of at least
+24 hours). The server process checks this itself five minutes after its start
+and then every twelve hours (`src/instrumentation.ts`); no cron, service or
+credential is needed. Workspaces without processing entitlement are skipped
+before the token is decrypted, also when the entitlement cannot be read. The new
+token is saved only if it lasts longer and the connection was not renewed or
+reconnected meanwhile. A refusal keeps the old token and is tried again at the
+next check. The channel page shows the expiry date and, from 14 days before the
+expiry on, a notice with a button to reconnect. Only one
+run at a time; after 30 minutes it stops and the next check continues with the
+rest. `FANMIND_INSTAGRAM_WORKSPACE_ID` decides which Workspaces are renewed, as
+everywhere else. Logs contain counts only. Not yet tested against Meta.
+
+## Instagram for one own workspace first
+
+**Deploy first, then switch on.** The live release must already contain this
+limit. `enable-instagram` checks the two enforcing files of the live release and
+stops with `instagram_limit_missing_in_release` before any change. **Before
+going back to a release without the limit, run `disable-instagram` first:** such
+code ignores the workspace ID but obeys `FANMIND_INSTAGRAM_ENABLED=true`, so
+Instagram would be open to every workspace. With the deployment gate (PR 1731,
+see `ISOLATED_RELEASE_DEPLOY.md`) in the deployed release, a deployment checks
+this while Instagram is on. The automatic rollback and target releases older than
+the gate are not checked.
+
+`FANMIND_INSTAGRAM_WORKSPACE_ID` limits Instagram to one workspace: login start,
+Meta callback, fetch/synchronise (including the internal catch-up worker and the
+first import), reply and incoming messages. Other workspaces see the channel as
+not available yet. **In Production a missing variable admits nobody**, even with
+`FANMIND_INSTAGRAM_ENABLED=true`; the settings check is red in that state. Staging
+and development stay open to every workspace without it. Only the explicit value
+`all` (exactly so) opens Production to every workspace. Every other unusable
+value, also an empty one, `All` or a list, lets nobody pass. Incoming Instagram events for a
+switched-off channel or another workspace are answered with 200 and not stored.
+Disconnecting stays possible.
+
+### Order on Production
+
+Each step needs its own Owner approval. Controller actions run with the
+confirmation `production-meta-<action>`. Stop at the first step that fails.
+
+| Step | Do | Way back |
+| --- | --- | --- |
+| 1 | Deploy the release that contains the limit. | Return to the earlier release. Once step 7 ran, only after `disable-instagram`. |
+| 2 | `inspect`. Every value of `PRODUCTION_META_READINESS` must be `true`. | Nothing changes. |
+| 3 | Only with gaps: `configure`, then `inspect` again. | A failed health check restores the file by itself. Afterwards no action undoes it; the snapshot `.env.production.meta-before-<run>` stays on the host and restoring it is a manual Production change. Never replace the encryption key once tokens are stored. |
+| 4 | `configure-instagram-login`. | `remove-instagram-login`. |
+| 5 | Webhook log boundary (next section): `inspect`, `apply`, `inspect`. | `rollback` with the `ROLLBACK_BACKUP_RUN` value of `apply`. |
+| 6 | Set `FANMIND_PRODUCTION_INSTAGRAM_WORKSPACE_ID` to the own workspace ID. | Remove the variable. |
+| 7 | `enable-instagram`. | `disable-instagram`. |
+| 8 | `subscribe-instagram-webhook`. | No action removes it. After `disable-instagram` its events are not stored. Removing it in the Meta console is a separate approval; the earlier state is in `.env.production.meta-subscription-before-<run>` on the host. |
+| 9 | `inspect`: all values of `PRODUCTION_INSTAGRAM_LOGIN_READINESS` and `PRODUCTION_INSTAGRAM_CHANNEL` are `true`. | Nothing changes. |
+| 10 | Make sure the Instagram account is connected in this one workspace only. | Nothing changes. |
+| 11 | Connect the account on the Channels page of the own workspace. | Disconnect there. |
+| 12 | Send a test message from another Instagram account and check that it arrives. | Delete the test contact in FanMind. |
+
+What the actions require:
+
+- `configure` writes the `FACEBOOK_*` values and, only if no encrypted token is
+  stored yet, `FANMIND_TOKEN_ENCRYPTION_KEY`. It needs the matching app secret
+  and `SUPABASE_SERVICE_ROLE_KEY` on the host; it never sets the latter.
+- `configure-instagram-login` needs a valid `FANMIND_TOKEN_ENCRYPTION_KEY`,
+  `SUPABASE_SERVICE_ROLE_KEY`, the variable
+  `FANMIND_PRODUCTION_INSTAGRAM_APP_ID` and the secret
+  `FANMIND_PRODUCTION_INSTAGRAM_APP_SECRET`. It never replaces other stored
+  Instagram values.
+- `enable-instagram` needs `FANMIND_TOKEN_ENCRYPTION_KEY`,
+  `SUPABASE_SERVICE_ROLE_KEY`, the complete Instagram login of step 4, the
+  workspace variable and a live release with the limit. It writes
+  `FANMIND_INSTAGRAM_ENABLED=true` and the workspace limit and never replaces
+  another stored workspace ID. It does not check the log boundary.
+- `subscribe-instagram-webhook` needs `FACEBOOK_APP_ID`, `FACEBOOK_APP_SECRET`,
+  `FACEBOOK_REDIRECT_URI`, `FACEBOOK_WEBHOOK_VERIFY_TOKEN`,
+  `FANMIND_TOKEN_ENCRYPTION_KEY`, the complete Instagram login and the log
+  boundary. It stops before any request to Meta unless every HTTPS server block
+  of `fanmind.ch` keeps `/api/webhooks/meta` out of the nginx logs. It asks for
+  `messages` only. An existing `comments` field is accepted while `messages` is
+  active and is never added, removed or overwritten.
+
+`inspect` does not report `SUPABASE_SERVICE_ROLE_KEY`; a missing key stops the
+action with `service_key_missing`.
+
+**Step 5:** if the boundary workflow reports
+`OLD_VERIFY_TOKEN_LOG_LINES_PRESENT=yes`, stop before step 6. The verify token
+is in old logs; replacing it changes Production credentials and needs the
+Owner's approval. No controller action replaces it.
+
+**Step 10:** FanMind refuses to connect an account that is still connected in
+another workspace. Disconnect it there first.
+
+**Step 12:** while the Meta app is unpublished, Meta may deliver nothing (see the
+owner reception rollout above).
+
+**Replying through FanMind stays off.** These steps only receive messages.
+Replying needs its own SQL file
+(`supabase/controlled/20261231130000_meta_reply_send_requests.sql`) and
+`FANMIND_META_REPLY_ENABLED=true`, see `docs/integrations/META_REPLY.md`.
+
+`disable-instagram` removes both values: Instagram is off again on Production.
+Login settings, stored connections and the Meta subscription stay; later
+incoming events are not stored and existing connections are no longer
+synchronised, neither by hand nor by the worker (the sync button is greyed out).
+Disconnecting stays possible.
+Queued catch-up jobs are then retried and end after their attempts. `inspect` reports
+`PRODUCTION_INSTAGRAM_CHANNEL` as booleans.
+
+Comments are not subscribed on Production, so they do not arrive on their own. The
+channel page offers no Instagram comment approval there.
+
+### Opening Instagram for every customer
+
+Not open today. Opening needs all of these first:
+
+- Meta has granted advanced access for the Instagram permissions in use, and the
+  app is published;
+- the data processing agreement covers Instagram messages;
+- the privacy text describes the Instagram processing;
+- the unique index `social_connections_active_external_account_unique_idx`
+  exists in the Production database (migration
+  `20260803120000_meta_content_intelligence_foundation.sql`), so one account can
+  be connected in one workspace only; checking it is a read-only query with its
+  own approval;
+- the Owner's explicit yes.
+
+Steps, each with its own Owner approval and the confirmation
+`production-meta-<action>`:
+
+1. Instagram is on for exactly one workspace (steps above) and the test worked.
+2. Deploy a release that knows the value `all`.
+3. `inspect`.
+4. `open-instagram-for-all`. It changes only `FANMIND_INSTAGRAM_WORKSPACE_ID` to
+   `all`. It stops unless Instagram is on with exactly one workspace ID, the
+   Instagram login is complete, the live release has the limit and knows `all`,
+   and the webhook log boundary is active. It also stops while
+   `FANMIND_META_REPLY_ENABLED=true` has no valid
+   `FANMIND_META_REPLY_WORKSPACE_ID`, because replying would open along with it
+   (`instagram_open_reply_not_limited`, `instagram_not_limited_to_one_workspace`, `instagram_login_incomplete`,
+   `instagram_limit_missing_in_release`,
+   `instagram_open_state_missing_in_release`, `nginx_log_boundary_missing`).
+5. `inspect` shows `PRODUCTION_INSTAGRAM_CHANNEL` with `allWorkspaces: true` and
+   `workspace: false`. The settings check shows
+   `PRODUCTION_SETTINGS_INSTAGRAM=all_workspaces`.
+
+**Way back:** `limit-instagram-to-one-workspace` writes the ID from
+`FANMIND_PRODUCTION_INSTAGRAM_WORKSPACE_ID` again. It needs the channel to be on
+and a live release with the limit; it never switches the channel on.
+`disable-instagram` switches Instagram off for everyone, from either state.
+Connections that other workspaces made in the meantime stay stored, but they are
+no longer synchronised or answered and their incoming messages are not stored.
+
+**Rolling back while `all` is stored:** a release with the limit but without
+support for `all` reads it as unusable and admits nobody, so Instagram would be
+down for everyone. Run `limit-instagram-to-one-workspace` first, then roll back.
+Before going back to a release without the limit, run `disable-instagram` first,
+as above.
+
+### One review workspace during Meta's app review
+
+While Meta reviews the app, exactly one further workspace (that of the reviewer
+account) may use Instagram next to the own one. `FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID`
+names it and `FANMIND_INSTAGRAM_REVIEW_UNTIL` is its last day (`YYYY-MM-DD`,
+through the end of that day in UTC, at most 60 days ahead). It works only while
+Instagram is on and limited to one other workspace. Missing, unusable, equal to
+the own ID or expired means no extra access; the own access is not affected.
+With `all` it has no meaning.
+
+Shortly before submitting the review request, each step with its own Owner
+approval:
+
+1. Instagram is on for the own workspace (steps above) and the deployed release
+   knows the review access.
+2. Create the reviewer account and its workspace. It must be an owner of an
+   active, non-demo workspace, otherwise connecting or receiving is refused.
+3. Set the variables `FANMIND_PRODUCTION_INSTAGRAM_REVIEW_WORKSPACE_ID` and
+   `FANMIND_PRODUCTION_INSTAGRAM_REVIEW_UNTIL`.
+4. `allow-instagram-review-workspace`. It stops unless Instagram is on with
+   exactly one workspace ID, the login is complete, the live release has the
+   limit and the review access, the ID differs from the own one and the date is
+   usable (`instagram_not_limited_to_one_workspace`,
+   `instagram_login_incomplete`, `instagram_limit_missing_in_release`,
+   `instagram_review_missing_in_release`, `instagram_review_workspace_is_own`,
+   `instagram_review_until_invalid`). It also stops while
+   `FANMIND_META_REPLY_ENABLED=true` has no valid
+   `FANMIND_META_REPLY_WORKSPACE_ID` (`instagram_review_reply_not_limited`).
+   Running it again for the same workspace
+   changes the date; another workspace needs the removal first
+   (`instagram_review_configuration_conflict`).
+5. The settings check shows `review_workspace|active`.
+
+**Way back, as soon as the review has ended:** `remove-instagram-review-workspace`,
+then remove the two variables and close the reviewer account. Do not rely on the
+date alone. The reviewer's stored connection and messages stay until they are
+disconnected or deleted. `disable-instagram`, `open-instagram-for-all` and
+`limit-instagram-to-one-workspace` remove the review entry too.
+
+Replying is not part of this access. It stays bound to
+`FANMIND_META_REPLY_ENABLED` and `FANMIND_META_REPLY_WORKSPACE_ID`.
 
 ## Webhook log boundary on Production
 
