@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requirePlatformAdmin } from "@/lib/admin";
-import { isFreeAccessCodesEnabled, parseFreeAccessDuration, parseFreeAccessMonthlyAiUsd } from "@/lib/freeAccessCodePolicy.mjs";
+import { SEEN_ACCESS_FIELD, accessUnchanged } from "@/lib/adminAccessLock";
+import { getAdminBillingWorkspace } from "@/lib/adminBilling";
+import { freeAccessMonthlyAiCents, isFreeAccessCodesEnabled, parseFreeAccessDuration, parseFreeAccessMonthlyAiUsd } from "@/lib/freeAccessCodePolicy.mjs";
 import { createFreeAccessCode, revokeFreeAccessCode, setFreeAccessAiLimit } from "@/lib/freeAccessCodes";
 import { createStartCode, revokeStartCode } from "@/lib/capacityStartCodes.mjs";
 import { isStripeBillingWriteFrozen } from "@/lib/stripeBillingWriteFreeze.mjs";
@@ -72,13 +74,20 @@ export async function revokeFreeAccessCodeAction(formData: FormData) {
 export async function setFreeAccessAiLimitAction(formData: FormData) {
   const admin = await requirePlatformAdmin();
   const usd = parseFreeAccessMonthlyAiUsd(formData.get("usd"));
-  const saved = isFreeAccessCodesEnabled() && usd !== null &&
-    await setFreeAccessAiLimit(admin.id, String(formData.get("workspaceId") ?? ""), usd).catch(() => false);
   const workspaceId = String(formData.get("workspaceId") ?? "");
+  const seen = formData.get(SEEN_ACCESS_FIELD);
+  let saved = false;
+  let changed = false;
+  if (isFreeAccessCodesEnabled() && usd !== null) {
+    const { workspace } = await getAdminBillingWorkspace(workspaceId);
+    // The limit lifts no lock, so a page without the field may still save it.
+    changed = workspace !== null && typeof seen === "string" && !accessUnchanged(workspace, seen) && freeAccessMonthlyAiCents(workspace.test_access_flags) !== usd * 100;
+    saved = workspace !== null && !changed && await setFreeAccessAiLimit(admin.id, workspaceId, usd).catch(() => false);
+  }
   if (formData.get("view") === "workspace" && /^[0-9a-f-]{36}$/u.test(workspaceId)) {
     revalidatePath(`/admin/billing/workspaces/${workspaceId}`);
-    redirect(`/admin/billing/workspaces/${workspaceId}?result=${saved ? "ai-limit-saved" : "ai-limit-failed"}`);
+    redirect(`/admin/billing/workspaces/${workspaceId}?result=${saved ? "ai-limit-saved" : changed ? "changed" : "ai-limit-failed"}`);
   }
   revalidatePath("/admin/billing");
-  redirect(`/admin/billing?tab=customers&customer=${encodeURIComponent(workspaceId)}&crm_access=${saved ? "updated" : "failed"}`);
+  redirect(`/admin/billing?tab=customers&customer=${encodeURIComponent(workspaceId)}&crm_access=${saved ? "updated" : changed ? "changed" : "failed"}`);
 }

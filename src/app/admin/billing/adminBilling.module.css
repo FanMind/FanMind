@@ -4,6 +4,8 @@
 .hero p, .muted { color:#a9bdd6; line-height:1.55; }
 .eyebrow { color:#67e8f9; font-size:10px; font-weight:950; letter-spacing:.18em; text-transform:uppercase; }
 .badge, .badgeOk, .badgeWarn, .badgeBad, .chip { display:inline-flex; align-items:center; border-radius:999px; padding:5px 9px; font-size:11px; font-weight:950; white-space:nowrap; }
+/* A message is a whole sentence and has to wrap on the phone. */
+p.badgeOk, p.badgeWarn, p.badgeBad { border-radius:12px; line-height:1.5; white-space:normal; overflow-wrap:anywhere; }
 .badge { color:#dbeafe; border:1px solid rgba(148,163,184,.22); background:rgba(15,23,42,.78); }
 .badgeOk { color:#bbf7d0; border:1px solid rgba(34,197,94,.28); background:rgba(22,101,52,.22); }
 .badgeWarn { color:#fde68a; border:1px solid rgba(245,158,11,.28); background:rgba(120,53,15,.25); }
