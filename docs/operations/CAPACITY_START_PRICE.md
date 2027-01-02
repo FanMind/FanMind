@@ -195,6 +195,9 @@ Owner creates voucher codes in the admin area and passes them on.
   `FanMindStartpreis`. Otherwise nothing is activated and no credit is granted,
   although the customer has paid. The payment stays pending in the ledger, the
   log shows `foreign_discount`, and an admin has to correct or refund it at Stripe.
+  The overview in `/admin/billing` shows customer, amount and a Stripe link until
+  an admin marks it as done. If this alert cannot be stored, the webhook asks
+  Stripe to send the event again. FanMind never refunds on its own.
 - A referral discount never replaces the start price. It is skipped while any
   other discount runs and applied by a later reconciliation.
 - A start-price customer can cancel and continue. Package changes stay closed

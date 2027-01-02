@@ -317,7 +317,7 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
       metadata:{workspace_id:w}, pending_update:null,pause_collection:null, cancel_at_period_end:false,cancel_at:null,canceled_at:null,ended_at:null,
       items:{object:'list',has_more:false,data:[{id:'si_Sandbox',subscription:'sub_Sandbox',quantity:1,price:{object:'price',id:'price_Sandbox99',livemode:false},current_period_start:seconds-60,current_period_end:seconds+86400}]},
       latest_invoice:{object:'invoice',id:'in_Sandbox',livemode:false,discounts:[],customer:'cus_Sandbox',parent:{subscription_details:{subscription:'sub_Sandbox'}},
-        status:'paid',amount_remaining:0,amount_due:9900,amount_paid:9900,created:seconds-10,attempt_count:1,next_payment_attempt:null,
+        status:'paid',amount_remaining:0,amount_due:9900,amount_paid:9900,currency:'eur',created:seconds-10,attempt_count:1,next_payment_attempt:null,
         status_transitions:{paid_at:seconds-9},hosted_invoice_url:'https://invoice.example.invalid/test',invoice_pdf:null},lastResponse:{requestId:'req_Sandbox'}};
     let finishes=0;
     let forceGrantRollback=true;
@@ -327,7 +327,9 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
       data:[{id:subscription.id,customer:subscription.customer,livemode:false}]})},invoices:{
       listLineItems:async()=>({object:'list',has_more:false,data:[renewalLine]}),
     }};
+    const alerts = [];
     const adapters = {
+      reportForeignDiscount: async alert => { alerts.push(alert); },
       stripe, testSecretKey:'sk_test_synthetic', clock:()=>now, finishAllowed:()=>true,
       rpc: async (name, values) => {
         if (name==='finish_capacity_sandbox_billing') {
@@ -364,12 +366,16 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     for (const [ongoing, invoiced] of [[[foreign],[foreign]], [[],[foreign]], [[start,foreign],[start]], [['di_Unexpanded'],[]], [undefined,[]]]) {
       subscription.discounts = ongoing;
       subscription.latest_invoice.discounts = invoiced;
+      assert.deepEqual(await processCapacitySandboxBilling(input,{...adapters,reportForeignDiscount:async()=>{throw new Error('down');}}),{status:'retry'});
+      alerts.length = 0;
       assert.deepEqual(await processCapacitySandboxBilling(input,adapters),{status:'handled'});
+      assert.deepEqual(alerts,[{workspaceId:w,invoiceId:'in_Sandbox',amountPaid:9900,currency:'eur',livemode:false}]);
       assert.equal(finishes,0,'a foreign discount never activates a package');
     }
     assert.equal(sql(`select billing_status='active' from public.workspaces where id='${w}'`),'f');
     subscription.discounts = [start];
     subscription.latest_invoice.discounts = [start];
+    alerts.length = 0;
     assert.deepEqual(await processCapacitySandboxBilling(input,adapters),{status:'retry'});
     assert.equal(sql(`select billing_status='active' from public.workspaces where id='${w}'`),'f');
     assert.equal(sql('select count(*) from public.ai_capacity_workspace_entitlements'), '0');
@@ -377,6 +383,7 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     assert.deepEqual(await processCapacitySandboxBilling(input,adapters),{status:'handled'});
     assert.deepEqual(await processCapacitySandboxBilling(input,adapters),{status:'handled'});
     assert.equal(finishes,2);
+    assert.deepEqual(alerts,[],'the start price raises no alert');
     assert.equal(sql(`select billing_status||':'||last_invoice_id from public.workspaces where id='${w}'`),'active:in_Sandbox');
     assert.equal(evaluateWorkspaceProcessingEntitlement(currentWorkspace()).allowed,true);
     assert.equal(sql(`select package_id||':'||active from public.ai_capacity_workspace_entitlements where workspace_id='${w}'`),'capacity_99:true');

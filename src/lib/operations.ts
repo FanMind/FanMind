@@ -1,4 +1,5 @@
 import { getSupabaseHeaders, getSupabasePublicConfig, getSupabaseRestUrl } from "@/lib/supabase/config";
+import { buildForeignDiscountAlert, PAYMENT_ALERT_SOURCE } from "@/lib/paymentAlerts.mjs";
 
 export type OperationsStatus = "healthy" | "degraded" | "unavailable" | "unknown";
 export type NotificationSeverity = "critical" | "warning" | "info" | "resolved";
@@ -65,6 +66,14 @@ export async function markAdminNotificationRead(id: string, userId: string, ackn
   if (acknowledge) { body.acknowledged_at = body.read_at; body.acknowledged_by_user_id = userId; }
   return rest<AdminNotification[]>("admin_notifications", `?id=eq.${encodeURIComponent(id)}`, { method:"PATCH", body: JSON.stringify(body) });
 }
+export type PaymentAlertRow = { id:string; created_at:string; technical_reference:string|null; metadata:Record<string,unknown>|null };
+/** Throws when nothing was stored, so that Stripe sends the event again. */
+export async function recordForeignDiscountAlert(details: Parameters<typeof buildForeignDiscountAlert>[0]) {
+  const result = await rest("admin_notifications", "?on_conflict=id", { method:"POST", body: JSON.stringify(buildForeignDiscountAlert(details)), headers: { Prefer: "resolution=ignore-duplicates,return=representation" }, signal: timeoutSignal(5000) });
+  if (result.error) throw new Error("payment_alert_not_stored");
+}
+export async function getOpenPaymentAlerts() { return rest<PaymentAlertRow[]>("admin_notifications", `?select=id,created_at,technical_reference,metadata&source=eq.${PAYMENT_ALERT_SOURCE}&acknowledged_at=is.null&order=created_at.asc&limit=50`, { signal: timeoutSignal(5000) }); }
+export async function settlePaymentAlert(id: string, userId: string) { return (await markAdminNotificationRead(id, userId, true)).data?.length === 1; }
 export async function getRecentServerErrorGroups(limit = 8) {
   const safeLimit = Math.min(Math.max(Math.trunc(limit), 1), 50);
   return rest<ServerErrorGroup[]>(

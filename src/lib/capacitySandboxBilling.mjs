@@ -20,16 +20,17 @@ async function verifyInvoicePaymentIntents(stripe, snapshot, events, livemode) {
 // Stripe's code field accepts every active code of the account, and one could be
 // created between our check and the payment. A code for one payment is already
 // gone from the subscription by then, so its first invoice counts as well.
-async function paidWithKnownDiscount(stripe, snapshot) {
+async function readFirstPaymentDiscount(stripe, snapshot) {
   const subscription = await stripe.subscriptions.retrieve(snapshot.subscriptionId, { expand: ['discounts', 'latest_invoice.discounts'] });
-  return subscription?.id === snapshot.subscriptionId && subscription.latest_invoice?.id === snapshot.latestInvoice?.id &&
-    [subscription, subscription.latest_invoice].every(({ discounts }) => Array.isArray(discounts) &&
-      hasOnlyCapacityStartPriceDiscount(discounts, CAPACITY_START_PRICE.couponId));
+  const invoice = subscription?.latest_invoice;
+  if (subscription?.id !== snapshot.subscriptionId || !invoice?.id || invoice.id !== snapshot.latestInvoice?.id) throw new Error('first_payment_changed');
+  return { invoice, known: [subscription, invoice].every(({ discounts }) => Array.isArray(discounts) &&
+    hasOnlyCapacityStartPriceDiscount(discounts, CAPACITY_START_PRICE.couponId)) };
 }
 
 // Called after Stripe signature verification. Existing Billing owns capture and
 // reconciliation. The protected finish RPC consumes exactly the same receipt.
-export async function processCapacitySandboxBilling(input, { rpc, capture, stripe, testSecretKey, livemode = false, finishAllowed, clock = Date.now }) {
+export async function processCapacitySandboxBilling(input, { rpc, capture, stripe, testSecretKey, livemode = false, finishAllowed, reportForeignDiscount, clock = Date.now }) {
   if (input.event?.livemode !== livemode) return result('unhandled');
   const prepared = buildStripeBillingLedgerCommand(input);
   if (prepared.status !== 'record') return result('retry');
@@ -68,10 +69,14 @@ export async function processCapacitySandboxBilling(input, { rpc, capture, strip
     }, testSecretKey, livemode, clock });
     if (observation.status !== 'read') return result('retry');
     if (!ledger.bound && observation.snapshot.status !== 'active') return result('handled');
-    if (!ledger.bound && !await paidWithKnownDiscount(stripe, observation.snapshot)) {
+    const first = ledger.bound ? null : await readFirstPaymentDiscount(stripe, observation.snapshot);
+    if (first && !first.known) {
       // The payment stays pending in the ledger and grants nothing. The next
-      // Stripe event after an admin has corrected it picks it up again.
+      // Stripe event after an admin has corrected it picks it up again. Without
+      // a stored alert nobody would know, so that failure is retried.
       console.error('Stripe webhook capacity activation stopped', 'foreign_discount');
+      await reportForeignDiscount({ workspaceId: ledger.workspaceId, invoiceId: first.invoice.id,
+        amountPaid: first.invoice.amount_paid, currency: first.invoice.currency, livemode });
       return result('handled');
     }
     const paymentEvents = ledger.pendingEvents.filter(row => row.type.startsWith('payment_intent.'));
