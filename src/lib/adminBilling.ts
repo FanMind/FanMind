@@ -297,7 +297,11 @@ export async function updateAdminBillingWorkspace(workspaceId: string, admin: Su
   }
   const response = await fetch(url, { method: "PATCH", headers: { ...getSupabaseHeaders(key), Prefer: guarded ? "return=representation" : "return=minimal" }, body: JSON.stringify(body), cache: "no-store" }).catch(() => null);
   if (!response?.ok) return { ok: false, status: response?.status ?? 503, error: "Billing-Aktion konnte nicht gespeichert werden." };
-  if (guarded && (await response.json().catch(() => null))?.length === 0) return { ok: false, status: 409, error: ACCESS_LOCK_CHANGED };
+  if (guarded) {
+    const rows: unknown = await response.json().catch(() => null);
+    if (Array.isArray(rows) && rows.length === 0) return { ok: false, status: 409, error: ACCESS_LOCK_CHANGED };
+    if (!Array.isArray(rows) || rows.length !== 1) return { ok: false, status: 502, error: "Billing-Aktion wurde nicht bestätigt." };
+  }
   return { ok: true, status: 200, error: null };
 }
 
@@ -401,7 +405,7 @@ export async function startInternalDailyTestCheckout(workspaceId: string, admin:
     billing_admin_note: `${INTERNAL_TEST_ACCESS_NOTE} · ${INTERNAL_DAILY_TEST_NOTE} · Checkout gestartet · ${new Date().toISOString()}`,
     stripe_checkout_session_id: session.id ?? null,
     test_access_flags: { ...normalizeInternalTestAccessFlags(workspace.test_access_flags), internal: true, test: true, billing_disabled: false, stripe_live_daily_test: true },
-  });
+  }, accessLock(workspace));
   if (!persisted.ok) {
     if (session.id) await expireStripeCheckoutSession(session.id);
     return {
@@ -445,7 +449,8 @@ export async function cancelInternalDailyTestSubscription(workspaceId: string, a
       };
     }
     return updateAdminBillingWorkspace(workspaceId, admin, {
-      billing_status: "demo_free",
+      // Ending the test subscription keeps a lock.
+      ...(accessLock(workspace) ? {} : { billing_status: "demo_free" }),
       payment_collection_method: "none",
       stripe_checkout_session_id: null,
       subscription_cancel_requested_at: new Date().toISOString(),
@@ -456,7 +461,7 @@ export async function cancelInternalDailyTestSubscription(workspaceId: string, a
         billing_disabled: true,
         stripe_live_daily_test: false,
       },
-    });
+    }, accessLock(workspace));
   }
   return updateAdminBillingWorkspace(workspaceId, admin, {
     subscription_cancel_requested_at: new Date().toISOString(),

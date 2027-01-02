@@ -1197,7 +1197,7 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
 - Source: security review of the customer list; a second admin page could undo a lock that was just set.
 - Risk: R2 (platform admin actions that grant access).
-- Scope: granting free access, the internal test access and unlocking send the lock the page showed. If the Workspace was locked, locked again or unlocked since then, nothing is saved and the page says so. A recorded payment keeps a lock that an admin set by hand. Follow-ups for Daily: a failed save names the state that still applies, a test site without a Daily file says so, and Daily changes appear in the history of the settings.
+- Scope: granting free access, the internal test access and unlocking send the lock the page showed. If the Workspace was locked, locked again or unlocked since then, nothing is saved and the page says so. A recorded payment keeps a lock that an admin set by hand. Follow-ups for Daily: a failed save names the state that still applies, a test site without a Daily file says so, and Daily changes appear in the history of the settings. Starting or ending the internal test subscription never lifts a lock, and a guarded save counts only with exactly one confirmed row.
 - Boundary: locking stays possible at any time. Same routes and platform-admin check. No database, access rule, environment or deployment change. For free access the comparison happens right before the unchanged database function, so a lock set within that moment is not seen.
 - Recovery: revert the merge commit.
 

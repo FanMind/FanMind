@@ -105,11 +105,12 @@ test("an opened account is still found after it received its Workspace", () => {
 });
 
 const uuid = (number) => `${String(number).padStart(8, "0")}-1111-4111-8111-111111111111`;
-async function billing(fetch) {
+async function billing(fetch, deps = {}) {
   return load("src/lib/adminBilling.ts", {
     "@/lib/adminAccessLock": lock,
     "@/lib/adminCrmAccessPolicy.mjs": crmAccess,
     "@/lib/supabase/config": { getSupabaseHeaders: () => ({}), getSupabaseAuthUrl: (path) => `https://database.invalid${path}`, getSupabaseRestUrl: (path) => `https://database.invalid/${path}` },
+    ...deps,
   }, { process: { env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic" } }, fetch });
 }
 function accountPages(total, { withTotal = true, failOn = 0 } = {}) {
@@ -356,6 +357,7 @@ test("the internal test is not saved when the e-mail confirmation failed", async
       if (method === "PATCH") {
         changes.push(url);
         if (!stored) return new Response("{}", { status: 500 });
+        return Response.json([{ id: uuid(1) }]);
       }
       return Response.json(method === "GET" && url.includes("workspaces") ? [workspace(uuid(1), uuid(2))] : {});
     });
@@ -408,6 +410,56 @@ test("a page loaded earlier never lifts a lock its admin did not see", async () 
     assert.deepEqual([patch.get("billing_status"), patch.get("billing_suspended_at")], ["eq.manual_suspended", `eq.${first}`], name);
     const race = await setup(open(), { lockedNow: true });
     assert.equal((await run(race.api, "")).error, "access_lock_changed", `${name}: locked at the very moment of saving`);
+  }
+});
+
+test("starting or ending a test subscription never lifts a lock", async () => {
+  const at = "2027-01-02T10:00:00+00:00";
+  const internal = { owner_user_id: uuid(2), owner_email: "a@beispiel.invalid", commercial_option: "internal_daily_test", setup_fee_cents: 0, monthly_fee_cents: 0, stripe_subscription_id: null, stripe_checkout_session_id: "cs_test_1", test_access_flags: { internal: true, test: true, billing_disabled: true } };
+  const run = async (action, row, answer = Response.json([{ id: uuid(1) }])) => {
+    const sent = [];
+    const expired = [];
+    let started = 0;
+    const api = await billing(async (value, { method = "GET", body } = {}) => {
+      const url = new URL(value);
+      if (url.pathname.startsWith("/admin/users/")) return Response.json({ id: uuid(2), email: "a@beispiel.invalid" });
+      if (method !== "PATCH") return Response.json([row]);
+      sent.push({ body: JSON.parse(body), filter: url.searchParams });
+      return answer;
+    }, {
+      "@/lib/internalDailyTestReadinessPolicy.mjs": { isInternalDailyTestBillingRuntimeReady: () => true, isInternalDailyTestStripeReady: () => true },
+      "@/lib/runtimeProductSettings": { getPublicDailyTestPlanEnabled: async () => true },
+      "@/lib/stripeBillingWriteFreeze.mjs": { STRIPE_BILLING_WRITE_FREEZE_CODE: "frozen" },
+      "@/lib/stripeClient": { getStripeClient: () => null },
+      "@/lib/stripeBilling": { getStripeConfigStatus: () => ({}), resolveCheckoutPlan: () => ({ paymentCollectionMethod: "card" }), createStripeCheckoutSession: async () => { started += 1; return { id: "cs_test_2", url: "https://pay.invalid/" }; }, expireStripeCheckoutSession: async (id) => { expired.push(id); return true; } },
+    });
+    const { ok, error } = await api[action](uuid(1), { id: "admin" });
+    return { ok, error, sent, expired, started };
+  };
+  const start = "startInternalDailyTestCheckout";
+  const cancel = "cancelInternalDailyTestSubscription";
+  const locked = workspace(uuid(1), uuid(2), { ...internal, billing_status: "manual_suspended", billing_suspended_at: at });
+  const open = workspace(uuid(1), uuid(2), { ...internal, billing_suspended_at: null });
+
+  const ended = await run(cancel, locked);
+  assert.deepEqual([ended.ok, ended.sent.length, ended.expired], [true, 1, ["cs_test_1"]]);
+  assert.ok(!("billing_status" in ended.sent[0].body), "the lock stays");
+  assert.equal(ended.sent[0].filter.get("billing_suspended_at"), `eq.${at}`);
+  assert.equal((await run(cancel, open)).sent[0].body.billing_status, "demo_free");
+
+  const refused = await run(start, locked);
+  assert.deepEqual([refused.ok, refused.started, refused.sent.length], [false, 0, 0], "nothing starts at Stripe for a locked Workspace");
+  const started = await run(start, open);
+  assert.deepEqual([started.ok, started.sent[0].body.billing_status], [true, "pending_payment_setup"]);
+  assert.equal(started.sent[0].filter.get("billing_suspended_at"), "is.null");
+
+  for (const action of [start, cancel]) {
+    const race = await run(action, open, Response.json([]));
+    assert.deepEqual([race.ok, race.error], [false, "access_lock_changed"], action);
+    assert.deepEqual(race.expired, [action === start ? "cs_test_2" : "cs_test_1"]);
+    for (const answer of [new Response(""), new Response("x"), Response.json({}), Response.json(null), Response.json([{}, {}])]) {
+      assert.equal((await run(action, open, answer)).ok, false, "only exactly one saved row counts");
+    }
   }
 });
 
