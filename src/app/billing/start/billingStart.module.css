@@ -118,3 +118,8 @@
   .facts div { padding-bottom: 7px; }
   .checkoutFooter { margin-top: 14px; }
 }
+
+.voucher { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 18px; color: #e2e8f0; }
+.voucher label { flex-basis: 100%; font-weight: 800; }
+.voucher input { flex: 1 1 240px; min-width: 0; border: 1px solid rgba(148, 163, 184, .35); border-radius: 12px; padding: 12px; color: #fff; background: rgba(2, 6, 23, .58); font: inherit; }
+.voucher p { flex-basis: 100%; margin: 0; color: #fde68a; }

@@ -18,6 +18,7 @@ import {
   PAYMENT_TERMS_ACTIVATION_BLOCK_CODE,
 } from "@/lib/paymentTermsActivationPolicy.mjs";
 import { getPublicDailyTestPlanEnabled } from "@/lib/runtimeProductSettings";
+import { isLegacyCheckoutClosed } from "@/lib/capacityBillingTarget.mjs";
 import { canBookDaily } from "@/lib/dailyAccess";
 import { getStripeConfigStatus } from "@/lib/stripeBilling";
 import { capacityChainLivemode } from "@/lib/stripeCapacityCheckout";
@@ -153,7 +154,7 @@ export default async function WorkspaceSetupPage({
   if (existingWorkspaceResult.workspace) redirect(getBillingContinuationHref(existingWorkspaceResult.workspace));
 
   const dailyBetaEnabled = await getPublicDailyTestPlanEnabled();
-  const dailyVisible = dailyBetaEnabled && canBookDaily(data.user);
+  const dailyVisible = dailyBetaEnabled && !isLegacyCheckoutClosed(process.env, "internal_daily_test") && canBookDaily(data.user);
   const dailyPreferred = dailyVisible &&
     data.user.user_metadata?.registration_option_preference === "internal_daily_test";
   const activationEnabled = isPaymentTermsActivationEnabled();

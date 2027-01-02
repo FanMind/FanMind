@@ -1,6 +1,8 @@
 import { capacityRegistrationPackages } from "@/lib/capacityRegistrationPolicy.mjs";
 import Link from "next/link";
 import { requirePlatformAdmin } from "@/lib/admin";
+import { setFreeAccessAiLimitAction } from "@/app/admin/gutscheine/actions";
+import { FREE_ACCESS_MAX_MONTHLY_AI_USD, freeAccessMonthlyAiCents, isFreeAccessCodesEnabled } from "@/lib/freeAccessCodePolicy.mjs";
 import { adminCrmAccessLabel, isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
 import { isInternalTestMember, isInternalTestWorkspace, listAdminBillingMembers, listAdminBillingWorkspaces, listAdminBillingWorkspacesForOwners, listAdminRegisteredUsers, listWorkspaceContactCounts, type AdminBillingMember, type AdminBillingWorkspace, type AdminRegisteredUser } from "@/lib/adminBilling";
 import { PLANS, type FeatureKey, type FeatureStatus, type PlanId } from "@/config/plans";
@@ -316,6 +318,7 @@ function CustomersContent({ workspaces, registeredUserWorkspaces, members, regis
                 <form action={`/api/admin/billing/users/${registeredUser.id}/crm-access`} method="post"><input type="hidden" name="mode" value="permanent" /><button className={styles.buttonSecondary}>Dauerhaft kostenlos</button></form>
                 <form action={`/api/admin/billing/users/${registeredUser.id}/crm-access`} method="post" className={styles.inlineForm}><input type="hidden" name="mode" value="temporary" /><input className={styles.input} aria-label="Enddatum des befristeten CRM-Zugangs" name="expires_at" type="date" required /><button className={styles.buttonSecondary}>Befristet kostenlos</button></form>
                 <form action={`/api/admin/billing/users/${registeredUser.id}/crm-access`} method="post"><input type="hidden" name="mode" value="blocked" /><button className={styles.buttonDanger}>Zugang sperren</button></form>
+                {isFreeAccessCodesEnabled() && workspace ? <form action={setFreeAccessAiLimitAction} className={styles.inlineForm}><input type="hidden" name="workspaceId" value={workspace.id} /><input type="hidden" name="usersPage" value={registeredUsersPage} /><label>KI in $/Monat<input className={styles.input} name="usd" type="number" min={0} max={FREE_ACCESS_MAX_MONTHLY_AI_USD} step={1} required defaultValue={freeAccessMonthlyAiCents(workspace.test_access_flags) / 100} /></label><button className={styles.buttonSecondary} aria-label={`KI-Grenze für ${registeredUser.email ?? workspace.name} speichern`}>Speichern</button></form> : null}
               </> : <Link className={styles.buttonSecondary} href={`/admin/billing/workspaces/${workspace.id}`}>Bestehenden Workspace öffnen</Link>}
             </span>
           </div>;

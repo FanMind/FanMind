@@ -178,13 +178,13 @@ test("information switches are shown but never turn the run red", async () => {
 test("payment setup is shown as states without values and never turns the run red", async () => {
   const states = (result) => Object.fromEntries([...result.output.matchAll(/^PRODUCTION_SETTING_PAYMENT=([a-z0-9_]+)\|([a-z]+)$/gmu)].map((match) => match.slice(1)));
   const empty = states(await run(SAFE));
-  assert.equal(Object.keys(empty).length, 6);
+  assert.equal(Object.keys(empty).length, 5);
   for (const state of Object.values(empty)) assert.equal(state, "missing");
-  const live = await run(`${SAFE}\nSTRIPE_SECRET_KEY=sk_live_${SECRET}\nSTRIPE_WEBHOOK_SECRET="whsec_${SECRET}"\nSTRIPE_PRICE_CAPACITY_99=price_1ULRNOAOA7p70TO9Y8Vf6J3d\nSTRIPE_PRICE_CAPACITY_199=price_${SECRET}\nSTRIPE_COUPON_CAPACITY_START=${SECRET}\n`);
+  const live = await run(`${SAFE}\nSTRIPE_SECRET_KEY=sk_live_${SECRET}\nSTRIPE_WEBHOOK_SECRET="whsec_${SECRET}"\nSTRIPE_PRICE_CAPACITY_99=price_1ULRNOAOA7p70TO9Y8Vf6J3d\nSTRIPE_PRICE_CAPACITY_199=price_${SECRET}\n`);
   assert.equal(live.status, 0, live.output);
   assert.equal(live.output.includes(SECRET), false);
   assert.deepEqual(states(live), { stripe_secret_key: "live", stripe_webhook_secret: "set", stripe_price_capacity_99: "expected",
-    stripe_price_capacity_199: "other", stripe_price_capacity_312: "missing", stripe_coupon_capacity_start: "set" });
+    stripe_price_capacity_199: "other", stripe_price_capacity_312: "missing" });
   assert.equal(states(await run(`${SAFE}\nSTRIPE_SECRET_KEY=rk_test_${SECRET}\n`)).stripe_secret_key, "test");
   assert.equal(states(await run(`${SAFE}\nSTRIPE_SECRET_KEY=sk_test_a\nSTRIPE_SECRET_KEY=sk_live_a\n`)).stripe_secret_key, "unclear");
 });

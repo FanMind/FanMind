@@ -133,7 +133,6 @@ function billingHarness(frozen) {
     },
     "@/lib/stripeWorkspacePolicy.mjs": workspacePolicy,
     "@/config/aiCapacityPackages.mjs": { CAPACITY_START_PRICE: { enabled: false } },
-    "@/lib/capacityStartPricePolicy.mjs": unused,
     "@/lib/stripeKeyPolicy.mjs": keyPolicy,
     "@/lib/capacityBillingTarget.mjs": { isCapacityCheckoutWorkspace: () => false, isLegacyCheckoutClosed: () => false },
     "@/lib/stripeCapacityCheckout": { capacityCheckoutSandboxEnabled: () => false, capacitySandboxCustomerChainEnabled: () => false },

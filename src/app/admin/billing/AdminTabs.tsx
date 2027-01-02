@@ -6,6 +6,7 @@ export type AdminTabKey =
   | "customers"
   | "packages"
   | "payments"
+  | "start-codes"
   | "ai-usage"
   | "referrals"
   | "roadmap"
@@ -33,6 +34,7 @@ const areas: Array<{ label: string; pages: Array<{ key: AdminTabKey; label: stri
     pages: [
       { key: "payments", label: "Zahlungen", href: "/admin/billing?tab=payments" },
       { key: "packages", label: "Pakete", href: "/admin/billing?tab=packages" },
+      { key: "start-codes", label: "Gutscheine", href: "/admin/gutscheine" },
       { key: "ai-usage", label: "KI-Kosten", href: "/admin/ai-usage" },
       { key: "referrals", label: "Empfehlungen", href: "/admin/referrals" },
     ],

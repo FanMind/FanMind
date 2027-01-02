@@ -655,3 +655,9 @@
 /* Wide forms and tables must not push the page past a phone screen. */
 .adminStack { grid-template-columns:minmax(0,1fr); }
 @media (max-width: 720px) { .formGrid { min-width:0; } .cardSubtitle { overflow-wrap:anywhere; } }
+
+/* Voucher page: cards stay inside a phone screen, only tables scroll. */
+.voucherStack { grid-template-columns: minmax(0, 1fr); }
+.voucherStack .table { min-width: 520px; }
+.voucherStack .card form, .voucherStack .card .tableWrap { margin-top: 12px; }
+.voucherStack .table form { margin-top: 0; }
