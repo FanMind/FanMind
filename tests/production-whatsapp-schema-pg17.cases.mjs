@@ -477,7 +477,8 @@ test("Production schema: reply log and WhatsApp package", {skip: !enabled, timeo
   });
 
   await t.test("a contact with WhatsApp history can be deleted, as the app does it", () => {
-    receive(db, inbound("wamid.weg", "436603333333"));
+    const gone = inbound("wamid.weg", "436603333333");
+    receive(db, gone);
     const contact = run(db, "select contact_id from public.conversation_messages where external_message_id='wamid.weg';");
     run(db, asService(sendLog("whatsapp_cloud_send_requests", threadOf("436603333333"), 63)));
     run(db, asService(`delete from public.contacts where id='${contact}' and workspace_id='${WS_A}';`));
@@ -486,7 +487,7 @@ test("Production schema: reply log and WhatsApp package", {skip: !enabled, timeo
       "stored true");
     assert.equal(run(db, `select count(*) from public.whatsapp_cloud_send_requests where request_key='${id(63)}';`), "0");
     // A late second delivery does not bring the message back.
-    assert.equal(claim(db, inbound("wamid.weg", "436603333333"))[2], "conflict");
+    assert.equal(claim(db, gone)[2], "duplicate");
   });
 
   await t.test("the 50-message limit of Production also works with receipts", () => {
