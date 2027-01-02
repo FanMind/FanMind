@@ -25,7 +25,9 @@ test("the admin overview never shows unreadable data as zero or as done", async 
   const overview = await read("src/app/admin/billing/AdminOverview.tsx");
   assert.match(overview, /task\.count === null \|\| task\.count > 0/u);
   assert.match(overview, /gerade nicht abrufbar/u);
-  assert.match(await read("src/app/admin/billing/page.tsx"), /registeredUserWorkspaceError \? null : waitingUsers/u);
+  const page = await read("src/app/admin/billing/page.tsx");
+  assert.match(page, /waitingKnown = readable && membersLoaded && \(waiting > 0 \|\| complete\);/u);
+  assert.match(page, /waitingUsers=\{waitingKnown \? waiting : null\}/u);
 });
 
 test("the admin area uses the dark page background of the app", async () => {
@@ -148,7 +150,9 @@ async function operations(rows, failFrom = Infinity) {
       return Response.json(found.map(({ id }) => ({ id })));
     }
     if (method === "PATCH") {
-      const found = rows.filter((row) => `eq.${row.id}` === query.get("id"));
+      const found = rows.filter((row) => `eq.${row.id}` === query.get("id") &&
+        (!query.has("acknowledged_at") || row.acknowledged_at === null) &&
+        (!query.has("updated_at") || row.updated_at <= query.get("updated_at").slice(4)));
       found.forEach((row) => Object.assign(row, JSON.parse(body)));
       return Response.json(found);
     }
@@ -243,6 +247,33 @@ test("equal warnings are one row, and confirming it touches only what the row sh
   assert.equal(failing.filter((item) => item.acknowledged_at === null).length, 100);
 });
 
+test("a single message is only confirmed as the admin saw it", async () => {
+  const seen = "2026-12-30T00:00:00.000+00:00";
+  const rows = [{ id: "1", updated_at: "2026-12-31T00:00:00.000+00:00", acknowledged_at: null }];
+  const { markAdminNotificationRead } = await operations(rows);
+  const press = (body) => route(markAdminNotificationRead, body);
+  assert.equal((await press({ acknowledge: true, seenUntil: seen })).status, 409);
+  for (const body of [{ acknowledge: true }, { acknowledge: true, seenUntil: "now()" }]) assert.equal((await press(body)).status, 400);
+  assert.equal(rows[0].acknowledged_at, null);
+  assert.equal((await press({ acknowledge: true, seenUntil: rows[0].updated_at })).status, 200);
+  assert.ok(rows[0].acknowledged_at);
+  const first = { ...rows[0] };
+  assert.equal((await press({ acknowledge: true, seenUntil: rows[0].updated_at })).status, 409, "a second admin does not take over the confirmation");
+  assert.deepEqual(rows[0], first);
+});
+
+async function route(markAdminNotificationRead, value) {
+  const { outputText } = ts.transpileModule(await read("src/app/api/admin/notifications/[id]/read/route.ts"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+  const exports = {};
+  new Function("exports", "require", outputText)(exports, (name) => ({
+    "next/server": { NextResponse: Response }, "@/lib/admin": { isPlatformAdminEmail: () => true },
+    "@/lib/httpMutationPolicy.mjs": { isTrustedFanMindMutationRequest: () => true, readBoundedJsonRequest: async () => ({ ok: true, value }) },
+    "@/lib/operations": { markAdminNotificationRead },
+    "@/lib/supabase/server": { getSupabaseServerUser: async () => ({ data: { user: { id: "admin" } } }) },
+  })[name]);
+  return exports.POST(new Request("https://example.test/"), { params: Promise.resolve({ id: "1" }) });
+}
+
 test("cases of different customers are never one row and never confirmed together", async () => {
   const id = (number) => `${String(number).padStart(8, "0")}-1111-4111-8111-111111111111`;
   const at = "2026-12-30T00:00:00.000Z";
@@ -291,7 +322,7 @@ test("the overview counts and the operations page lists the same open warnings",
   for (const source of [overview, page]) assert.match(source, /groupOpenWarnings\(warnings\.data\)/u);
   assert.match(page, /openWarnings\.more \? "\+" : ""/u);
   assert.match(page, /<NotificationActions item=\{latest\} \/>/u);
-  assert.match(await read("src/app/admin/operations/NotificationActions.tsx"), /if \(!response\.ok\) throw[\s\S]*role="alert"/u);
+  assert.match(await read("src/app/admin/operations/NotificationActions.tsx"), /response\.status === 409[\s\S]*!response\.ok\) throw[\s\S]*role="alert"/u);
 });
 
 test("the overview keeps its figures and counts payment problems like the payments page", async () => {

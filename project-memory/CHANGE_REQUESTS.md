@@ -58,6 +58,12 @@
 - Recovery: revert the bounded source change. Issue #1219 live acceptance remains separate/open.
 - Follow-up requested: private Character media inventory with image analysis/search and grounded existing-vs-custom availability. Separate controlled storage/provider scope; only configured/approved prices and delivery windows may support custom-order promises. No media uploaded/analyzed or storage/provider activated by this PR.
 
+## FM-CR-CARD-PAYMENT-RULE-20270102 — Allow card payments before the first purchase
+- Date: 2027-01-02. Status: IN_REVIEW. Risk R4.
+- Finding: Production accepts only none, manual_invoice and sepa_direct_debit in `workspaces.payment_collection_method`; the purchase stage stores card, so the first purchase would fail. Staging already accepts card.
+- Scope: `20270102130000_workspace_card_payment_method.sql` widens this one rule inside the reviewed Production install path for the credit tables. Its check accepts only the two known rules before and only the widened one after the install. The purchase chain test now carries the value rules Production has.
+- Boundary: repository only; no Staging or Production apply, no row changes, sales stay locked.
+
 ## FM-CR-BACKUP-CONTRACT-CAPACITY-20270102 — Backup contract for billing ledger, AI credit and purchase
 - Date: 2027-01-02. Status: IN_REVIEW. Risk R4.
 - Finding: the Stripe billing ledger and the capacity SQL add 20 public SECURITY DEFINER functions the backup contract did not know; after an apply every database backup would have stopped.
@@ -1194,6 +1200,15 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: `/admin/settings` starts with switches for AI, visitor help and the free demo and with the AI cost warning amount; every switch asks before it changes anything for customers. `src/lib/featureSwitches.ts` stores the choice next to the runtime settings file. Channels and sales are shown with their state only. The "Betrieb" menu takes its color from the worst open warning of all, a cut-off warning count shows "+", and blocked buttons look blocked.
 - Boundary: a switch adds a stop and never overrides a server setting; without a saved choice nothing changes; a file that cannot be read keeps the last known choice and blocks saving, and only without a known choice everything is off. Each change is written to the existing `operations_audit_log`; a failed entry never stops it. Staging keeps its own file, which both deploy copies and the release recovery leave alone. No database schema change, no environment change, no deployment, no sales or channel activation.
 - Recovery: turn the switch back or revert the merge commit.
+
+## FM-CR-ADMIN-CUSTOMER-LIST-20270102 — One searchable customer list for the admin
+- Date: 2027-01-02
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Bernd, "Denn sie ist unübersichtlich" and "Der admin sollte generell etwas schnell Einstellungen und umstellen können".
+- Risk: R2 (platform admin page; the existing access actions move to another place on the page).
+- Scope: `/admin/billing?tab=customers` shows accounts and Workspaces once each with a working search, a status filter and the actions of the opened customer, instead of three lists. Blocking and the internal test access ask first. All accounts are loaded (up to 1,000) instead of pages of 50; an incomplete list is named as such. Team members of somebody else are shown as such, without access buttons. Blocking and the internal test access ask by name and e-mail, also on the customer page; blocking, unblocking, the internal test access and the e-mail confirmation report whether they were saved. Confirming a single admin message is refused when it changed or was confirmed since it was shown.
+- Boundary: the same protected routes, server action and platform-admin check as before. No database, access rule, billing, environment or deployment change; search terms stay in the browser and never enter a URL.
+- Recovery: revert the merge commit.
 
 ## FM-CR-ADMIN-WARNING-GROUPS-20270102 — Equal admin warnings as one row
 - Date: 2027-01-02

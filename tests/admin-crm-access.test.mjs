@@ -1,3 +1,4 @@
+import "./admin-customers.cases.mjs";
 import "./admin-navigation.cases.mjs";
 import "./admin-switches.cases.mjs";
 import assert from "node:assert/strict";
@@ -153,7 +154,7 @@ test("Admin service lists Auth registrations and protects provisioning", () => {
   assert.match(service, /email_confirmed_at|confirmed_at/u);
   assert.match(service, /registered_user_email_unconfirmed/u);
   assert.match(service, /admin_set_registered_user_crm_access/u);
-  assert.match(service, /listAdminBillingWorkspacesForOwners/u);
+  assert.match(service, /export async function listAllAdminRegisteredUsers/u);
   assert.match(service, /admin_crm_access_generic_billing_forbidden/u);
   assert.match(setter, /getAdminOwnedWorkspaces/u);
   assert.doesNotMatch(setter, /getSupabaseRestUrl\("workspaces"\)/u);
@@ -193,17 +194,16 @@ test("Admin service lists Auth registrations and protects provisioning", () => {
   assert.match(route, /readBoundedJsonRequest/u);
   assert.match(route, /requirePlatformAdmin/u);
   assert.match(route, /setAdminRegisteredUserCrmAccess/u);
-  assert.match(page, /listAdminRegisteredUsers/u);
-  assert.match(page, /users_page/u);
-  assert.doesNotMatch(page, /registeredUsers\.slice/u);
+  assert.match(page, /listAllAdminRegisteredUsers\(\)/u);
   assert.match(page, /activeTab === "customers"/u);
-  assert.match(page, /registeredUserWorkspaces/u);
-  assert.match(page, /Dauerhaft kostenlos freigeben/u);
-  assert.match(page, /Befristet kostenlos/u);
-  assert.match(page, /Zugang sperren/u);
-  assert.match(page, /CRM-Zugang in „Registrierte Nutzer“ verwalten/u);
-  assert.match(page, /!workspace \|\| isGrantableAccountWorkspace\(workspace\) \? <>[\s\S]*mode" value="permanent"[\s\S]*mode" value="temporary"/u);
-  assert.match(page, /isAdminCrmAccessWorkspace\(selectedWorkspace\)/u);
+  const customers = fs.readFileSync("src/app/admin/billing/AdminCustomers.tsx", "utf8");
+  const freeAccess = customers.split("function FreeAccess")[1].split("\n}\n")[0];
+  assert.match(freeAccess, /mode" value="permanent"[\s\S]*Dauerhaft kostenlos[\s\S]*mode" value="temporary"[\s\S]*Befristet kostenlos/u);
+  assert.match(customers, /!workspace \|\| isGrantableAccountWorkspace\(workspace\)[\s\S]*account\.email_confirmed_at\s*\? <div[^>]*><FreeAccess/u);
+  // The generic suspend action is only reached after the managed access has returned.
+  assert.ok(customers.indexOf("isAdminCrmAccessWorkspace(workspace) && ownerId") < customers.indexOf("/suspend`"));
+  for (const [button] of customers.matchAll(/<Confirmed[^>]*>/gu)) assert.match(button, /question="/u);
+  assert.doesNotMatch(customers, /action=\{`[^`]*\/suspend`\} method/u, "blocking always asks first");
   assert.match(preActivation, /isAdminCrmAccessWorkspace/u);
   assert.match(preActivation, /if \(isAdminCrmAccessWorkspace\(workspace\)\)[\s\S]*evaluateWorkspaceProcessingEntitlement\(workspace\)\.allowed[\s\S]*\? null[\s\S]*workspace\/access-paused/u);
   assert.match(billingStart, /isAdminCrmAccessWorkspace\(workspace\)[\s\S]*redirect\(redirectTarget \?\? "\/dashboard"\)/u);

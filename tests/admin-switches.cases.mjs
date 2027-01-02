@@ -353,7 +353,7 @@ test("the page reloads its warnings after a confirmation was saved, also from th
         "../billing/adminBilling.module.css": {},
       },
     });
-    const view = NotificationActions({ item: { id: "1", title: "", read_at: null, acknowledged_at: null }, ...props });
+    const view = NotificationActions({ item: { id: "1", title: "", updated_at: "", read_at: null, acknowledged_at: null }, ...props });
     await view.children[1].onClick();
     return refreshed;
   };

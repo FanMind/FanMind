@@ -8,6 +8,7 @@ import { NotificationActions } from "./NotificationActions";
 
 export type AdminBellNotification = {
   id: string;
+  updated_at: string;
   category: string;
   severity: string;
   title: string;

@@ -166,11 +166,13 @@ export async function getOpenWarningLevel(): Promise<OpenWarningLevel> {
   return data[0].severity === "critical" ? "critical" : "warning";
 }
 export async function getUnreadAdminNotificationCount() { const result = await rest<AdminNotification[]>("admin_notifications", `?select=id&read_at=is.null&limit=1000`); return { count: result.data?.length ?? 0, error: result.error }; }
-export async function markAdminNotificationRead(id: string, userId: string, acknowledge = false) {
+/** With `seenUntil` only if the message is unchanged since the admin saw it. Nobody takes over an earlier confirmation. */
+export async function markAdminNotificationRead(id: string, userId: string, acknowledge = false, seenUntil?: string) {
+  if (seenUntil !== undefined && !TIMESTAMP.test(seenUntil)) return { data: null, error: "admin_notification_invalid" };
   const body: Record<string,string> = { read_at: new Date().toISOString(), read_by_user_id: userId };
   if (acknowledge) { body.acknowledged_at = body.read_at; body.acknowledged_by_user_id = userId; }
-  const result = await rest<AdminNotification[]>("admin_notifications", `?id=eq.${encodeURIComponent(id)}`, { method:"PATCH", body: JSON.stringify(body) });
-  return result.data?.length === 0 ? { data: null, error: "admin_notification_not_found" } : result;
+  const result = await rest<AdminNotification[]>("admin_notifications", `?id=eq.${encodeURIComponent(id)}${seenUntil ? `&updated_at=lte.${encodeURIComponent(seenUntil)}` : ""}${acknowledge ? "&acknowledged_at=is.null" : ""}`, { method:"PATCH", body: JSON.stringify(body) });
+  return result.data?.length === 0 ? { data: null, error: seenUntil ? "admin_notification_changed" : "admin_notification_not_found" } : result;
 }
 export type PaymentAlertRow = { id:string; created_at:string; technical_reference:string|null; metadata:Record<string,unknown>|null };
 /** Throws when nothing was stored, so that Stripe sends the event again. */
@@ -185,7 +187,12 @@ export async function recordPaymentAlertDecision(input: { admin: { id: string; e
   const result = await rest("operations_audit_log", "", { method:"POST", body: JSON.stringify({ actor_user_id: input.admin.id, actor_email: input.admin.email ?? null, action: input.action, target_table: "workspaces", target_id: input.workspaceId, severity: "warning", outcome: "success", technical_reference: input.invoiceId, metadata: { stage: "requested" } }), signal: timeoutSignal(5000) });
   if (result.error) throw new Error("payment_alert_decision_not_stored");
 }
-export async function settlePaymentAlert(id: string, userId: string) { return (await markAdminNotificationRead(id, userId, true)).data?.length === 1; }
+/** Also true when it was already settled, for example by a second click. */
+export async function settlePaymentAlert(id: string, userId: string) {
+  const { data, error } = await markAdminNotificationRead(id, userId, true);
+  if (error !== "admin_notification_not_found") return data?.length === 1;
+  return (await rest<Array<{ id: string }>>("admin_notifications", `?select=id&id=eq.${encodeURIComponent(id)}&acknowledged_at=not.is.null`)).data?.length === 1;
+}
 const SWITCH_CHANGED = "admin_setting_changed";
 export const SWITCHES_CONFIRMED = "all";
 /** `saved: false` holds only until a restart. */
