@@ -202,7 +202,7 @@ test("Admin service lists Auth registrations and protects provisioning", () => {
   assert.match(customers, /!workspace \|\| isGrantableAccountWorkspace\(workspace\)[\s\S]*account\.email_confirmed_at\s*\? <div[^>]*><FreeAccess/u);
   // The generic suspend action is only reached after the managed access has returned.
   assert.ok(customers.indexOf("isAdminCrmAccessWorkspace(workspace) && ownerId") < customers.indexOf("/suspend`"));
-  for (const [button] of customers.matchAll(/<Confirmed[^>]*>/gu)) assert.match(button, /question="/u);
+  for (const [button] of customers.matchAll(/<Confirmed[^>]*>/gu)) assert.match(button, /question=(?:"|\{LOCK_QUESTION\})/u);
   assert.doesNotMatch(customers, /action=\{`[^`]*\/suspend`\} method/u, "blocking always asks first");
   assert.match(preActivation, /isAdminCrmAccessWorkspace/u);
   assert.match(preActivation, /if \(isAdminCrmAccessWorkspace\(workspace\)\)[\s\S]*evaluateWorkspaceProcessingEntitlement\(workspace\)\.allowed[\s\S]*\? null[\s\S]*workspace\/access-paused/u);

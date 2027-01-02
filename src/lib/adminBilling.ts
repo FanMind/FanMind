@@ -8,7 +8,8 @@ import {
   isAdminCrmAccessWorkspace,
   resolveAdminCrmAccessTransition,
 } from "@/lib/adminCrmAccessPolicy.mjs";
-import { ACCESS_CHANGED, accessReached, accessState, accessUnchanged, isAccessLocked } from "@/lib/adminAccessLock";
+import { accessSnapshot, recordAccessLock } from "@/lib/operations";
+import { ACCESS_CHANGED, MANUAL_LOCK_REASON, PURCHASE_LOCKED, isPurchaseLocked, accessReached, accessState, accessUnchanged, changeAccessBeforeLock, isAccessLocked, manualLockReason, unlockOptions } from "@/lib/adminAccessLock";
 import { isInternalDailyTestBillingRuntimeReady, isInternalDailyTestStripeReady } from "@/lib/internalDailyTestReadinessPolicy.mjs";
 import { STRIPE_BILLING_WRITE_FREEZE_CODE } from "@/lib/stripeBillingWriteFreeze.mjs";
 import { getStripeClient } from "@/lib/stripeClient";
@@ -26,13 +27,13 @@ export type AdminBillingWorkspace = {
   billing_status: string | null; billing_suspended_at: string | null; billing_suspended_reason: string | null; billing_manual_override: boolean | null;
   billing_last_payment_failed_at: string | null; billing_last_payment_at: string | null; billing_retry_count: number | null; billing_next_retry_at: string | null; billing_grace_until: string | null; billing_admin_note: string | null; billing_updated_at: string | null; billing_updated_by_user_id: string | null;
   test_access_flags: InternalTestAccessFlags | null;
-  workspace_access_mode: string | null;
+  workspace_access_mode: string | null; subscription_effective_end_at: string | null;
   billing_provider: string | null; payment_collection_method: string | null;
   stripe_customer_id: string | null; stripe_subscription_id: string | null; stripe_checkout_session_id: string | null; stripe_payment_intent_id: string | null; stripe_mandate_id: string | null;
   last_invoice_id: string | null; last_invoice_status: string | null; last_invoice_amount_due_cents: number | null; last_invoice_amount_paid_cents: number | null; last_invoice_hosted_url: string | null; last_invoice_pdf_url: string | null;
 };
 
-const ADMIN_BILLING_COLUMNS = "id,name,created_at,owner_user_id,plan_id,commercial_option,setup_fee_cents,monthly_fee_cents,commitment_months,billing_status,billing_provider,payment_collection_method,billing_suspended_at,billing_suspended_reason,billing_manual_override,billing_last_payment_failed_at,billing_last_payment_at,billing_retry_count,billing_next_retry_at,billing_grace_until,billing_admin_note,billing_updated_at,billing_updated_by_user_id,stripe_customer_id,stripe_subscription_id,stripe_checkout_session_id,stripe_payment_intent_id,stripe_mandate_id,last_invoice_id,last_invoice_status,last_invoice_amount_due_cents,last_invoice_amount_paid_cents,last_invoice_hosted_url,last_invoice_pdf_url,test_access_flags,workspace_access_mode";
+const ADMIN_BILLING_COLUMNS = "id,name,created_at,owner_user_id,plan_id,commercial_option,setup_fee_cents,monthly_fee_cents,commitment_months,billing_status,billing_provider,payment_collection_method,billing_suspended_at,billing_suspended_reason,billing_manual_override,billing_last_payment_failed_at,billing_last_payment_at,billing_retry_count,billing_next_retry_at,billing_grace_until,billing_admin_note,billing_updated_at,billing_updated_by_user_id,stripe_customer_id,stripe_subscription_id,stripe_checkout_session_id,stripe_payment_intent_id,stripe_mandate_id,last_invoice_id,last_invoice_status,last_invoice_amount_due_cents,last_invoice_amount_paid_cents,last_invoice_hosted_url,last_invoice_pdf_url,test_access_flags,workspace_access_mode,subscription_effective_end_at";
 
 function serviceKey() { return process.env.SUPABASE_SERVICE_ROLE_KEY; }
 function validUuid(id: string) { return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id); }
@@ -312,6 +313,39 @@ export async function updateAdminBillingWorkspace(workspaceId: string, admin: Su
   return { ok: true, status: 200, error: null };
 }
 
+type LockResult = { ok: boolean; status: number; error: string | null; /** False if the change is in force but missing in the log. */ recorded?: boolean };
+
+/** Locks a Workspace by hand and remembers its access, so that unlocking gives back exactly that. */
+export async function suspendAdminWorkspace(workspaceId: string, admin: SupabaseServerUser): Promise<LockResult> {
+  for (let attempt = 1; ; attempt += 1) {
+    const { workspace, error } = await getAdminBillingWorkspace(workspaceId);
+    if (!workspace) return { ok: false, status: error ? 503 : 404, error: error ?? "Workspace wurde nicht gefunden." };
+    // Locking always works: after three changes at the very same moment without comparing, and unlocking then asks the admin.
+    const certain = attempt <= 3;
+    const lock = { billing_status: "manual_suspended", billing_suspended_at: new Date().toISOString(), billing_suspended_reason: certain || isPurchaseLocked(workspace) ? manualLockReason(workspace) : MANUAL_LOCK_REASON, billing_manual_override: false };
+    const result = await updateAdminBillingWorkspace(workspaceId, admin, lock, certain ? accessState(workspace) : undefined);
+    if (result.ok) return { ...result, recorded: await recordAccessLock({ admin, workspaceId, action: "workspace_locked", from: accessSnapshot(workspace), to: accessSnapshot(lock) }) };
+    if (!certain || result.error !== ACCESS_CHANGED) return result;
+  }
+}
+
+export const UNLOCK_CHOICE_NEEDED = "unlock_choice_needed";
+
+/** `locked`: false when there was nothing to unlock, "payment" or "purchase" when that earlier lock applies again. */
+export async function unsuspendAdminWorkspace(workspaceId: string, admin: SupabaseServerUser, seen: string | null, choice: string | null): Promise<LockResult & { locked?: false | "payment" | "purchase" }> {
+  const { workspace, error } = await getAdminBillingWorkspace(workspaceId);
+  if (!workspace) return { ok: false, status: error ? 503 : 404, error: error ?? "Workspace wurde nicht gefunden." };
+  if (!isAccessLocked(workspace)) return { ok: true, status: 200, error: null, locked: false };
+  if (!accessUnchanged(workspace, seen)) return { ok: false, status: 409, error: ACCESS_CHANGED };
+  const { known, choices } = unlockOptions(workspace, (status) => status ?? "");
+  const access = known ?? choices.find((item) => item.value === choice)?.access;
+  if (!access) return { ok: false, status: 409, error: isPurchaseLocked(workspace) ? PURCHASE_LOCKED : UNLOCK_CHOICE_NEEDED };
+  const result = await updateAdminBillingWorkspace(workspaceId, admin, access, seen, true);
+  if (!result.ok) return result;
+  const recorded = await recordAccessLock({ admin, workspaceId, action: "workspace_unlocked", from: accessSnapshot(workspace), to: accessSnapshot(access), choice: known ? "before" : choice ?? undefined });
+  return { ...result, recorded, ...(isAccessLocked({ ...workspace, ...access }) ? { locked: isPurchaseLocked(workspace) ? "purchase" as const : "payment" as const } : {}) };
+}
+
 export async function getAdminBillingWorkspace(workspaceId: string): Promise<{ workspace: (AdminBillingWorkspace & { owner_email?: string | null }) | null; error: string | null }> {
   const key = serviceKey();
   if (!key) return { workspace: null, error: "Supabase Service Role ist nicht konfiguriert." };
@@ -457,7 +491,7 @@ export async function cancelInternalDailyTestSubscription(workspaceId: string, a
     }
     return updateAdminBillingWorkspace(workspaceId, admin, {
       // Ending the test subscription keeps a lock.
-      ...(isAccessLocked(workspace) ? {} : { billing_status: "demo_free" }),
+      ...(isAccessLocked(workspace) ? changeAccessBeforeLock(workspace, { billing_status: "demo_free" }) : { billing_status: "demo_free" }),
       payment_collection_method: "none",
       stripe_checkout_session_id: null,
       subscription_cancel_requested_at: new Date().toISOString(),
@@ -632,6 +666,7 @@ export async function markWorkspaceAsInternalTestAccess(workspaceId: string, adm
     return isInternalTestWorkspace(current.workspace) && accessReached(current.workspace, INTERNAL_TEST_ACCESS)
       ? { ok: true, status: 200, error: null } : { ok: false, status: 409, error: ACCESS_CHANGED };
   }
+  if (isPurchaseLocked(current.workspace)) return { ok: false, status: 409, error: PURCHASE_LOCKED };
   // The note below says that the address is confirmed, so nothing is saved without it.
   if (current.workspace.owner_user_id) {
     const confirmed = await confirmAdminBillingUserEmail(current.workspace.owner_user_id);

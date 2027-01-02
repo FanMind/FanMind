@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePlatformAdmin } from "@/lib/admin";
-import { accessState, isAccessLocked } from "@/lib/adminAccessLock";
-import { getAdminBillingWorkspace, updateAdminBillingWorkspace } from "@/lib/adminBilling";
+import { ACCESS_CHANGED, SEEN_ACCESS_FIELD, accessReached, accessState, accessUnchanged, changeAccessBeforeLock, isAccessLocked, isPurchaseLocked } from "@/lib/adminAccessLock";
+import { getAdminBillingWorkspace, updateAdminBillingWorkspace, type AdminBillingWorkspace } from "@/lib/adminBilling";
 import { redirectAdminHtml } from "@/lib/adminRedirects";
 import { flagsAfterRecordedPayment } from "@/lib/freeAccessCodePolicy.mjs";
 import {
@@ -51,18 +51,31 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/admin/b
   const values: Record<string, unknown> = { billing_last_payment_at: paidAt, billing_retry_count: 0, billing_next_retry_at: null, billing_grace_until: null, billing_admin_note: noteParts.join(" · ") };
   // Without the current flags a payment could be saved while the free AI limit stays.
   const { workspace, error } = await getAdminBillingWorkspace(workspaceId);
+  // An open purchase at Stripe stays exactly as it is, also when the box for lifting is ticked.
+  const purchaseLocked = isPurchaseLocked(workspace);
   // A payment never lifts a lock that an admin set by hand, also not from a page loaded earlier.
-  if (workspace?.billing_status !== "manual_suspended") {
+  if (workspace?.billing_status !== "manual_suspended" && !purchaseLocked) {
     values.billing_status = "active";
     if (liftPaymentSuspension) Object.assign(values, { billing_suspended_at: null, billing_suspended_reason: null });
+  } else if (workspace) {
+    // After the lock the payment counts as well.
+    Object.assign(values, changeAccessBeforeLock(workspace, { billing_status: "active", billing_suspended_at: null, billing_suspended_reason: null }));
   }
   const paidFlags = flagsAfterRecordedPayment(workspace?.test_access_flags, paymentSource);
   if (paidFlags) values.test_access_flags = paidFlags;
-  const result = workspace
-    ? await updateAdminBillingWorkspace(workspaceId, admin, values, accessState(workspace))
-    : { ok: false, status: error ? 503 : 404 };
+  const seen = form.get(SEEN_ACCESS_FIELD);
+  // A payment ends an internal test access, so it must not end one that the admin did not see.
+  const changed = { ok: false, status: 409, error: ACCESS_CHANGED as string | null };
+  let result = !workspace ? { ok: false, status: error ? 503 : 404, error }
+    : typeof seen === "string" && !accessUnchanged(workspace, seen) ? changed
+      : await updateAdminBillingWorkspace(workspaceId, admin, values, accessState(workspace));
+  if (result.error === ACCESS_CHANGED) {
+    // After a double click the same payment is already recorded.
+    const recorded = (row: AdminBillingWorkspace | null) => row !== null && row.billing_admin_note === values.billing_admin_note && accessReached(row, values);
+    if (recorded(workspace) || recorded((await getAdminBillingWorkspace(workspaceId)).workspace)) result = { ok: true, status: 200, error: null };
+  }
   const stillLocked = workspace !== null && isAccessLocked({ ...workspace, ...values });
-  const htmlRedirect = redirectAdminHtml(request, `/admin/billing/workspaces/${encodeURIComponent(workspaceId)}?result=${!result.ok ? "payment-failed" : stillLocked ? "payment-saved-locked" : "payment-saved"}`);
+  const htmlRedirect = redirectAdminHtml(request, `/admin/billing/workspaces/${encodeURIComponent(workspaceId)}?result=${!result.ok ? result.error === ACCESS_CHANGED ? "changed" : "payment-failed" : purchaseLocked ? "payment-saved-purchase" : stillLocked ? "payment-saved-locked" : "payment-saved"}`);
   if (htmlRedirect) return htmlRedirect;
   return NextResponse.json(result.ok ? { ok: true } : { error: "billing_payment_update_failed" }, { status: result.status });
 }

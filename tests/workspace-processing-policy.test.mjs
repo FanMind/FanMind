@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import "./workspace-lock-effect.cases.mjs";
 
 import { evaluateWorkspaceProcessingEntitlement } from "../src/lib/workspaceProcessingPolicy.mjs";
 

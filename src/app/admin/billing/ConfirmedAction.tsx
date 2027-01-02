@@ -6,6 +6,8 @@ import styles from "./adminCustomers.module.css";
 /** `name` and `email` belong to the account; an unknown e-mail address is null. */
 export type ConfirmedCustomer = { name: string; email: string | null };
 
+export const LOCK_QUESTION = "Die Person kommt danach nicht mehr in FanMind. Ihre Daten bleiben erhalten. Neue Fan-Nachrichten werden in dieser Zeit nicht gespeichert.";
+
 /** Opens first and acts on the second click. Names the customer, so nobody acts on the wrong one. */
 export function ConfirmedAction({ label, yes, who, question, action, children }: { label: string; yes: string; who: ConfirmedCustomer; question: string; action: string; children?: ReactNode }) {
   return (

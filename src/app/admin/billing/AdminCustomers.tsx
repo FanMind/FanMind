@@ -5,7 +5,7 @@ import { getWorkspaceContactCount, isInternalTestWorkspace, listAdminBillingMemb
 import { CUSTOMER_STATUS_LABELS, customerSearchText, findCustomer, isGrantableAccountWorkspace, readableText, type Customer, type CustomerStatus } from "@/lib/adminCustomerList";
 import { isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
 import { FREE_ACCESS_MAX_MONTHLY_AI_USD, FREE_ACCESS_MONTHLY_AI_USD_CENTS, freeAccessMonthlyAiCents, isFreeAccessCodesEnabled } from "@/lib/freeAccessCodePolicy.mjs";
-import { ConfirmedAction } from "./ConfirmedAction";
+import { ConfirmedAction, LOCK_QUESTION } from "./ConfirmedAction";
 import { CustomerList } from "./CustomerList";
 import buttons from "./adminBilling.module.css";
 import styles from "./adminCustomers.module.css";
@@ -71,7 +71,7 @@ function CustomerActions({ customer }: { customer: Customer }) {
           </form>
         ) : null}
         {workspace.billing_status === "manual_suspended" ? null : (
-          <ConfirmedAction who={who} label="Zugang sperren" yes="Ja, sperren" question="Die Person kommt danach nicht mehr in FanMind. Ihre Daten bleiben erhalten." action={`/api/admin/billing/users/${ownerId}/crm-access`}>
+          <ConfirmedAction who={who} label="Zugang sperren" yes="Ja, sperren" question={LOCK_QUESTION} action={`/api/admin/billing/users/${ownerId}/crm-access`}>
             <input type="hidden" name="mode" value="blocked" />
           </ConfirmedAction>
         )}
@@ -92,7 +92,7 @@ function CustomerActions({ customer }: { customer: Customer }) {
         <ConfirmedAction who={who} label="Als internen Testzugang freischalten" yes="Ja, freischalten" question="Der Arbeitsbereich wird kostenlos und gilt als interner Test." action={`/api/admin/billing/workspaces/${workspace.id}/internal-test`}><SeenAccess workspace={workspace} /></ConfirmedAction>
       )}
       {suspended ? null : (
-        <ConfirmedAction who={who} label="Zugang sperren" yes="Ja, sperren" question="Die Person kommt danach nicht mehr in FanMind. Ihre Daten bleiben erhalten." action={`/api/admin/billing/workspaces/${workspace.id}/suspend`} />
+        <ConfirmedAction who={who} label="Zugang sperren" yes="Ja, sperren" question={LOCK_QUESTION} action={`/api/admin/billing/workspaces/${workspace.id}/suspend`} />
       )}
     </div>
   );

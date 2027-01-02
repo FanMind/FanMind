@@ -64,6 +64,10 @@ export function evaluateWorkspaceProcessingEntitlement(
   if (TERMINAL_BILLING_STATUSES.has(billingStatus)) {
     return { allowed: false, reason: "billing_ended" };
   }
+  // A lock set by an admin wins over temporary access, grace and overrides.
+  if (billingStatus === "manual_suspended") {
+    return { allowed: false, reason: "manually_suspended" };
+  }
 
   const flags =
     workspace.test_access_flags &&

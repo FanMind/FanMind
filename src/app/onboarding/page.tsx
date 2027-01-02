@@ -24,7 +24,8 @@ import {
   type ContactRow,
   type WorkspaceDashboardRow,
 } from "@/lib/supabase/server";
-import { getBillingCheckoutActionLabel, shouldShowBillingCheckoutAction } from "@/lib/billing";
+import { getPreActivationRedirect } from "@/lib/preActivation";
+import { getBillingCheckoutActionLabel, isWorkspaceManuallyLocked, shouldShowBillingCheckoutAction } from "@/lib/billing";
 import { getCustomerOptionLabel, getWorkspacePlanLabel, getWorkspacePlanStatus } from "@/lib/dashboardFeatures";
 import styles from "../dashboard/dashboard.module.css";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
@@ -266,6 +267,9 @@ export default async function OnboardingPage({
   const workspaceResult = await getUserWorkspaceDashboard(data.user);
   if (workspaceResult.error?.message === "TEMPORARY_DEMO_DELETED") {
     redirect("/login?demo_deleted=1");
+  }
+  if (isWorkspaceManuallyLocked(workspaceResult.workspace)) {
+    redirect(getPreActivationRedirect(workspaceResult.workspace, data.user.email) ?? "/billing/suspended");
   }
 
   const locale = await resolveWorkspaceLocale({ user: data.user, lang: (await searchParams)?.lang });

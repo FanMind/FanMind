@@ -28,6 +28,7 @@ function checkoutRoute() {
   const route=loadRoute("src/app/api/billing/topup/route.ts",{
     "@/lib/httpMutationPolicy.mjs":httpPolicy,
     "@/lib/supabase/server":{getSupabaseServerUser:async()=>({data:{user:state.user}}),getUserWorkspaceDashboard:async()=>({workspace:state.workspace})},
+    "@/lib/billing":{isWorkspaceManuallyLocked:(workspace)=>workspace.billing_status==="manual_suspended"},
     "@/lib/demoMode":{isDemoWorkspace:()=>false,isTemporaryDemoUser:()=>false},
     "@/lib/adminCrmAccessPolicy.mjs":{isAdminCrmAccessWorkspace:()=>false},
     "@/lib/paymentTermsServerEvidence":{hasCurrentWorkspacePaymentTermsEvidence:async()=>state.terms},
