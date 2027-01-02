@@ -8,6 +8,7 @@ import {
   isInstagramWorkspaceAllowed,
   isMetaChannelEnabled,
   isMetaChannelEnabledForWorkspace,
+  isFacebookCommentsOffered,
   isFacebookDataAccessAllowed,
 } from "../src/lib/channelAvailability.mjs";
 import { selectMetaReplyBoxes } from "../src/lib/metaReplyPolicy.mjs";
@@ -137,7 +138,7 @@ async function pageProps() {
   const empty = async () => ({ connections: [], contacts: [], events: [], messages: [], error: null });
   const page = await load("src/app/channels/page.tsx", {
     "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: "fragment" },
-    "@/lib/channelAvailability.mjs": { isFacebookDataAccessAllowed, isInstagramCommentsOffered, isMetaChannelEnabled, isMetaChannelEnabledForWorkspace },
+    "@/lib/channelAvailability.mjs": { isFacebookCommentsOffered, isFacebookDataAccessAllowed, isInstagramCommentsOffered, isMetaChannelEnabled, isMetaChannelEnabledForWorkspace },
     "@/lib/whatsappCloudSendPolicy.mjs": { isWhatsAppEnabledForWorkspace },
     "@/lib/socialProviderPolicy.mjs": { isSocialPilotEnabled },
     "@/lib/facebookStagingIngressPolicy.mjs": { stagingFacebookIngressEnabled: () => false },
@@ -197,21 +198,23 @@ test("the contact page offers a reply box only for a switched on channel", async
     external_message_id: `m-${platform}`, conversation_id: `c-${platform}`,
   }));
   const boxes = (environment) => selectMetaReplyBoxes(
-    { FANMIND_RUNTIME_ENVIRONMENT: "production", ...environment }, "workspace-1", messages,
+    { FANMIND_RUNTIME_ENVIRONMENT: "production", ...environment }, AUTHORIZED_WORKSPACE, messages,
   ).map(({ platform }) => platform);
-  const reply = { FANMIND_META_REPLY_ENABLED: "true" };
+  assert.deepEqual(boxes({ FANMIND_META_REPLY_ENABLED: "true", FANMIND_FACEBOOK_ENABLED: "true",
+    FANMIND_FACEBOOK_WORKSPACE_ID: AUTHORIZED_WORKSPACE }), [], "Production replying needs its workspace");
+  const reply = { FANMIND_META_REPLY_ENABLED: "true", FANMIND_META_REPLY_WORKSPACE_ID: AUTHORIZED_WORKSPACE };
   assert.deepEqual(boxes(reply), []);
   assert.deepEqual(boxes({ ...reply, FANMIND_FACEBOOK_ENABLED: "true" }), [], "Facebook needs its workspace");
   const facebookOwn = "44444444-4444-4444-8444-444444444444";
   assert.deepEqual(selectMetaReplyBoxes(
-    { ...reply, FANMIND_FACEBOOK_ENABLED: "true", FANMIND_FACEBOOK_WORKSPACE_ID: facebookOwn }, facebookOwn, messages,
+    { ...reply, FANMIND_META_REPLY_WORKSPACE_ID: facebookOwn, FANMIND_FACEBOOK_ENABLED: "true", FANMIND_FACEBOOK_WORKSPACE_ID: facebookOwn }, facebookOwn, messages,
   ).map(({ platform }) => platform), ["facebook"]);
   const instagram = { ...reply, FANMIND_INSTAGRAM_ENABLED: "true" };
   assert.deepEqual(boxes(instagram), [], "Production without a stated scope admits nobody");
   assert.deepEqual(boxes({ ...instagram, FANMIND_INSTAGRAM_WORKSPACE_ID: "all" }), ["instagram"]);
   const own = "11111111-1111-4111-8111-111111111111";
   assert.deepEqual(selectMetaReplyBoxes(
-    { FANMIND_RUNTIME_ENVIRONMENT: "production", ...instagram, FANMIND_INSTAGRAM_WORKSPACE_ID: own }, own, messages,
+    { FANMIND_RUNTIME_ENVIRONMENT: "production", ...instagram, FANMIND_META_REPLY_WORKSPACE_ID: own, FANMIND_INSTAGRAM_WORKSPACE_ID: own }, own, messages,
   ).map(({ platform }) => platform), ["instagram"]);
   assert.deepEqual(boxes({ FANMIND_FACEBOOK_ENABLED: "true", FANMIND_INSTAGRAM_ENABLED: "true" }), [], "replying itself stays off");
   const contact = await source("src/app/fans/[id]/page.tsx");
@@ -368,7 +371,7 @@ test("the channels page shows a foreign workspace Instagram as not yet available
 
 test("the reply box follows the Instagram workspace limit", () => {
   const messages = [{ direction: "inbound", source_platform: "instagram", message_type: "dm", source_type: "instagram_messages", external_message_id: "m", conversation_id: "c" }];
-  const environment = { ...LIMITED, FANMIND_META_REPLY_ENABLED: "true" };
+  const environment = { ...LIMITED, FANMIND_META_REPLY_ENABLED: "true", FANMIND_META_REPLY_WORKSPACE_ID: OWN };
   assert.equal(selectMetaReplyBoxes(environment, OWN, messages).length, 1);
   assert.equal(selectMetaReplyBoxes(environment, FOREIGN, messages).length, 0);
 });

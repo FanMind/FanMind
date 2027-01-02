@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import {
+  isFacebookCommentsOffered,
   isMetaChannelEnabled,
   isMetaChannelEnabledForWorkspace,
 } from "@/lib/channelAvailability.mjs";
@@ -36,6 +37,9 @@ export async function GET(request: Request) {
   if (!isMetaChannelEnabled(process.env, "facebook"))
     redirect("/channels?facebook_error=channel_unavailable");
   if (connectionType === "facebook_insights" && !showUnfinished.insightsPermissions)
+    redirect("/channels");
+  // The channel page hides the approval there too; the address alone is refused.
+  if (connectionType === "facebook_comments" && !isFacebookCommentsOffered(process.env))
     redirect("/channels");
 
   let activeContext;

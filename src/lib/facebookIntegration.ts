@@ -33,6 +33,7 @@ import {
   randomBytes,
   timingSafeEqual,
 } from "node:crypto";
+import { isFacebookCommentsOffered } from "@/lib/channelAvailability.mjs";
 
 const OAUTH_VERSION = META_GRAPH_API_VERSION;
 export const FACEBOOK_GRAPH_API_VERSION = OAUTH_VERSION;
@@ -1663,13 +1664,17 @@ export async function subscribeFacebookPage(
     pageId,
     pageAccessToken,
   );
-  const subscribedFields = new Set<FacebookPageWebhookField>(requestedFields);
+  // Meta replaces the field list, so leaving "feed" out also removes an earlier one.
+  const comments = isFacebookCommentsOffered(process.env);
+  const offered = (field: FacebookPageWebhookField) => comments || field !== "feed";
+  const subscribedFields = new Set<FacebookPageWebhookField>(requestedFields.filter(offered));
+  if (!subscribedFields.size) return currentStatus;
   for (const field of [
     "feed",
     "messages",
     "message_echoes",
   ] as const) {
-    if (currentStatus.fields[field] === "active") subscribedFields.add(field);
+    if (currentStatus.fields[field] === "active" && offered(field)) subscribedFields.add(field);
   }
   const url = new URL(
     `https://graph.facebook.com/${OAUTH_VERSION}/${pageId}/subscribed_apps`,

@@ -40,9 +40,18 @@ const DAY_MILLISECONDS = 86_400_000;
 // It needs a switched-on channel and a limit to one other valid workspace.
 function isInstagramReviewWorkspace(environment, ownId, workspaceId, now) {
   if (!isMetaChannelEnabled(environment, "instagram")) return false;
-  const extra = String(environment.FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID ?? "").trim().toLowerCase();
+  return isReviewAccess(environment.FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID,
+    environment.FANMIND_INSTAGRAM_REVIEW_UNTIL, ownId, workspaceId, now);
+}
+
+/**
+ * One extra workspace through the named UTC day, at most 60 days ahead. The
+ * caller has already checked the switch and the own workspace.
+ */
+export function isReviewAccess(extraSetting, untilSetting, ownId, workspaceId, now) {
+  const extra = String(extraSetting ?? "").trim().toLowerCase();
   if (!WORKSPACE_ID.test(extra) || extra === ownId || extra !== workspaceId) return false;
-  const until = String(environment.FANMIND_INSTAGRAM_REVIEW_UNTIL ?? "").trim();
+  const until = String(untilSetting ?? "").trim();
   const end = /^\d{4}-\d{2}-\d{2}$/u.test(until) ? Date.parse(`${until}T00:00:00Z`) : NaN;
   // A date that does not exist, such as 30 February, admits nobody.
   if (!Number.isFinite(end) || new Date(end).toISOString().slice(0, 10) !== until) return false;
@@ -103,6 +112,14 @@ export function isFacebookDataAccessAllowed(environment = {}, workspaceId) {
 export function isFacebookReceptionConfigured(environment = {}) {
   const only = String(environment.FANMIND_FACEBOOK_WORKSPACE_ID ?? "").trim().toLowerCase();
   return isFacebookDataAccessAllowed(environment, only);
+}
+
+/**
+ * Facebook comments exist on test systems only. Production receives messages
+ * alone: no approval, no fetch, no "feed" subscription, no stored comment.
+ */
+export function isFacebookCommentsOffered(environment = {}) {
+  return isTestRuntime(environment);
 }
 
 /**

@@ -108,7 +108,7 @@ snapshot is saved before the atomic env update. PM2 reload retains the existing
 release and Support setting; health/version failure invokes rollback.
 
 `subscribe-webhook` separately checks the exact Production Page app subscription
-and may request only messages/feed. It first requires the nginx log boundary for
+and requests only `messages` (see "Production takes no Facebook comments"). It first requires the nginx log boundary for
 `/api/webhooks/meta` (see below) and otherwise calls Meta not at all. Conflicting callbacks/extra Page fields fail
 closed. It does not subscribe a Page or enable a local connection. The normal
 Creator OAuth flow performs its own explicit Page selection and Page subscription;
@@ -339,7 +339,7 @@ Replying is not part of this access. It stays bound to
 
 `FANMIND_FACEBOOK_WORKSPACE_ID` limits Facebook on Production to exactly one
 workspace: channel page, login start, Meta callback, Page selection, fetching
-messages and comments (including the internal catch-up worker and the first
+messages (including the internal catch-up worker and the first
 import), post texts, Page webhook activation, reply and incoming webhooks.
 **Without one valid workspace ID Facebook is closed to everyone on Production.**
 There is no `all` and no review access. Staging, test and development ignore the
@@ -385,6 +385,77 @@ WhatsApp switched on without one valid workspace ID.
 **Before going back to a release without the limit, run `disable-facebook`
 first.** Such code ignores the workspace ID but obeys
 `FANMIND_FACEBOOK_ENABLED=true`. The automatic rollback is not checked.
+
+### Production takes no Facebook comments
+
+Production receives Facebook messages only. The channel page offers no comment
+approval and no comment fetch, the start address for the approval is refused,
+the Page subscription never asks for `feed`, and an incoming comment event
+is answered with 200 and not stored. Staging, test and development are
+unchanged. Comments imported earlier stay until they are deleted.
+
+A `feed` field set earlier:
+
+- **App subscription:** `subscribe-webhook` saves the earlier inventory, writes
+  `messages` only and reads it back. If Meta keeps `feed`, the action fails with
+  `subscription_readback_failed`; remove the field in the Meta App Dashboard
+  (Webhooks, object Page) and run it again. Any other unexpected field or
+  callback stays `subscription_conflict`.
+- **Page subscription:** connect the Page again on the Channels page ("Messenger-
+  Berechtigung prüfen"). Meta replaces the field list, so `feed` is gone. Until
+  then nothing is stored from comments.
+
+How to check:
+
+1. App: the run of `subscribe-webhook` ends with
+   `PRODUCTION_META_APP_SUBSCRIPTION=PASS`, which includes that `feed` is absent.
+2. Page: in the Meta Graph API Explorer, app `2214477125984114`, with the Page
+   access token of the own Page, call `GET /<page-id>/subscribed_apps`.
+   `subscribed_fields` of the app must contain `messages` and no `feed`
+   (`message_echoes`, copies of own messages, is no comment). Do not paste the
+   token anywhere else.
+
+## Replying by click on Production
+
+Replying needs the send log (`docs/integrations/META_REPLY.md`, own approval for
+the SQL file), a release with this limit and an open channel. In Production
+`FANMIND_META_REPLY_WORKSPACE_ID` must be one valid workspace ID; **empty or
+invalid admits nobody, and there is no `all`**, also when Instagram receiving is
+opened with `all`: replying sends to real people. A reply goes out only if
+replying and the channel of the message are both open for the workspace.
+
+| Step | Do | Way back |
+| --- | --- | --- |
+| 1 | Apply the SQL file of the send log (own approval). | Its rollback file, after step 4 is undone. |
+| 2 | Deploy the release with this limit. | After step 4 only after `disable-meta-reply`. |
+| 3 | Set the GitHub variable `FANMIND_PRODUCTION_META_REPLY_WORKSPACE_ID`. | Remove the variable. |
+| 4 | `enable-meta-reply`. | `disable-meta-reply`. |
+| 5 | `inspect`: `PRODUCTION_META_REPLY_READINESS` shows `enabled` and `workspace` as `true`. | Nothing changes. |
+
+`enable-meta-reply` needs `FANMIND_TOKEN_ENCRYPTION_KEY`,
+`SUPABASE_SERVICE_ROLE_KEY`, a live release with the limit
+(`meta_reply_limit_missing_in_release`) and the table
+`meta_reply_send_requests`. It reads the table with the server key that is
+already on the host (`select=id&limit=1`, nothing is written) and stops with
+`meta_reply_table_unavailable`. It never replaces another stored workspace
+(`meta_reply_configuration_conflict`), keeps a snapshot, restores it if the
+health check fails and prints booleans and states only.
+
+**Review access for Meta.** Set `FANMIND_PRODUCTION_META_REPLY_REVIEW_WORKSPACE_ID`
+and `FANMIND_PRODUCTION_META_REPLY_REVIEW_UNTIL` (`YYYY-MM-DD`, last UTC day, at
+most 60 days ahead), then `allow-meta-reply-review-workspace`. It closes by
+itself after that day; `remove-meta-reply-review-workspace` closes it earlier.
+It works only beside replying limited to one other workspace. The channel still
+decides: the reviewer needs `allow-instagram-review-workspace` to reply on
+Instagram. **Facebook has no review access, so the reviewer cannot reply on
+Facebook.** `disable-meta-reply` clears the entry.
+
+The deployment gate refuses a release while replying is on without one valid
+workspace ID (`META_REPLY_LIMIT_GATE=meta_reply_workspace_missing`) or without
+the limit (`meta_reply_limit_missing_in_release`). The settings check accepts
+replying with one valid ID (`PRODUCTION_SETTINGS_META_REPLY=one_workspace`) and
+shows `meta_reply_review_workspace|active`, `expired` or `none`; an unusable
+entry is red.
 
 ## Webhook log boundary on Production
 

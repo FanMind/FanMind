@@ -24,8 +24,8 @@ test('shared renderer preserves valid encryption and unrelated settings, blocks 
  assert.throws(()=>renderMetaConfiguration('',[],requested,{callback:'https://foreign.invalid/callback'}),/callback_invalid/);
  assert.equal(Object.values(productionMetaReadiness(values)).every(Boolean),true);
 });
-test('app subscription verifies exact Production callback and messages/feed; conflicts never mutate, success must read back',async()=>{
- const page={object:'page',active:true,callback_url:'https://fanmind.ch/api/webhooks/meta',fields:[{name:'messages'},{name:'feed'}]};
+test('app subscription verifies exact Production callback and messages only; conflicts never mutate, success must read back',async()=>{
+ const page={object:'page',active:true,callback_url:'https://fanmind.ch/api/webhooks/meta',fields:[{name:'messages'}]};
  const calls=[];const request=async(url,options)=>{calls.push({url,options});return Response.json({data:[page]});};
  assert.equal(await productionAppSubscription(values,true,request),true);assert.equal(calls.length,1);
  assert.ok(calls[0].url.includes(APP));assert.equal(calls[0].options.method,undefined);
@@ -33,7 +33,7 @@ test('app subscription verifies exact Production callback and messages/feed; con
  await assert.rejects(productionAppSubscription(values,true,async(_u,o)=>{if(o.method==='POST')writes++;return Response.json({data:[{...page,callback_url:'https://staging.fanmind.ch/api/webhooks/meta'}]});}),/subscription_conflict/);assert.equal(writes,0);
  let reads=0;
  assert.equal(await productionAppSubscription(values,true,async(_u,o)=>{
-  if(o.method==='POST'){writes++;assert.equal(o.body.get('fields'),'messages,feed');return Response.json({success:true});}
+  if(o.method==='POST'){writes++;assert.equal(o.body.get('fields'),'messages');return Response.json({success:true});}
   return Response.json({data:++reads===1?[]:[page]});
  },{saveSnapshot:inventory=>assert.deepEqual(inventory,{data:[]})}),true);assert.equal(writes,1);assert.equal(reads,2);
 });
@@ -166,6 +166,25 @@ test('Instagram is switched on only when every enforcing file of the live releas
  assert.match(controller,/'instagram_limit_missing_in_release',/u);
 });
 
+test('an earlier feed field of the Page subscription is taken out after a snapshot and read back',async()=>{
+ const item=(...names)=>({object:'page',active:true,callback_url:'https://fanmind.ch/api/webhooks/meta',fields:names.map(name=>({name}))});
+ const run=async(after,found=item('messages','feed'))=>{
+  const seen={posts:[],snapshots:0};let reads=0;
+  const result=productionAppSubscription(values,true,async(_u,o)=>{
+   if(o.method==='POST'){seen.posts.push(o.body.get('fields'));return Response.json({success:true});}
+   return Response.json({data:[++reads===1?found:after]});
+  },{saveSnapshot:()=>{seen.snapshots++;}});
+  return {result,seen};
+ };
+ const narrowed=await run(item('messages'));
+ assert.equal(await narrowed.result,true);assert.deepEqual(narrowed.seen,{posts:['messages'],snapshots:1});
+ // Meta kept the field: the action must not report success.
+ await assert.rejects((await run(item('messages','feed'))).result,/subscription_readback_failed/u);
+ // Anything else in the subscription stays a conflict and is not overwritten.
+ const foreign=await run(item('messages'),item('messages','feed','mention'));
+ await assert.rejects(foreign.result,/subscription_conflict/u);assert.deepEqual(foreign.seen.posts,[]);
+});
+
 test('the Page subscription calls Meta only behind the nginx log boundary',async()=>{
  const location='location = /api/webhooks/meta { access_log off; error_log /dev/null crit; }';
  const server=body=>`server { listen 443 ssl; server_name fanmind.ch; ${body} }`;
@@ -174,7 +193,7 @@ test('the Page subscription calls Meta only behind the nginx log boundary',async
   await assert.rejects(subscribeProductionPageWebhook(values,configuration,async()=>{calls++;return Response.json({id:APP});},{saveSnapshot:()=>{}}),/nginx_log_boundary_missing/u);
   assert.equal(calls,0);
  }
- const page={object:'page',active:true,callback_url:'https://fanmind.ch/api/webhooks/meta',fields:[{name:'messages'},{name:'feed'}]};
+ const page={object:'page',active:true,callback_url:'https://fanmind.ch/api/webhooks/meta',fields:[{name:'messages'}]};
  let reads=0,posts=0;
  await subscribeProductionPageWebhook(values,server(location),async(url,options)=>{
   if(String(url).includes('?fields=id'))return Response.json({id:APP});

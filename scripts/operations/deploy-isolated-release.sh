@@ -307,16 +307,19 @@ verify_instagram_limit() {
     'src/app/channels/instagramWebhookActions.ts' 'isMetaChannelEnabledForWorkspace(process.env, "instagram", '
 }
 
-# The same for Facebook: on requires one valid FANMIND_FACEBOOK_WORKSPACE_ID and
-# a release that enforces it. Markers as in assertProductionFacebookLimit.
+# The same for Facebook and replying: FANMIND_<name>_ENABLED requires one valid
+# FANMIND_<name>_WORKSPACE_ID and a release that enforces it. Markers as in
+# assertProductionFacebookLimit and assertProductionMetaReplyLimit.
 # Only called before the switch and prints nothing. Exit 10: the limit is missing
 # in the release. Exit 11: on without one valid workspace ID.
-verify_facebook_limit() {
-  local release_dir="$1"
+verify_one_workspace_limit() {
+  local release_dir="$1" channel="$2"
+  shift 2
   { pm2 jlist 2>/dev/null || true; } | node -e '
     const fs = require("node:fs");
     const path = require("node:path");
-    const [release, ...limit] = process.argv.slice(1);
+    const [release, channel, ...limit] = process.argv.slice(1);
+    const ENABLED = `FANMIND_${channel}_ENABLED`, WORKSPACE = `FANMIND_${channel}_WORKSPACE_ID`;
     let body = "";
     process.stdin.on("data", chunk => body += chunk);
     process.stdin.on("end", () => {
@@ -334,14 +337,14 @@ verify_facebook_limit() {
           if (error.code === "ENOENT") continue;
           process.exit(1);
         }
-        const lines = text.matchAll(/^\s*(?:export\s+)?(FANMIND_FACEBOOK_ENABLED|FANMIND_FACEBOOK_WORKSPACE_ID)(?:[ \t]*=|:[ \t])(.*)$/gm);
-        for (const line of lines) (line[1] === "FANMIND_FACEBOOK_ENABLED" ? switches : workspaces).push(read(line[2]));
+        const lines = text.matchAll(new RegExp(`^\\s*(?:export\\s+)?(${ENABLED}|${WORKSPACE})(?:[ \\t]*=|:[ \\t])(.*)$`, "gm"));
+        for (const line of lines) (line[1] === ENABLED ? switches : workspaces).push(read(line[2]));
       }
       // A value the running process already carries wins over the files.
       try {
         for (const item of JSON.parse(body)) {
           if (item?.name !== process.env.FANMIND_PM2_APP_NAME) continue;
-          const on = item.pm2_env?.FANMIND_FACEBOOK_ENABLED, only = item.pm2_env?.FANMIND_FACEBOOK_WORKSPACE_ID;
+          const on = item.pm2_env?.[ENABLED], only = item.pm2_env?.[WORKSPACE];
           if (on !== undefined) switches.push(String(on).trim());
           if (only !== undefined) workspaces.push(String(only).trim());
         }
@@ -363,10 +366,7 @@ verify_facebook_limit() {
       }
       process.exit(0);
     });
-  ' "$release_dir" \
-    'src/lib/channelAvailability.mjs' 'export function isFacebookWorkspaceAllowed(' \
-    'src/lib/metaWebhook.ts' 'isFacebookDataAccessAllowed(process.env, ' \
-    'src/app/channels/facebookWebhookActions.ts' 'isFacebookDataAccessAllowed(process.env, '
+  ' "$release_dir" "$channel" "$@"
 }
 
 rollback() {
@@ -574,12 +574,28 @@ case "$INSTAGRAM_LIMIT_STATUS" in
 esac
 
 FACEBOOK_LIMIT_STATUS=0
-verify_facebook_limit "$RELEASE_DIR" || FACEBOOK_LIMIT_STATUS=$?
+verify_one_workspace_limit "$RELEASE_DIR" FACEBOOK \
+  'src/lib/channelAvailability.mjs' 'export function isFacebookWorkspaceAllowed(' \
+  'src/lib/metaWebhook.ts' 'isFacebookDataAccessAllowed(process.env, ' \
+  'src/app/channels/facebookWebhookActions.ts' 'isFacebookDataAccessAllowed(process.env, ' \
+  || FACEBOOK_LIMIT_STATUS=$?
 case "$FACEBOOK_LIMIT_STATUS" in
   0) ;;
   10) fail "FACEBOOK_LIMIT_GATE=facebook_limit_missing_in_release" ;;
   11) fail "FACEBOOK_LIMIT_GATE=facebook_workspace_missing" ;;
   *) fail "FACEBOOK_LIMIT_GATE=facebook_limit_check_failed" ;;
+esac
+
+META_REPLY_LIMIT_STATUS=0
+verify_one_workspace_limit "$RELEASE_DIR" META_REPLY \
+  'src/lib/metaReplyPolicy.mjs' 'FANMIND_META_REPLY_REVIEW_WORKSPACE_ID' \
+  'src/lib/channelAvailability.mjs' 'export function isFacebookWorkspaceAllowed(' \
+  || META_REPLY_LIMIT_STATUS=$?
+case "$META_REPLY_LIMIT_STATUS" in
+  0) ;;
+  10) fail "META_REPLY_LIMIT_GATE=meta_reply_limit_missing_in_release" ;;
+  11) fail "META_REPLY_LIMIT_GATE=meta_reply_workspace_missing" ;;
+  *) fail "META_REPLY_LIMIT_GATE=meta_reply_limit_check_failed" ;;
 esac
 
 start_availability_probe

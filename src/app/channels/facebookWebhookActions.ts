@@ -58,7 +58,10 @@ import {
   extractSelectedItemIdFromMetaUrl,
 } from "@/lib/sourceContext";
 import { areDemoConnectionsDisabled } from "@/lib/demoMode";
-import { isFacebookDataAccessAllowed } from "@/lib/channelAvailability.mjs";
+import {
+  isFacebookCommentsOffered,
+  isFacebookDataAccessAllowed,
+} from "@/lib/channelAvailability.mjs";
 import { canManageMetaConnections } from "@/lib/metaIntegrationPolicy.mjs";
 import {
   META_INCREMENTAL_CHAT_FETCH_LIMIT,
@@ -256,6 +259,12 @@ function requiredMetaPermissionNames(): string[] {
 
 export async function fetchFacebookCommentsNow(): Promise<FacebookCommentFetchResult> {
   const fetchedAt = new Date().toISOString();
+  if (!isFacebookCommentsOffered(process.env)) {
+    return {
+      ok: false, fetchedAt, postsChecked: 0, commentsChecked: 0, importedCount: 0,
+      error: "Facebook-Kommentare werden nicht übernommen.",
+    };
+  }
   const { connection, error } = await getCurrentFacebookConnection();
   if (error || !connection) {
     return {

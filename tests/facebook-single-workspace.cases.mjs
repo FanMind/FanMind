@@ -114,7 +114,9 @@ test("the webhook stores nothing outside the limit and reports no error, so Meta
       assert.equal(result.errorCode, undefined);
       assert.equal(result.skipped, true);
     }
-    assert.ok((await receive(LIMITED, OWN, kind)).calls.includes("message"));
+    // Comments are never taken over in Production, also not for the own workspace.
+    if (kind === "comment") assert.deepEqual((await receive(LIMITED, OWN, kind)).calls, []);
+    else assert.ok((await receive(LIMITED, OWN, kind)).calls.includes("message"));
     const staging = { FANMIND_RUNTIME_ENVIRONMENT: "staging", FANMIND_FACEBOOK_ENABLED: "false" };
     assert.ok((await receive(staging, FOREIGN, kind)).calls.includes("message"));
   }
@@ -164,7 +166,8 @@ test("fetching, diagnosing and subscribing touch no token or provider outside th
     assert.deepEqual(calls, [], JSON.stringify([environment, workspaceId]));
   }
   for (const [environment, workspaceId] of [[LIMITED, OWN], [{ FANMIND_RUNTIME_ENVIRONMENT: "staging" }, FOREIGN]]) {
-    for (let index = 0; index < 7; index += 1) {
+    // Action 0 fetches comments, which Production does not offer at all.
+    for (let index = environment === LIMITED ? 1 : 0; index < 7; index += 1) {
       const { run, calls } = actions(environment, workspaceId);
       await run[index]().catch(() => {});
       assert.ok(calls.includes("decryptToken"), `action ${index}`);
@@ -173,7 +176,7 @@ test("fetching, diagnosing and subscribing touch no token or provider outside th
 });
 
 /** Runs the real start, callback, selection route or selection page. */
-async function visit(path, environment, workspaceId) {
+async function visit(path, environment, workspaceId, search = "?code=code&state=state") {
   const calls = [];
   const response = (location) => ({ location, cookies: { set: () => calls.push("cookie") } });
   function NextResponse(_body, init) { return response(init.headers.Location); }
@@ -213,7 +216,7 @@ async function visit(path, environment, workspaceId) {
     },
   }, environment);
   const handler = api.GET ?? api.POST ?? api.default;
-  const url = "https://fanmind.ch/api?code=code&state=state";
+  const url = `https://fanmind.ch/api${search}`;
   const request = { url, nextUrl: { protocol: "https:" }, cookies: { get: () => ({ value: "encrypted" }) } };
   try {
     const result = await handler(api.default ? {} : request);
@@ -239,6 +242,23 @@ test("connect start, callback and Page selection refuse other workspaces before 
     assert.doesNotMatch(own.location, /channel_unavailable/u, path);
     assert.ok(own.calls.length > 0, path);
   }
+});
+
+test("comments are offered, fetched and approved on test systems only", async () => {
+  assert.equal(availability.isFacebookCommentsOffered(LIMITED), false);
+  assert.equal(availability.isFacebookCommentsOffered({}), false);
+  assert.equal(availability.isFacebookCommentsOffered({ FANMIND_RUNTIME_ENVIRONMENT: "staging" }), true);
+  const own = actions(LIMITED, OWN);
+  assert.equal((await own.run[0]()).ok, false);
+  assert.deepEqual(own.calls, []);
+  const start = "src/app/api/integrations/facebook/start/route.ts";
+  const url = "?type=facebook_comments";
+  assert.equal((await visit(start, LIMITED, OWN, url)).location, "/channels");
+  assert.deepEqual((await visit(start, LIMITED, OWN, url)).calls, []);
+  assert.ok((await visit(start, { FANMIND_RUNTIME_ENVIRONMENT: "staging" }, OWN, url)).calls.includes("state"));
+  assert.match(source("src/app/channels/ChannelsGrid.tsx"), /facebookCommentsAuthorized \|\| !facebookCommentsOffered \? null/u);
+  assert.match(source("src/app/channels/ChannelsGrid.tsx"), /\{facebookCommentsOffered \? \(\s+<FacebookCommentSyncForm/u);
+  assert.match(source("src/app/channels/page.tsx"), /facebookCommentsOffered=\{isFacebookCommentsOffered\(process\.env\)\}/u);
 });
 
 const login = {
@@ -298,15 +318,16 @@ const bash = process.platform === "win32" ? "C:/Program Files/Git/bin/bash.exe" 
 test("the deployment gate refuses Facebook without one workspace or without the limit",
   { skip: process.platform === "win32" && !existsSync(bash) }, async () => {
     const script = source("scripts/operations/deploy-isolated-release.sh");
-    const gate = script.match(/\nverify_facebook_limit\(\) \{\n[\s\S]*?\n\}\n/u)[0];
-    for (const [path, marker] of Object.entries(FACEBOOK_LIMIT_MARKERS)) {
-      assert.ok(gate.includes(`'${path}' '${marker}'`), path);
-    }
-    assert.ok(script.indexOf('verify_facebook_limit "$RELEASE_DIR"') < script.indexOf('if ! switch_current_link "$RELEASE_DIR"'));
+    const gate = script.match(/\nverify_one_workspace_limit\(\) \{\n[\s\S]*?\n\}\n/u)[0];
+    const markers = Object.entries(FACEBOOK_LIMIT_MARKERS).map(([path, marker]) => `'${path}' '${marker}'`);
+    const call = script.indexOf('verify_one_workspace_limit "$RELEASE_DIR" FACEBOOK');
+    assert.ok(call > 0 && call < script.indexOf('if ! switch_current_link "$RELEASE_DIR"'));
+    for (const marker of markers) assert.ok(script.slice(call, call + 500).includes(marker), marker);
     const release = await mkdtemp(join(tmpdir(), "fanmind-facebook-gate-"));
     const run = async (settings, directory = release.replace(/\\/gu, "/")) => {
       await writeFile(join(release, ".env.production"), settings);
-      return spawnSync(bash, ["-s"], { input: `pm2() { return 0; }\n${gate}\nverify_facebook_limit "${directory}"\n`, encoding: "utf8" });
+      const input = `pm2() { return 0; }\n${gate}\nverify_one_workspace_limit "${directory}" FACEBOOK ${markers.join(" ")}\n`;
+      return spawnSync(bash, ["-s"], { input, encoding: "utf8" });
     };
     const on = "FANMIND_FACEBOOK_ENABLED=true\n";
     const limit = `FANMIND_FACEBOOK_WORKSPACE_ID="${OWN}"\n`;

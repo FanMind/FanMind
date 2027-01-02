@@ -5,7 +5,12 @@
 // POST /{ig-id}/messages (graph.instagram.com, Instagram Login).
 import { createHash } from "node:crypto";
 
-import { isMetaChannelEnabledForWorkspace } from "./channelAvailability.mjs";
+import {
+  isMetaChannelEnabledForWorkspace,
+  isOnlyWorkspace,
+  isReviewAccess,
+  isTestRuntime,
+} from "./channelAvailability.mjs";
 import { META_GRAPH_API_VERSION } from "./metaIntegrationPolicy.mjs";
 import {
   evaluateWhatsAppReplyWindow,
@@ -30,15 +35,24 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 export const evaluateMetaReplyWindow = evaluateWhatsAppReplyWindow;
 
 /**
- * Master switch, off by default. FANMIND_META_REPLY_WORKSPACE_ID optionally
- * limits the reply box and the send route to one workspace.
+ * Master switch, off by default. FANMIND_META_REPLY_WORKSPACE_ID names the one
+ * workspace for the reply box and the send route. Production admits nobody
+ * without a valid ID and knows no "all": replying sends to real people. Only
+ * test systems stay open without it. The channel itself is checked separately.
  */
-export function isMetaReplyEnabledForWorkspace(environment = {}, workspaceId) {
+export function isMetaReplyEnabledForWorkspace(environment = {}, workspaceId, now = Date.now()) {
   if (String(environment.FANMIND_META_REPLY_ENABLED ?? "").trim() !== "true") {
     return false;
   }
   const only = String(environment.FANMIND_META_REPLY_WORKSPACE_ID ?? "").trim();
-  return !only || only === workspaceId;
+  if (isTestRuntime(environment)) return !only || only === workspaceId;
+  if (isOnlyWorkspace(only, workspaceId)) return true;
+  // One further workspace for Meta's app review, beside a valid own one.
+  const own = only.toLowerCase();
+  return isOnlyWorkspace(own, own) && isReviewAccess(
+    environment.FANMIND_META_REPLY_REVIEW_WORKSPACE_ID,
+    environment.FANMIND_META_REPLY_REVIEW_UNTIL,
+    own, String(workspaceId ?? "").toLowerCase(), now);
 }
 
 /**

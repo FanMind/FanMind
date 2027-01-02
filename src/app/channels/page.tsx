@@ -44,6 +44,7 @@ import {
 import { isWhatsAppEnabledForWorkspace } from "@/lib/whatsappCloudSendPolicy.mjs";
 import {
   isInstagramCommentsOffered,
+  isFacebookCommentsOffered,
   isFacebookDataAccessAllowed,
   isMetaChannelEnabledForWorkspace,
 } from "@/lib/channelAvailability.mjs";
@@ -98,6 +99,7 @@ type ChannelsWorkspaceProps = {
   instagramOAuthConfigured: boolean;
   metaChannelsEnabled: { facebook: boolean; instagram: boolean; facebookAccess?: boolean };
   instagramCommentsOffered: boolean;
+  facebookCommentsOffered: boolean;
   metaWebhookEvents: MetaWebhookEventRow[];
   metaWebhookError?: string | null;
   metaWebhookStorageHealth: {
@@ -141,6 +143,7 @@ function ChannelsWorkspace({
   instagramOAuthConfigured,
   metaChannelsEnabled,
   instagramCommentsOffered,
+  facebookCommentsOffered,
   metaWebhookEvents,
   metaWebhookError,
   metaWebhookStorageHealth,
@@ -206,6 +209,7 @@ function ChannelsWorkspace({
         instagramOAuthConfigured={instagramOAuthConfigured}
         metaChannelsEnabled={metaChannelsEnabled}
         instagramCommentsOffered={instagramCommentsOffered}
+        facebookCommentsOffered={facebookCommentsOffered}
         metaWebhookEvents={metaWebhookEvents}
         metaWebhookError={metaWebhookError}
         metaWebhookStorageHealth={metaWebhookStorageHealth}
@@ -377,6 +381,7 @@ export default async function ChannelsPage({
           instagramError={knownChannelError("instagram", singleSearchParam(params.instagram_error))}
           instagramOAuthConfigured={isInstagramOAuthConfigured() && isTokenEncryptionConfigured()}
           instagramCommentsOffered={isInstagramCommentsOffered(process.env)}
+          facebookCommentsOffered={isFacebookCommentsOffered(process.env)}
           metaChannelsEnabled={{
             facebook: isMetaChannelEnabledForWorkspace(process.env, "facebook", workspace.id),
             // Fetching an existing connection; on test systems also while switched off.

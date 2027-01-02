@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
-import { channelPlan, renderChannelConfiguration, instagramReadiness, whatsappReadiness, nginxWhatsappLogBoundary, nginxMetaLogBoundary, instagramChannelReadiness, instagramReviewState, CHANNEL_ACTIONS, INSTAGRAM_SWITCH_ACTIONS, THREADS_ACTIONS, threadsPlan, threadsReadiness, META_REPLY_ACTIONS, metaReplyPlan, metaReplyReadiness, channelInput } from '../scripts/operations/channel-runtime-policy.mjs';
+import { channelPlan, renderChannelConfiguration, instagramReadiness, whatsappReadiness, nginxWhatsappLogBoundary, nginxMetaLogBoundary, instagramChannelReadiness, instagramReviewState, CHANNEL_ACTIONS, INSTAGRAM_SWITCH_ACTIONS, THREADS_ACTIONS, threadsPlan, threadsReadiness, META_REPLY_ACTIONS, META_REPLY_REVIEW_ACTIONS, metaReplyPlan, metaReplyReadiness, channelInput } from '../scripts/operations/channel-runtime-policy.mjs';
 import { assertMetaTarget, assertMetaReplyStorage } from '../scripts/operations/staging-meta-runtime.mjs';
 import { isMetaReplyEnabledForWorkspace } from '../src/lib/metaReplyPolicy.mjs';
 import { isSocialPilotEnabled } from '../src/lib/socialProviderPolicy.mjs';
@@ -276,14 +276,15 @@ test('reply by click needs the send log table and stops on any failed read',asyn
  for(const answer of [async()=>new Response('{}',{status:404}),async()=>Response.json({}),async()=>{throw new Error('network');}])
   await assert.rejects(assertMetaReplyStorage(values,answer),/^Error: meta_reply_table_unavailable$/);
 });
-test('reply actions exist on Staging only and the controller checks the table before changing anything',()=>{
+test('both controllers check the reply table before changing anything',()=>{
  const workflow=name=>readFileSync('.github/workflows/'+name,'utf8');
  for(const action of META_REPLY_ACTIONS){
   assert.ok(workflow('staging-meta-runtime.yml').includes(action));assert.ok(!CHANNEL_ACTIONS.includes(action));
   assert.throws(()=>plan(action),/channel_action_invalid/);
   assert.throws(()=>assertMetaTarget({},{},action),/control_binding/);
  }
- assert.doesNotMatch(workflow('production-meta-runtime.yml'),/meta[-_]reply/iu);
+ for(const action of META_REPLY_ACTIONS)assert.ok(workflow('production-meta-runtime.yml').includes(action));
+ for(const action of META_REPLY_REVIEW_ACTIONS)assert.ok(!workflow('staging-meta-runtime.yml').includes(action));
  const controller=readFileSync('scripts/operations/staging-meta-runtime.mjs','utf8');
  const check=controller.indexOf('await assertMetaReplyStorage(effective)');
  assert.ok(check>0&&check<controller.indexOf('const snapshot = ENV'));
