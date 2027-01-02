@@ -1192,6 +1192,15 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: a switch adds a stop and never overrides a server setting; without a saved choice nothing changes; a file that cannot be read keeps the last known choice and blocks saving, and only without a known choice everything is off. Each change is written to the existing `operations_audit_log`; a failed entry never stops it. Staging keeps its own file, which both deploy copies and the release recovery leave alone. No database schema change, no environment change, no deployment, no sales or channel activation.
 - Recovery: turn the switch back or revert the merge commit.
 
+## FM-CR-LOCK-STOPS-PROCESSING-20270102 — A lock set by an admin stops website chat, AI and writing
+- Date: 2027-01-02
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: security review of the admin area. "Sperren" stored `billing_manual_override = true`, and the processing rule let an override through before it looked at the lock. Reproduced in tests: website chat and write access stayed open.
+- Risk: R3 (access to customer Workspaces).
+- Scope: the shared processing rule refuses `manual_suspended` before temporary access, grace and overrides; "Sperren" stores the override as `false`, so that the existing database rules also recognise the lock. Workspaces that were locked earlier are covered by the shared rule.
+- Boundary: no database, permission, package, environment or live change; `suspended` after a failed payment keeps its rules. Workspaces locked earlier keep the stored override, so database rules that run on their own recognise them only after the next "Sperren".
+- Recovery: revert the merge commit.
+
 ## FM-CR-ADMIN-SEEN-LOCK-20270102 — A page loaded earlier never lifts a new lock
 - Date: 2027-01-02
 - Status: SOURCE_COMPLETE_PENDING_PR_CI

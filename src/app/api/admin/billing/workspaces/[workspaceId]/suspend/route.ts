@@ -10,7 +10,7 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/admin/b
   }
   const admin = await requirePlatformAdmin();
   const { workspaceId } = await ctx.params;
-  const result = await updateAdminBillingWorkspace(workspaceId, admin, { billing_status: "manual_suspended", billing_suspended_at: new Date().toISOString(), billing_suspended_reason: "admin_manual", billing_manual_override: true });
+  const result = await updateAdminBillingWorkspace(workspaceId, admin, { billing_status: "manual_suspended", billing_suspended_at: new Date().toISOString(), billing_suspended_reason: "admin_manual", billing_manual_override: false });
   const htmlRedirect = redirectAdminHtml(request, withAdminResult(`/admin/billing/workspaces/${encodeURIComponent(workspaceId)}`, "result", result.ok ? "saved" : "not-saved"));
   if (htmlRedirect) return htmlRedirect;
   return NextResponse.json(result.ok ? { ok: true } : { error: "billing_suspend_failed" }, { status: result.status });
