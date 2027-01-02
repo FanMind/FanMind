@@ -8,6 +8,7 @@ import * as accounting from "../src/lib/aiCapacityAccounting.mjs";
 import * as billingTarget from "../src/lib/capacityBillingTarget.mjs";
 import * as capacityPolicy from "../src/lib/aiCapacityPolicy.mjs";
 import * as gatePolicy from "../src/lib/workspaceAiCapacityPolicy.mjs";
+import * as freeAccess from "../src/lib/freeAccessCodePolicy.mjs";
 import * as packages from "../src/config/aiCapacityPackages.mjs";
 import * as catalog from "../src/config/openAiPriceCatalog.mjs";
 import * as registration from "../src/lib/capacityRegistrationPolicy.mjs";
@@ -25,7 +26,7 @@ const request = { model: "legacy-model", store: false, max_output_tokens: 2_048,
 const usage = { input_tokens: 1_000, output_tokens: 100, total_tokens: 1_100 };
 
 // The real gate, runtime and accounting run; only database and network are synthetic.
-function harness({ rows = [entitlement], snapshot = JSON.stringify(fx), reserveError = null, settleError = null, enabled = true } = {}) {
+function harness({ platformOwner = false, rows = [entitlement], snapshot = JSON.stringify(fx), reserveError = null, settleError = null, enabled = true } = {}) {
   const calls = { queries: [], reserve: [], settle: [], release: [], hold: [], log: [] };
   const load = (path, deps) => {
     const exports = {};
@@ -33,7 +34,7 @@ function harness({ rows = [entitlement], snapshot = JSON.stringify(fx), reserveE
     runInNewContext(code, { exports, Error, Buffer, URLSearchParams, AbortSignal,
       console: { error: (...args) => calls.log.push(args) },
       process: { env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic", FANMIND_AI_CAPACITY_FX_SNAPSHOT: snapshot } },
-      fetch: async (url) => { calls.queries.push(String(url)); return Response.json(rows); },
+      fetch: async (url) => { calls.queries.push(String(url)); return typeof rows === "function" ? rows(String(url)) : Response.json(rows); },
       require(name) { assert.ok(Object.hasOwn(deps, name), `Unexpected dependency ${name}`); return deps[name]; } });
     return exports;
   };
@@ -58,6 +59,8 @@ function harness({ rows = [entitlement], snapshot = JSON.stringify(fx), reserveE
   const gate = load("src/lib/workspaceAiCapacity.ts", {
     "server-only": {}, "node:crypto": { randomUUID },
     "@/lib/capacityBillingTarget.mjs": billingTarget,
+    "@/lib/freeAccessCodePolicy.mjs": freeAccess,
+    "@/lib/workspacePlatformOwner": { isOwnedByPlatformAdmin: async (id) => { assert.equal(id, workspaceId); return platformOwner; } },
     "@/lib/aiCapacityRuntime": runtime,
     "@/lib/aiCapacityFx": { currentAiCapacityFx: async () => gatePolicy.parseAiCapacityFxSnapshot(snapshot, Date.now()) },
     "@/lib/workspaceAiCapacityPolicy.mjs": gatePolicy,
@@ -69,7 +72,7 @@ function harness({ rows = [entitlement], snapshot = JSON.stringify(fx), reserveE
 }
 
 test("workspaces without a capacity package keep their request and trigger no lookup", async () => {
-  for (const flags of [null, undefined, {}, { admin_crm_access: true }, { capacity_checkout: "unknown" }]) {
+  for (const flags of [null, undefined, {}, { capacity_checkout: "unknown" }]) {
     const { begin, calls } = harness({ rows: [] });
     const attempt = await begin(flags ?? null);
     assert.equal(attempt.request, request);
@@ -77,6 +80,39 @@ test("workspaces without a capacity package keep their request and trigger no lo
     await attempt.unanswered();
     assert.deepEqual(calls, { queries: [], reserve: [], settle: [], release: [], hold: [], log: [] });
   }
+});
+
+test("free customers keep their request until the monthly amount is used up", async () => {
+  const free = { admin_crm_access: true };
+  const rows = (count, cost, tokens = 100) => Array.from({ length: count }, () => ({ estimated_cost_cents: cost, estimated_total_tokens: tokens }));
+  const open = harness({ rows: rows(3, 100) });
+  assert.equal((await open.begin(free)).request, request);
+  assert.equal(open.calls.reserve.length, 0);
+  const query = new URL(open.calls.queries[0]).searchParams;
+  assert.equal(query.get("workspace_id"), `eq.${workspaceId}`);
+  assert.equal(query.get("created_at"), `gte.${freeAccess.freeAccessAiMonth(Date.now()).start}`);
+
+  // The second page counts too, and tokens without a configured price still cost.
+  const paged = harness({ rows: (url) => Response.json(new URL(url).searchParams.get("offset") === "0" ? rows(500, 0.9) : rows(60, 0.9)) });
+  const unpriced = harness({ rows: rows(1, 0, 500_000) });
+  for (const { begin, calls } of [paged, unpriced]) {
+    await assert.rejects(begin(free), (error) => error.reason === "exhausted" && error.freeAccess && error.publicStatus === 402);
+    assert.deepEqual(calls.log, []);
+  }
+  const internal = { internal: true, test: true, billing_disabled: true };
+  await assert.rejects(harness({ rows: rows(1, 500) }).begin(internal), (error) => error.reason === "exhausted", "internal test access is free as well");
+  assert.equal((await harness({ rows: rows(1, 500), platformOwner: true }).begin(internal)).request, request);
+  assert.equal((await harness({ rows: rows(1, 500) }).begin({ ...internal, billing_disabled: false })).request, request, "a paid Daily has no free limit");
+  const raised = { ...free, free_ai_monthly_usd: 15 };
+  assert.equal((await harness({ rows: rows(1, 900) }).begin(raised)).request, request, "an admin can raise one customer's limit");
+  await assert.rejects(harness({ rows: rows(1, 1500) }).begin(raised), (error) => error.reason === "exhausted");
+  assert.equal((await harness({ rows: rows(1, 900), platformOwner: true }).begin(free)).request, request, "our own Workspaces keep working");
+  for (const broken of [() => new Response(null, { status: 500 }), () => Response.json([{}]), () => Response.json(null)]) {
+    await assert.rejects(harness({ rows: broken }).begin(free), { reason: "unavailable", publicStatus: 503 });
+  }
+  const message = gatePolicy.aiCapacityMessage(new gatePolicy.AiCapacityUnavailableError("exhausted", "2027-02-01T00:00:00.000Z", true));
+  assert.match(message, /kostenlosen Zugang.*Ab 1\. Februar 2027/u);
+  assert.doesNotMatch(message, /Paket/u);
 });
 
 test("capacity customers reserve first and pay the real usage afterwards", async () => {
@@ -168,11 +204,11 @@ test("every workspace AI route asks the gate before it contacts the provider", (
 test("the start price stays switched off and never hides the later price", () => {
   // Switching this on also needs the Stripe coupon, its limit and the payment terms.
   assert.deepEqual({ ...packages.CAPACITY_START_PRICE },
-    { enabled: false, packageId: "capacity_99", monthlyPriceCents: 4_990, months: 12, maximumCustomers: 20 });
+    { enabled: false, couponId: "FanMindStartpreis", packageId: "capacity_99", monthlyPriceCents: 4_990, months: 12, maximumCustomers: 20 });
   assert.equal(registration.capacityStartPriceNotice("capacity_99"), null);
   const offer = { ...packages.CAPACITY_START_PRICE, enabled: true };
   assert.equal(registration.capacityStartPriceNotice("capacity_99", "de", offer).replaceAll("\u00a0", " "),
-    "Startpreis für die ersten 20 Kunden: 49,90 € im Monat für 12 Monate, danach 99 € im Monat. Nettopreise, gleicher Inhalt, monatlich kündbar.");
+    "Mit Gutschein: 49,90 € im Monat für 12 Monate, danach 99 € im Monat. Nettopreise, gleicher Inhalt, monatlich kündbar.");
   assert.match(registration.capacityStartPriceNotice("capacity_99", "en", offer), /€49\.90 per month for 12 months, then €99 per month/u);
   assert.equal(registration.capacityStartPriceNotice("capacity_199", "de", offer), null);
   assert.doesNotMatch(JSON.stringify(registration.capacityLandingPlans("de")), /49,90/u);

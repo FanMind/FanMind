@@ -20,8 +20,12 @@ import { isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
 import { isDemoWorkspace, isTemporaryDemoUser } from "@/lib/demoMode";
 import { canBookDaily } from "@/lib/dailyAccess";
 import { hasCurrentWorkspacePaymentTermsEvidence } from "@/lib/paymentTermsServerEvidence";
+import { isFreeAccessCodesEnabled, normalizeFreeAccessCode } from "@/lib/freeAccessCodePolicy.mjs";
+import { redeemFreeAccessCode } from "@/lib/freeAccessCodes";
+import { consumeSharedRateLimit } from "@/lib/sharedRateLimit";
 import { getPreActivationRedirect } from "@/lib/preActivation";
 import { getSupabaseServerUser, getUserWorkspaceDashboard } from "@/lib/supabase/server";
+import { capacityStartPriceNotice } from "@/lib/capacityRegistrationPolicy.mjs";
 import { createStripeCheckoutSession, getStripeConfigStatus, resolveWorkspaceCheckoutPlan } from "@/lib/stripeBilling";
 import { isInternalDailyTestBillingRuntimeReady, isInternalDailyTestStripeReady } from "@/lib/internalDailyTestReadinessPolicy.mjs";
 import { getPublicDailyTestPlanEnabled } from "@/lib/runtimeProductSettings";
@@ -101,6 +105,42 @@ async function choosePackage(formData: FormData) {
     paymentTermsVersion: formData.get("paymentTermsVersion"),
   });
   redirect(prepared ? "/billing/start" : "/billing/start?error=package-selection");
+}
+
+const voucherErrors: Record<string, { de: string; en: string }> = {
+  "voucher-invalid": {
+    de: "Dieser Gutschein gilt nicht oder wurde schon eingelöst. Einen Gutschein für den Startpreis gibst du erst beim Bezahlen ein.",
+    en: "This voucher is not valid or has already been used. A start price voucher is entered during payment.",
+  },
+  "voucher-account": {
+    de: "Der Gutschein gilt nur für neue Konten. Bitte kontaktiere FanMind.",
+    en: "This voucher is for new accounts only. Please contact FanMind.",
+  },
+  "voucher-wait": {
+    de: "Zu viele Versuche. Bitte warte zehn Minuten.",
+    en: "Too many attempts. Please wait ten minutes.",
+  },
+  "voucher-failed": {
+    de: "Der Gutschein konnte gerade nicht geprüft werden. Bitte versuche es erneut.",
+    en: "The voucher could not be checked right now. Please try again.",
+  },
+};
+
+async function redeemVoucher(formData: FormData) {
+  "use server";
+
+  const { data } = await getSupabaseServerUser();
+  if (!data.user) redirect("/login?returnTo=/billing/start");
+  if (isTemporaryDemoUser(data.user) || !isFreeAccessCodesEnabled()) redirect("/billing/start");
+  let result: string;
+  try {
+    const limit = await consumeSharedRateLimit({ scope: "free_access_code", subject: data.user.id, maxRequests: 5, windowMs: 600_000 });
+    const code = normalizeFreeAccessCode(formData.get("voucher"));
+    result = !limit.allowed ? "wait" : code ? await redeemFreeAccessCode(data.user.id, code) : "invalid";
+  } catch {
+    result = "failed";
+  }
+  redirect(result === "redeemed" ? "/dashboard" : `/billing/start?error=voucher-${result}`);
 }
 
 // Only the codes this page sends itself; any other value shows no message.
@@ -270,6 +310,8 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
   const canAcceptPaymentTerms = isPaymentTermsActivationEnabled() &&
     Boolean(workspace && workspace.owner_user_id === data.user.id);
   const language = await resolveWorkspaceLocale({ lang: undefined, user: data.user });
+  const startPriceNotice = capacityPlan ? capacityStartPriceNotice(capacityPlan.planId, language) : null;
+  const voucherError = errorCode && Object.hasOwn(voucherErrors, errorCode) ? voucherErrors[errorCode][language] : null;
   const packageForm = <CapacityPurchaseForm action={choosePackage} buttonClassName={buttonStyles.button} language={language} live={capacityChainLivemode()}
     preference={capacityPlan?.planId ?? data.user.user_metadata?.registration_plan_preference} />;
 
@@ -330,6 +372,16 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
           <div className={styles.infoBox}>Dein Workspace wird vorbereitet. Bitte aktualisiere die Seite in Kürze.</div>
         )}
 
+        {packageMissing && isFreeAccessCodesEnabled() ? (
+          <form action={redeemVoucher} className={styles.voucher}>
+            <label htmlFor="voucher">{language === "en" ? "Voucher for free access" : "Gutschein für kostenlosen Zugang"}</label>
+            <input id="voucher" name="voucher" required maxLength={64} autoComplete="off" autoCapitalize="characters" spellCheck={false}
+              placeholder="FM-XXXX-XXXX-XXXX-XXXX" aria-describedby={voucherError ? "voucher-error" : undefined} />
+            <button className={buttonStyles.button} type="submit">{language === "en" ? "Redeem" : "Einlösen"}</button>
+            {voucherError ? <p id="voucher-error" role="alert">{voucherError}</p> : null}
+          </form>
+        ) : null}
+
         <div className={styles.checkoutFooter}>
           <ul className={styles.trustList} aria-label="Sicherheit und Vertrauen">
             <li>Sichere Zahlung</li>
@@ -357,6 +409,7 @@ export default async function BillingStartPage({ searchParams }: { searchParams?
               <div className={styles.infoBox}>Die Zahlung konnte aktuell nicht vorbereitet werden. Bitte versuche es erneut oder kontaktiere FanMind.</div>
             ) : capacityPlan && canStartCheckout ? (
               <form action="/billing/checkout" method="post">
+                {startPriceNotice ? <p>{startPriceNotice} {language === "en" ? "Enter your code on the payment page." : "Deinen Gutschein gibst du auf der Zahlungsseite ein."}</p> : null}
                 <button className={buttonStyles.button} type="submit">Weiter zur Zahlung</button>
               </form>
             ) : checkoutUrl ? (

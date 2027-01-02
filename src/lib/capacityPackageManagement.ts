@@ -2,7 +2,7 @@ import "server-only";
 
 import { canPrepareCapacitySandboxWorkspace, capacitySandboxRpc } from "@/lib/capacitySandboxWorkspace";
 import { scheduleCapacityPackageChange, setCapacityCancellation, withdrawCapacityPackageChange, type CapacityPackageChangeContext } from "@/lib/capacityPackageChange.mjs";
-import { capacityStartPriceCouponId } from "@/lib/capacityStartPricePolicy.mjs";
+import { CAPACITY_START_PRICE } from "@/config/aiCapacityPackages.mjs";
 import { isCapacityCheckoutWorkspace } from "@/lib/capacityBillingTarget.mjs";
 import { canSellCapacityPackage, capacityChainLivemode } from "@/lib/stripeCapacityCheckout";
 import { hasCurrentWorkspacePaymentTermsEvidence } from "@/lib/paymentTermsServerEvidence";
@@ -29,7 +29,7 @@ async function changeRpc({ user, workspace }: OwnerContext, action: string, pric
     context.customerId !== workspace.stripe_customer_id || context.subscriptionId !== workspace.stripe_subscription_id))) {
     throw Error("capacity_package_change_unavailable");
   }
-  return { ...context, livemode: capacityChainLivemode(), startPriceCoupon: capacityStartPriceCouponId(process.env) };
+  return { ...context, livemode: capacityChainLivemode(), startPriceCoupon: CAPACITY_START_PRICE.couponId };
 }
 
 export type CapacityPackageManagement = {

@@ -6,6 +6,7 @@ export type AdminTabKey =
   | "customers"
   | "packages"
   | "payments"
+  | "start-codes"
   | "ai-usage"
   | "referrals"
   | "roadmap"
@@ -23,6 +24,7 @@ export function AdminTabs({ activeTab }: { activeTab: AdminTabKey }) {
       <Link className={activeTab === "customers" ? styles.activeTab : undefined} href="/admin/billing?tab=customers">Kunden &amp; Nutzer</Link>
       <Link className={activeTab === "packages" ? styles.activeTab : undefined} href="/admin/billing?tab=packages">Pakete &amp; Freigaben</Link>
       <Link className={activeTab === "payments" ? styles.activeTab : undefined} href="/admin/billing?tab=payments">Zahlungen</Link>
+      <Link className={activeTab === "start-codes" ? styles.activeTab : undefined} href="/admin/gutscheine">Gutscheine</Link>
       <Link className={activeTab === "ai-usage" ? styles.activeTab : undefined} href="/admin/ai-usage">KI-Verbrauch</Link>
       <Link className={activeTab === "referrals" ? styles.activeTab : undefined} href="/admin/referrals">Referrals</Link>
       <Link className={activeTab === "roadmap" ? styles.activeTab : undefined} href="/admin/roadmap">Roadmap</Link>
