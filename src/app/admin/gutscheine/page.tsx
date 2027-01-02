@@ -49,7 +49,7 @@ export default async function AdminStartCodesPage({ searchParams }: { searchPara
 
   return (
     <AdminBillingShell user={user} title="Gutscheine" subtitle="Startpreis und kostenloser Zugang">
-      <div className={styles.adminStack}>
+      <div className={`${styles.adminStack} ${styles.voucherStack}`}>
         <AdminTabs activeTab="start-codes" />
         {message ? <p role="status" className={message.ok ? styles.badgeOk : styles.badgeWarn}>{message.text}</p> : null}
 
