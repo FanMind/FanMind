@@ -14,6 +14,10 @@ export async function readInvoiceCharges(stripe, invoiceId) {
     .filter((payment) => payment.status === 'paid').map(({ payment }) => payment?.payment_intent?.latest_charge);
 }
 
+// Really paid, with nothing refunded and no dispute. No payment is not intact.
+export const chargesIntact = (charges) => charges.length > 0 && charges.every((charge) => charge?.object === 'charge' &&
+  charge.refunded === false && charge.amount_refunded === 0 && charge.disputed === false);
+
 // FanMind refunds and cancels nothing. An admin does both at Stripe first; this
 // reads the result and only then frees the Workspace for a new purchase.
 export async function allowCapacityRepurchase({ workspaceId, invoiceId }, { stripe, rpc, livemode, releaseAllowed }) {

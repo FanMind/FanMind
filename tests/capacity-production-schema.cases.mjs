@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { assertApplySource, assertProductionRequest, installProductionSchema, packageSha256, productionSchemaQueries, WORKFLOW } from "../scripts/operations/capacity-production-schema.mjs";
+import { purchaseSchemaQueries } from "../scripts/operations/capacity-purchase-production-schema.mjs";
 import { REQUIRED_MAIN_CHECKS, REQUIRED_PR_CHECKS } from "../scripts/operations/production-release-preflight.mjs";
 
 const sha = "a".repeat(40);
@@ -39,7 +40,7 @@ test("a production apply needs green checks on the merged source and a restore d
     "branches/main": { protected: true, commit: { sha } },
     "actions/runs/10": { head_sha: sha, path: WORKFLOW, event: "workflow_dispatch", run_attempt: 1, actor: { id: 270165082 }, check_suite_id: 99 },
     "actions/runs/20": { id: 20, repository, path: ".github/workflows/restore-drill-database.yml", event: "workflow_dispatch", head_branch: "main",
-      status: "completed", conclusion: "success", updated_at: "2026-12-20T12:00:00Z" },
+      status: "completed", conclusion: "success", run_attempt: 1, run_started_at: "2026-12-20T12:00:00Z", updated_at: "2026-12-20T12:10:00Z" },
     [`commits/${sha}/pulls?per_page=100`]: [{ merge_commit_sha: sha, merged_at: "2027-01-01T00:00:00Z", base: { ref: "main" }, head: { sha: head, repo: repository } }],
   };
   const check = (patch = {}, failed) => assertApplySource({ ...request, RESTORE_RUN_ID: "20" }, async path => {
@@ -54,7 +55,7 @@ test("a production apply needs green checks on the merged source and a restore d
   await assert.doesNotReject(check());
   await assert.rejects(check({}, true));
   await assert.rejects(assertApplySource(request, async () => assert.fail("no read without a restore run"), now));
-  for (const patch of [{ conclusion: "failure" }, { updated_at: "2026-11-20T12:00:00Z" }, { path: WORKFLOW }, { head_branch: "feature" }])
+  for (const patch of [{ conclusion: "failure" }, { run_started_at: "2026-11-20T12:00:00Z", updated_at: "2027-01-02T11:00:00Z" }, { run_started_at: undefined }, { run_started_at: "2027-01-03T12:00:00Z" }, { run_attempt: 2 }, { path: WORKFLOW }, { head_branch: "feature" }])
     await assert.rejects(check({ "actions/runs/20": patch }));
   for (const patch of [{ path: "other.yml" }, { run_attempt: 2 }]) await assert.rejects(check({ "actions/runs/10": patch }));
 });
@@ -103,6 +104,7 @@ test("the production install runs in one transaction on an empty Supabase-like P
       alter default privileges in schema public grant all on functions to anon,authenticated,service_role;
       alter default privileges in schema public grant all on sequences to anon,authenticated,service_role;
       create table public.demo_start_sessions(id uuid, workspace_id uuid);
+      create table public.admin_operation_jobs(status text);
       create table public.backup_runs(backup_type text,environment text,status text,validation_status text,offsite_status text,finished_at timestamptz);
       create table public.workspaces(id uuid primary key, owner_user_id uuid, plan_id text, commercial_option text, billing_status text, billing_provider text,
         workspace_access_mode text, billing_suspended_at timestamptz, billing_suspended_reason text, billing_last_payment_at timestamptz,
@@ -128,6 +130,12 @@ test("the production install runs in one transaction on an empty Supabase-like P
       backup("61 minutes");
       assert.throws(() => sql(queries.apply));
       backup("5 minutes");
+      for (const busy of ["claimed", "running"]) {
+        sql(`insert into public.admin_operation_jobs values('${busy}');`);
+        assert.throws(() => sql(queries.apply), `a backup is ${busy}`);
+        assert.equal(state(), "ABSENT", busy);
+        sql("truncate public.admin_operation_jobs; insert into public.admin_operation_jobs values('succeeded'),('failed'),('queued');");
+      }
       for (const leftover of ["create table public.workspace_stripe_billing_events(id int)", "create table public.workspace_capacity_checkout_sessions(id int)",
         "create table public.ai_capacity_grants(id int)", "create schema fanmind_capacity_private"]) {
         sql(`${leftover};`);
@@ -173,6 +181,84 @@ test("the production install runs in one transaction on an empty Supabase-like P
         "grant execute on function public.mark_workspace_stripe_billing_reconciliation(uuid) to anon"]) {
         assert.equal(last(sql(queries.verify.replace(/^BEGIN[^;]*;/u, `BEGIN; ${drift};`))), "BLOCK", drift);
       }
+    });
+
+    await context.test("the purchase stage installs empty and switched off on top, or leaves nothing behind", () => {
+      const purchase = purchaseSchemaQueries();
+      const stage = () => last(sql(purchase.verify));
+      // Everything before the first change, without the install itself.
+      const guards = `${purchase.apply.slice(0, purchase.apply.indexOf('SET LOCAL search_path="$user"'))} ROLLBACK;`;
+      assert.equal(stage(), "ABSENT");
+      backup("61 minutes");
+      assert.throws(() => sql(purchase.apply), "no fresh backup");
+      backup("5 minutes");
+      for (const busy of ["claimed", "running"]) {
+        sql(`insert into public.admin_operation_jobs values('${busy}');`);
+        assert.throws(() => sql(purchase.apply), `a backup is ${busy}`);
+        assert.equal(stage(), "ABSENT", busy);
+        sql("truncate public.admin_operation_jobs; insert into public.admin_operation_jobs values('succeeded'),('failed'),('queued');");
+      }
+      for (const [change, undo] of [
+        ["create table public.capacity_public_checkout(id int)", "drop table public.capacity_public_checkout"],
+        ["create function public.finish_capacity_sandbox_billing(text,text) returns bigint language sql as 'select 1::bigint'", "drop function public.finish_capacity_sandbox_billing(text,text)"],
+        ["grant select on public.ai_capacity_grants to anon", "revoke select on public.ai_capacity_grants from anon"],
+      ]) {
+        sql(`${change};`);
+        assert.equal(stage(), "BLOCK", change);
+        assert.throws(() => sql(purchase.apply), change);
+        sql(`${undo};`);
+        assert.equal(stage(), "ABSENT", undo);
+      }
+      const before = sql("select to_jsonb(w) from public.workspaces w;");
+      assert.doesNotThrow(() => sql(guards));
+      for (const change of ["update public.ai_capacity_admin_policy set emergency_spend_freeze=false", "create table public.capacity_public_checkout(id int)"])
+        assert.throws(() => sql(guards.replace(/^BEGIN;/u, `BEGIN; ${change};`)), /division by zero/u, change);
+      // A switched-on credit system, an opened sale or a changed trigger at the end undoes everything.
+      for (const change of ["insert into public.capacity_public_checkout(terms_version,enabled) values('2027-02-v1',true)",
+        "alter table public.workspaces disable trigger guard_capacity_sandbox_billing", "update public.ai_capacity_admin_policy set emergency_spend_freeze=false"]) {
+        const at = purchase.apply.lastIndexOf("SET LOCAL lock_timeout");
+        assert.ok(at > 0);
+        assert.throws(() => sql(`${purchase.apply.slice(0, at)} ${change}; ${purchase.apply.slice(at)}`), change);
+        assert.equal(stage(), "ABSENT", change);
+      }
+      sql(purchase.apply);
+      assert.equal(stage(), "EXACT");
+      assert.throws(() => sql(guards), /division by zero/u, "a second apply");
+      assert.throws(() => sql(purchase.apply), "a second apply");
+      const rollback = readFileSync("supabase/controlled/ai_capacity_sandbox_customer_chain_rollback.sql", "utf8");
+      const repurchase = readFileSync("supabase/controlled/20270102120000_capacity_repurchase.sql", "utf8");
+      sql(repurchase);
+      assert.throws(() => sql(rollback), /capacity_purchase_rollback_repurchase_installed/u);
+      sql(readFileSync("supabase/controlled/20270102120000_capacity_repurchase_rollback.sql", "utf8"));
+      // One row in any of the tables, or the marker on a Workspace, keeps everything.
+      const price = "insert into fanmind_capacity_private.package_prices(price_id,package_id,mapping_revision,active) values('price_A','capacity_99',1,true),('price_B','capacity_199',1,true) on conflict do nothing;";
+      const contract = `${price} insert into public.workspace_capacity_checkout_contracts(workspace_id,owner_user_id,billing_contract_version,package_id,price_id,admitted_until)
+        select id,id,'capacity_v2','capacity_99','price_A',now()+interval '1 hour' from public.workspaces limit 1;`;
+      const tables = { workspace_capacity_checkout_contracts: contract,
+        workspace_capacity_checkout_sessions: `${contract} insert into public.workspace_capacity_checkout_sessions select workspace_id,'cs_test_A' from public.workspace_capacity_checkout_contracts;`,
+        workspace_capacity_package_changes: `${contract} insert into public.workspace_capacity_package_changes(workspace_id,owner_user_id,from_price_id,to_price_id,period_start,effective_at,status)
+          select workspace_id,owner_user_id,'price_A','price_B',1,2,'preparing' from public.workspace_capacity_checkout_contracts;`,
+        workspace_capacity_cancellation_requests: `${contract} insert into public.workspace_capacity_cancellation_requests(workspace_id,desired,period_start,effective_at)
+          select workspace_id,true,1,2 from public.workspace_capacity_checkout_contracts;`,
+        capacity_public_checkout: "insert into public.capacity_public_checkout(terms_version) values('2027-02-v1');",
+        workspaces: "update public.workspaces set test_access_flags=coalesce(test_access_flags,'{}')||'{\"capacity_checkout\":\"public\"}';" };
+      for (const [table, insert] of Object.entries(tables)) {
+        // Only this one table keeps its row, so each condition is proven alone.
+        const only = Object.keys(tables).filter(name => name !== table && !["workspaces", "workspace_capacity_checkout_contracts"].includes(name)).map(name => `delete from public.${name};`).join(" ");
+        const alone = `${insert} ${only} ${table.endsWith("contracts") || ["workspaces", "capacity_public_checkout"].includes(table) ? "" : "set local session_replication_role=replica; delete from public.workspace_capacity_checkout_contracts; set local session_replication_role=origin;"}`;
+        assert.throws(() => sql(rollback.replace(/^begin;/mu, `begin; ${alone}`)), /capacity_purchase_rollback_in_use/u, table);
+        assert.equal(stage(), "EXACT", table);
+      }
+      sql(rollback);
+      assert.equal(stage(), "ABSENT", "the rollback restores exactly the credit stage");
+      assert.equal(state(), "EXACT");
+      sql(purchase.apply);
+      assert.equal(stage(), "EXACT");
+      assert.equal(sql("select to_jsonb(w) from public.workspaces w;"), before);
+      assert.equal(state(), "BLOCK", "the credit installer no longer acts once the purchase stage is there");
+      for (const drift of ["alter table public.workspaces disable trigger guard_capacity_sandbox_billing", "grant select on public.capacity_public_checkout to anon",
+        "grant execute on function public.finish_capacity_sandbox_billing(text,text) to anon"])
+        assert.equal(last(sql(purchase.verify.replace(/^BEGIN[^;]*;/u, `BEGIN; ${drift};`))), "BLOCK", drift);
     });
 
     await context.test("existing workspaces can still be changed and deleted", () => {

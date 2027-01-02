@@ -21,7 +21,7 @@ const paymentMethodRule = (...values) => `CHECK (payment_collection_method IS NU
 const PAYMENT_METHODS = ['none', 'manual_invoice', 'sepa_direct_debit'];
 const LEDGER_TABLES = ['events', 'streams', 'object_bindings', 'reconciliations'].map(name => `workspace_stripe_billing_${name}`);
 // Every switch that could make the new tables reachable must still be off.
-const SWITCHES = [
+export const SWITCHES = [
   'FANMIND_PRODUCTION_CAPACITY_CHECKOUT_READY', 'FANMIND_STAGING_CAPACITY_CHECKOUT_READY',
   'FANMIND_STAGING_CAPACITY_CUSTOMER_CHAIN_ENABLED', 'FANMIND_STRIPE_BILLING_EVENT_LEDGER_ENABLED',
 ];
@@ -84,36 +84,55 @@ function absent() {
     AND NOT EXISTS(SELECT FROM pg_proc WHERE pronamespace='public'::regnamespace AND proname IN(${functions.map(literal).join(',')}))`;
 }
 
-export function productionSchemaQueries() {
-  packageSha256();
-  const reference = JSON.parse(readFileSync(REFERENCE, 'utf8'));
-  if (hash(JSON.stringify(reference.catalogue)) !== reference.catalogue_sha256) fail('reference_changed');
-  const [checkout] = monthlySqlQueries('checkout_contract');
-  const [chain] = monthlySqlQueries('sandbox_customer_chain_absent');
-  const settings = "SET LOCAL lock_timeout='5s'; SET LOCAL statement_timeout='60s'; SET LOCAL row_security=off; SET LOCAL search_path=pg_catalog,public;";
-  // Dormant: no switch on, no sale open, and nothing has ever been booked.
-  const dormant = `(SELECT count(*)=1 AND bool_and(emergency_spend_freeze AND NOT global_capacity_enabled AND NOT runtime_activation_ready
+export const SETTINGS = "SET LOCAL lock_timeout='5s'; SET LOCAL statement_timeout='60s'; SET LOCAL row_security=off; SET LOCAL search_path=pg_catalog,public;";
+// The backup worker records only finished, checked and off-site copies like this.
+const FRESH_BACKUP = `EXISTS(SELECT FROM public.backup_runs WHERE backup_type IN('database','full') AND environment='production'
+    AND status='succeeded' AND validation_status='passed' AND offsite_status='uploaded'
+    AND finished_at<=clock_timestamp() AND finished_at>clock_timestamp()-interval '60 minutes')`;
+// A running backup shows only in its job; backup_runs gets its row at the end.
+// The lock keeps the worker from starting one before this transaction ends.
+// The lease is ignored: a backup may run longer than its lease.
+export const BACKUP_READY = `LOCK TABLE public.admin_operation_jobs IN SHARE MODE;
+  ${check("NOT EXISTS(SELECT FROM public.admin_operation_jobs WHERE status IN('claimed','running'))")} ${check(FRESH_BACKUP)}`;
+// Dormant: no switch on and no sale open.
+export const DORMANT = `(SELECT count(*)=1 AND bool_and(emergency_spend_freeze AND NOT global_capacity_enabled AND NOT runtime_activation_ready
       AND NOT package_sales_activation_ready AND NOT top_up_sales_enabled
       AND NOT package_99_sales_enabled AND NOT package_199_sales_enabled AND NOT package_312_sales_enabled)
     FROM public.ai_capacity_admin_policy)`;
-  const exact = `expected.catalogue=${literal(JSON.stringify(reference.catalogue))}::jsonb AND ${expression(checkout.query)} AND ${ledgerExact()}
+
+// Everything this path installs, exactly as reviewed. Needs the CTE "expected".
+function creditExact() {
+  const reference = JSON.parse(readFileSync(REFERENCE, 'utf8'));
+  if (hash(JSON.stringify(reference.catalogue)) !== reference.catalogue_sha256) fail('reference_changed');
+  const [checkout] = monthlySqlQueries('checkout_contract');
+  return `expected.catalogue=${literal(JSON.stringify(reference.catalogue))}::jsonb AND ${expression(checkout.query)} AND ${ledgerExact()}
     AND ${paymentMethodRuleIs(paymentMethodRule(...PAYMENT_METHODS, 'card'))}`;
+}
+
+// True while the credit tables are complete, for the purchase stage on top of them.
+export function creditInstalled() {
+  packageSha256();
+  return `(WITH expected AS MATERIALIZED (SELECT ${expression(catalogueSql())} AS catalogue) SELECT (${creditExact()}) IS TRUE FROM expected)`;
+}
+
+export function productionSchemaQueries() {
+  packageSha256();
+  const settings = SETTINGS;
+  const dormant = DORMANT;
+  const [chain] = monthlySqlQueries('sandbox_customer_chain_absent');
+  const exact = creditExact();
   const state = `WITH expected AS MATERIALIZED (SELECT ${expression(catalogueSql())} AS catalogue)
     SELECT CASE WHEN current_user<>'postgres' OR current_setting('server_version_num')::integer/10000<>17 OR NOT ${expression(chain.query)} THEN 'BLOCK'
       WHEN ${exact} THEN 'EXACT' WHEN ${absent()}
         AND ${paymentMethodRuleIs(paymentMethodRule(...PAYMENT_METHODS), paymentMethodRule(...PAYMENT_METHODS, 'card'))} THEN 'ABSENT' ELSE 'BLOCK' END FROM expected;`;
   const stateIs = wanted => check(`${expression(state)}=${literal(wanted)}`);
-  // The backup worker records only finished, checked and off-site copies like this.
-  const backup = check(`EXISTS(SELECT FROM public.backup_runs WHERE backup_type IN('database','full') AND environment='production'
-    AND status='succeeded' AND validation_status='passed' AND offsite_status='uploaded'
-    AND finished_at<=clock_timestamp() AND finished_at>clock_timestamp()-interval '60 minutes')`);
   return {
     verify: `BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; ${settings} ${state} ROLLBACK;`,
     // One transaction: any failed step or difference leaves the database unchanged.
     apply: `BEGIN; ${settings}
       SELECT pg_advisory_xact_lock(hashtextextended('fanmind-capacity-install-v1',0));
       LOCK TABLE public.workspaces IN SHARE ROW EXCLUSIVE MODE;
-      ${backup} ${stateIs('ABSENT')}
+      ${BACKUP_READY} ${stateIs('ABSENT')}
       SET LOCAL search_path="$user",public;
       ${body(ledgerSource())}
       ${[PATHS.foundation, PATHS.activation].map(path => body(readFileSync(path, 'utf8'))).join('\n')}
@@ -143,18 +162,37 @@ function assertSwitchesOff(environment, { switches }) {
   if (switches.some(name => ![undefined, '', 'false'].includes(environment[name]))) fail('switch_not_off');
 }
 
+// GitHub renews "updated_at" without a new run, so only the start counts. A
+// repeated attempt may have run a single job again and proves nothing.
+function recentFirstAttempt(run, now) {
+  const started = Date.parse(run.run_started_at);
+  return run.run_attempt === 1 && started <= now && started > now - MONTH_MS;
+}
+
 async function assertRestoreProof(e, get, now) {
   if (!/^[1-9][0-9]{0,15}$/u.test(e.RESTORE_RUN_ID ?? '')) fail('restore_proof_missing');
   const restore = await get(`actions/runs/${e.RESTORE_RUN_ID}`);
-  const restored = Date.parse(restore.updated_at);
   if (restore.id !== Number(e.RESTORE_RUN_ID) || restore.repository?.full_name !== 'FanMind/FanMind' ||
     restore.path !== '.github/workflows/restore-drill-database.yml' || restore.event !== 'workflow_dispatch' || restore.head_branch !== 'main' ||
-    restore.status !== 'completed' || restore.conclusion !== 'success' || !(restored <= now && restored > now - MONTH_MS)) fail('restore_proof_missing');
+    restore.status !== 'completed' || restore.conclusion !== 'success' || !recentFirstAttempt(restore, now)) fail('restore_proof_missing');
 }
 
-// Hosted check before an apply: reviewed merge, green checks and, where required, a recent restore drill.
+// A recent successful read of a real paid test purchase on Staging, for exactly
+// this package: the workflow carries the package digest in its run name.
+async function assertPurchaseProof(e, get, now, { purchaseProof, packageSha256: digest }) {
+  if (!/^[1-9][0-9]{0,15}$/u.test(e.PURCHASE_RUN_ID ?? '')) fail('purchase_proof_missing');
+  const proof = await get(`actions/runs/${e.PURCHASE_RUN_ID}`);
+  if (proof.id !== Number(e.PURCHASE_RUN_ID) || proof.repository?.full_name !== 'FanMind/FanMind' ||
+    proof.path !== purchaseProof.workflow || proof.display_title !== `${purchaseProof.title} ${digest()}` ||
+    proof.event !== 'workflow_dispatch' || proof.head_branch !== 'main' || proof.actor?.id !== 270165082 ||
+    proof.status !== 'completed' || proof.conclusion !== 'success' || !recentFirstAttempt(proof, now)) fail('purchase_proof_missing');
+}
+
+// Hosted check before an apply: reviewed merge, green checks and, where required,
+// a recent restore drill and a paid test purchase.
 export async function assertApplySource(e, get, now = Date.now(), definition = CREDIT) {
   if (definition.restoreProof) await assertRestoreProof(e, get, now);
+  if (definition.purchaseProof) await assertPurchaseProof(e, get, now, definition);
   const [branch, run, prs, checks] = await Promise.all([
     get('branches/main'), get(`actions/runs/${e.GITHUB_RUN_ID}`), get(`commits/${e.GITHUB_SHA}/pulls?per_page=100`),
     readCompleteCheckRuns(get, e.GITHUB_SHA),
@@ -170,7 +208,11 @@ export function installProductionSchema(action, { assertUnchanged, query }, defi
   const queries = definition.queries();
   assertUnchanged();
   const before = query(queries.verify);
-  if (!['ABSENT', 'EXACT'].includes(before)) fail('schema_partial_or_changed');
+  if (!['ABSENT', 'EXACT'].includes(before)) {
+    // Name the one harmless reason: the stage below is completely missing.
+    if (definition.base && query(definition.base.queries().verify) === 'ABSENT') fail(definition.base.missing);
+    fail('schema_partial_or_changed');
+  }
   if (action === 'verify' || before === 'EXACT') return before;
   assertUnchanged();
   query(queries.apply, true);
