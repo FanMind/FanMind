@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { assertApplySource, assertProductionRequest, installProductionSchema, packageSha256, productionSchemaQueries, WORKFLOW } from "../scripts/operations/capacity-production-schema.mjs";
@@ -180,6 +180,58 @@ test("the production install runs in one transaction on an empty Supabase-like P
       for (const drift of ["alter table public.workspaces drop constraint workspaces_payment_collection_method_check","grant select on public.ai_capacity_grants to anon", "alter table public.workspace_stripe_billing_events disable row level security",
         "grant execute on function public.mark_workspace_stripe_billing_reconciliation(uuid) to anon"]) {
         assert.equal(last(sql(queries.verify.replace(/^BEGIN[^;]*;/u, `BEGIN; ${drift};`))), "BLOCK", drift);
+      }
+    });
+
+    await context.test("rights left empty by a restore count as the same rights", () => {
+      const restored = `set local allow_system_table_mods=on;
+        update pg_class set relacl=null where oid='fanmind_capacity_private.package_prices'::regclass;
+        update pg_proc set proacl=null where proname='ai_capacity_ledger_immutable';
+        update pg_namespace set nspacl=null where nspname='fanmind_capacity_private';`;
+      const after = (change) => last(sql(queries.verify.replace(/^BEGIN[^;]*;/u, `BEGIN; ${change}`)));
+      assert.equal(after(restored), "EXACT");
+      // An empty value is not accepted where the reviewed rights differ from the default.
+      assert.equal(after("set local allow_system_table_mods=on; update pg_proc set proacl=null where proname='mark_workspace_stripe_billing_reconciliation';"), "BLOCK");
+      assert.equal(after(`${restored} grant usage on schema fanmind_capacity_private to anon;`), "BLOCK");
+    });
+
+    await context.test("a backup job that starts during an apply waits until the apply has ended", async () => {
+      const args = ["--host=unix:///var/run/docker.sock", "exec", "-i", container, "psql", "-X", "-qAt", "-U", "postgres", "-d", database, "-v", "ON_ERROR_STOP=1"];
+      const children = [];
+      const start = (input) => {
+        const child = spawn("docker", args, { stdio: ["pipe", "ignore", "pipe"] });
+        children.push(child);
+        child.stdin.write(`${input}\n`);
+        const closed = new Promise((done) => child.on("close", done));
+        return () => { child.stdin.end(); return closed; };
+      };
+      const wait = async (condition) => {
+        for (let i = 0; i < 100; i += 1) {
+          if (sql(`select (${condition})::text;`) === "true") return;
+          await new Promise((done) => setTimeout(done, 100));
+        }
+        assert.fail(condition);
+      };
+      const jobs = "relation='public.admin_operation_jobs'::regclass";
+      const purchase = purchaseSchemaQueries();
+      // Hold the real apply open right after its backup check.
+      const at = purchase.apply.indexOf('SET LOCAL search_path="$user"');
+      assert.ok(at > 0);
+      backup("5 minutes");
+      try {
+        const holder = start("select pg_advisory_lock(4242);");
+        await wait("exists(select from pg_locks where locktype='advisory' and objid=4242 and granted)");
+        const apply = start(`${purchase.apply.slice(0, at)} set local lock_timeout='60s'; select pg_advisory_xact_lock(4242); ROLLBACK;`);
+        await wait(`exists(select from pg_locks where ${jobs} and mode='ShareLock' and granted)`);
+        const worker = start("insert into public.admin_operation_jobs values('claimed');");
+        await wait(`exists(select from pg_locks where ${jobs} and mode='RowExclusiveLock' and not granted)`);
+        assert.equal(sql("select count(*) from public.admin_operation_jobs where status='claimed';"), "0");
+        assert.deepEqual([await holder(), await apply(), await worker()], [0, 0, 0]);
+        assert.equal(sql("select count(*) from public.admin_operation_jobs where status='claimed';"), "1");
+        sql("delete from public.admin_operation_jobs where status='claimed';");
+      } finally {
+        // A failed check must not leave the open sessions and the test hanging.
+        for (const child of children) child.kill();
       }
     });
 

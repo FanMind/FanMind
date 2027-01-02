@@ -22,8 +22,9 @@ on:
         type: string
 
 concurrency:
-  group: fanmind-operations-monitor-production-control
+  group: fanmind-production-deploy
   cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read

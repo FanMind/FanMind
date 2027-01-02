@@ -175,7 +175,8 @@ After this apply:
   outlive a deleted account.
 - The 30 days of both proofs count from the start of the run, and only a first
   attempt counts. `apply` also stops while a backup job is claimed or running
-  and keeps a new one from starting until it ends.
+  and keeps a new one from starting until it ends. A running backup is reported
+  only as `operation_failed`: wait until it has finished, then start again.
   Scheduled and manual backups both pass through `admin_operation_jobs`. Do not
   apply around the scheduled times (daily 02:30, Sundays also 03:30, server
   time): a timer that cannot add its job then does not try again that day.

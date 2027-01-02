@@ -17,8 +17,9 @@ on:
         type: string
 
 concurrency:
-  group: fanmind-daily-workspace-provisioning-production
+  group: fanmind-production-deploy
   cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read

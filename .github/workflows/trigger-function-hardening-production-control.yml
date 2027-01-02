@@ -21,8 +21,9 @@ on:
         type: string
 
 concurrency:
-  group: fanmind-trigger-function-hardening-production
+  group: fanmind-production-deploy
   cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read

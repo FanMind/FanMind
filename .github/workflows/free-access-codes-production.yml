@@ -28,6 +28,7 @@ permissions:
 concurrency:
   group: fanmind-production-deploy
   cancel-in-progress: false
+  queue: max
 jobs:
   source-checks:
     if: github.ref == 'refs/heads/main' && github.actor_id == '270165082' && inputs.action == 'apply' && inputs.reviewed_commit == github.sha

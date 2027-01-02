@@ -18,8 +18,10 @@ concurrency group as `Deploy FanMind`.
 | `expected_current_release` | `releaseCommit` from `https://fanmind.ch/api/version` |
 | `apply_run_id` | `rollback` only: run id of the `apply` run; otherwise empty |
 
-Do not run the operations monitor or server error activation at the same time:
-they rewrite the same file under other concurrency groups.
+The operations monitor and server error controls rewrite the same file and share
+this concurrency group, so they cannot run at the same time. Waiting
+runs of this group, including the scheduled Support control, run one after the
+other (`queue: max`); none cancels another.
 
 ## Actions
 
