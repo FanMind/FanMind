@@ -167,7 +167,8 @@ export async function recordForeignDiscountAlert(details: Parameters<typeof buil
 export async function getOpenPaymentAlerts() { return rest<PaymentAlertRow[]>("admin_notifications", `?select=id,created_at,technical_reference,metadata&source=eq.${PAYMENT_ALERT_SOURCE}&acknowledged_at=is.null&order=created_at.asc&limit=50`, { signal: timeoutSignal(5000) }); }
 export async function settlePaymentAlert(id: string, userId: string) { return (await markAdminNotificationRead(id, userId, true)).data?.length === 1; }
 const SWITCH_CHANGED = "admin_setting_changed";
-export type SwitchChange = { setting: string; from: boolean | number | null; to: boolean | number };
+/** `saved: false` holds only until a restart. */
+export type SwitchChange = { setting: string; from: boolean | number | null; to: boolean | number | null; saved?: false; state?: Record<string, boolean | number | null> };
 export type SwitchHistoryEntry = { id: string; created_at: string; actor_email: string | null; metadata: Partial<SwitchChange> | null };
 /** False if the history could not be written. The change itself stays in force. */
 export async function recordSwitchChange(change: SwitchChange, admin: { id: string; email?: string | null }): Promise<boolean> {
@@ -175,6 +176,11 @@ export async function recordSwitchChange(change: SwitchChange, admin: { id: stri
   const result = await rest("operations_audit_log", "", { method:"POST", body: JSON.stringify(body), signal: timeoutSignal(5000) }).catch(() => ({ error: "unavailable" }));
   if (result.error) console.error("admin_setting_history_failed");
   return !result.error;
+}
+/** Every setting that was ever saved; empty if the history cannot be read. */
+export async function getChangedSettings(): Promise<string[]> {
+  const result = await rest<Array<{ technical_reference: string | null }>>("operations_audit_log", `?select=technical_reference&action=eq.${SWITCH_CHANGED}&order=created_at.desc&limit=1000`, { signal: timeoutSignal(5000) }).catch(() => ({ data: null }));
+  return [...new Set((result.data ?? []).map((row) => row.technical_reference ?? ""))];
 }
 /** Newest first; null if the history cannot be read. */
 export async function getSwitchHistory(limit = 10): Promise<SwitchHistoryEntry[] | null> {
