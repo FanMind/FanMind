@@ -742,6 +742,10 @@ test("protected restore postcheck accepts reviewed pairs and rejects unbound rec
   assert.ok(line, "protected shell-postcheck boundary exists");
   const matcher = line.slice(boundary.length).split(" ]]")[0];
   assert.ok(matcher.startsWith("^authorization\\|"));
+  const patternStart = shell.indexOf('authorization_count_pair_pattern="$(');
+  const patternEnd = shell.indexOf("\n\n", patternStart);
+  const pattern = 'fail() { echo "$1" >&2; exit 2; }; ' + shell.slice(patternStart, patternEnd);
+  assert.ok(patternStart > 0 && patternStart < shell.indexOf(boundary));
   const frame = (core, functions, hash = AUTHORIZATION_FINGERPRINT) =>
     ["authorization", hash, AUTHORIZATION_RECORD_COUNT, AUTHORIZATION_GRANT_TUPLE_COUNT,
       core, functions, AUTHORIZATION_REQUIRED_EXTENSIONS_SHA256,
@@ -749,18 +753,20 @@ test("protected restore postcheck accepts reviewed pairs and rejects unbound rec
       AUTHORIZATION_EXTENSION_RECORD_COUNT].join("|");
   const shellAccepts = async value => {
     try {
-      await execFileAsync("bash", ["-c", '[[ "$1" =~ ' + matcher + ' ]]', "--", value]);
+      await execFileAsync("bash", ["-c", pattern + '\n[[ "$1" =~ ' + matcher + ' ]]', "--", value]);
       return true;
     } catch { return false; }
   };
   for (const [core, functions] of [[120, 12], [120, 13], [120, 16], [120, 17], [120, 18], [120, 29],
     [120, 33], [120, 34], [116, 29], [116, 33], [116, 34],
     [120, 14], [120, 19], [120, 30], [120, 35], [116, 30], [116, 35],
-    [120, 15], [120, 20], [120, 31], [120, 36], [116, 31], [116, 36]]) {
+    [120, 15], [120, 20], [120, 31], [120, 36], [116, 31], [116, 36],
+    // 116/29 plus every stage of ledger, credit, checkout, purchase and repurchase.
+    [116, 41], [116, 42], [116, 47], [116, 49], [116, 50], [120, 47]]) {
     assert.equal(await shellAccepts(frame(core, functions)), true, core + "/" + functions);
   }
   for (const [core, functions] of [[115, 29], [116, 12], [116, 13], [116, 16], [116, 17], [116, 18],
-    [116, 14], [116, 19], [116, 15], [116, 20], [120, 11], [120, 21], [120, 28], [120, 32], [120, 37], [116, 32], [116, 37]]) {
+    [116, 14], [116, 19], [116, 15], [116, 20], [120, 11], [120, 23], [120, 57], [116, 28], [116, 39], [116, 40], [116, 57]]) {
     assert.equal(await shellAccepts(frame(core, functions)), false, core + "/" + functions);
   }
   assert.equal(await shellAccepts(frame(116, 29) + "|extra"), false);

@@ -47,7 +47,7 @@ export function NotificationActions({ item, onUpdated }: NotificationActionsProp
         {item.acknowledged_at ? "Quittiert" : "Quittieren"}
       </button>
       {problem ? (
-        <p role="alert" className={styles.badgeBad}>{problem === "changed" ? "Nicht quittiert, weil sich die Meldung geändert hat. Bitte lies sie noch einmal." : "Nicht gespeichert. Bitte versuche es noch einmal."}</p>
+        <p role="alert" className={styles.badgeBad}>{problem === "changed" ? "Nicht gespeichert. Die Meldung hat sich geändert oder wurde schon quittiert. Hier steht jetzt der neue Stand." : "Nicht gespeichert. Bitte versuche es noch einmal."}</p>
       ) : null}
     </div>
   );

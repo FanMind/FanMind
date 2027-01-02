@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
 import test from "node:test";
 import ts from "typescript";
 import * as crmAccess from "../src/lib/adminCrmAccessPolicy.mjs";
+import * as codes from "../src/lib/freeAccessCodePolicy.mjs";
+
+const require = createRequire(import.meta.url);
+const { createElement } = require("react");
+const { renderToStaticMarkup } = require("react-dom/server");
 
 async function load(path, deps, globals = {}) {
   const { outputText } = ts.transpileModule(await readFile(path, "utf8"), {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    compilerOptions: { esModuleInterop: true, jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   });
   const exports = {};
   new Function("exports", "require", ...Object.keys(globals), outputText)(exports, (name) => deps[name] ?? {}, ...Object.values(globals));
@@ -21,7 +27,7 @@ const now = new Date("2027-01-02T12:00:00Z");
 const account = (id, extra = {}) => ({ id, email: `${id}@beispiel.invalid`, display_name: id, created_at: "2026-12-01T00:00:00Z", email_confirmed_at: "2026-12-01T00:00:00Z", last_sign_in_at: null, ...extra });
 const workspace = (id, owner, extra = {}) => ({ id, name: `Studio ${id}`, owner_user_id: owner, created_at: "2026-12-01T00:00:00Z", billing_status: "pending_payment_setup", billing_manual_override: false, test_access_flags: {}, ...extra });
 const statusOf = (accounts, workspaces, options = {}) =>
-  list.buildCustomerList(accounts, workspaces, { workspacesComplete: true, now, ...options }).map((item) => [item.key, item.status]);
+  list.buildCustomerList(accounts, workspaces, options.members ?? [], { workspacesComplete: true, membersComplete: true, now, ...options }).map((item) => [item.key, item.status]);
 
 test("one list holds every account and every Workspace exactly once", () => {
   const accounts = [account("a"), account("b"), account("c", { email_confirmed_at: null })];
@@ -49,8 +55,37 @@ test("the status follows the real access", () => {
   assert.deepEqual(statusOf([account("a")], [], { workspacesComplete: false }), [["a", "unknown"]], "a missing Workspace proves nothing when the list is incomplete");
 });
 
+test("a team member of somebody else is not a waiting customer", () => {
+  const studio = workspace("w", "boss", { billing_status: "active" });
+  const members = [{ workspace_id: "w", user_id: "boss" }, { workspace_id: "w", user_id: "helper" }, { workspace_id: "gone", user_id: "new" }];
+  const accounts = [account("boss"), account("helper"), account("new")];
+  const status = (options) => Object.fromEntries(statusOf(accounts, [studio], { members, ...options }));
+  assert.deepEqual(status(), { w: "paying", helper: "team", new: "waiting" });
+  assert.deepEqual(status({ membersComplete: false }), { w: "paying", helper: "team", new: "unknown" }, "a missing membership proves nothing when the list is incomplete");
+  assert.deepEqual(status({ workspacesComplete: false }), { w: "paying", helper: "unknown", new: "unknown" });
+  const own = list.buildCustomerList([account("helper")], [studio, workspace("x", "helper")], members, { workspacesComplete: true, membersComplete: true, now });
+  assert.deepEqual(own.map((item) => [item.key, item.status, item.account?.id]), [["w", "paying", undefined], ["x", "other", "helper"]], "an own Workspace keeps its own row and actions");
+});
+
+test("each Workspace row carries the account of its owner", () => {
+  const rows = list.buildCustomerList([account("a"), account("b")], [workspace("w1", "b"), workspace("w2", "a"), workspace("w3", "gone")],
+    [{ workspace_id: "w1", user_id: "a" }], { workspacesComplete: true, membersComplete: true, now });
+  assert.deepEqual(Object.fromEntries(rows.map((item) => [item.key, item.account?.id ?? null])), { w1: "b", w2: "a", w3: null });
+});
+
+test("an opened customer disappears as soon as the search no longer matches", () => {
+  const rows = [["a", "anna", "free"], ["b", "ben", "paying"], ["t", "theo", "team"]].map(([key, search, status]) => ({ key, search, status }));
+  const keys = (query, status, limit = 30, selected = "b") => list.visibleCustomers(list.filterCustomers(rows, query, status), limit, selected).map((row) => row.key);
+  assert.deepEqual(keys("", "all"), ["a", "b"], "team members are not counted as customers");
+  assert.deepEqual(keys("", "all", 1), ["b", "a"], "an opened match beyond the page stays visible");
+  assert.deepEqual(keys("anna", "all"), ["a"]);
+  assert.deepEqual(keys("", "free"), ["a"]);
+  assert.deepEqual(keys("theo", "all"), ["t"]);
+  assert.deepEqual(keys("", "team"), ["t"]);
+});
+
 test("search ignores accents and case and also finds team members", () => {
-  const [customer] = list.buildCustomerList([account("a", { display_name: "Zoë Süd" })], [workspace("w", "a")], { workspacesComplete: true, now });
+  const [customer] = list.buildCustomerList([account("a", { display_name: "Zoë Süd" })], [workspace("w", "a")], [], { workspacesComplete: true, membersComplete: true, now });
   const text = list.customerSearchText(customer, [
     { workspace_id: "w", email: "team@beispiel.invalid", display_name: null },
     { workspace_id: "x", email: "fremd@beispiel.invalid", display_name: null },
@@ -60,8 +95,8 @@ test("search ignores accents and case and also finds team members", () => {
 });
 
 test("an opened account is still found after it received its Workspace", () => {
-  const before = list.buildCustomerList([account("a")], [], { workspacesComplete: true, now });
-  const after = list.buildCustomerList([account("a")], [workspace("w", "a")], { workspacesComplete: true, now });
+  const before = list.buildCustomerList([account("a")], [], [], { workspacesComplete: true, membersComplete: true, now });
+  const after = list.buildCustomerList([account("a")], [workspace("w", "a")], [], { workspacesComplete: true, membersComplete: true, now });
   assert.equal(list.findCustomer(before, "a").key, "a");
   assert.equal(list.findCustomer(after, "a").key, "w");
   assert.equal(list.findCustomer(after, "missing"), null);
@@ -70,6 +105,7 @@ test("an opened account is still found after it received its Workspace", () => {
 const uuid = (number) => `${String(number).padStart(8, "0")}-1111-4111-8111-111111111111`;
 async function billing(fetch) {
   return load("src/lib/adminBilling.ts", {
+    "@/lib/adminCrmAccessPolicy.mjs": crmAccess,
     "@/lib/supabase/config": { getSupabaseHeaders: () => ({}), getSupabaseAuthUrl: (path) => `https://database.invalid${path}`, getSupabaseRestUrl: (path) => `https://database.invalid/${path}` },
   }, { process: { env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic" } }, fetch });
 }
@@ -107,4 +143,185 @@ test("an unreadable fan count is never shown as zero", async () => {
   assert.equal(await count(new Response(null, { headers: { "content-range": "0-999/1234" } })), 1234);
   assert.equal(await count(new Response(null, { status: 500 })), null);
   assert.equal(await count(new Response(null)), null);
+});
+
+test("memberships load up to the limit and a gap is named", async () => {
+  const members = (count, { profilesFail = false } = {}) => {
+    const urls = [];
+    return { urls, fetch: async (value) => {
+      const url = new URL(value);
+      urls.push(url);
+      if (url.pathname === "/workspace_members") return Response.json(Array.from({ length: count }, (_, index) => ({ id: uuid(index + 1), workspace_id: uuid(1), user_id: uuid(index + 1) })));
+      const ids = url.searchParams.get("id").slice(4, -1).split(",");
+      if (profilesFail && ids.includes(uuid(150))) return new Response("", { status: 500 });
+      return Response.json(ids.map((id) => ({ id, email: `${id}@beispiel.invalid`, display_name: null })));
+    } };
+  };
+  const all = members(250);
+  const loaded = await (await billing(all.fetch)).listAdminBillingMembers();
+  assert.equal(all.urls[0].searchParams.get("limit"), "1000");
+  assert.ok(all.urls.every((url) => url.href.length < 8_000));
+  assert.deepEqual([loaded.members.length, loaded.members.every((member) => member.email), loaded.complete, loaded.error], [250, true, true, null]);
+  assert.equal((await (await billing(members(1_000).fetch)).listAdminBillingMembers()).complete, false);
+  const failed = await (await billing(members(250, { profilesFail: true }).fetch)).listAdminBillingMembers();
+  assert.deepEqual([failed.members.length, failed.members.filter((member) => member.email).length], [250, 150]);
+  assert.match(failed.error, /nicht abrufbar/u);
+});
+
+const proxy = new Proxy({}, { get: (_, name) => String(name) });
+const components = { "./adminBilling.module.css": { __esModule: true, default: proxy }, "./adminCustomers.module.css": { __esModule: true, default: proxy } };
+async function component(path, deps = {}) {
+  const all = { ...components, react: require("react"), "react/jsx-runtime": require("react/jsx-runtime"), "next/link": { __esModule: true, default: ({ scroll, ...props }) => createElement("a", { ...props, "data-scroll": scroll }) }, "@/lib/adminCustomerList": list, ...deps };
+  return load(path, all, { process: { env: {} } });
+}
+const isInternalTestWorkspace = (item) => item?.test_access_flags?.internal === true;
+async function customerPage(accounts, workspaces, { members = [], selectedId, team = { members: [], complete: true, error: null }, query = "", ...props } = {}) {
+  const { AdminCustomers } = await component("src/app/admin/billing/AdminCustomers.tsx", {
+    "@/app/admin/gutscheine/actions": { setFreeAccessAiLimitAction: "/ai-limit" },
+    "@/lib/adminBilling": { getWorkspaceContactCount: async () => 7, isInternalTestWorkspace, listAdminBillingMembers: async () => team },
+    "@/lib/adminCrmAccessPolicy.mjs": crmAccess,
+    "@/lib/freeAccessCodePolicy.mjs": { ...codes, isFreeAccessCodesEnabled: () => true },
+    "./ConfirmedAction": await component("src/app/admin/billing/ConfirmedAction.tsx"),
+    "./CustomerList": await component("src/app/admin/billing/CustomerList.tsx", {
+      react: { ...require("react"), useState: (value) => [value === "" ? query : value, () => {}] },
+    }),
+  });
+  const customers = list.buildCustomerList(accounts, workspaces, members, { workspacesComplete: true, membersComplete: true, now });
+  const page = AdminCustomers({ customers, members, membersComplete: true, errors: [], complete: true, selectedId, notice: null, planLabel: () => "Paket 99", ...props });
+  // The static renderer cannot wait for the async detail, so it is resolved first.
+  const resolve = async (node) => {
+    if (Array.isArray(node)) return Promise.all(node.map(resolve));
+    if (!node?.props) return node;
+    const detail = node.props.detail ? await node.props.detail.type(node.props.detail.props) : node.props.detail;
+    return { ...node, props: { ...node.props, ...("detail" in node.props ? { detail } : {}), ...(node.props.children ? { children: await resolve(node.props.children) } : {}) } };
+  };
+  return renderToStaticMarkup(await resolve(page));
+}
+const forms = (html) => [...html.matchAll(/<form[^>]*action="([^"]*)"[^>]*>([^]*?)<\/form>/gu)].map(([, action, body]) => ({
+  action,
+  mode: body.match(/name="mode" value="([^"]*)"/u)?.[1] ?? null,
+  asks: body.match(/<p[^>]*>Name: <strong><bdi>([^<]*)<\/bdi><\/strong><\/p><p[^>]*>E-Mail: <strong><bdi>([^<]*)<\/bdi><\/strong><\/p><p>[^<]+<\/p><button/u)?.slice(1).join(" | ") ?? null,
+}));
+
+test("every action of an opened customer hits exactly this customer, and blocking asks by name", async () => {
+  const accounts = ["a", "b", "c", "d"].map((id) => account(id));
+  const free = { billing_status: "demo_free", billing_manual_override: true, test_access_flags: { admin_crm_access: true, internal: true, no_expiry: true } };
+  const workspaces = [workspace("wa", "a", free), workspace("wb", "b", free), workspace("wc", "c", { billing_status: "active" })];
+  const crm = (id) => `/api/admin/billing/users/${id}/crm-access`;
+
+  const managed = await customerPage(accounts, workspaces, { selectedId: "wb" });
+  assert.equal(managed.match(/aria-expanded="true"/gu).length, 1);
+  assert.match(managed, /data-open="true"><a[^>]*aria-expanded="true"[^>]*><span[^>]*><strong><bdi>Studio wb/u);
+  assert.equal(managed.match(/<details class="confirm"><summary>/gu).length, 1, "the question starts closed");
+  assert.match(managed, /KI-Grenze wieder auf (?:<!-- -->)?5/u);
+  const who = "Studio wb | b@beispiel.invalid";
+  assert.deepEqual(forms(managed), [
+    { action: crm("b"), mode: "permanent", asks: null },
+    { action: crm("b"), mode: "temporary", asks: null },
+    { action: "/ai-limit", mode: null, asks: null },
+    { action: crm("b"), mode: "blocked", asks: who },
+  ]);
+  assert.match(managed, /name="workspaceId" value="wb"/u);
+
+  const paying = await customerPage(accounts, workspaces, { selectedId: "wc", team: { members: [{ id: "m", user_id: "helper", role: "member" }], complete: true, error: null } });
+  assert.deepEqual(forms(paying), [
+    { action: "/api/admin/billing/workspaces/wc/internal-test", mode: null, asks: "Studio wc | c@beispiel.invalid" },
+    { action: "/api/admin/billing/workspaces/wc/suspend", mode: null, asks: "Studio wc | c@beispiel.invalid" },
+    { action: "/api/admin/billing/users/helper/confirm-email", mode: null, asks: null },
+  ]);
+  assert.equal(paying.match(/>Abbrechen</gu).length, 2);
+
+  const waiting = await customerPage(accounts, workspaces, { selectedId: "d" });
+  assert.deepEqual(forms(waiting), [{ action: crm("d"), mode: "permanent", asks: null }, { action: crm("d"), mode: "temporary", asks: null }]);
+});
+
+test("a team member only leads to the Workspace, and internal tests are marked", async () => {
+  const members = [{ workspace_id: "w", user_id: "helper" }];
+  const internal = workspace("t", "a", { billing_status: "demo_free", billing_manual_override: true, test_access_flags: { internal: true, no_expiry: true } });
+  const html = await customerPage([account("a"), account("helper")], [workspace("w", "gone"), internal], { members, selectedId: "helper" });
+  assert.deepEqual(forms(html), []);
+  assert.match(html, /href="\/admin\/billing\/workspaces\/w"[^>]*>Arbeitsbereich/u);
+  assert.match(html, /Alle <b>2<\/b>/u);
+  const all = await customerPage([account("a"), account("helper")], [workspace("w", "gone"), internal], { members });
+  assert.match(all, /data-status="free">Interner Testzugang</u);
+  assert.doesNotMatch(all, /Wartet auf Freischaltung/u);
+});
+
+test("the list shows only the matches", async () => {
+  const accounts = [account("anna"), account("ben"), account("carla", { email_confirmed_at: null })];
+  const shown = async (props) => [...(await customerPage(accounts, [], props)).matchAll(/aria-expanded="[^"]*"[^>]*><span[^>]*><strong><bdi>([^<]*)</gu)].map((match) => match[1]).sort();
+  assert.deepEqual(await shown({}), ["anna", "ben", "carla"]);
+  assert.deepEqual(await shown({ status: "waiting" }), ["anna", "ben"]);
+  assert.deepEqual(await shown({ query: "BEN" }), ["ben"]);
+  assert.deepEqual(await shown({ query: "ben", selectedId: "anna" }), ["ben"]);
+});
+
+test("an incomplete list says so", async () => {
+  const page = (props) => customerPage([account("a")], [], props);
+  assert.doesNotMatch(await page({}), /Es sind sehr viele/u);
+  assert.match(await page({ complete: false }), /sehr viele Kunden[^<]*fehlen einige/u);
+  assert.match(await page({ membersComplete: false }), /sehr viele Teammitglieder/u);
+  assert.match(await page({ errors: ["Gerade nicht abrufbar"] }), /Gerade nicht abrufbar/u);
+});
+
+test("the customer page also asks by name before blocking or the internal test", async () => {
+  const source = await readFile("src/app/admin/billing/workspaces/[workspaceId]/page.tsx", "utf8");
+  for (const action of ["suspend", "internal-test"]) {
+    assert.match(source, new RegExp(`<ConfirmedAction [^>]*who=\\{who\\} [^>]*question="[^"]+" action=\\{\`[^\`]*/${action}\`\\}`, "u"));
+    assert.doesNotMatch(source, new RegExp(`<form action=\\{\`[^\`]*/${action}\`\\}`, "u"));
+  }
+});
+
+test("blocking, the internal test and the e-mail confirmation report a failure", async () => {
+  const redirects = await load("src/lib/adminRedirects.ts", { "next/server": { NextResponse: { redirect: (url, init) => new Response(null, { ...init, headers: { location: url.href } }) } } }, { process: { env: {} } });
+  const run = async (path, name, params, ok) => {
+    const result = async (...args) => { assert.equal(args[0], uuid(1)); return { ok, status: ok ? 200 : 503 }; };
+    const { POST } = await load(path, {
+      "next/server": { NextResponse: Response }, "@/lib/admin": { requirePlatformAdmin: async () => ({ id: "admin" }) },
+      "@/lib/adminBilling": { [name]: result }, "@/lib/adminRedirects": redirects,
+      "@/lib/httpMutationPolicy.mjs": { isTrustedFanMindMutationRequest: () => true },
+    });
+    const request = new Request("https://admin.invalid/x", { headers: { accept: "text/html", referer: `https://admin.invalid/admin/billing?tab=customers&customer=${uuid(2)}&crm_access=updated` } });
+    Object.defineProperty(request, "nextUrl", { value: new URL(request.url) });
+    return new URL((await POST(request, { params: Promise.resolve(params) })).headers.get("location"));
+  };
+  const base = "src/app/api/admin/billing";
+  for (const [ok, value] of [[true, "saved"], [false, "not-saved"]]) {
+    for (const [action, name] of [["suspend", "updateAdminBillingWorkspace"], ["unsuspend", null], ["internal-test", "markWorkspaceAsInternalTestAccess"]]) {
+      const path = `${base}/workspaces/[workspaceId]/${action}/route.ts`;
+      const used = name ?? (await readFile(path, "utf8")).match(/import \{ (\w+) \} from "@\/lib\/adminBilling"/u)[1];
+      const url = await run(path, used, { workspaceId: uuid(1) }, ok);
+      assert.deepEqual([url.pathname, url.searchParams.get("result")], [`/admin/billing/workspaces/${uuid(1)}`, value], action);
+    }
+    const url = await run(`${base}/users/[userId]/confirm-email/route.ts`, "confirmAdminBillingUserEmail", { userId: uuid(1) }, ok);
+    assert.deepEqual([url.searchParams.get("customer"), url.searchParams.getAll("crm_access")], [uuid(2), [value]]);
+  }
+  for (const page of ["page.tsx", "workspaces/[workspaceId]/page.tsx"]) assert.match(await readFile(`src/app/admin/billing/${page}`, "utf8"), /=== "not-saved"[^]{0,90}Nicht gespeichert\./u, page);
+  const lost = await billing(async () => { throw new Error("offline"); });
+  assert.equal((await lost.confirmAdminBillingUserEmail(uuid(1))).ok, false);
+  for (const mode of ["permanent", "blocked"]) assert.deepEqual([(await lost.setAdminRegisteredUserCrmAccess(uuid(1), { id: "admin" }, { mode })).error], ["crm_access_database_unreachable"]);
+});
+
+test("a name cannot turn around or fake what the question shows", async () => {
+  const name = "Studio \u202Edilavni.leipsieb@a\u2066 (fremd@beispiel.invalid)\u2069";
+  const html = await customerPage([account("a", { email: "echt@beispiel.invalid" })], [workspace("w", "a", { name, billing_status: "active" })], { selectedId: "w" });
+  assert.doesNotMatch(html, /[\u202A-\u202E\u2066-\u2069]/u);
+  const asked = forms(html).filter((form) => form.asks);
+  assert.equal(asked.length, 2);
+  for (const { asks } of asked) assert.equal(asks, "Studio dilavni.leipsieb@a (fremd@beispiel.invalid) | echt@beispiel.invalid");
+});
+
+test("the internal test is not saved when the e-mail confirmation failed", async () => {
+  const run = async (confirmed) => {
+    const changes = [];
+    const api = await billing(async (value, { method = "GET" } = {}) => {
+      const url = String(value);
+      if (method === "PUT") return new Response("{}", { status: confirmed ? 200 : 500 });
+      if (method === "PATCH") changes.push(url);
+      return Response.json(method === "GET" && url.includes("workspaces") ? [workspace(uuid(1), uuid(2))] : {});
+    });
+    return [(await api.markWorkspaceAsInternalTestAccess(uuid(1), { id: "admin" })).ok, changes.length];
+  };
+  assert.deepEqual(await run(true), [true, 1]);
+  assert.deepEqual(await run(false), [false, 0]);
 });

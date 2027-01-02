@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { setFreeAccessAiLimitAction } from "@/app/admin/gutscheine/actions";
 import { getWorkspaceContactCount, isInternalTestWorkspace, listAdminBillingMembers, type AdminBillingMember, type AdminBillingWorkspace } from "@/lib/adminBilling";
-import { CUSTOMER_STATUS_LABELS, customerSearchText, findCustomer, isGrantableAccountWorkspace, type Customer, type CustomerStatus } from "@/lib/adminCustomerList";
+import { CUSTOMER_STATUS_LABELS, customerSearchText, findCustomer, isGrantableAccountWorkspace, readableText, type Customer, type CustomerStatus } from "@/lib/adminCustomerList";
 import { isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
-import { FREE_ACCESS_MAX_MONTHLY_AI_USD, freeAccessMonthlyAiCents, isFreeAccessCodesEnabled } from "@/lib/freeAccessCodePolicy.mjs";
+import { FREE_ACCESS_MAX_MONTHLY_AI_USD, FREE_ACCESS_MONTHLY_AI_USD_CENTS, freeAccessMonthlyAiCents, isFreeAccessCodesEnabled } from "@/lib/freeAccessCodePolicy.mjs";
+import { ConfirmedAction } from "./ConfirmedAction";
 import { CustomerList } from "./CustomerList";
 import buttons from "./adminBilling.module.css";
 import styles from "./adminCustomers.module.css";
@@ -15,24 +16,14 @@ function date(value?: string | null) {
   return value ? new Date(value).toLocaleDateString("de-AT", { timeZone: "Europe/Vienna" }) : "—";
 }
 
-const customerName = ({ account, workspace }: Customer) => workspace?.name || account?.display_name || account?.email || "Ohne Namen";
+const customerName = ({ account, workspace }: Customer) =>
+  readableText(workspace?.name || "") || readableText(account?.display_name || "") || account?.email || "Ohne Namen";
+
+/** Our own tests, not a customer whom the admin gave free access. */
+const isInternalTest = ({ workspace }: Customer) => isInternalTestWorkspace(workspace) && !isAdminCrmAccessWorkspace(workspace);
 
 function NoticeLine({ notice }: { notice: Notice }) {
   return notice ? <p role="status" className={styles.notice} data-tone={notice.ok ? "ok" : "bad"}>{notice.text}</p> : null;
-}
-
-/** Opens first and acts on the second click, so nobody is blocked by accident. */
-function Confirmed({ label, yes, question, action, children }: { label: string; yes: string; question: string; action: string; children?: React.ReactNode }) {
-  return (
-    <details className={styles.confirm}>
-      <summary>{label}</summary>
-      <form action={action} method="post">
-        {children}
-        <p>{question}</p>
-        <button className={buttons.buttonDanger}>{yes}</button>
-      </form>
-    </details>
-  );
 }
 
 function FreeAccess({ userId }: { userId: string }) {
@@ -52,11 +43,20 @@ function FreeAccess({ userId }: { userId: string }) {
 function CustomerActions({ customer }: { customer: Customer }) {
   const { account, workspace, status } = customer;
   const ownerId = account?.id ?? workspace?.owner_user_id;
+  const who = { name: customerName(customer), email: account?.email ?? null };
+  if (status === "team") {
+    return (
+      <div className={styles.actions}>
+        {customer.memberOf.map((team) => <Link key={team.id} className={buttons.buttonSecondary} href={`/admin/billing/workspaces/${team.id}`}>Arbeitsbereich „{team.name || "Ohne Namen"}“ öffnen</Link>)}
+      </div>
+    );
+  }
   if (status === "unknown") return <p>Der Zugang ist gerade nicht abrufbar. Bitte lade die Seite später neu.</p>;
   if (workspace && isAdminCrmAccessWorkspace(workspace) && ownerId) {
     return (
       <div className={styles.actions}>
         <FreeAccess userId={ownerId} />
+        {isFreeAccessCodesEnabled() ? <p className={styles.hint}>Freischalten und Verlängern setzen die KI-Grenze wieder auf {FREE_ACCESS_MONTHLY_AI_USD_CENTS / 100} US-Dollar im Monat.</p> : null}
         {isFreeAccessCodesEnabled() ? (
           <form action={setFreeAccessAiLimitAction} className={styles.field}>
             <input type="hidden" name="workspaceId" value={workspace.id} />
@@ -65,9 +65,9 @@ function CustomerActions({ customer }: { customer: Customer }) {
           </form>
         ) : null}
         {workspace.billing_status === "manual_suspended" ? null : (
-          <Confirmed label="Zugang sperren" yes="Ja, sperren" question="Die Person kommt danach nicht mehr in FanMind. Ihre Daten bleiben erhalten." action={`/api/admin/billing/users/${ownerId}/crm-access`}>
+          <ConfirmedAction who={who} label="Zugang sperren" yes="Ja, sperren" question="Die Person kommt danach nicht mehr in FanMind. Ihre Daten bleiben erhalten." action={`/api/admin/billing/users/${ownerId}/crm-access`}>
             <input type="hidden" name="mode" value="blocked" />
-          </Confirmed>
+          </ConfirmedAction>
         )}
       </div>
     );
@@ -83,10 +83,10 @@ function CustomerActions({ customer }: { customer: Customer }) {
     <div className={styles.actions}>
       <Link className={buttons.buttonPrimary} href={`/admin/billing/workspaces/${workspace.id}`}>{suspended ? "Öffnen und entsperren" : "Zahlungen und Vertrag"}</Link>
       {isInternalTestWorkspace(workspace) ? null : (
-        <Confirmed label="Als internen Testzugang freischalten" yes="Ja, freischalten" question="Der Arbeitsbereich wird kostenlos und gilt als interner Test." action={`/api/admin/billing/workspaces/${workspace.id}/internal-test`} />
+        <ConfirmedAction who={who} label="Als internen Testzugang freischalten" yes="Ja, freischalten" question="Der Arbeitsbereich wird kostenlos und gilt als interner Test." action={`/api/admin/billing/workspaces/${workspace.id}/internal-test`} />
       )}
       {suspended ? null : (
-        <Confirmed label="Zugang sperren" yes="Ja, sperren" question="Die Person kommt danach nicht mehr in FanMind. Ihre Daten bleiben erhalten." action={`/api/admin/billing/workspaces/${workspace.id}/suspend`} />
+        <ConfirmedAction who={who} label="Zugang sperren" yes="Ja, sperren" question="Die Person kommt danach nicht mehr in FanMind. Ihre Daten bleiben erhalten." action={`/api/admin/billing/workspaces/${workspace.id}/suspend`} />
       )}
     </div>
   );
@@ -96,13 +96,14 @@ async function CustomerDetail({ customer, planLabel, notice }: { customer: Custo
   const { account, workspace } = customer;
   const [fans, team] = workspace
     ? await Promise.all([getWorkspaceContactCount(workspace.id), listAdminBillingMembers(workspace.id)])
-    : [null, { members: [] as AdminBillingMember[], error: null }];
+    : [null, { members: [] as AdminBillingMember[], complete: true, error: null }];
   const facts = [
     ["Angemeldet am", date(account?.created_at ?? workspace?.created_at)],
     ["Zuletzt angemeldet", date(account?.last_sign_in_at)],
     ["E-Mail", account ? account.email_confirmed_at ? "Bestätigt" : "Nicht bestätigt" : "Gerade nicht abrufbar"],
     ...(workspace ? [
       ["Paket", planLabel(workspace)],
+      ...(isInternalTest(customer) ? [["Art", "Interner Testzugang"]] : []),
       ["Fans", fans === null ? "Gerade nicht abrufbar" : String(fans)],
       ...(workspace.test_access_flags?.temporary_processing_access ? [["Kostenlos bis", date(workspace.test_access_flags.temporary_processing_access_expires_at)]] : []),
       ["Notiz", workspace.billing_admin_note || "Keine"],
@@ -114,13 +115,14 @@ async function CustomerDetail({ customer, planLabel, notice }: { customer: Custo
       <CustomerActions customer={customer} />
       <dl>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       {team.error ? <p>{team.error}</p> : null}
+      {team.complete || team.error ? null : <p>Hier fehlen einige Teammitglieder.</p>}
       {team.members.length ? (
         <details className={styles.team}>
           <summary>Personen in diesem Arbeitsbereich ({team.members.length})</summary>
           <ul>
             {team.members.map((member) => (
               <li key={member.id}>
-                <span><strong>{member.display_name ?? member.email ?? "Ohne Namen"}</strong><small>{member.email ?? "E-Mail nicht hinterlegt"} · {member.role === "owner" ? "Inhaber" : member.role ?? "Mitglied"} · seit {date(member.created_at)}</small></span>
+                <span><strong>{member.display_name ?? member.email ?? "Ohne Namen"}</strong><small>{member.email ?? (team.error ? "E-Mail gerade nicht abrufbar" : "E-Mail nicht hinterlegt")} · {member.role === "owner" ? "Inhaber" : member.role ?? "Mitglied"} · seit {date(member.created_at)}</small></span>
                 {member.user_id === account?.id && account.email_confirmed_at ? <small>E-Mail bestätigt</small> : (
                   <form action={`/api/admin/billing/users/${member.user_id}/confirm-email`} method="post"><button className={buttons.buttonSecondary}>E-Mail als bestätigt setzen</button></form>
                 )}
@@ -134,9 +136,10 @@ async function CustomerDetail({ customer, planLabel, notice }: { customer: Custo
   );
 }
 
-export function AdminCustomers({ customers, members, errors, complete, selectedId, status, notice, planLabel }: {
+export function AdminCustomers({ customers, members, membersComplete, errors, complete, selectedId, status, notice, planLabel }: {
   customers: Customer[];
   members: AdminBillingMember[];
+  membersComplete: boolean;
   errors: string[];
   complete: boolean;
   selectedId?: string;
@@ -154,19 +157,21 @@ export function AdminCustomers({ customers, members, errors, complete, selectedI
       {selected ? null : <NoticeLine notice={notice} />}
       {errors.map((error) => <p key={error} className={styles.notice}>{error}</p>)}
       {complete || errors.length ? null : <p className={styles.notice}>Es sind sehr viele Kunden. Hier und in der Suche fehlen einige davon.</p>}
+      {membersComplete || errors.length ? null : <p className={styles.notice}>Es sind sehr viele Teammitglieder. Bei manchen Konten ist deshalb unklar, ob sie zu einem Team gehören.</p>}
       {customers.length ? (
         <CustomerList
           rows={customers.map((customer) => ({
             key: customer.key,
             name: customerName(customer),
             email: customer.account?.email ?? "E-Mail gerade nicht abrufbar",
-            plan: customer.workspace ? planLabel(customer.workspace) : "Noch kein Paket",
+            plan: customer.status === "team" ? `Team von ${customer.memberOf.map((team) => team.name || "Ohne Namen").join(", ")}` : customer.workspace ? `${planLabel(customer.workspace)}${isInternalTest(customer) && customer.status !== "free" ? " · interner Test" : ""}` : "Noch kein Paket",
             since: `seit ${date(customer.account?.created_at ?? customer.workspace?.created_at)}`,
             status: customer.status,
-            label: customer.label,
+            label: isInternalTest(customer) && customer.status === "free" ? "Interner Testzugang" : customer.label,
             search: customerSearchText(customer, members),
           }))}
-          initialStatus={status && Object.hasOwn(CUSTOMER_STATUS_LABELS, status) ? status as CustomerStatus : "all"}
+          // An opened customer must not be hidden by a filter of the address.
+          initialStatus={selected ? selected.status === "team" ? "team" : "all" : status && Object.hasOwn(CUSTOMER_STATUS_LABELS, status) ? status as CustomerStatus : "all"}
           selectedKey={selected?.key ?? null}
           detail={selected ? <CustomerDetail customer={selected} planLabel={planLabel} notice={notice} /> : null}
         />
