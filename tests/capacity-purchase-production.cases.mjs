@@ -102,7 +102,7 @@ test("only real paid test purchases at exactly 99 and 49.90 EUR count as proof",
   await assert.rejects(prove([]), /regular_purchase_missing/u);
   await assert.rejects(prove("BLOCK"), /schema_not_exact/u);
   await assert.rejects(prove(Array(51).fill(purchase)), /purchases_invalid/u);
-  for (const charges of [[], [{ ...paid, refunded: true, amount_refunded: 11880 }], [{ ...paid, amount_refunded: 1 }], [{ ...paid, disputed: true }], [undefined],
+  for (const charges of [[], [{ ...paid, refunded: true }], [{ ...paid, refunded: true, amount_refunded: 11880 }], [{ ...paid, amount_refunded: 1 }], [{ ...paid, disputed: true }], [undefined],
     [paid, { ...paid, disputed: true }]]) {
     await assert.rejects(prove([purchase, second], { in_Regular: charges }), /regular_purchase_missing/u, JSON.stringify(charges));
     await assert.rejects(prove([purchase, second], { in_Start: charges }), /start_price_purchase_missing/u, JSON.stringify(charges));

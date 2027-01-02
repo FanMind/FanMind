@@ -100,6 +100,18 @@ export const DORMANT = `(SELECT count(*)=1 AND bool_and(emergency_spend_freeze A
       AND NOT package_99_sales_enabled AND NOT package_199_sales_enabled AND NOT package_312_sales_enabled)
     FROM public.ai_capacity_admin_policy)`;
 
+// PostgreSQL stores untouched default rights as an empty value after a restore,
+// but written out after a grant and revoke. Both mean the same, so compare the
+// written-out form. The pinned catalogue source itself stays unchanged.
+export function comparableCatalogueSql() {
+  return [['c.relacl::text', "coalesce(c.relacl,acldefault('r',c.relowner))::text"],
+    ['p.proacl::text', "coalesce(p.proacl,acldefault('f',p.proowner))::text"],
+    ['nspacl::text', "coalesce(nspacl,acldefault('n',nspowner))::text"]].reduce((sql, [stored, written]) => {
+    if (sql.split(stored).length !== 2) fail('source_changed');
+    return sql.replace(stored, () => written);
+  }, catalogueSql());
+}
+
 // Everything this path installs, exactly as reviewed. Needs the CTE "expected".
 function creditExact() {
   const reference = JSON.parse(readFileSync(REFERENCE, 'utf8'));
@@ -112,7 +124,7 @@ function creditExact() {
 // True while the credit tables are complete, for the purchase stage on top of them.
 export function creditInstalled() {
   packageSha256();
-  return `(WITH expected AS MATERIALIZED (SELECT ${expression(catalogueSql())} AS catalogue) SELECT (${creditExact()}) IS TRUE FROM expected)`;
+  return `(WITH expected AS MATERIALIZED (SELECT ${expression(comparableCatalogueSql())} AS catalogue) SELECT (${creditExact()}) IS TRUE FROM expected)`;
 }
 
 export function productionSchemaQueries() {
@@ -121,7 +133,7 @@ export function productionSchemaQueries() {
   const dormant = DORMANT;
   const [chain] = monthlySqlQueries('sandbox_customer_chain_absent');
   const exact = creditExact();
-  const state = `WITH expected AS MATERIALIZED (SELECT ${expression(catalogueSql())} AS catalogue)
+  const state = `WITH expected AS MATERIALIZED (SELECT ${expression(comparableCatalogueSql())} AS catalogue)
     SELECT CASE WHEN current_user<>'postgres' OR current_setting('server_version_num')::integer/10000<>17 OR NOT ${expression(chain.query)} THEN 'BLOCK'
       WHEN ${exact} THEN 'EXACT' WHEN ${absent()}
         AND ${paymentMethodRuleIs(paymentMethodRule(...PAYMENT_METHODS), paymentMethodRule(...PAYMENT_METHODS, 'card'))} THEN 'ABSENT' ELSE 'BLOCK' END FROM expected;`;
