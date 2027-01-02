@@ -2,7 +2,7 @@ import { getSupabaseHeaders, getSupabasePublicConfig, getSupabaseRestUrl } from 
 
 export type OperationsStatus = "healthy" | "degraded" | "unavailable" | "unknown";
 export type NotificationSeverity = "critical" | "warning" | "info" | "resolved";
-export type AdminNotification = { id:string; created_at:string; category:NotificationSeverity; severity:NotificationSeverity; title:string; message:string; source:string|null; status:string; read_at:string|null; acknowledged_at:string|null; technical_reference:string|null };
+export type AdminNotification = { id:string; created_at:string; updated_at:string; category:NotificationSeverity; severity:NotificationSeverity; title:string; message:string; source:string|null; status:string; read_at:string|null; acknowledged_at:string|null; technical_reference:string|null };
 export type HealthCheck = { component:string; status:OperationsStatus; publicMessage:string; adminMessage?:string; checkedAt:string; latencyMs?:number };
 export type ServerErrorGroup = { fingerprint:string; first_seen_at:string; last_seen_at:string; occurrence_count:number; route_path:string; route_type:string; router_kind:string; http_method:string; environment:string; latest_release_commit:string|null; status:string; last_notified_severity:string|null };
 
@@ -59,7 +59,12 @@ async function rest<T>(table: string, query: string, init?: RequestInit): Promis
 }
 
 export async function getRecentAdminNotifications(limit = 8) { return rest<AdminNotification[]>("admin_notifications", `?select=*&order=created_at.desc&limit=${limit}`); }
-export const OPEN_ADMIN_WARNINGS_LIMIT = 200;
+/** The database answers with at most this many rows. */
+export const OPEN_ADMIN_WARNINGS_LIMIT = 1000;
+const OPEN_WARNING_FILTER = {
+  status: "not.in.(resolved,dismissed)",
+  or: "(and(severity.eq.critical,acknowledged_at.is.null),and(severity.eq.warning,read_at.is.null))",
+};
 /**
  * Every warning that still needs the admin, however old it is: a reopened case
  * keeps its first date. Critical ones come first and stay until acknowledged.
@@ -67,15 +72,76 @@ export const OPEN_ADMIN_WARNINGS_LIMIT = 200;
 export async function getOpenAdminWarnings(limit = OPEN_ADMIN_WARNINGS_LIMIT) {
   const query = new URLSearchParams({
     select: "*",
-    status: "not.in.(resolved,dismissed)",
-    or: "(and(severity.eq.critical,acknowledged_at.is.null),and(severity.eq.warning,read_at.is.null))",
+    ...OPEN_WARNING_FILTER,
     order: "severity.asc,created_at.desc,id.asc",
     limit: String(limit),
   });
   return rest<AdminNotification[]>("admin_notifications", `?${query}`);
 }
-/** A full list may be cut off, so its number is only a minimum. */
-export const formatOpenWarningCount = (count: number) => `${count}${count >= OPEN_ADMIN_WARNINGS_LIMIT ? "+" : ""}`;
+export type OpenWarningGroup = { latest: AdminNotification; ids: string[]; firstAt: string; lastAt: string; seenUntil: string };
+/**
+ * One row per identical message, worst and newest first. `more` is true when
+ * the list may be cut off, so its numbers are only a minimum.
+ */
+export function groupOpenWarnings(warnings: AdminNotification[]): { groups: OpenWarningGroup[]; more: boolean } {
+  const groups = new Map<string, OpenWarningGroup>();
+  for (const warning of warnings) {
+    const key = JSON.stringify([warning.severity, warning.source, warning.title, warning.message]);
+    const group = groups.get(key);
+    if (!group) {
+      groups.set(key, { latest: warning, ids: [warning.id], firstAt: warning.created_at, lastAt: warning.created_at, seenUntil: warning.updated_at });
+      continue;
+    }
+    group.ids.push(warning.id);
+    if (warning.created_at < group.firstAt) group.firstAt = warning.created_at;
+    if (warning.created_at > group.lastAt) {
+      group.lastAt = warning.created_at;
+      group.latest = warning;
+    }
+    if (warning.updated_at > group.seenUntil) group.seenUntil = warning.updated_at;
+  }
+  return {
+    groups: [...groups.values()].sort((left, right) =>
+      left.latest.severity.localeCompare(right.latest.severity) || right.lastAt.localeCompare(left.lastAt)),
+    more: warnings.length >= OPEN_ADMIN_WARNINGS_LIMIT,
+  };
+}
+
+const ACKNOWLEDGE_CHUNK = 100;
+const WARNING_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
+const TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/u;
+
+/**
+ * Acknowledges only the given messages, and of those only what is still open
+ * and unchanged since the admin saw it: a case that came back stays open.
+ */
+export async function acknowledgeOpenWarnings(
+  seen: { ids: string[]; severity: string; seenUntil: string },
+  userId: string,
+): Promise<{ acknowledged: number; error: string | null }> {
+  const ids = [...new Set(seen.ids)];
+  if (!ids.length || ids.length > OPEN_ADMIN_WARNINGS_LIMIT || !ids.every((id) => WARNING_ID.test(id)) ||
+    !["critical", "warning"].includes(seen.severity) || !TIMESTAMP.test(seen.seenUntil)) {
+    return { acknowledged: 0, error: "admin_warnings_invalid" };
+  }
+  const now = new Date().toISOString();
+  const body = JSON.stringify({ read_at: now, read_by_user_id: userId, acknowledged_at: now, acknowledged_by_user_id: userId });
+  let acknowledged = 0;
+  for (let index = 0; index < ids.length; index += ACKNOWLEDGE_CHUNK) {
+    const query = new URLSearchParams({
+      select: "id",
+      id: `in.(${ids.slice(index, index + ACKNOWLEDGE_CHUNK).join(",")})`,
+      severity: `eq.${seen.severity}`,
+      updated_at: `lte.${seen.seenUntil}`,
+      ...OPEN_WARNING_FILTER,
+    });
+    const result = await rest<Array<{ id: string }>>("admin_notifications", `?${query}`, { method: "PATCH", body })
+      .catch(() => ({ data: null, error: "admin_notifications_unreachable" }));
+    if (!result.data) return { acknowledged, error: result.error };
+    acknowledged += result.data.length;
+  }
+  return { acknowledged, error: null };
+}
 export type OpenWarningLevel = "critical" | "warning" | "none" | "unknown";
 /** The worst open warning of all, not only of the newest messages. */
 export async function getOpenWarningLevel(): Promise<OpenWarningLevel> {
