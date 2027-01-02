@@ -1,0 +1,165 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { assertApplySource, assertProductionRequest, installProductionSchema, packageSha256, productionSchemaQueries, WORKFLOW } from "../scripts/operations/capacity-production-schema.mjs";
+import { REQUIRED_MAIN_CHECKS, REQUIRED_PR_CHECKS } from "../scripts/operations/production-release-preflight.mjs";
+
+const sha = "a".repeat(40);
+const request = {
+  CAPACITY_ACTION: "verify", CONFIRMATION: "capacity-schema-production-verify", PACKAGE_SHA256: packageSha256(),
+  REVIEWED_COMMIT: sha, EXPECTED_LIVE: "b".repeat(40), GITHUB_SHA: sha, GITHUB_RUN_ID: "10", GITHUB_RUN_ATTEMPT: "1",
+  GITHUB_REPOSITORY: "FanMind/FanMind", GITHUB_REF: "refs/heads/main", GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_ACTOR_ID: "270165082",
+  FANMIND_RUNTIME_ENVIRONMENT: "production", NEXT_PUBLIC_APP_URL: "https://fanmind.ch",
+  NEXT_PUBLIC_SUPABASE_URL: "https://drqkpdvtbbrrdwmtrodz.supabase.co", FANMIND_ADMIN_EMAILS: "owner@example.invalid",
+  FANMIND_BACKUP_DB_HOST: "aws-0-eu-west-3.pooler.supabase.com", FANMIND_BACKUP_DB_USER: "postgres.drqkpdvtbbrrdwmtrodz",
+  FANMIND_BACKUP_DB_NAME: "postgres", FANMIND_BACKUP_PGPASSFILE: "/etc/fanmind-backup/pgpass",
+};
+
+test("production credit schema accepts only the exact confirmed production request with every switch off", () => {
+  assert.doesNotThrow(() => assertProductionRequest(request));
+  const apply = { ...request, CAPACITY_ACTION: "apply", CONFIRMATION: "capacity-schema-production-apply" };
+  assert.doesNotThrow(() => assertProductionRequest(apply));
+  assert.throws(() => assertProductionRequest({ ...apply, GITHUB_RUN_ATTEMPT: "2" }));
+  for (const patch of [
+    { CAPACITY_ACTION: "apply" }, { CAPACITY_ACTION: "rollback" }, { PACKAGE_SHA256: "c".repeat(64) }, { REVIEWED_COMMIT: "c".repeat(40) },
+    { GITHUB_ACTOR_ID: "1" }, { GITHUB_REF: "refs/heads/feature" }, { EXPECTED_LIVE: "main" }, { FANMIND_RUNTIME_ENVIRONMENT: "staging" },
+    { NEXT_PUBLIC_SUPABASE_URL: "https://vshyhvgcmrlagvfnvomc.supabase.co" }, { FANMIND_BACKUP_DB_USER: "postgres.vshyhvgcmrlagvfnvomc" },
+    { FANMIND_PRODUCTION_CAPACITY_CHECKOUT_READY: "true" }, { FANMIND_STRIPE_BILLING_EVENT_LEDGER_ENABLED: "true" },
+  ]) assert.throws(() => assertProductionRequest({ ...request, ...patch }), JSON.stringify(patch));
+});
+
+test("a production apply needs green checks on the merged source and a restore drill from the last 30 days", async () => {
+  const now = Date.parse("2027-01-02T12:00:00Z");
+  const checks = names => ({ total_count: names.length, check_runs: names.map((name, index) => ({ id: index + 1, name, status: "completed",
+    conclusion: "success", app: { slug: "github-actions" }, check_suite: { id: 1 } })) });
+  const repository = { full_name: "FanMind/FanMind" };
+  const head = "d".repeat(40);
+  const answers = {
+    "branches/main": { protected: true, commit: { sha } },
+    "actions/runs/10": { head_sha: sha, path: WORKFLOW, event: "workflow_dispatch", run_attempt: 1, actor: { id: 270165082 }, check_suite_id: 99 },
+    "actions/runs/20": { id: 20, repository, path: ".github/workflows/restore-drill-database.yml", event: "workflow_dispatch", head_branch: "main",
+      status: "completed", conclusion: "success", updated_at: "2026-12-20T12:00:00Z" },
+    [`commits/${sha}/pulls?per_page=100`]: [{ merge_commit_sha: sha, merged_at: "2027-01-01T00:00:00Z", base: { ref: "main" }, head: { sha: head, repo: repository } }],
+  };
+  const check = (patch = {}, failed) => assertApplySource({ ...request, RESTORE_RUN_ID: "20" }, async path => {
+    if (path.includes("/check-runs")) {
+      const result = checks(path.includes(head) ? REQUIRED_PR_CHECKS : REQUIRED_MAIN_CHECKS);
+      if (failed) result.check_runs[0].conclusion = "failure";
+      return result;
+    }
+    assert.ok(Object.hasOwn(answers, path), path);
+    return path in patch ? { ...answers[path], ...patch[path] } : answers[path];
+  }, now);
+  await assert.doesNotReject(check());
+  await assert.rejects(check({}, true));
+  await assert.rejects(assertApplySource(request, async () => assert.fail("no read without a restore run"), now));
+  for (const patch of [{ conclusion: "failure" }, { updated_at: "2026-11-20T12:00:00Z" }, { path: WORKFLOW }, { head_branch: "feature" }])
+    await assert.rejects(check({ "actions/runs/20": patch }));
+  for (const patch of [{ path: "other.yml" }, { run_attempt: 2 }]) await assert.rejects(check({ "actions/runs/10": patch }));
+});
+
+test("the production installer stops on partial objects, repeats safely and rechecks the host around the write", () => {
+  const run = (action, states) => {
+    const writes = [];
+    let guards = 0;
+    const result = installProductionSchema(action, { assertUnchanged: () => { guards++; }, query: (sql, write) => write ? writes.push(sql) : states.shift() });
+    return { result, writes: writes.length, guards };
+  };
+  assert.deepEqual(run("verify", ["ABSENT"]), { result: "ABSENT", writes: 0, guards: 1 });
+  assert.deepEqual(run("apply", ["EXACT"]), { result: "EXACT", writes: 0, guards: 1 });
+  assert.deepEqual(run("apply", ["ABSENT", "EXACT"]), { result: "INSTALLED_SWITCHED_OFF", writes: 1, guards: 3 });
+  for (const states of [["BLOCK"], [""], ["ABSENT", "BLOCK"]]) assert.throws(() => run("apply", states));
+});
+
+test("the production workflow is manual, owner-only and separates the source check from the database", () => {
+  const source = readFileSync(WORKFLOW, "utf8");
+  assert.match(source, /^on:\n {2}workflow_dispatch:/mu);
+  assert.doesNotMatch(source, /pull_request|schedule:|\n {2}push:/u);
+  assert.match(source, /default: verify/u);
+  for (const binding of ["environment: production", "group: fanmind-production-deploy", "github.actor_id == '270165082'", "github.ref == 'refs/heads/main'",
+    "needs.source-checks.result == 'success'"]) assert.ok(source.includes(binding), binding);
+  assert.doesNotMatch(source.split("\n  schema:")[1], /actions\/checkout|secrets\.|GITHUB_TOKEN/u);
+});
+
+const required = process.env.FANMIND_CAPACITY_PG17_REQUIRED === "true";
+test("the production install runs in one transaction on an empty Supabase-like PostgreSQL 17", { skip: !required }, async context => {
+  const container = process.env.FANMIND_CREATOR_PG17_CONTAINER_ID;
+  assert.match(container ?? "", /^[a-f0-9]{12,64}$/u);
+  const database = "fanmind_capacity_production_ci";
+  const sql = (input, db = database) => execFileSync("docker", ["--host=unix:///var/run/docker.sock", "exec", "-i", container,
+    "psql", "-X", "-qAt", "-U", "postgres", "-d", db, "-v", "ON_ERROR_STOP=1"], { input, encoding: "utf8", timeout: 90_000, maxBuffer: 8 * 1024 * 1024, stdio: ["pipe", "pipe", "pipe"] }).trim();
+  sql(`do $$declare r text; begin foreach r in array array['anon','authenticated'] loop
+    if not exists(select from pg_roles where rolname=r) then execute format('create role %I nologin',r); end if; end loop;
+    if not exists(select from pg_roles where rolname='service_role') then create role service_role nologin bypassrls; end if; end$$;`, "postgres");
+  sql(`create database ${database};`, "postgres");
+  const workspace = "10000000-0000-4000-8000-000000000001";
+  const last = output => output.split("\n").at(-1);
+  try {
+    // Same default privileges as the real project: every new object starts open.
+    sql(`create schema auth; grant usage on schema auth,public to anon,authenticated,service_role;
+      create function auth.role() returns text language sql stable as $$select current_setting('request.jwt.claim.role',true)$$;
+      alter default privileges in schema public grant all on tables to anon,authenticated,service_role;
+      alter default privileges in schema public grant all on functions to anon,authenticated,service_role;
+      alter default privileges in schema public grant all on sequences to anon,authenticated,service_role;
+      create table public.demo_start_sessions(id uuid, workspace_id uuid);
+      create table public.backup_runs(backup_type text,environment text,status text,validation_status text,offsite_status text,finished_at timestamptz);
+      create table public.workspaces(id uuid primary key, owner_user_id uuid, plan_id text, commercial_option text, billing_status text, billing_provider text,
+        workspace_access_mode text, billing_suspended_at timestamptz, billing_suspended_reason text, billing_last_payment_at timestamptz,
+        billing_last_payment_failed_at timestamptz, billing_retry_count integer, billing_next_retry_at timestamptz, billing_grace_until timestamptz,
+        billing_contract_started_at timestamptz, billing_current_period_end_at timestamptz, billing_next_invoice_at timestamptz,
+        subscription_cancel_at_period_end boolean, subscription_effective_end_at timestamptz, subscription_cancel_requested_at timestamptz,
+        stripe_customer_id text, stripe_subscription_id text, stripe_checkout_session_id text, stripe_payment_intent_id text, stripe_mandate_id text,
+        billing_note text, last_invoice_id text, last_invoice_status text, last_invoice_amount_due_cents integer, last_invoice_amount_paid_cents integer,
+        last_invoice_hosted_url text, last_invoice_pdf_url text, billing_updated_at timestamptz, test_access_flags jsonb);
+      alter table public.workspaces enable row level security;
+      insert into public.workspaces(id,plan_id,billing_status,stripe_customer_id,stripe_subscription_id) values('${workspace}','starter','demo_free','cus_Old','sub_Old');`);
+    const release = readFileSync("supabase/controlled/20261230120000_account_deletion_restrict_release.sql", "utf8");
+    sql(release.match(/create or replace function public\.release_capacity_entitlement_on_workspace_delete[^]*?execute function public\.release_capacity_entitlement_on_workspace_delete\(\);/u)[0]);
+    const queries = productionSchemaQueries();
+    const state = () => last(sql(queries.verify));
+    const backup = age => sql(`truncate public.backup_runs; insert into public.backup_runs values('database','production','succeeded','passed','uploaded',now()-interval '${age}');`);
+    assert.equal(state(), "ABSENT");
+
+    await context.test("no fresh backup, a leftover object or a changed result leaves nothing behind", () => {
+      assert.throws(() => sql(queries.apply));
+      backup("61 minutes");
+      assert.throws(() => sql(queries.apply));
+      backup("5 minutes");
+      for (const leftover of ["create table public.workspace_stripe_billing_events(id int)", "create table public.workspace_capacity_checkout_sessions(id int)",
+        "create table public.ai_capacity_grants(id int)", "create schema fanmind_capacity_private"]) {
+        sql(`${leftover};`);
+        assert.equal(state(), "BLOCK", leftover);
+        assert.throws(() => sql(queries.apply), leftover);
+        sql(`drop ${leftover.split(" ").slice(1, 3).join(" ").replace(/\(.*/u, "")};`);
+      }
+      const marker = "SELECT 1/(CASE WHEN ((SELECT count(*)=1 AND bool_and(emergency_spend_freeze";
+      const at = queries.apply.lastIndexOf(marker);
+      assert.ok(at > 0);
+      assert.throws(() => sql(`${queries.apply.slice(0, at)} UPDATE public.ai_capacity_admin_policy SET emergency_spend_freeze=false; ${queries.apply.slice(at)}`));
+      assert.equal(state(), "ABSENT");
+    });
+
+    await context.test("the install matches the reviewed state, stays off and keeps existing rows", () => {
+      const before = sql("select to_jsonb(w) from public.workspaces w;");
+      sql(queries.apply);
+      assert.equal(state(), "EXACT");
+      assert.equal(sql("select to_jsonb(w) from public.workspaces w;"), before);
+      assert.equal(sql("select count(*) from public.ai_capacity_grants;"), "0");
+      assert.throws(() => sql(queries.apply));
+      for (const drift of ["grant select on public.ai_capacity_grants to anon", "alter table public.workspace_stripe_billing_events disable row level security",
+        "grant execute on function public.mark_workspace_stripe_billing_reconciliation(uuid) to anon"]) {
+        assert.equal(last(sql(queries.verify.replace(/^BEGIN[^;]*;/u, `BEGIN; ${drift};`))), "BLOCK", drift);
+      }
+    });
+
+    await context.test("existing workspaces can still be changed and deleted", () => {
+      sql(`set role service_role; update public.workspaces set billing_status='active' where id='${workspace}';`);
+      sql(`insert into public.ai_capacity_workspace_entitlements(workspace_id,billing_contract_version,package_id,billing_period_key,period_start,period_end,revision,active,source_fingerprint)
+        values('${workspace}','capacity_v2','capacity_99','p',now(),now()+interval '1 day',1,true,repeat('a',64)); delete from public.workspaces;`);
+      assert.equal(sql("select count(*) from public.ai_capacity_workspace_entitlements;"), "0");
+    });
+  } finally {
+    sql(`drop database ${database} with(force);`, "postgres");
+  }
+});

@@ -312,6 +312,7 @@ test("hosted checkout uses v7 while the isolated restore runner stays on v4", as
     [
       "backup-worker-production-control.yml",
       "backup-worker-root-bootstrap.yml",
+      "capacity-schema-production.yml",
       CREATOR_TARGET_RECOVERY_WORKFLOW,
       CREATOR_TARGET_RUNTIME_WORKFLOW,
       STAGING_DEPLOY_WORKFLOW,

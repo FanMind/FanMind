@@ -1,5 +1,5 @@
 import { STRIPE_AI_TOPUP_OPTIONS } from "./stripeAiTopupPolicy.mjs";
-import { AI_CAPACITY_PUBLIC_PACKAGES, AI_CAPACITY_PACKAGE_IDS } from "../config/aiCapacityPackages.mjs";
+import { AI_CAPACITY_PUBLIC_PACKAGES, AI_CAPACITY_PACKAGE_IDS, CAPACITY_START_PRICE, isCapacityPackageReadyForSale } from "../config/aiCapacityPackages.mjs";
 
 // A public selection is an account preference, never a paid entitlement.
 export function isCapacityRegistrationPackage(value) {
@@ -24,6 +24,31 @@ export function capacityRegistrationPackages(language = "de") {
   });
 }
 
+/**
+ * The start price never appears without the later price next to it.
+ * Returns null while the offer is switched off.
+ */
+export function capacityStartPriceNotice(packageId, language = "de", offer = CAPACITY_START_PRICE) {
+  if (!offer.enabled || packageId !== offer.packageId) return null;
+  const english = language === "en";
+  const format = (cents) => new Intl.NumberFormat(english ? "en-IE" : "de-DE", {
+    style: "currency", currency: "EUR", minimumFractionDigits: cents % 100 ? 2 : 0,
+  }).format(cents / 100);
+  const start = format(offer.monthlyPriceCents);
+  const regular = format(AI_CAPACITY_PUBLIC_PACKAGES[packageId].monthlyPriceCents);
+  return english
+    ? `Start price for the first ${offer.maximumCustomers} customers: ${start} per month for ${offer.months} months, then ${regular} per month. Net prices, same content, cancel monthly.`
+    : `Startpreis für die ersten ${offer.maximumCustomers} Kunden: ${start} im Monat für ${offer.months} Monate, danach ${regular} im Monat. Nettopreise, gleicher Inhalt, monatlich kündbar.`;
+}
+
+/** Says what is still missing, so nobody expects it in the package today. */
+export function capacityPackageComingNotice(packageId, language = "de") {
+  if (packageId !== "capacity_199" || isCapacityPackageReadyForSale(packageId)) return null;
+  return language === "en"
+    ? "Available once detailed analytics and campaigns are finished"
+    : "Erhältlich, sobald genaue Auswertungen und Kampagnen fertig sind";
+}
+
 export function capacityRegistrationHref({ packageId, language = "de", referralCode = "" } = {}) {
   const query = new URLSearchParams({ plan: resolveCapacityRegistrationPackage(packageId) });
   if (language === "en") query.set("lang", "en");
@@ -44,9 +69,10 @@ export function capacityLandingPlans(language = "de") {
     cta: english ? "Create free account" : "Kostenloses Konto anlegen",
     href: capacityRegistrationHref({ packageId: plan.id, language }),
     tone: ["blue", "green", "purple"][index],
-    featured: index === 1,
+    featured: plan.id === "capacity_99",
     status: english ? "Preview" : "Vorschau",
     features: [plan.setup, plan.status,
+      ...[capacityStartPriceNotice(plan.id, language), capacityPackageComingNotice(plan.id, language)].filter((note) => note !== null),
       english ? "No subscription starts with registration" : "Kein Abo durch die Registrierung",
       english ? "No automatic sending" : "Kein automatischer Versand"],
   }));

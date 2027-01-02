@@ -2,12 +2,15 @@ import "server-only";
 import { isSupportUuid } from "./supportCentrePolicy";
 import { createHash } from "node:crypto";
 import { getSupabaseServerUser,getUserWorkspaceDashboard } from "@/lib/supabase/server";
+import { isCapacityCheckoutWorkspace } from "./capacityBillingTarget.mjs";
 import { supportCentreDatabase,supportCentreEnabled } from "./supportCentreServer";
 export async function supportCustomer() {
  if(!supportCentreEnabled())return null;
  const {data}=await getSupabaseServerUser();if(!data.user)return null;
  const target=await getUserWorkspaceDashboard(data.user);if(target.error||!target.workspace)return null;
- return {actor:data.user.id,workspace:target.workspace.id,scope:createHash("sha256").update(`${data.user.id}:${target.workspace.id}`).digest("hex")};
+ // Only customers with a capacity package pay support AI from their own credit.
+ const flags=target.workspace.test_access_flags;
+ return {...(flags&&isCapacityCheckoutWorkspace(flags)?{capacityFlags:flags}:{}),actor:data.user.id,workspace:target.workspace.id,scope:createHash("sha256").update(`${data.user.id}:${target.workspace.id}`).digest("hex")};
 }
 export type SupportTurn={request_id:string;question:string;answer:string;context:string;unanswered:boolean;created_at:string};
 export function safeSupportTurns(rows:unknown):SupportTurn[]{

@@ -87,6 +87,8 @@ export function SupportConversation({children,locale="de"}:{children?:ReactNode;
   {locale==="en"&&<p className="fm-help-muted">The settings and the consent text below are currently available in German only.</p>}
   <SupportAIConsentControl scope={scope} legacyValue={aiConsent} onValue={consent} beforeRevoke={()=>{sending.current?.abort();generation.current++;pending.current=null;}}/>
   {answerMode==="ai"&&<p role="status">{t("KI-Antwort gespeichert. KI kann Fehler machen.")}</p>}
+  {answerMode==="credit_exhausted"&&<p role="status">{t("Dein KI-Guthaben reicht gerade nicht. Diese Antwort kommt aus der gespeicherten Hilfe.")}</p>}
+  {answerMode==="credit_unavailable"&&<p role="status">{t("Die KI ist gerade nicht verfügbar. Diese Antwort kommt aus der gespeicherten Hilfe.")}</p>}
   <details className="fm-help-privacy"><summary>{t("Datenschutz und Support-Übergabe")}</summary>
    <div className="fm-help-actions"><span>{t("Deine Datenauskunft findest du unter Profil & Konto → DSGVO.")}</span><a href="/settings/profile#gdpr-profile-title">{t("Zum Datenschutzbereich im Profil")}</a><button disabled={!scope||status==="sending"} onClick={()=>void erase()}>{t("Eigenen Supportverlauf löschen")}</button><a href="/datenschutz">{t("Datenschutzinformationen")}</a>
    <button disabled={!scope||!turns.length||status==="sending"||status==="retry"} onClick={()=>void share()}>{t("Aktuellen Verlauf mit meiner Zustimmung an Support übergeben")}</button></div>

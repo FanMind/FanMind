@@ -41,6 +41,7 @@ function jsonError(error: string, status: number) {
 function failureStatus(reason: FanAnalysisFailureReason | undefined): number {
   if (reason === "forbidden" || reason === "capability_disabled") return 403;
   if (reason === "rate_limited") return 429;
+  if (reason === "ai_credit_exhausted") return 402;
   if (reason === "service_unavailable") return 503;
   if (reason === "unprocessable_context") return 422;
   return 400;

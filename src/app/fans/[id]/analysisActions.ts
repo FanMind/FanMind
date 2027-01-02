@@ -25,6 +25,8 @@ import {
   requireContactInAuthorizedWorkspace,
 } from "@/lib/workspaceAuthorization";
 import { getResolvedWorkspaceAiTier } from "@/lib/workspaceAiTierEntitlements";
+import { beginWorkspaceAiAttempt } from "@/lib/workspaceAiCapacity";
+import { AiCapacityUnavailableError, aiCapacityMessage } from "@/lib/workspaceAiCapacityPolicy.mjs";
 
 const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 const ANALYSIS_TIMEOUT_MS = 25_000;
@@ -49,6 +51,7 @@ export type FanAnalysisFailureReason =
   | "forbidden"
   | "capability_disabled"
   | "rate_limited"
+  | "ai_credit_exhausted"
   | "service_unavailable"
   | "unprocessable_context";
 
@@ -510,7 +513,7 @@ export async function analyzeFanCommunication(
           : "Eine Kommunikationsübersicht benötigt Nachrichten mit einem gültigen Herkunftszeitraum.",
     };
   }
-  const model = getFanMindAiModel();
+  let model = getFanMindAiModel();
   const apiKey = process.env.OPENAI_API_KEY;
   // Message count is only a conservative provenance signal, never a quality
   // guarantee. Model-generated reports stay below 100; generic fallback-only
@@ -537,13 +540,10 @@ export async function analyzeFanCommunication(
         : "OpenAI ist serverseitig nicht konfiguriert. Eine vorsichtige Zwischenübersicht wurde gespeichert.";
   } else {
     try {
-      const response = await fetch(OPENAI_RESPONSES_URL, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
+      const attempt = await beginWorkspaceAiAttempt({
+        workspace,
+        feature: "fan_analysis",
+        request: {
           model,
           store: false,
           max_output_tokens: AI_ANALYSIS_OUTPUT_TOKEN_LIMIT,
@@ -562,12 +562,32 @@ export async function analyzeFanCommunication(
               schema: analysisSchema,
             },
           },
-        }),
-        signal: AbortSignal.timeout(ANALYSIS_TIMEOUT_MS),
+        },
       });
+      model = attempt.request.model;
+      let response: Response;
+      try {
+        response = await fetch(OPENAI_RESPONSES_URL, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(attempt.request),
+          signal: AbortSignal.timeout(ANALYSIS_TIMEOUT_MS),
+        });
+      } catch (error) {
+        await attempt.unanswered();
+        throw error;
+      }
       const responseBody = (await response.json().catch(() => null)) as
         | OpenAiResponse
         | null;
+      await attempt.answered({
+        ok: response.ok,
+        status: response.status,
+        usage: responseBody?.usage,
+      });
       const text = outputText(responseBody);
 
       if (!response.ok || !text) {
@@ -614,6 +634,16 @@ export async function analyzeFanCommunication(
           ? "Communication overview saved."
           : "Kommunikationsübersicht gespeichert.";
     } catch (error) {
+      if (error instanceof AiCapacityUnavailableError) {
+        return {
+          ok: false,
+          failure_reason:
+            error.reason === "exhausted"
+              ? "ai_credit_exhausted"
+              : "service_unavailable",
+          message: aiCapacityMessage(error, locale),
+        };
+      }
       await recordAiUsageEvent({
         workspaceId: workspace.id,
         userId: user.id,
