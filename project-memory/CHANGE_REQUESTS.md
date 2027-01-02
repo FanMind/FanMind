@@ -1,4 +1,13 @@
 
+## FM-CR-RELEASED-PURCHASE-RETENTION-20270102 — Stripe IDs of released purchases end with the account
+- Date: 2027-01-02
+- Status: SOURCE_DRAFT_PERIODS_OPEN
+- Source: events of a released purchase keep their Stripe IDs when the Workspace is deleted.
+- Risk: R4 (billing data, privacy); source only.
+- Scope: `20270102140000_released_purchase_retention.sql` remembers the Workspace of a released purchase, deletes its events with the Workspace and clears expired events without a Workspace, foreign-discount alerts and invoice numbers in the audit log. Periods are one settings row (90 and 365 days proposed).
+- Boundary: not applied anywhere; no reviewed install path yet; the repurchase file is unchanged. The periods need the owner's decision and the tax adviser before sales start.
+- Recovery: the rollback file, only while no purchase was released.
+
 ## FM-CR-DATA-EXPORT-SOCIAL-CONNECTIONS-20270101 — Own X, TikTok and Threads connections in the data export
 - Date: 2027-01-01
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
