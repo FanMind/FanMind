@@ -25,6 +25,7 @@
 # production
 /build
 /.fanmind-runtime-settings.json
+/.fanmind-feature-switches.json*
 /dependency-audit-report.json
 
 # Expo local state and generated bundles

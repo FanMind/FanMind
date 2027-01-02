@@ -3,6 +3,7 @@
  *
  * This is the only place to change: set an entry to true and the part is shown
  * again exactly as before. The code behind each entry is kept on purpose.
+ * Finished parts that an admin turns on and off are in featureSwitches.ts.
  */
 export const showUnfinished: Record<
   | "activeFansKpi"
@@ -15,10 +16,7 @@ export const showUnfinished: Record<
   | "workspaceSettingsPreview"
   | "referralProgram"
   | "insightsPermissions"
-  | "telegramSend"
-  | "ownAnalytics"
-  | "fanLists"
-  | "campaigns",
+  | "telegramSend",
   boolean
 > = {
   /** KPI card "Aktive Fans": fixed 0, nothing counts activity yet. */
@@ -49,13 +47,4 @@ export const showUnfinished: Record<
   insightsPermissions: false,
   /** Box "Manuell über Telegram senden": FanMind sends nothing itself. Also needs FANMIND_ENABLE_TELEGRAM_SEND. */
   telegramSend: false,
-  /** Page /reach with figures from the own fan data and its menu entry. Goes live after the launch; platform admins can look already. */
-  ownAnalytics: false,
-  /** Ready-made lists on /fans and tagging several fans at once. Goes live after the launch. */
-  fanLists: false,
-  /**
-   * Page /campaigns and its menu entry. Goes live after the launch and needs the two tables of
-   * supabase/controlled/workspace_campaigns.sql first. FanMind sends nothing.
-   */
-  campaigns: false,
 };

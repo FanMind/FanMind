@@ -23,6 +23,7 @@ import { getPlatformLogoLabel, PlatformLogo } from "@/components/PlatformLogo";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { getWorkspaceNavigationForUser } from "@/lib/workspaceNavigation";
 import { resolveWorkspaceLocale } from "@/lib/workspaceLocale";
+import { isFeatureOn } from "@/lib/featureSwitches";
 import { showUnfinished } from "@/lib/unfinishedFeatures";
 import { wt } from "@/lib/workspaceCopy";
 import { isErrorNoticeCode } from "@/lib/manualEntry.mjs";
@@ -198,7 +199,7 @@ function FansWorkspace({
   const tagOptions = getAvailableFanTags(contacts);
   const channelFilteredFanGroups = filterFanGroupsByChannel(fanGroups, activeChannel);
   const tagFilteredFanGroups = filterFanGroupsByTag(channelFilteredFanGroups, activeTag);
-  const fanLists = showUnfinished.fanLists
+  const fanLists = isFeatureOn("fanLists")
     ? buildFanLists({ groups: fanGroups, messages: conversationMessages, now: new Date() })
     : null;
   const listedKeys = activeList ? fanLists?.[activeList] : undefined;
@@ -702,7 +703,7 @@ function FansTable({
             <tr key={group.key} role="row">
               <td role="cell">
                 <span className={styles.nameCell}>
-                  {showUnfinished.fanLists && !readOnly ? (
+                  {isFeatureOn("fanLists") && !readOnly ? (
                     <input
                       aria-label={`${wt(locale, "Auswählen")}: ${group.displayName}`}
                       className={styles.fanSelect}
@@ -1767,7 +1768,7 @@ export default async function FansPage({ searchParams }: FansPageProps) {
     : resolvedSearchParams?.merge;
   const activeChannel = getActiveChannel(channelParam);
   const activeTag = tagParam?.trim() ?? "";
-  const activeList = showUnfinished.fanLists ? getActiveFanList(resolvedSearchParams?.list) : "";
+  const activeList = isFeatureOn("fanLists") ? getActiveFanList(resolvedSearchParams?.list) : "";
   const searchQuery = queryParam?.trim() ?? "";
   const { data, error: userError } = await getSupabaseServerUser();
 

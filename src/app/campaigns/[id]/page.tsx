@@ -13,7 +13,7 @@ import {
 import { CAMPAIGN_LIMITS, needsRest, personalize, unknownPlaceholders } from "@/lib/campaigns.mjs";
 import { formatPlatformLabel } from "@/lib/contactPlatform";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
-import { showUnfinished } from "@/lib/unfinishedFeatures";
+import { isFeatureOn } from "@/lib/featureSwitches";
 import { wt } from "@/lib/workspaceCopy";
 import { localizedWorkspaceHref } from "@/lib/workspaceNavigation";
 import dashboardStyles from "../../dashboard/dashboard.module.css";
@@ -40,7 +40,7 @@ export default async function CampaignPage({
   params: Promise<{ id: string }>;
   searchParams?: CampaignSearch;
 }) {
-  if (!showUnfinished.campaigns) notFound();
+  if (!isFeatureOn("campaigns")) notFound();
   const { id } = await params;
   if (!isCampaignId(id)) notFound();
   const context = await loadCampaignContext(searchParams);

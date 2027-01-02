@@ -14,7 +14,8 @@ export type AdminTabKey =
   | "inquiries"
   | "assets"
   | "operations"
-  | "settings";
+  | "settings"
+  | "features";
 
 export function AdminTabs({ activeTab }: { activeTab: AdminTabKey }) {
   return (
@@ -32,6 +33,7 @@ export function AdminTabs({ activeTab }: { activeTab: AdminTabKey }) {
       <Link className={activeTab === "assets" ? styles.activeTab : undefined} href="/admin/assets">Assets</Link>
       <Link className={activeTab === "operations" ? styles.activeTab : undefined} href="/admin/operations">Operations</Link>
       <Link className={activeTab === "settings" ? styles.activeTab : undefined} href="/admin/settings">Freigaben</Link>
+      <Link className={activeTab === "features" ? styles.activeTab : undefined} href="/admin/funktionen">Funktionen</Link>
       <span>Abos <small>Später</small></span>
     </nav>
   );

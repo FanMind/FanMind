@@ -17,7 +17,7 @@ import {
 } from "@/lib/campaignData";
 import { CAMPAIGN_LIMITS, parseAudience, unknownPlaceholders } from "@/lib/campaigns.mjs";
 import { freshAddress } from "@/lib/freshAddress";
-import { showUnfinished } from "@/lib/unfinishedFeatures";
+import { isFeatureOn } from "@/lib/featureSwitches";
 import { requireActiveAuthorizedWorkspace } from "@/lib/workspaceAuthorization";
 
 const value = (formData: FormData, key: string) => {
@@ -34,7 +34,7 @@ function back(formData: FormData, path: string, notice: string, hash = ""): neve
 
 /** Only the owner of an active Workspace, and only once campaigns are switched on. */
 async function ownerWorkspace() {
-  if (!showUnfinished.campaigns) notFound();
+  if (!isFeatureOn("campaigns")) notFound();
   return (await requireActiveAuthorizedWorkspace()).workspace.id;
 }
 

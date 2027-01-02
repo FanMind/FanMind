@@ -1,6 +1,7 @@
 import { type WorkspaceNavLink } from "@/components/WorkspaceShell";
 import type { FanMindLanguage } from "@/lib/fanmindCopy";
 import { isPlatformAdminEmail } from "@/lib/admin";
+import { isFeatureOn } from "@/lib/featureSwitches";
 import { showUnfinished } from "@/lib/unfinishedFeatures";
 import { wt } from "@/lib/workspaceCopy";
 
@@ -135,7 +136,7 @@ export function getWorkspaceNavigation(
             icon: "topFans",
             active: activeRoute === "top-fans",
           },
-          ...(showUnfinished.campaigns
+          ...(isFeatureOn("campaigns")
             ? [
                 {
                   label: wt(locale, "Kampagnen"),
@@ -145,7 +146,7 @@ export function getWorkspaceNavigation(
                 },
               ]
             : []),
-          ...(showUnfinished.ownAnalytics
+          ...(isFeatureOn("ownAnalytics")
             ? [
                 {
                   label: wt(locale, "Auswertungen"),

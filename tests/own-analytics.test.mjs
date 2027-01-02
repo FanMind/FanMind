@@ -148,9 +148,8 @@ test("too many rows are reported and an error never looks like zero", async () =
 test("the page stays switched off for customers and has no invented figures", async () => {
   const read = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8");
   const page = await read("src/app/reach/page.tsx");
-  assert.match(await read("src/lib/unfinishedFeatures.ts"), /ownAnalytics: false,/u);
-  assert.match(await read("src/lib/workspaceNavigation.ts"), /showUnfinished\.ownAnalytics\n\s+\? \[/u);
-  const gate = page.indexOf("if (!showUnfinished.ownAnalytics && !isPlatformAdminEmail(data.user.email)) {");
+  assert.match(await read("src/lib/workspaceNavigation.ts"), /isFeatureOn\("ownAnalytics"\)\n\s+\? \[/u);
+  const gate = page.indexOf('if (!isFeatureOn("ownAnalytics") && !isPlatformAdminEmail(data.user.email)) {');
   assert.ok(gate > 0 && gate < page.indexOf("getOwnAnalytics(workspace.id"));
   assert.doesNotMatch(page, /Demo|REACH_/u);
 });

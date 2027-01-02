@@ -18,7 +18,7 @@ function loadPage(bindings) {
     if (name.endsWith(".css")) return { default: {} };
     if (name === "./filtering.mjs") return require("../src/app/fans/filtering.mjs");
     if (name === "./fanLists.mjs") return require("../src/app/fans/fanLists.mjs");
-    return bindings[name] ?? (name === "@/lib/unfinishedFeatures" ? { showUnfinished: {} } : {});
+    return bindings[name] ?? (name === "@/lib/unfinishedFeatures" ? { showUnfinished: {} } : name === "@/lib/featureSwitches" ? { isFeatureOn: () => false } : {});
   } });
   return exports.default;
 }
@@ -127,14 +127,14 @@ test("the Fans list opens the entry with the data after a merge, not the newer c
   assert.equal(table.props.fanGroups[0].primaryContact.id, "target");
 });
 
-async function loadLists({ role = "owner", list, showUnfinished = { fanLists: true } }) {
+async function loadLists({ role = "owner", list, listsOn = true }) {
   const now = Date.now();
   const contact = (id, days) => ({
     id, display_name: id, handle: null, status: "active", tags: [], source_platform: "facebook",
     created_at: new Date(now - days * 86_400_000).toISOString(),
   });
   const page = loadPage({
-    "@/lib/unfinishedFeatures": { showUnfinished },
+    "@/lib/featureSwitches": { isFeatureOn: (key) => key === "fanLists" && listsOn },
     "@/lib/workspaceAuthorization": { getUserAuthorizedWorkspaceDashboard: async () => ({ workspace: { id: "allowed", role, name: "Demo" } }) },
     "@/lib/supabase/server": {
       getSupabaseServerUser: async () => ({ data: { user: { id: "u", email: "u@example.test" } } }),
@@ -175,11 +175,10 @@ test("a ready-made list filters the table and stays in every filter link", async
 });
 
 test("lists are switched off for now, and team members never get the form that writes", async () => {
-  const off = await loadLists({ list: "quiet", showUnfinished: { fanLists: false } });
+  const off = await loadLists({ list: "quiet", listsOn: false });
   assert.deepEqual(off.fans, ["Anna", "Bert"]);
   assert.equal(off.find("FanLists"), undefined);
   assert.equal(off.find("FanListForm"), undefined);
-  assert.match(readFileSync("src/lib/unfinishedFeatures.ts", "utf8"), /fanLists: false,/u);
   const member = await loadLists({ role: "member", list: "unknown" });
   assert.deepEqual(member.fans, ["Anna", "Bert"]);
   assert.ok(member.find("FanLists"));

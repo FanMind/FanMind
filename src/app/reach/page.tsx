@@ -13,7 +13,7 @@ import {
   type ContactRow,
   type WorkspaceDashboardRow,
 } from "@/lib/supabase/server";
-import { showUnfinished } from "@/lib/unfinishedFeatures";
+import { isFeatureOn } from "@/lib/featureSwitches";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { getWorkspaceNavigationForUser, localizedWorkspaceHref } from "@/lib/workspaceNavigation";
 import {
@@ -267,7 +267,7 @@ export default async function ReachPage({
   const preActivationRedirect = getPreActivationRedirect(workspace, data.user.email);
   if (preActivationRedirect) redirect(preActivationRedirect);
 
-  if (!showUnfinished.ownAnalytics && !isPlatformAdminEmail(data.user.email)) {
+  if (!isFeatureOn("ownAnalytics") && !isPlatformAdminEmail(data.user.email)) {
     return (
       <main className={dashboardStyles.page}>
         <section className={dashboardStyles.fallbackCard} aria-label={t("Auswertungen")}>

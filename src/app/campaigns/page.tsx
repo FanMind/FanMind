@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getCampaigns, getRecipients } from "@/lib/campaignData";
-import { showUnfinished } from "@/lib/unfinishedFeatures";
+import { isFeatureOn } from "@/lib/featureSwitches";
 import { localizedWorkspaceHref } from "@/lib/workspaceNavigation";
 import { getAvailableFanTags } from "../fans/filtering.mjs";
 import dashboardStyles from "../dashboard/dashboard.module.css";
@@ -12,7 +12,7 @@ import styles from "./campaigns.module.css";
 export { generateAccountMetadata as generateMetadata } from "../settings/accountMetadata";
 
 export default async function CampaignsPage({ searchParams }: { searchParams?: CampaignSearch }) {
-  if (!showUnfinished.campaigns) notFound();
+  if (!isFeatureOn("campaigns")) notFound();
   const context = await loadCampaignContext(searchParams);
   const { locale, workspace, fans } = context;
   const t = (de: string, en: string) => (locale === "en" ? en : de);

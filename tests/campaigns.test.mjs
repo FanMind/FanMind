@@ -94,7 +94,7 @@ async function setup(tables, { on = true, fetchImpl } = {}) {
     "next/navigation": { redirect: stop, notFound: () => stop("404") },
     "@/lib/campaignData": data, "@/lib/campaigns.mjs": campaigns,
     "@/lib/freshAddress": { freshAddress: (path) => path },
-    "@/lib/unfinishedFeatures": { showUnfinished: { campaigns: on } },
+    "@/lib/featureSwitches": { isFeatureOn: (key) => key === "campaigns" && on },
     "@/lib/workspaceAuthorization": { requireActiveAuthorizedWorkspace: async () => ({ workspace: { id: WORKSPACE } }) },
   });
   const run = async (name, values) => {
@@ -207,11 +207,10 @@ test("campaigns are switched off: no entry, no page, no write", async () => {
   }
   assert.deepEqual(methods, []);
   const read = (path) => readFile(path, "utf8");
-  assert.match(await read("src/lib/unfinishedFeatures.ts"), /\n {2}campaigns: false,/u);
-  assert.match(await read("src/lib/workspaceNavigation.ts"), /showUnfinished\.campaigns\n\s+\? \[/u);
+  assert.match(await read("src/lib/workspaceNavigation.ts"), /isFeatureOn\("campaigns"\)\n\s+\? \[/u);
   for (const page of ["src/app/campaigns/page.tsx", "src/app/campaigns/[id]/page.tsx"]) {
     const source = await read(page);
-    const gate = source.indexOf("if (!showUnfinished.campaigns) notFound();");
+    const gate = source.indexOf('if (!isFeatureOn("campaigns")) notFound();');
     assert.ok(gate > 0 && gate < source.indexOf("await loadCampaignContext("), page);
   }
 });

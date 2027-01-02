@@ -40,6 +40,7 @@ const withFlags = (showUnfinished) => ({
   "./FanMindFunctionIcon": icons,
   "@/lib/workspaceCopy": copy,
   "@/lib/unfinishedFeatures": { showUnfinished },
+  "@/lib/featureSwitches": { isFeatureOn: () => false },
   "@/lib/admin": { isPlatformAdminEmail: () => false },
   "next/image": { default: ({ alt }) => React.createElement("img", { alt }) },
 });
@@ -127,7 +128,7 @@ test("the menu has no reactivation entry while the address stays", async () => {
   const views = (state) =>
     run(source, withFlags(state)).getWorkspaceNavigation("fans").savedViews.map(({ href }) => href);
   assert.deepEqual(views(hidden), ["/top-fans"]);
-  assert.deepEqual(views(shown), ["/top-fans", "/campaigns", "/reach", "/reactivation"]);
+  assert.deepEqual(views(shown), ["/top-fans", "/reactivation"]);
   assert.match(await read("src/app/reactivation/page.tsx"), /export default async function/u);
 });
 

@@ -346,7 +346,7 @@ RLS-Erwartung:
 
 ### `workspace_campaigns` und `workspace_campaign_recipients` (vorbereitet, nirgends angewendet)
 
-Zweck: Kampagnen-Entwürfe und die dafür freigegebenen Fans. FanMind sendet nichts. Quelle: `supabase/controlled/workspace_campaigns.sql`; die Funktion ist über `showUnfinished.campaigns` ausgeschaltet.
+Zweck: Kampagnen-Entwürfe und die dafür freigegebenen Fans. FanMind sendet nichts. Quelle: `supabase/controlled/workspace_campaigns.sql`; die Funktion ist aus, bis ein Platform-Admin sie unter `/admin/funktionen` einschaltet (erst möglich, wenn beide Tabellen da sind).
 
 RLS: Nur der Owner des Workspaces liest und schreibt. Fans lassen sich nur einem Entwurf hinzufügen und müssen aus demselben Workspace sein; nach der Freigabe bleiben Text und Fans unverändert.
 

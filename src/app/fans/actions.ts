@@ -49,7 +49,7 @@ import {
 } from "@/lib/manualEntry.mjs";
 import { freshAddress } from "@/lib/freshAddress";
 import { isAllowedManualFacebookThreadUrl } from "@/lib/sourceContext";
-import { showUnfinished } from "@/lib/unfinishedFeatures";
+import { isFeatureOn } from "@/lib/featureSwitches";
 import { parseListTag } from "./fanLists.mjs";
 import { FAN_STATUS_LABELS, isProviderHandle, normalizeFanTag } from "./filtering.mjs";
 import { runManualSave, type ManualSaveState } from "./manualSave";
@@ -694,7 +694,7 @@ export async function tagFans(formData: FormData) {
   const tag = parseListTag(formValue(formData, "tag"));
   const adds = formValue(formData, "intent") !== "remove";
   const selected = new Set(formData.getAll("contact_id").filter((id) => typeof id === "string" && id));
-  if (!showUnfinished.fanLists || !tag || !selected.size) {
+  if (!isFeatureOn("fanLists") || !tag || !selected.size) {
     redirect(withQuery(returnTo, "notice=fan_list_input_failed"));
   }
 

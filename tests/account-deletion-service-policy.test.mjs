@@ -850,7 +850,7 @@ async function fanActions(rows, { failStatus = false, listsOn = true, failTagsOf
     "@/lib/freshAddress": freshAddress,
     "./filtering.mjs": await import("../src/app/fans/filtering.mjs"),
     "./fanLists.mjs": await import("../src/app/fans/fanLists.mjs"),
-    "@/lib/unfinishedFeatures": { showUnfinished: { fanLists: listsOn } },
+    "@/lib/featureSwitches": { isFeatureOn: (key) => key === "fanLists" && listsOn },
     "@/lib/workspaceAuthorization": { requireContactInActiveAuthorizedWorkspace: async () => ({ workspace: { id: "workspace-1" } }), requireActiveAuthorizedWorkspace: async () => ({ workspace: { id: "workspace-1" } }) },
     "@/lib/contactPlatform": { normalizePlatform: (value) => (value === "website" ? "manual" : value), formatPlatformLabel: (value) => value },
     "@/lib/contactDeletionScope.mjs": contactDeletionScope,

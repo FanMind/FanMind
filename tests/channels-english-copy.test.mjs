@@ -244,6 +244,7 @@ test("every text of the channel files and the admin link has an English version"
   const navigation = run(await read("src/lib/workspaceNavigation.ts"), {
     "@/lib/workspaceCopy": copy,
     "@/lib/admin": {},
+    "@/lib/featureSwitches": { isFeatureOn: () => false },
     "@/lib/unfinishedFeatures": { showUnfinished: {} },
   });
   const label = (locale) => navigation.getWorkspaceNavigation("dashboard", locale, 0, true).settingsNavigation.at(-1).label;
