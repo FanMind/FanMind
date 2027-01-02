@@ -566,6 +566,7 @@ test("Checkout denies an incomplete Starter without server consent before any St
   });
   const deps = {
     "next/server": { NextResponse: { json: (body, init) => Response.json(body, init) } },
+    "@/lib/billing": { isWorkspaceManuallyLocked: () => false },
     "@/lib/demoMode": { isDemoWorkspace: () => false, isTemporaryDemoUser: () => false },
     "@/lib/adminCrmAccessPolicy.mjs": { isAdminCrmAccessWorkspace: () => false },
     "@/lib/httpMutationPolicy.mjs": { ...mutationPolicy, isTrustedMutationRequest: () => true },

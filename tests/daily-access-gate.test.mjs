@@ -87,7 +87,7 @@ function checkoutDependencies(user, workspace, sessions) {
     "@/lib/admin": { isPlatformAdminEmail: () => false },
     "@/lib/demoMode": { isDemoWorkspace: () => false, isTemporaryDemoUser: () => false },
     "@/lib/adminCrmAccessPolicy.mjs": { isAdminCrmAccessWorkspace: () => false },
-    "@/lib/billing": { isWorkspaceBillingSuspended: () => false, shouldShowBillingCheckoutAction: () => true },
+    "@/lib/billing": { isWorkspaceManuallyLocked: () => false, isWorkspaceBillingSuspended: () => false, shouldShowBillingCheckoutAction: () => true },
     "@/lib/preActivation": { getPreActivationRedirect: () => "/billing/start" },
     "@/lib/httpMutationPolicy.mjs": {
       isTrustedMutationRequest: () => true,

@@ -45,7 +45,8 @@ async function render({ plan = 'starter', contacts = [], signals = none } = {}) 
     '@/components/WorkspaceShell': { WorkspaceShell: ({ children }) => children },
     '@/components/BillingCheckoutButton': {},
     '@/components/CapacityPackageSelection': { CapacityPackageSelection: () => null },
-    '@/lib/billing': { shouldShowBillingCheckoutAction: () => false },
+    '@/lib/preActivation': { getPreActivationRedirect: () => null },
+    '@/lib/billing': { isWorkspaceManuallyLocked: () => false, shouldShowBillingCheckoutAction: () => false },
     '@/lib/dashboardFeatures': Object.fromEntries(
       ['getCustomerOptionLabel', 'getWorkspacePlanLabel', 'getWorkspacePlanStatus'].map(key => [key, () => 'Fixture'])
     ),

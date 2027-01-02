@@ -8,7 +8,7 @@ import {
   isAdminCrmAccessWorkspace,
   resolveAdminCrmAccessTransition,
 } from "@/lib/adminCrmAccessPolicy.mjs";
-import { ACCESS_CHANGED, accessReached, accessState, accessUnchanged, isAccessLocked } from "@/lib/adminAccessLock";
+import { ACCESS_CHANGED, MANUAL_LOCK_REASON, accessReached, accessState, accessUnchanged, changeAccessBeforeLock, isAccessLocked, manualLockReason, unlockOptions } from "@/lib/adminAccessLock";
 import { isInternalDailyTestBillingRuntimeReady, isInternalDailyTestStripeReady } from "@/lib/internalDailyTestReadinessPolicy.mjs";
 import { STRIPE_BILLING_WRITE_FREEZE_CODE } from "@/lib/stripeBillingWriteFreeze.mjs";
 import { getStripeClient } from "@/lib/stripeClient";
@@ -312,6 +312,34 @@ export async function updateAdminBillingWorkspace(workspaceId: string, admin: Su
   return { ok: true, status: 200, error: null };
 }
 
+/** Locks a Workspace by hand and remembers its access, so that unlocking gives back exactly that. */
+export async function suspendAdminWorkspace(workspaceId: string, admin: SupabaseServerUser) {
+  const lock = (reason: string) => ({ billing_status: "manual_suspended", billing_suspended_at: new Date().toISOString(), billing_suspended_reason: reason, billing_manual_override: false });
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const { workspace, error } = await getAdminBillingWorkspace(workspaceId);
+    if (!workspace) return { ok: false, status: error ? 503 : 404, error: error ?? "Workspace wurde nicht gefunden." };
+    const result = await updateAdminBillingWorkspace(workspaceId, admin, lock(manualLockReason(workspace)), accessState(workspace));
+    if (result.error !== ACCESS_CHANGED) return result;
+  }
+  // Locking always works. Without a certain access before, unlocking asks the admin.
+  return updateAdminBillingWorkspace(workspaceId, admin, lock(MANUAL_LOCK_REASON));
+}
+
+export const UNLOCK_CHOICE_NEEDED = "unlock_choice_needed";
+
+/** `locked`: false when there was nothing to unlock, "payment" when the lock of an open payment applies again. */
+export async function unsuspendAdminWorkspace(workspaceId: string, admin: SupabaseServerUser, seen: string | null, choice: string | null): Promise<{ ok: boolean; status: number; error: string | null; locked?: false | "payment" }> {
+  const { workspace, error } = await getAdminBillingWorkspace(workspaceId);
+  if (!workspace) return { ok: false, status: error ? 503 : 404, error: error ?? "Workspace wurde nicht gefunden." };
+  if (!isAccessLocked(workspace)) return { ok: true, status: 200, error: null, locked: false };
+  if (!accessUnchanged(workspace, seen)) return { ok: false, status: 409, error: ACCESS_CHANGED };
+  const { known, choices } = unlockOptions(workspace, (status) => status ?? "");
+  const access = known ?? choices.find((item) => item.value === choice)?.access;
+  if (!access) return { ok: false, status: 409, error: UNLOCK_CHOICE_NEEDED };
+  const result = await updateAdminBillingWorkspace(workspaceId, admin, access, seen, true);
+  return result.ok && isAccessLocked({ ...workspace, ...access }) ? { ...result, locked: "payment" } : result;
+}
+
 export async function getAdminBillingWorkspace(workspaceId: string): Promise<{ workspace: (AdminBillingWorkspace & { owner_email?: string | null }) | null; error: string | null }> {
   const key = serviceKey();
   if (!key) return { workspace: null, error: "Supabase Service Role ist nicht konfiguriert." };
@@ -457,7 +485,7 @@ export async function cancelInternalDailyTestSubscription(workspaceId: string, a
     }
     return updateAdminBillingWorkspace(workspaceId, admin, {
       // Ending the test subscription keeps a lock.
-      ...(isAccessLocked(workspace) ? {} : { billing_status: "demo_free" }),
+      ...(isAccessLocked(workspace) ? changeAccessBeforeLock(workspace, { billing_status: "demo_free" }) : { billing_status: "demo_free" }),
       payment_collection_method: "none",
       stripe_checkout_session_id: null,
       subscription_cancel_requested_at: new Date().toISOString(),

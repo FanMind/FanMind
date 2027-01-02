@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePlatformAdmin } from "@/lib/admin";
-import { ACCESS_CHANGED, readSeenAccess } from "@/lib/adminAccessLock";
-import { updateAdminBillingWorkspace } from "@/lib/adminBilling";
+import { ACCESS_CHANGED, readAccessForm } from "@/lib/adminAccessLock";
+import { UNLOCK_CHOICE_NEEDED, unsuspendAdminWorkspace } from "@/lib/adminBilling";
 import { redirectAdminHtml, withAdminResult } from "@/lib/adminRedirects";
 import { isTrustedFanMindMutationRequest } from "@/lib/httpMutationPolicy.mjs";
 
@@ -11,8 +11,12 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/admin/b
   }
   const admin = await requirePlatformAdmin();
   const { workspaceId } = await ctx.params;
-  const result = await updateAdminBillingWorkspace(workspaceId, admin, { billing_status: "active", billing_suspended_at: null, billing_suspended_reason: null, billing_manual_override: false }, await readSeenAccess(request), true);
-  const htmlRedirect = redirectAdminHtml(request, withAdminResult(`/admin/billing/workspaces/${encodeURIComponent(workspaceId)}`, "result", result.ok ? "saved" : result.error === ACCESS_CHANGED ? "changed" : "not-saved"));
+  const { seen, choice } = await readAccessForm(request);
+  const result = await unsuspendAdminWorkspace(workspaceId, admin, seen, choice);
+  const message = result.ok
+    ? result.locked === false ? "not-locked" : result.locked === "payment" ? "unlocked-unpaid" : "saved"
+    : result.error === ACCESS_CHANGED ? "changed" : result.error === UNLOCK_CHOICE_NEEDED ? "choose" : "not-saved";
+  const htmlRedirect = redirectAdminHtml(request, withAdminResult(`/admin/billing/workspaces/${encodeURIComponent(workspaceId)}`, "result", message));
   if (htmlRedirect) return htmlRedirect;
   return NextResponse.json(result.ok ? { ok: true } : { error: "billing_unsuspend_failed" }, { status: result.status });
 }

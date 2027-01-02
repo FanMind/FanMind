@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePlatformAdmin } from "@/lib/admin";
-import { ACCESS_CHANGED, SEEN_ACCESS_FIELD, accessReached, accessState, accessUnchanged, isAccessLocked } from "@/lib/adminAccessLock";
+import { ACCESS_CHANGED, SEEN_ACCESS_FIELD, accessReached, accessState, accessUnchanged, changeAccessBeforeLock, isAccessLocked } from "@/lib/adminAccessLock";
 import { getAdminBillingWorkspace, updateAdminBillingWorkspace, type AdminBillingWorkspace } from "@/lib/adminBilling";
 import { redirectAdminHtml } from "@/lib/adminRedirects";
 import { flagsAfterRecordedPayment } from "@/lib/freeAccessCodePolicy.mjs";
@@ -55,6 +55,9 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/admin/b
   if (workspace?.billing_status !== "manual_suspended") {
     values.billing_status = "active";
     if (liftPaymentSuspension) Object.assign(values, { billing_suspended_at: null, billing_suspended_reason: null });
+  } else {
+    // After the lock the payment counts as well.
+    Object.assign(values, changeAccessBeforeLock(workspace, { billing_status: "active", billing_suspended_at: null, billing_suspended_reason: null }));
   }
   const paidFlags = flagsAfterRecordedPayment(workspace?.test_access_flags, paymentSource);
   if (paidFlags) values.test_access_flags = paidFlags;

@@ -1,5 +1,7 @@
 "use server";
 
+import { isWorkspaceManuallyLocked } from "@/lib/billing";
+import { getPreActivationRedirect } from "@/lib/preActivation";
 import { cookies } from "next/headers";
 import { isCapacityCheckoutWorkspace } from "@/lib/capacityBillingTarget.mjs";
 import { redirect } from "next/navigation";
@@ -68,6 +70,10 @@ async function getProfileWorkspaceOrRedirect(errorKey: string) {
   const workspaceResult = await getUserWorkspaceDashboard(data.user);
   if (!workspaceResult.workspace) {
     redirect(`/settings/profile?${errorKey}=workspace_unavailable`);
+  }
+
+  if (isWorkspaceManuallyLocked(workspaceResult.workspace)) {
+    redirect(getPreActivationRedirect(workspaceResult.workspace, data.user.email) ?? "/billing/suspended");
   }
 
   return { user: data.user, workspace: workspaceResult.workspace };

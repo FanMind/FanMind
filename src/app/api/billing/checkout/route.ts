@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isDemoWorkspace, isTemporaryDemoUser } from "@/lib/demoMode";
+import { isWorkspaceManuallyLocked } from "@/lib/billing";
 import { canBookDaily } from "@/lib/dailyAccess";
 import { isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
 import {
@@ -64,6 +65,9 @@ export async function POST(request: NextRequest) {
 
   const workspaceResult = await getUserWorkspaceDashboard(data.user);
   if (!workspaceResult.workspace) return NextResponse.json({ error: "Workspace konnte nicht geladen werden.", code: "workspace_unavailable" }, { status: 400 });
+  if (isWorkspaceManuallyLocked(workspaceResult.workspace)) {
+    return NextResponse.json({ error: "Dein Zugang ist pausiert. Bitte kontaktiere FanMind.", code: "workspace_locked" }, { status: 403 });
+  }
   if (isAdminCrmAccessWorkspace(workspaceResult.workspace)) {
     return NextResponse.json(
       { error: "Dieser kostenlose CRM-Zugang benötigt keine Zahlung.", code: "admin_crm_access_billing_disabled" },

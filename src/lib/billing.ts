@@ -85,6 +85,11 @@ export const SUSPENDED_BILLING_STATUSES: BillingStatus[] = [
   "manual_suspended",
 ];
 
+/** An admin locked the Workspace by hand. Paying does not lift this. */
+export function isWorkspaceManuallyLocked(workspace: { billing_status?: string | null } | null | undefined): boolean {
+  return workspace?.billing_status === "manual_suspended";
+}
+
 export function isWorkspaceBillingSuspended(
   workspace: { billing_status?: string | null; name?: string | null } | null | undefined,
 ): boolean {

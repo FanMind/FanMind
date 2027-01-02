@@ -129,6 +129,10 @@ test("a payment is recorded only when the Workspace can be read, and the admin s
   const locked = await post({ workspace: { billing_status: "manual_suspended" }, error: null });
   assert.ok(!("billing_status" in locked.updates[0]) && !("billing_suspended_at" in locked.updates[0]), "a payment does not lift a lock set by hand");
   assert.equal(locked.path, "/admin/billing/workspaces/w1?result=payment-saved-locked");
+  const owing = { billing_status: "past_due", billing_suspended_at: null };
+  const known = { billing_status: "manual_suspended", billing_suspended_reason: access.manualLockReason(owing) };
+  const counted = (await post({ workspace: known, error: null })).updates[0];
+  assert.equal(access.accessBeforeLock({ ...known, ...counted }).billing_status, "active", "the payment counts after the lock");
   assert.equal((await post({ workspace: { billing_status: "suspended", billing_suspended_at: "2027-01-01" }, error: null })).path, "/admin/billing/workspaces/w1?result=payment-saved-locked", "the box for lifting was not ticked");
   assert.equal((await post({ workspace: { test_access_flags: null }, error: null }, { ok: false, status: 502 })).path, failed);
   const before = { billing_status: "active", billing_suspended_at: null, test_access_flags: {} };

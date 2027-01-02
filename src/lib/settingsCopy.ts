@@ -211,6 +211,7 @@ const settingsTranslations: Record<string, string> = {
   "Demo-Workspaces können keinen Checkout starten.": "Demo workspaces cannot start a checkout.",
   "Dieses Angebot ist für dein Konto nicht verfügbar.": "This offer is not available for your account.",
   "Dieser kostenlose CRM-Zugang benötigt keine Zahlung.": "This free CRM access does not require payment.",
+  "Dein Zugang ist pausiert. Bitte kontaktiere FanMind.": "Your access is paused. Please contact FanMind.",
   "Das interne Live-Testabo kann nur im Adminbereich gestartet werden.": "The internal live test subscription can only be started in the admin area.",
   "Die verbindliche Version der Zahlungsbedingungen ist noch nicht serverseitig bestätigt. Die Zahlung bleibt bis dahin gesperrt.": "The binding version of the payment terms has not been confirmed on the server yet. Payment stays blocked until then.",
   "Rechnungsportal wird geöffnet …": "Opening billing portal …",

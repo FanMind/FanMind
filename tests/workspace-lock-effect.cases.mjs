@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import ts from "typescript";
 import * as chatPolicy from "../src/lib/websiteChatPolicy.mjs";
+import * as codes from "../src/lib/freeAccessCodePolicy.mjs";
 import * as authorizationPolicy from "../src/lib/workspaceAuthorizationPolicy.mjs";
 import * as processing from "../src/lib/workspaceProcessingPolicy.mjs";
 
@@ -19,10 +20,19 @@ const open = { id, role: "owner", workspace_access_mode: "active", billing_statu
 /** What the normal "Sperren" button really stores. */
 async function lockValues() {
   let stored = null;
+  const lock = await load("src/lib/adminAccessLock.ts", { "@/lib/freeAccessCodePolicy.mjs": codes });
+  const billing = await load("src/lib/adminBilling.ts", {
+    "@/lib/adminAccessLock": lock,
+    "@/lib/adminCrmAccessPolicy.mjs": { isAdminCrmAccessWorkspace: () => false },
+    "@/lib/supabase/config": { getSupabaseHeaders: () => ({}), getSupabaseAuthUrl: (path) => `https://database.invalid${path}`, getSupabaseRestUrl: (path) => `https://database.invalid/${path}` },
+  }, { process: { env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic" } }, fetch: async (_url, { method, body } = {}) => {
+    if (method === "PATCH") stored = JSON.parse(body);
+    return Response.json([open]);
+  } });
   const { POST } = await load("src/app/api/admin/billing/workspaces/[workspaceId]/suspend/route.ts", {
     "next/server": { NextResponse: Response },
     "@/lib/admin": { requirePlatformAdmin: async () => ({ id: "admin" }) },
-    "@/lib/adminBilling": { updateAdminBillingWorkspace: async (_id, _admin, values) => { stored = values; return { ok: true, status: 200 }; } },
+    "@/lib/adminBilling": billing,
     "@/lib/adminRedirects": { redirectAdminHtml: () => null, withAdminResult: () => "" },
     "@/lib/httpMutationPolicy.mjs": { isTrustedFanMindMutationRequest: () => true },
   });
@@ -84,4 +94,45 @@ test("the AI replies and the message sending ask for an active Workspace", async
   for (const path of ["ai/reply-suggestions", "integrations/meta/send", "integrations/whatsapp/send", "integrations/telegram/send-message"]) {
     assert.match(await readFile(`src/app/api/${path}/route.ts`, "utf8"), /await require(?:Contact)?(?:In)?Active\w*\(/u, path);
   }
+});
+
+test("a locked customer cannot save master data or start a purchase", async () => {
+  const gone = (path) => { throw new Error(`redirect ${path}`); };
+  const locked = { ...open, billing_status: "manual_suspended" };
+  const isWorkspaceManuallyLocked = (workspace) => workspace?.billing_status === "manual_suspended";
+  const session = (workspace) => ({ getSupabaseServerUser: async () => ({ data: { user: { id: "owner", email: "a@beispiel.invalid" } } }), getUserWorkspaceDashboard: async () => ({ workspace }) });
+  const saved = [];
+  const save = (name) => async () => { saved.push(name); return { error: null }; };
+  const settings = (workspace) => load("src/app/settings/actions.ts", {
+    "@/lib/billing": { isWorkspaceManuallyLocked },
+    "@/lib/preActivation": { getPreActivationRedirect: () => "/billing/suspended" },
+    "next/navigation": { redirect: gone },
+    "@/lib/supabase/server": { ...session(workspace), updatePersonalProfileSettings: save("person"), updateWorkspaceMasterDataSettings: save("workspace"), updateTaxMasterDataSettings: save("tax") },
+  });
+  const form = new FormData();
+  form.set("workspaceName", "Studio");
+  for (const name of ["savePersonalProfileData", "saveWorkspaceMasterData", "saveTaxMasterData"]) {
+    await assert.rejects((await settings(locked))[name](form), /redirect \/billing\/suspended/u, name);
+    assert.deepEqual(saved, [], name);
+    await assert.rejects((await settings({ ...open, billing_status: "pending_payment_setup" }))[name](form), /redirect \/settings\/profile\?\w+_saved=1/u, name);
+    assert.equal(saved.splice(0).length, 1, "an unpaid customer still completes the master data");
+  }
+
+  let plans = 0;
+  const checkout = (workspace) => load("src/app/api/billing/checkout/route.ts", {
+    "next/server": { NextResponse: Response },
+    "@/lib/billing": { isWorkspaceManuallyLocked },
+    "@/lib/demoMode": { isDemoWorkspace: () => false, isTemporaryDemoUser: () => false },
+    "@/lib/adminCrmAccessPolicy.mjs": { isAdminCrmAccessWorkspace: () => false },
+    "@/lib/httpMutationPolicy.mjs": { isTrustedMutationRequest: () => true, readBoundedJsonRequest: async () => ({ ok: true, value: { planId: "starter", commercialOption: "x" } }) },
+    "@/lib/stripeBillingWriteFreeze.mjs": { isStripeBillingWriteFrozen: () => false },
+    "@/lib/stripeBilling": { getStripeConfigStatus: () => ({}), resolveWorkspaceCheckoutPlan: async () => { plans += 1; return null; } },
+    "@/lib/supabase/server": session(workspace),
+  }, { process: { env: {} } }).then(({ POST }) => POST(new Request("https://fanmind.invalid/", { method: "POST" })));
+  const refused = await checkout(locked);
+  assert.deepEqual([refused.status, (await refused.json()).code, plans], [403, "workspace_locked", 0]);
+  assert.equal((await checkout({ ...open, billing_status: "suspended" })).status, 503);
+  assert.equal(plans, 1, "an unpaid customer can still pay");
+  assert.match(await readFile("src/app/api/billing/topup/route.ts", "utf8"), /isWorkspaceManuallyLocked\(workspace\)/u);
+  assert.match(await readFile("src/app/onboarding/page.tsx", "utf8"), /isWorkspaceManuallyLocked\(workspaceResult\.workspace\)\) \{\s*redirect\(/u);
 });
