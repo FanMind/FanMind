@@ -30,6 +30,26 @@ export function normalizeClientIp(value) {
 }
 
 /**
+ * One visitor for counting purposes. An IPv6 connection usually owns a whole
+ * /64 network and can change its address at will, so only that part counts.
+ * @param {string} ip
+ */
+export function visitorNetwork(ip) {
+  if (isIP(ip) !== 6) return ip;
+  let compact;
+  try {
+    compact = new URL(`http://[${ip}]`).hostname.slice(1, -1);
+  } catch {
+    return ip;
+  }
+  const [head, tail] = compact.split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = tail === undefined ? left : [...left, ...Array(8 - left.length - right.length).fill("0"), ...right];
+  return `${groups.slice(0, 4).join(":")}::/64`;
+}
+
+/**
  * nginx uses `$proxy_add_x_forwarded_for`, which appends `$remote_addr` to the
  * right-hand side of any incoming chain. We therefore only accept a fully
  * valid, bounded chain and use its final hop. The client-controlled first hop
