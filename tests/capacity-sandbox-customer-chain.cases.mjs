@@ -337,6 +337,9 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
       reportForeignDiscount: async alert => { alerts.push(alert); },
       stripe, testSecretKey:'sk_test_synthetic', clock:()=>now, finishAllowed:()=>true,
       rpc: async (name, values) => {
+        // Like the real adapter: without the repurchase SQL nothing was released.
+        if (name==='is_released_capacity_purchase') return sql(`select to_regprocedure('public.${name}(text,text)') is not null`)==='t' &&
+          sql(service(`select public.${name}(${args(values)})`))==='t';
         if (name==='finish_capacity_sandbox_billing') {
           finishes++;
           if (forceGrantRollback) {
@@ -680,13 +683,30 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     assert.deepEqual(await processCapacitySandboxBilling(oldCheckout,oldPurchase),{status:'handled'},'a repeated old event changes nothing');
     assert.equal(accountState(),'pending_payment_setup:active');
     assert.deepEqual(await repurchase(),{status:'not_possible'},'nothing left to release');
-    // A late event of the old purchase blocks the choice until the second click.
-    await processCapacitySandboxBilling(oldEvent('evt_OldLate','customer.subscription.updated',oldEnded),oldPurchase);
+    // Late events of the old purchase change nothing, now and after the new payment.
+    const lateEvents=async(moment)=>{
+      const read=()=>sql(`select to_jsonb(x)||jsonb_build_object('events',(select count(*) from public.workspace_stripe_billing_events)) from public.workspaces x where id='${account}'`);
+      const beforeLate=read();
+      for(const [index,[type,object]] of [['customer.subscription.updated',oldEnded],['checkout.session.async_payment_succeeded',{id:'cs_live_Old',customer:'cus_Old',subscription:'sub_Old',metadata:{workspace_id:account},client_reference_id:account}],
+        ['payment_intent.succeeded',{id:'pi_Old',customer:'cus_Old',metadata:{workspace_id:account}}]].entries())
+        assert.deepEqual(await processCapacitySandboxBilling(oldEvent(`evt_OldLate${moment}${index}`,type,object),oldPurchase),{status:'handled'},`${type} ${moment}`);
+      assert.equal(read(),beforeLate,moment);
+    };
+    await lateEvents('Released');
+    // One that was already being stored during the release blocks only until the second click.
+    oldEvent('evt_OldRace','customer.subscription.updated',oldEnded);
+    await oldPurchase.capture();
     assert.throws(()=>choose(312),/capacity_sandbox_admission_conflict/u);
     assert.deepEqual(await repurchase(),{status:'released'});
     assert.equal(checkoutSession(),'');
     assert.equal(choose(312),account);
     assert.equal(context().bound,false);
+    await lateEvents('Chosen');
+    for(const role of ['anon','authenticated']) assert.throws(()=>sql(`begin;set local role ${role};select public.is_released_capacity_purchase('cus_Old','sub_Old');rollback;`),/permission denied/u);
+    const isReleased=(customer,sub)=>sql(service(`select public.is_released_capacity_purchase(${customer},${sub})`));
+    assert.equal(isReleased("'cus_Old'","'sub_New'"),'f','the subscription decides');
+    assert.equal(isReleased("'cus_Public'",'null'),'f');
+    assert.equal(isReleased('null','null'),'f');
     Object.assign(subscription,keep.subscription);
 
     const paidAt=Math.floor(Date.now()/1000)-20;
@@ -713,6 +733,8 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     const publicGrants=()=>sql(`select count(*) from public.ai_capacity_grants where workspace_id='${account}'`);
     const accept=(change={},purchase={})=>activateForeignDiscountPurchase({workspaceId:account,invoiceId:'in_Public',...purchase},{...live,...change});
     assert.equal(publicState(),'suspended:');
+    const newPurchase=capturedInput;
+    await lateEvents('Pending');
     assert.deepEqual(await accept({},{invoiceId:'in_Other'}),{status:'not_possible'});
     assert.deepEqual(await accept({},{workspaceId:w}),{status:'already_active'});
     assert.deepEqual(await accept({finishAllowed:()=>false}),{status:'not_possible'});
@@ -730,6 +752,8 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     assert.deepEqual(await accept(),{status:'activated'});
     assert.deepEqual(await accept(),{status:'already_active'});
     assert.equal(publicGrants(),'1');
+    await lateEvents('Active');
+    capturedInput=newPurchase;
     assert.deepEqual(await processCapacitySandboxBilling(capturedInput,live),{status:'handled'});
     assert.equal(publicGrants(),'1');
     assert.equal(sql(`select billing_status||':'||stripe_subscription_id from public.workspaces where id='${account}'`),'active:sub_Public');

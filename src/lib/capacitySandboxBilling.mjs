@@ -49,6 +49,9 @@ export async function processCapacitySandboxBilling(input, { rpc, capture, strip
     p_references: event.references,
   };
   try {
+    // A refunded purchase that an admin released still names this Workspace in
+    // its late events. They must neither block nor suspend the new purchase.
+    if (await rpc('is_released_capacity_purchase', { p_customer: lookup.p_customer, p_subscription: lookup.p_subscription }) === true) return result('handled');
     const before = await rpc('read_capacity_sandbox_billing_context', lookup);
     if (!before) return result('unhandled');
     const captured = await capture();

@@ -26,6 +26,8 @@ export async function capacitySandboxRpc(name: string, values: object): Promise<
     headers: { ...getSupabaseApiKeyHeaders(key, key), "Content-Type": "application/json" },
     body: JSON.stringify(values), redirect: "error", cache: "no-store", signal: AbortSignal.timeout(10000),
   });
+  // Without the optional repurchase SQL no purchase was ever released.
+  if (response.status === 404 && name === "is_released_capacity_purchase") return false;
   if (!response.ok) throw Error("capacity_sandbox_unavailable");
   return response.json();
 }
