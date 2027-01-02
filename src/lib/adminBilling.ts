@@ -170,11 +170,26 @@ const ADMIN_CRM_RPC_ERRORS: Record<string, { status: number; error: string }> = 
   admin_crm_access_workspace_missing: { status: 409, error: "registered_user_workspace_missing" },
 };
 
+type AdminCrmAccessResult = { ok: boolean; status: number; error: string | null; workspaceId?: string };
+
+/** A lost connection is a failed change, not an empty error page. */
 export async function setAdminRegisteredUserCrmAccess(
   userId: string,
   admin: SupabaseServerUser,
   input: { mode?: unknown; expiresAt?: unknown },
-): Promise<{ ok: boolean; status: number; error: string | null; workspaceId?: string }> {
+): Promise<AdminCrmAccessResult> {
+  try {
+    return await changeAdminRegisteredUserCrmAccess(userId, admin, input);
+  } catch {
+    return { ok: false, status: 503, error: "crm_access_database_unreachable" };
+  }
+}
+
+async function changeAdminRegisteredUserCrmAccess(
+  userId: string,
+  admin: SupabaseServerUser,
+  input: { mode?: unknown; expiresAt?: unknown },
+): Promise<AdminCrmAccessResult> {
   const key = serviceKey();
   if (!key) return { ok: false, status: 503, error: "Supabase Service Role ist nicht konfiguriert." };
   if (!validUuid(userId)) return { ok: false, status: 400, error: "Ungültige User-ID." };

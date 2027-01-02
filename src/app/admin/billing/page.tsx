@@ -226,7 +226,7 @@ export default async function AdminBillingPage({ searchParams }: AdminBillingPag
   const notice = crmAccessStatus === "updated"
     ? { ok: true, text: "Gespeichert und protokolliert." }
     : crmAccessStatus === "failed"
-      ? { ok: false, text: "Nicht vollständig gespeichert. Bitte prüfe den Stand und versuche es noch einmal." }
+      ? { ok: false, text: "Nicht gespeichert oder nur teilweise. Bitte prüfe den Stand und versuche es noch einmal." }
       : crmAccessStatus === "saved"
         ? { ok: true, text: "Gespeichert." }
         : crmAccessStatus === "not-saved"
@@ -243,15 +243,15 @@ export default async function AdminBillingPage({ searchParams }: AdminBillingPag
   const customers = needsCustomers ? buildCustomerList(accounts.users, workspaces, members, { workspacesComplete, membersComplete: membersLoaded }) : [];
   const waiting = customers.filter((customer) => customer.status === "waiting").length;
   const readable = !accounts.error && !error;
-  // A gap never looks like "nobody is waiting".
-  const allKnown = complete && membersLoaded;
+  // A gap never looks like "nobody is waiting", and without all memberships the number would be too small.
+  const waitingKnown = readable && membersLoaded && (waiting > 0 || complete);
 
   return (
     <AdminBillingShell user={user} title="Adminbereich" subtitle="Kunden, Geld, Einstellungen und Technik an einem Ort.">
       <div className={styles.adminStack}>
         <AdminTabs activeTab={activeTab} />
         {activeTab === "overview" ? <PaymentAlerts workspaces={workspaces} failed={getSingleParam(params.payment_alert) === "failed"} /> : null}
-        {activeTab === "customers" ? <AdminCustomers customers={customers} members={members} membersComplete={membersLoaded} errors={[accounts.error, error, memberError].filter((item) => item !== null)} complete={complete} selectedId={getSingleParam(params.customer) ?? selectedWorkspaceId} status={getSingleParam(params.status)} notice={notice} planLabel={readablePlan} /> : activeTab === "packages" ? <PackagesContent /> : activeTab === "payments" ? <PaymentsContent workspaces={workspaces} members={members} selectedWorkspaceId={selectedWorkspaceId} error={error} memberError={memberError} /> : <AdminOverview workspaces={workspaces} error={error} waitingUsers={readable && (waiting || allKnown) ? waiting : null} moreUsers={!allKnown} customerCount={readable ? `${customers.filter((customer) => customer.status !== "team").length}${complete ? "" : "+"}` : null} />}
+        {activeTab === "customers" ? <AdminCustomers customers={customers} members={members} membersComplete={membersLoaded} errors={[accounts.error, error, memberError].filter((item) => item !== null)} complete={complete} selectedId={getSingleParam(params.customer) ?? selectedWorkspaceId} status={getSingleParam(params.status)} notice={notice} planLabel={readablePlan} /> : activeTab === "packages" ? <PackagesContent /> : activeTab === "payments" ? <PaymentsContent workspaces={workspaces} members={members} selectedWorkspaceId={selectedWorkspaceId} error={error} memberError={memberError} /> : <AdminOverview workspaces={workspaces} error={error} waitingUsers={waitingKnown ? waiting : null} moreUsers={!complete} customerCount={readable ? `${customers.filter((customer) => customer.status !== "team").length}${complete ? "" : "+"}` : null} />}
       </div>
     </AdminBillingShell>
   );
