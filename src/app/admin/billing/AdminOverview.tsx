@@ -4,6 +4,7 @@ import { adminCrmAccessLabel } from "@/lib/adminCrmAccessPolicy.mjs";
 import { getBillingStatusLabel } from "@/lib/billing";
 import { listPilotInquiries } from "@/lib/inquiries";
 import { getRecentAdminNotifications } from "@/lib/operations";
+import { resolvePublicWorkspacePlanId } from "@/lib/publicDailyPlanPolicy.mjs";
 import styles from "./adminOverview.module.css";
 
 /** `count: null` means "could not be read" and is never shown as zero. */
@@ -13,6 +14,7 @@ const paymentProblems = new Set(["past_due", "payment_failed"]);
 
 const shortcuts = [
   { label: "Kunden freischalten oder sperren", href: "/admin/billing?tab=customers" },
+  { label: "Neuen Kunden anlegen", href: "/register" },
   { label: "KI und Pakete einstellen", href: "/admin/settings" },
   { label: "Sicherung starten", href: "/admin/operations" },
   { label: "Kostenlose Demo öffnen", href: "/login" },
@@ -80,6 +82,21 @@ export async function AdminOverview({
   const newest = [...workspaces]
     .sort((left, right) => new Date(right.created_at ?? 0).getTime() - new Date(left.created_at ?? 0).getTime())
     .slice(0, 5);
+  const touched = workspaces
+    .filter((item) => item.billing_updated_at || item.billing_admin_note)
+    .sort((left, right) => new Date(right.billing_updated_at ?? 0).getTime() - new Date(left.billing_updated_at ?? 0).getTime());
+  const figures = [
+    { label: "Aktive Workspaces", value: workspaces.filter((item) => item.billing_status === "active").length },
+    {
+      label: "Pilot-Demos",
+      value: workspaces.filter((item) => resolvePublicWorkspacePlanId(item) !== "daily" && (item.plan_id === "pilot" || item.commercial_option === "pilot")).length,
+    },
+    {
+      label: "Offene Zahlungen",
+      value: workspaces.filter((item) => item.billing_status?.startsWith("pending") || paymentProblems.has(item.billing_status ?? "")).length,
+    },
+    { label: "Letzte Admin-Aktionen", value: touched.length },
+  ];
 
   return (
     <div className={styles.overview}>
@@ -110,7 +127,7 @@ export async function AdminOverview({
       <section className={`${styles.card} ${styles.wide}`} aria-labelledby="admin-newest">
         <div className={styles.head}>
           <h2 id="admin-newest">Neueste Kunden</h2>
-          <Link href="/admin/billing?tab=customers">{error ? "Kundenliste" : `Alle ${workspaces.length} ansehen`}</Link>
+          <Link href="/admin/billing?tab=customers">{error ? "Zur Kundenliste" : `Zur Kundenliste (${workspaces.length})`}</Link>
         </div>
         {error ? <p role="status">{error}</p> : newest.length ? (
           <ul className={styles.customers}>
@@ -124,6 +141,29 @@ export async function AdminOverview({
           </ul>
         ) : <p>Noch keine Kunden.</p>}
       </section>
+
+      <details className={`${styles.card} ${styles.wide} ${styles.more}`}>
+        <summary>Zahlen und letzte Aktivitäten</summary>
+        {error ? <p role="status">Gerade nicht abrufbar.</p> : (
+          <>
+            <dl className={styles.figures}>
+              {figures.map((item) => <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>)}
+            </dl>
+            <h3>Letzte Aktivitäten</h3>
+            {touched.length ? (
+              <ul className={styles.customers}>
+                {touched.slice(0, 5).map((workspace) => (
+                  <li key={workspace.id}>
+                    <Link href={`/admin/billing/workspaces/${workspace.id}`}>{workspace.name || "Ohne Namen"}</Link>
+                    <span>{workspace.billing_admin_note ? "Admin-Notiz gespeichert" : "Zahlungsdaten aktualisiert"}</span>
+                    <time>{date(workspace.billing_updated_at)}</time>
+                  </li>
+                ))}
+              </ul>
+            ) : <p>Noch keine Aktivitäten gespeichert.</p>}
+          </>
+        )}
+      </details>
     </div>
   );
 }

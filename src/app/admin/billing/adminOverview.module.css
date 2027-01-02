@@ -16,5 +16,14 @@
 .card .shortcuts a { display: flex; align-items: center; min-height: 52px; padding: 6px 14px; border: 1px solid rgba(103, 232, 249, .3); border-radius: 12px; text-decoration: none; }
 .customers li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 96px; align-items: center; gap: 10px; min-height: 44px; border-top: 1px solid rgba(148, 163, 184, .16); overflow-wrap: anywhere; }
 .customers time { color: #a9bdd6; text-align: right; }
+.more summary { min-height: 44px; display: flex; align-items: center; color: #fff; font-size: 17px; font-weight: 800; cursor: pointer; }
+.more summary::before { content: "▸"; margin-right: 10px; color: #67e8f9; }
+.more[open] summary::before { content: "▾"; }
+.more summary:focus-visible { outline: 3px solid #67e8f9; outline-offset: 2px; }
+.more h3 { margin: 18px 0 8px; color: #fff; font-size: 16px; }
+.figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; margin: 12px 0 0; }
+.figures div { display: flex; flex-direction: column-reverse; padding: 12px; border: 1px solid rgba(148, 163, 184, .2); border-radius: 12px; }
+.figures dt { color: #a9bdd6; }
+.figures dd { margin: 0; color: #fff; font-size: 24px; font-weight: 800; }
 @media (max-width: 820px) { .overview { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 480px) { .customers li { grid-template-columns: minmax(0, 1fr) auto; padding: 8px 0; } .customers li span { grid-column: 1; color: #a9bdd6; } .customers time { grid-row: 1; grid-column: 2; } }

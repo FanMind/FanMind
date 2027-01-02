@@ -98,6 +98,7 @@ test("active product surfaces no longer route to retired Pilot registration", as
   assert.doesNotMatch(onboarding, /<strong>Pilot \/ Setup<\/strong>/u);
   assert.doesNotMatch(dashboard, /Wenn du nach dem Pilot weiter/u);
   assert.doesNotMatch(admin, /href: "\/register\?plan=pilot"/u);
+  assert.match(admin, /label="Pilot-Demos"|label: "Pilot-Demos"/u);
   assert.match(admin, /label: "Kostenlose Demo öffnen", href: "\/login"/u);
 });
 

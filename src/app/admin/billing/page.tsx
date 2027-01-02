@@ -215,7 +215,7 @@ function invoiceAmountPaid(workspace: AdminBillingWorkspace) {
 }
 
 function hasInvoiceSignal(workspace: AdminBillingWorkspace) {
-  return Boolean(workspace.last_invoice_id || workspace.last_invoice_status || workspace.last_invoice_amount_due_cents || workspace.last_invoice_amount_paid_cents || workspace.last_invoice_hosted_url || workspace.last_invoice_pdf_url || workspace.billing_last_payment_at || workspace.billing_last_payment_failed_at);
+  return Boolean(workspace.billing_status === "past_due" || workspace.billing_status === "payment_failed" || workspace.last_invoice_id || workspace.last_invoice_status || workspace.last_invoice_amount_due_cents || workspace.last_invoice_amount_paid_cents || workspace.last_invoice_hosted_url || workspace.last_invoice_pdf_url || workspace.billing_last_payment_at || workspace.billing_last_payment_failed_at);
 }
 
 function isThisMonth(value?: string | null) {
