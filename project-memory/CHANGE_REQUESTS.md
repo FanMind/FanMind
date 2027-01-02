@@ -1054,3 +1054,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: letters of every script count when names are compared. Handles are the same only when they differ in nothing but a leading @ and upper or lower case, so "anna.b" and "anna_b" are two fans. An edit form whose handle was changed in another window saves nothing and says so. Tags that differ only in upper and lower case keep their spelling when they were not changed.
 - Boundary: older unlinked entries whose handles are spelled differently are listed on their own and suggested as possible duplicates when the name is the same. Incoming messages and the import find a contact by the exact sender id and do not use this comparison. No stored data is changed by this release.
 - Recovery: revert the commit.
+
+## FM-CR-PRIVACY-OWN-FACEBOOK-20270102 — Privacy text for the own Facebook Page
+- Date: 2027-01-02
+- Status: SOURCE_COMPLETE_DRAFT_NOT_FOR_PUBLICATION
+- Source: privacy review of 2027-01-02: the Instagram text has no notice for people who write to the operator's own Facebook Page.
+- Risk: R3 (public legal text); no code, database, permission or environment change.
+- Scope: `/datenschutz` gains a paragraph block for the own Page "FanMind" (messages only, no comments, 24 months) and one on Page Insights; the retention list and the roles paragraph are adjusted. Stacked on the Instagram draft (PR 1730). No WhatsApp block.
+- Boundary: not to be published before the provider agreements are checked and Facebook is switched on for the own workspace. The owner's approval of the 24-month period for Facebook is still missing; nothing deletes automatically. The "Stand" date is unchanged and must be set on publication. No merge, no deployment.
+- Recovery: revert the commit.
