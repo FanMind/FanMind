@@ -178,7 +178,7 @@ test("a lost file stays reported until every earlier choice is saved again", asy
   assert.match(readFileSync("src/app/admin/billing/AdminOverview.tsx", "utf8"), /if \(switchProblem\)[\s\S]*\/admin\/settings/u);
 });
 
-test("the test site keeps its own file, and a release or a restore leaves it alone", () => {
+test("the test site keeps its own files, and a release or a restore leaves them alone", async () => {
   const paths = [];
   const env = { NODE_ENV: "production", FANMIND_RUNTIME_SETTINGS_FILE: "" };
   for (const runtime of ["staging", "production", undefined]) {
@@ -187,9 +187,19 @@ test("the test site keeps its own file, and a release or a restore leaves it alo
   }
   const name = path.basename(file);
   assert.deepEqual(paths.map((item) => item.replaceAll("\\", "/")), [`/var/www/fanmind-staging/${name}`, `/var/www/fanmind/${name}`, `/var/www/fanmind/${name}`]);
+  const daily = [];
+  for (const runtime of ["staging", "production", undefined]) {
+    const settings = load("src/lib/runtimeProductSettings.ts", { env: { ...env, FANMIND_RUNTIME_ENVIRONMENT: runtime }, imports: {
+      "node:fs/promises": { readFile: async (pathname) => { daily.push(pathname); return "{}"; } },
+      "@/lib/publicDailyTestPlanPolicy.mjs": { getPublicDailyBetaStatus: () => ({ enabled: false, updatedAt: null }) },
+    } });
+    await settings.getPublicDailyBetaStatusFromServer();
+  }
+  const live = "/var/www/fanmind/.fanmind-runtime-settings.json";
+  assert.deepEqual(daily, ["/var/www/fanmind-staging/.fanmind-runtime-settings.json", live, live]);
   const copies = readFileSync(".github/workflows/deploy-staging.yml", "utf8").split("rsync --archive --delete").slice(1);
   assert.equal(copies.length, 2);
-  for (const copy of copies) assert.ok(copy.split('"$SOURCE_DIR/"')[0].includes(`--exclude '${name}'`));
+  for (const copy of copies) for (const kept of [name, path.basename(live)]) assert.ok(copy.split('"$SOURCE_DIR/"')[0].includes(`--exclude '${kept}'`), kept);
 });
 
 test("the settings file is private and leaves no temporary file behind", () => {

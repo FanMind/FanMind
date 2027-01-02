@@ -26,7 +26,10 @@ function getSettingsPath(): string {
   const configured = process.env.FANMIND_RUNTIME_SETTINGS_FILE?.trim();
   if (configured) return configured;
   return process.env.NODE_ENV === "production"
-    ? "/var/www/fanmind/.fanmind-runtime-settings.json"
+    // The test site runs on the same server and must never share the live file.
+    ? process.env.FANMIND_RUNTIME_ENVIRONMENT?.trim().toLowerCase() === "staging"
+      ? "/var/www/fanmind-staging/.fanmind-runtime-settings.json"
+      : "/var/www/fanmind/.fanmind-runtime-settings.json"
     : path.join(
         /* turbopackIgnore: true */ process.cwd(),
         ".fanmind-runtime-settings.json",
