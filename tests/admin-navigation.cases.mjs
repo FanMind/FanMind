@@ -84,7 +84,7 @@ test("every outcome of an admin decision has its own honest message", async () =
   const repurchase = await read("src/lib/capacityRepurchase.mjs");
   const messages = new Map([...alerts.split("const RESULTS")[1].split("\n};")[0].matchAll(/^ {2}(\w+): "([^"]+)"/gmu)].map((match) => [match[1], match[2]]));
   const outcomes = [...new Set([...repurchase.matchAll(/result\((?:released === true \? )?'(\w+)'(?: : '(\w+)')?\)/gu)].flatMap((match) => [match[1], match[2]]).filter(Boolean))];
-  assert.ok(outcomes.length === 5, outcomes.join());
+  assert.ok(outcomes.length === 6, outcomes.join());
   assert.deepEqual([...messages.keys()].sort(), ["failed", "activated", "activation_failed", ...outcomes.map((name) => `repurchase_${name}`)].sort());
   assert.equal(new Set(messages.values()).size, messages.size);
   // "Erledigt" and a removed discount must not read as an activation or a refund.

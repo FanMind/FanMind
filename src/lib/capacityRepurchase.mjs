@@ -34,7 +34,9 @@ export async function allowCapacityRepurchase({ workspaceId, invoiceId }, { stri
     if (!releaseAllowed()) return result('not_possible');
     const released = await rpc('release_refunded_capacity_purchase', { p_workspace: workspaceId, p_customer: customerId, p_subscription: subscriptionId });
     return result(released === true ? 'released' : 'not_possible');
-  } catch {
+  } catch (error) {
+    // Canceled at Stripe, but its signed event has not arrived here yet.
+    if (String(error?.message).includes('capacity_repurchase_subscription_not_ended')) return result('not_reported');
     return result('not_possible');
   }
 }

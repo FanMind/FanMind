@@ -50,7 +50,7 @@ async function allowRepurchase(id: string, admin: { id: string; email?: string |
   if (!purchase) return "not_possible";
   const { stripe, workspaceId, invoiceId } = purchase;
   await recordPaymentAlertDecision({ admin, workspaceId, invoiceId, action: "allow_capacity_repurchase" });
-  // The alert stays open: a late Stripe event can make a second click necessary.
+  // The alert stays open until the admin settles it.
   return (await allowCapacityRepurchase({ workspaceId, invoiceId }, {
     stripe, rpc: capacitySandboxRpc, livemode: capacityChainLivemode(), releaseAllowed: () => !isStripeBillingWriteFrozen(),
   })).status;

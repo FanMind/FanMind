@@ -4,4 +4,4 @@ export function allowCapacityRepurchase(purchase: { workspaceId: string; invoice
   rpc: (name: string, values: object) => Promise<unknown>;
   livemode: boolean;
   releaseAllowed: () => boolean;
-}): Promise<{ status: 'released' | 'not_canceled' | 'not_refunded' | 'invoice_open' | 'not_possible' }>;
+}): Promise<{ status: 'released' | 'not_canceled' | 'not_refunded' | 'invoice_open' | 'not_reported' | 'not_possible' }>;

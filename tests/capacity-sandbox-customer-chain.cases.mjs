@@ -648,7 +648,16 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     const accountState=()=>sql(`select billing_status||':'||workspace_access_mode from public.workspaces where id='${account}'`);
     assert.equal(accountState(),'suspended:archived_readonly');
     assert.throws(()=>choose(99,'cs_live_Old'),/capacity_sandbox_admission_conflict/u);
+    const releaseSql=(customer,sub,target=account)=>sql(service(`select public.release_refunded_capacity_purchase('${target}','${customer}','${sub}')`));
+    assert.throws(()=>releaseSql('cus_Old','sub_Old'),/capacity_repurchase_subscription_not_ended/u,'Stripe has not reported the end yet');
     await processCapacitySandboxBilling(oldEvent('evt_OldEnded','customer.subscription.deleted',oldEnded),oldPurchase);
+    // Another lock on the Workspace is not this purchase's to lift.
+    const lockState=sql(`select to_jsonb(x) from public.workspaces x where id='${account}'`);
+    for(const lock of ["workspace_access_mode='archived_readonly',billing_suspended_at=null","workspace_access_mode='active',billing_suspended_at=statement_timestamp()"]) {
+      sql(`update public.workspaces set billing_status='pending_payment_setup',billing_suspended_reason=null,${lock} where id='${account}'`);
+      assert.throws(()=>releaseSql('cus_Old','sub_Old'),/capacity_repurchase_conflict/u,lock);
+    }
+    sql(`update public.workspaces w set (billing_status,workspace_access_mode,billing_suspended_at,billing_suspended_reason)=(select x.billing_status,x.workspace_access_mode,x.billing_suspended_at,x.billing_suspended_reason from jsonb_populate_record(null::public.workspaces,'${lockState.replaceAll("'","''")}') x) where id='${account}'`);
     const charge={object:'charge',amount:5000,amount_refunded:0,refunded:false};
     const oldInvoices=[{id:'in_Old',status:'paid',amount_paid:5000},{id:'in_OldVoid',status:'void',amount_paid:0}];
     const list=data=>({object:'list',has_more:false,data});
@@ -669,12 +678,12 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     assert.deepEqual(await repurchase(w),{status:'not_possible'},'the invoice belongs to another Workspace');
     assert.deepEqual(await repurchase(account,{releaseAllowed:()=>false}),{status:'not_possible'});
     assert.deepEqual(await repurchase(account,{livemode:false}),{status:'not_possible'});
-    const releaseSql=(customer,sub,target=account)=>sql(service(`select public.release_refunded_capacity_purchase('${target}','${customer}','${sub}')`));
     assert.throws(()=>releaseSql('cus_Other','sub_Old'),/capacity_repurchase_conflict/u);
     assert.throws(()=>releaseSql('cus_Old','sub_Other'),/capacity_repurchase_conflict/u);
     assert.throws(()=>releaseSql('cus_Sandbox','sub_Sandbox',w),/capacity_repurchase_conflict/u,'a package that was active is never released');
     for(const role of ['anon','authenticated']) assert.throws(()=>sql(`begin;set local role ${role};select public.release_refunded_capacity_purchase('${account}','cus_Old','sub_Old');rollback;`),/permission denied/u);
     assert.equal(accountState(),'suspended:archived_readonly');
+    assert.deepEqual(await repurchase(account,{rpc:async()=>{throw Error('capacity_repurchase_subscription_not_ended');}}),{status:'not_reported'});
     assert.deepEqual(await repurchase(),{status:'released'});
     assert.equal(accountState(),'pending_payment_setup:active');
     assert.equal(sql(`select string_agg(event_id||':'||processing_state||':'||(workspace_id is null and workspace_id_candidate is null),',' order by event_id)
@@ -685,19 +694,24 @@ test('Capacity Sandbox provisions, reconciles payment and cancellation, and gran
     assert.deepEqual(await repurchase(),{status:'not_possible'},'nothing left to release');
     // Late events of the old purchase change nothing, now and after the new payment.
     const lateEvents=async(moment)=>{
-      const read=()=>sql(`select to_jsonb(x)||jsonb_build_object('events',(select count(*) from public.workspace_stripe_billing_events)) from public.workspaces x where id='${account}'`);
+      const read=()=>sql(`select to_jsonb(x)||jsonb_build_object('contract',(select to_jsonb(c) from public.workspace_capacity_checkout_contracts c where workspace_id=x.id),
+        'sessions',(select jsonb_agg(to_jsonb(c)) from public.workspace_capacity_checkout_sessions c where workspace_id=x.id),
+        'streams',(select jsonb_agg(to_jsonb(c)) from public.workspace_stripe_billing_streams c where workspace_id=x.id),
+        'open',(select count(*) from public.workspace_stripe_billing_events where processing_state in ('unresolved','reconciliation_needed'))) from public.workspaces x where id='${account}'`);
       const beforeLate=read();
       for(const [index,[type,object]] of [['customer.subscription.updated',oldEnded],['checkout.session.async_payment_succeeded',{id:'cs_live_Old',customer:'cus_Old',subscription:'sub_Old',metadata:{workspace_id:account},client_reference_id:account}],
         ['payment_intent.succeeded',{id:'pi_Old',customer:'cus_Old',metadata:{workspace_id:account}}]].entries())
         assert.deepEqual(await processCapacitySandboxBilling(oldEvent(`evt_OldLate${moment}${index}`,type,object),oldPurchase),{status:'handled'},`${type} ${moment}`);
       assert.equal(read(),beforeLate,moment);
+      // The same events straight into the intake, without the program's own check.
+      oldEvent(`evt_OldDirect${moment}`,'checkout.session.async_payment_succeeded',{id:'cs_live_Old',customer:'cus_Old',subscription:'sub_Old',metadata:{workspace_id:account},client_reference_id:account});
+      assert.equal((await oldPurchase.capture()).reason,'stale_event',moment);
+      assert.equal(read(),beforeLate,moment);
+      assert.equal(sql(`select count(*)||':'||bool_and(processing_state='ignored' and workspace_id is null and workspace_id_candidate is null) from public.workspace_stripe_billing_events where event_id like 'evt_Old%${moment}%'`),'4:true',moment);
+      assert.deepEqual(await repurchase(),{status:'not_possible'},'a second release never touches the new purchase');
+      assert.equal(read(),beforeLate,moment);
     };
     await lateEvents('Released');
-    // One that was already being stored during the release blocks only until the second click.
-    oldEvent('evt_OldRace','customer.subscription.updated',oldEnded);
-    await oldPurchase.capture();
-    assert.throws(()=>choose(312),/capacity_sandbox_admission_conflict/u);
-    assert.deepEqual(await repurchase(),{status:'released'});
     assert.equal(checkoutSession(),'');
     assert.equal(choose(312),account);
     assert.equal(context().bound,false);

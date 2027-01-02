@@ -228,10 +228,11 @@ Owner creates voucher codes in the admin area and passes them on.
   without a payment cannot be accepted. After the admin has
   canceled the subscription and refunded every payment at Stripe, "Neuen Kauf
   erlauben" checks both there and frees the Workspace for a new Checkout. The
-  signed events stay in the ledger without their Workspace. Later events
-  of the released purchase are recognized by its subscription and change
-  nothing. Only one stored in the very moment of the release can still block the
-  choice; a second click clears it. This needs
+  signed events stay in the ledger without their Workspace. The release also
+  needs the recorded `customer.subscription.deleted` of exactly this subscription
+  and no other lock on the Workspace. Later events of the released purchase are
+  recognized by its subscription; the database settles them itself and they
+  change nothing. This needs
   `20270102120000_capacity_repurchase.sql`, which is not applied. Extend the
   backup authorization contract for it and the other Capacity functions first.
   The overview in `/admin/billing` shows customer, amount and a Stripe link until

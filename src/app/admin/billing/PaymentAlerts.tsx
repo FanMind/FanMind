@@ -9,10 +9,11 @@ const RESULTS: Record<string, string> = {
   failed: "„Erledigt“ konnte nicht gespeichert werden. Bitte versuche es erneut.",
   activated: "Das Paket ist freigeschaltet.",
   activation_failed: "Das Paket konnte nicht freigeschaltet werden. Prüfe bei Stripe, ob das Abo aktiv und die Rechnung bezahlt ist, und versuche es erneut.",
-  repurchase_released: "Der Kunde kann jetzt neu kaufen. Klappt das nicht, klicke bitte noch einmal auf „Neuen Kauf erlauben“.",
+  repurchase_released: "Der Kunde kann jetzt neu kaufen.",
   repurchase_not_canceled: "Das Abo läuft bei Stripe noch. Kündige es dort zuerst sofort.",
   repurchase_not_refunded: "Das Geld ist bei Stripe noch nicht vollständig erstattet.",
   repurchase_invoice_open: "Bei Stripe ist noch eine Rechnung offen. Storniere sie dort zuerst.",
+  repurchase_not_reported: "Stripe hat FanMind die Kündigung noch nicht gemeldet. Versuche es in ein paar Minuten noch einmal.",
   repurchase_not_possible: "Ein neuer Kauf konnte nicht erlaubt werden. Es wurde nichts geändert.",
 };
 
