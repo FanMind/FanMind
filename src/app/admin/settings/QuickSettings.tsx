@@ -1,24 +1,28 @@
 import {
   adminNumbers,
+  currentSwitchState,
   featureSwitches,
   getAdminNumber,
   getSavedSwitches,
   isFeatureOn,
+  isHeldOff,
   type AdminNumberKey,
   type FeatureKey,
-  type SwitchFileProblem,
 } from "@/lib/featureSwitches";
-import { getSwitchHistory, type SwitchHistoryEntry } from "@/lib/operations";
-import { saveAdminNumberAction, switchFeatureAction } from "./actions";
+import { getSwitchHistory, SWITCHES_CONFIRMED, type SwitchHistoryEntry } from "@/lib/operations";
+import { confirmSwitchesAction, saveAdminNumberAction, switchFeatureAction } from "./actions";
 import styles from "./quickSettings.module.css";
 import { channelStatus, type ServerStatus } from "./serverStatus";
-import { findSwitchProblem } from "./switchProblem";
+import { findSwitchProblem, type SwitchProblem } from "./switchProblem";
 import { featureBlockedReason } from "./switchReadiness";
 
 const results: Record<string, { text: string; ok?: true }> = {
   on: { text: "Eingeschaltet. Es gilt ab sofort.", ok: true },
   off: { text: "Ausgeschaltet. Es gilt ab sofort, gespeicherte Daten bleiben erhalten.", ok: true },
+  off_unsaved: { text: "Ausgeschaltet, aber nicht gespeichert. Es gilt nur, bis der Server neu startet." },
   saved: { text: "Gespeichert.", ok: true },
+  confirmed: { text: "Der Stand ist gespeichert.", ok: true },
+  changed: { text: "Der Stand hat sich inzwischen geändert. Bitte prüfe ihn noch einmal." },
   not_ready: { text: "Nicht eingeschaltet, weil dafür noch etwas fehlt. Der Grund steht beim Schalter." },
   range: { text: "Nicht gespeichert. Bitte gib eine ganze Zahl im erlaubten Bereich ein." },
   failed: { text: "Nicht gespeichert. Bitte versuche es noch einmal." },
@@ -27,10 +31,12 @@ const results: Record<string, { text: string; ok?: true }> = {
   invalid: { text: "Es wurde nichts geändert." },
 };
 
-const problems: Record<SwitchFileProblem, string> = {
-  unreadable: "Die gespeicherten Schalter sind gerade nicht lesbar. Speichern geht erst wieder, wenn sie lesbar sind.",
-  damaged: "Die gespeicherten Schalter sind beschädigt. Stell einen Schalter neu ein, dann werden sie neu gespeichert.",
-  lost: "Die gespeicherten Schalter sind verloren gegangen. Was du ausgeschaltet hattest, kann wieder an sein. Bitte prüfe alle Schalter und stelle sie neu ein.",
+const problems: Record<SwitchProblem, string> = {
+  unreadable: "Die gespeicherten Schalter sind gerade nicht lesbar. Einschalten und Speichern geht erst wieder, wenn sie lesbar sind. Ausschalten geht, gilt dann aber nur bis zum Neustart des Servers.",
+  damaged: "Die gespeicherten Schalter sind beschädigt. Bitte prüfe alle Werte und übernimm den Stand oder stelle einen Schalter neu ein.",
+  unsaved: "Ein ausgeschalteter Schalter ist noch nicht gespeichert und wäre nach einem Neustart wieder an. Bitte übernimm den Stand.",
+  on_again: "Ein Schalter, den du ausgeschaltet hattest, ist nach einem Neustart des Servers wieder an, denn das Ausschalten war nicht gespeichert. Bitte prüfe alle Schalter und übernimm dann den Stand.",
+  lost: "Gespeicherte Einstellungen sind verloren gegangen. Was du ausgeschaltet hattest, kann wieder an sein. Bitte prüfe alle Werte und übernimm dann den Stand.",
 };
 
 const groups: Array<{ title: string; switches: FeatureKey[]; numbers: AdminNumberKey[] }> = [
@@ -68,6 +74,7 @@ async function SwitchRow({ feature, saved }: { feature: FeatureKey; saved?: { en
         <h3>{name}</h3>
         <p>{description}</p>
         {blocked ? <p className={styles.reason}>{blocked}</p> : null}
+        {isHeldOff(feature) ? <p className={styles.reason}>Nicht gespeichert, gilt nur bis zum Neustart des Servers.</p> : null}
         {changed ? <small>{changed}</small> : null}
       </div>
       <strong className={styles.state} data-state={blocked ? "blocked" : on ? "on" : "off"}>
@@ -142,7 +149,7 @@ function History({ entries }: { entries: SwitchHistoryEntry[] | null }) {
         <ul>
           {entries.map(({ id, created_at, actor_email, metadata }) => (
             <li key={id}>
-              {changedAt.format(new Date(created_at))}: {names[metadata?.setting ?? ""]?.name ?? "Einstellung"} von „{historyValue(metadata?.from)}“ auf „{historyValue(metadata?.to)}“, {actor_email ?? "Admin"}
+              {changedAt.format(new Date(created_at))}: {metadata?.setting === SWITCHES_CONFIRMED ? "Stand übernommen" : <>{names[metadata?.setting ?? ""]?.name ?? "Einstellung"} von „{historyValue(metadata?.from)}“ auf „{historyValue(metadata?.to)}“{metadata?.saved === false ? " (nicht gespeichert, nur bis zum Neustart)" : ""}</>}, {actor_email ?? "Admin"}
             </li>
           ))}
         </ul>
@@ -168,13 +175,19 @@ export async function QuickSettings({
     <>
       {message ? (
         <p className={styles.message} data-ok={message.ok} role="status">
-          {message.text}{historyFailed && message.ok ? " Nur der Eintrag unter „Letzte Änderungen“ hat nicht geklappt." : ""}
+          {message.text}{historyFailed ? " Nur der Eintrag unter „Letzte Änderungen“ hat nicht geklappt." : ""}
         </p>
       ) : null}
       {problem ? (
-        <p className={styles.message} role="alert">
-          {problems[problem]} {saved ? (problem === "lost" ? "" : "Bis dahin gilt die letzte bekannte Auswahl.") : "Zur Sicherheit ist gerade alles aus, was du hier schalten kannst."}
-        </p>
+        <div className={styles.message} role="alert">
+          <p>{problems[problem]} {!saved ? "Zur Sicherheit ist gerade alles aus, was du hier schalten kannst." : problem === "unreadable" || problem === "damaged" ? "Bis dahin gilt die letzte bekannte Auswahl." : ""}</p>
+          {problem === "unreadable" ? null : (
+            <form action={confirmSwitchesAction}>
+              <input type="hidden" name="shown" value={JSON.stringify(currentSwitchState())} />
+              <button type="submit">Stand so übernehmen</button>
+            </form>
+          )}
+        </div>
       ) : null}
       {groups.map(({ title, switches, numbers }) => (
         <section className={styles.group} key={title}>

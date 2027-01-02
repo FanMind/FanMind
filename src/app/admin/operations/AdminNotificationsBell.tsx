@@ -30,8 +30,10 @@ const levels: Record<OpenWarningLevel, { tone: string; label: string }> = {
   unknown: { tone: styles.badge, label: "Stand gerade nicht abrufbar" },
 };
 
+const noItems: AdminBellNotification[] = [];
+
 export function AdminNotificationsBell({
-  initialItems = [],
+  initialItems = noItems,
   initialUnread = 0,
   initialLevel = "unknown",
 }: AdminNotificationsBellProps) {
@@ -39,6 +41,15 @@ export function AdminNotificationsBell({
   const [items, setItems] = useState<AdminBellNotification[]>(initialItems);
   const [unread, setUnread] = useState(initialUnread);
   const [level, setLevel] = useState(initialLevel);
+
+  // When the page loads its data again, the menu takes over the same state.
+  const [loaded, setLoaded] = useState(initialItems);
+  if (loaded !== initialItems) {
+    setLoaded(initialItems);
+    setItems(initialItems);
+    setUnread(initialUnread);
+    setLevel(initialLevel);
+  }
 
   const refresh = useCallback(async () => {
     const response = await fetch("/api/admin/notifications", {
