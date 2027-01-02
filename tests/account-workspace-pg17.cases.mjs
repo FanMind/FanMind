@@ -96,7 +96,11 @@ test("a confirmed account gets one closed unpaid Workspace and can still receive
     // Supabase lets the service role read past RLS; this fixture needs it spelled out.
     sql(`grant select, update on public.workspaces to service_role; grant insert on public.operations_audit_log to service_role;
       create policy fixture_service_read on public.workspaces to service_role using (true);`);
-    sql(controlled("20270102090000_free_access_codes"));
+    const codes = controlled("20270102090000_free_access_codes");
+    for (const earlier of ["prepare_account_workspace_for_admin_crm(uuid)", "admin_set_registered_user_crm_access(uuid,uuid,text,text,timestamptz)"]) {
+      denied(() => sql(codes.replace(/^begin;/mu, `begin; drop function public.${earlier};`)), "free_access_codes_predecessor_missing");
+    }
+    sql(codes);
     sql(`grant usage on schema public to service_role;
       create policy fixture_service_codes on public.free_access_codes to service_role using (true) with check (true);`);
     const code = (letter) => `FM${`-${letter.repeat(4)}`.repeat(4)}`;
@@ -136,6 +140,9 @@ test("a confirmed account gets one closed unpaid Workspace and can still receive
     denied(() => limit("service_role", second, 101), "free_access_ai_limit_invalid");
     denied(() => limit("authenticated", second, 20), "permission denied");
     assert.equal(limit("service_role", paid, 15), "f", "only Workspaces with free access");
+    sql(`begin; update public.workspaces set test_access_flags='{"billing_disabled":true}' where owner_user_id='${paid}'; commit;`);
+    assert.equal(limit("service_role", paid, 15), "t", "an internal test access is free as well");
+    sql(`begin; update public.workspaces set test_access_flags='{}' where owner_user_id='${paid}'; commit;`);
     const shape = (user) => sql(`select to_jsonb(w)-'id'-'name'-'owner_user_id'-'created_at'-'billing_updated_at'-'billing_updated_by_user_id'-'billing_retry_count'
       from public.workspaces w where owner_user_id='${user}'`);
     sql(`begin; update public.workspaces set test_access_flags=test_access_flags||jsonb_build_object('temporary_processing_access_expires_at',now()-interval '1 minute') where owner_user_id='${second}'; commit;`);

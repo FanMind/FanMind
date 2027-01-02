@@ -8,7 +8,6 @@ import * as accounting from "../src/lib/aiCapacityAccounting.mjs";
 import * as billingTarget from "../src/lib/capacityBillingTarget.mjs";
 import * as capacityPolicy from "../src/lib/aiCapacityPolicy.mjs";
 import * as gatePolicy from "../src/lib/workspaceAiCapacityPolicy.mjs";
-import * as adminAccess from "../src/lib/adminCrmAccessPolicy.mjs";
 import * as freeAccess from "../src/lib/freeAccessCodePolicy.mjs";
 import * as packages from "../src/config/aiCapacityPackages.mjs";
 import * as catalog from "../src/config/openAiPriceCatalog.mjs";
@@ -59,7 +58,6 @@ function harness({ platformOwner = false, rows = [entitlement], snapshot = JSON.
   });
   const gate = load("src/lib/workspaceAiCapacity.ts", {
     "server-only": {}, "node:crypto": { randomUUID },
-    "@/lib/adminCrmAccessPolicy.mjs": adminAccess,
     "@/lib/capacityBillingTarget.mjs": billingTarget,
     "@/lib/freeAccessCodePolicy.mjs": freeAccess,
     "@/lib/workspacePlatformOwner": { isOwnedByPlatformAdmin: async (id) => { assert.equal(id, workspaceId); return platformOwner; } },
@@ -101,6 +99,10 @@ test("free customers keep their request until the monthly amount is used up", as
     await assert.rejects(begin(free), (error) => error.reason === "exhausted" && error.freeAccess && error.publicStatus === 402);
     assert.deepEqual(calls.log, []);
   }
+  const internal = { internal: true, test: true, billing_disabled: true };
+  await assert.rejects(harness({ rows: rows(1, 500) }).begin(internal), (error) => error.reason === "exhausted", "internal test access is free as well");
+  assert.equal((await harness({ rows: rows(1, 500), platformOwner: true }).begin(internal)).request, request);
+  assert.equal((await harness({ rows: rows(1, 500) }).begin({ ...internal, billing_disabled: false })).request, request, "a paid Daily has no free limit");
   const raised = { ...free, free_ai_monthly_usd: 15 };
   assert.equal((await harness({ rows: rows(1, 900) }).begin(raised)).request, request, "an admin can raise one customer's limit");
   await assert.rejects(harness({ rows: rows(1, 1500) }).begin(raised), (error) => error.reason === "exhausted");

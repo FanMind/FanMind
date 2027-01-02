@@ -1,7 +1,6 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
-import { isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
 import { isCapacityCheckoutWorkspace } from "@/lib/capacityBillingTarget.mjs";
 import {
   markPreparedAiCapacityIndeterminate,
@@ -10,7 +9,7 @@ import {
   settlePreparedAiCapacityReservation,
 } from "@/lib/aiCapacityRuntime";
 import { currentAiCapacityFx } from "@/lib/aiCapacityFx";
-import { freeAccessMonthlyAiCents, freeAccessAiCostCents, freeAccessAiMonth } from "@/lib/freeAccessCodePolicy.mjs";
+import { freeAccessMonthlyAiCents, freeAccessAiCostCents, freeAccessAiMonth, isFreeAiWorkspace } from "@/lib/freeAccessCodePolicy.mjs";
 import { isOwnedByPlatformAdmin } from "@/lib/workspacePlatformOwner";
 import { AiCapacityUnavailableError, parseAiCapacityEntitlement } from "@/lib/workspaceAiCapacityPolicy.mjs";
 import { getSupabaseApiKeyHeaders, getSupabaseRestUrl } from "@/lib/supabase/config";
@@ -107,7 +106,7 @@ export async function beginWorkspaceAiAttempt<T extends OpenAiRequest>(input: {
   attemptKey?: string;
 }): Promise<WorkspaceAiAttempt<T>> {
   if (!isCapacityCheckoutWorkspace(input.workspace.test_access_flags)) {
-    if (isAdminCrmAccessWorkspace(input.workspace)) await assertFreeAccessAiBudget(input.workspace.id, freeAccessMonthlyAiCents(input.workspace.test_access_flags));
+    if (isFreeAiWorkspace(input.workspace.test_access_flags)) await assertFreeAccessAiBudget(input.workspace.id, freeAccessMonthlyAiCents(input.workspace.test_access_flags));
     return { request: input.request, answered: async () => {}, unanswered: async () => {}, cancelled: async () => {} };
   }
 

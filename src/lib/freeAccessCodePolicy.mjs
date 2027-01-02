@@ -48,6 +48,15 @@ export function parseFreeAccessMonthlyAiUsd(value) {
   return Number(value) <= FREE_ACCESS_MAX_MONTHLY_AI_USD ? Number(value) : null;
 }
 
+/**
+ * FanMind pays the AI here: free access from the customer list or a voucher, and
+ * internal test access. Paid packages, Daily included, never carry these flags.
+ * @param {Record<string, unknown> | null | undefined} flags
+ */
+export function isFreeAiWorkspace(flags) {
+  return flags?.admin_crm_access === true || flags?.billing_disabled === true;
+}
+
 /** The customer's own limit when an admin set one. @param {Record<string, unknown> | null | undefined} flags */
 export function freeAccessMonthlyAiCents(flags) {
   const usd = flags?.free_ai_monthly_usd;

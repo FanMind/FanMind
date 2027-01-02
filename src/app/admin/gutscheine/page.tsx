@@ -116,7 +116,7 @@ export default async function AdminStartCodesPage({ searchParams }: { searchPara
             </div>
           </div>
           <p className={styles.muted}>
-            Jeder Gutschein gilt für einen neuen Kunden, ohne Zahlungsdaten. Der Kunde legt ein Konto an, bestätigt seine E-Mail und gibt den Gutschein danach ein. Die Tage zählen ab dem Einlösen. FanMind zahlt die KI bis {FREE_ACCESS_MONTHLY_AI_USD_CENTS / 100} US-Dollar je Kunde und Monat. Die Grenze lässt sich je Kunde unter „Kunden &amp; Nutzer“ ändern.
+            Jeder Gutschein gilt für einen neuen Kunden, ohne Zahlungsdaten. Der Kunde legt ein Konto an, bestätigt seine E-Mail und gibt den Gutschein danach ein. Die Tage zählen ab dem Einlösen. FanMind zahlt die KI bis {FREE_ACCESS_MONTHLY_AI_USD_CENTS / 100} US-Dollar je Kunde und Monat.{freeEnabled ? " Die Grenze lässt sich je Kunde unter „Kunden & Nutzer“ ändern." : null}
           </p>
           {freeEnabled ? null : <p className={styles.muted}>Kostenlose Gutscheine sind noch nicht eingeschaltet.</p>}
           <form action={createFreeAccessCodeAction} className={styles.formGrid}>

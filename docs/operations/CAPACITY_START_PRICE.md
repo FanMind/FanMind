@@ -109,7 +109,7 @@ a chosen time or permanently. Source only; off unless
 - Codes are stored readable, because the admin must be able to copy them again.
   Only the service role can read the table; browsers cannot.
 - FanMind pays the AI of free customers. The gate stops every Workspace with
-  `admin_crm_access`, including existing ones, at 5 USD of recorded usage per
+  `admin_crm_access` or an internal test access, including existing ones, at 5 USD of recorded usage per
   calendar month (UTC). Owner decision 2027-01-02. It is
   a soft limit: parallel calls can exceed it slightly. Without a configured
   model price, 10 USD per million tokens are assumed.
@@ -123,8 +123,10 @@ a chosen time or permanently. Source only; off unless
   Running access is not cut short; an admin can end permanent access by setting
   a short time first. Blocked access stays blocked.
 
-Before switching on: apply the SQL with Owner approval after a backup, confirm
-the amount, and redeem one temporary and one permanent code on the test site.
+Before switching on: the database needs `prepare_account_workspace_for_admin_crm`
+(migration `20261228220000`) and `admin_set_registered_user_crm_access`
+(`20260915221500`); without them the SQL stops and installs nothing. Apply the
+SQL with Owner approval after a backup, confirm the amount, and redeem one temporary and one permanent code on the test site.
 
 ## Start price
 

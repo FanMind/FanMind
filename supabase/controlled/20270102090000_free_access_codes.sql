@@ -8,6 +8,16 @@ begin;
 set local lock_timeout = '5s';
 set local statement_timeout = '60s';
 
+-- Both earlier functions must exist; otherwise nothing is installed.
+do $guard$
+begin
+  if to_regprocedure('public.prepare_account_workspace_for_admin_crm(uuid)') is null
+     or to_regprocedure('public.admin_set_registered_user_crm_access(uuid,uuid,text,text,timestamptz)') is null then
+    raise exception using errcode = '55000', message = 'free_access_codes_predecessor_missing';
+  end if;
+end
+$guard$;
+
 create table public.free_access_codes (
   id uuid primary key default gen_random_uuid(),
   code text not null unique check (code ~ '^FM(-[A-HJ-NP-Z2-9]{4}){4}$'),
@@ -137,7 +147,9 @@ begin
   update public.workspaces w
      set test_access_flags = w.test_access_flags || jsonb_build_object('free_ai_monthly_usd', p_usd),
          billing_updated_at = statement_timestamp(), billing_updated_by_user_id = p_actor_user_id
-   where w.id = p_workspace_id and w.test_access_flags ->> 'admin_crm_access' = 'true';
+   where w.id = p_workspace_id
+     -- The second flag marks an internal test access, which FanMind also pays for.
+     and (w.test_access_flags ->> 'admin_crm_access' = 'true' or w.test_access_flags ->> 'billing_disabled' = 'true');
   if not found then
     return false;
   end if;
