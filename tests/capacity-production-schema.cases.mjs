@@ -111,7 +111,9 @@ test("the production install runs in one transaction on an empty Supabase-like P
         subscription_cancel_at_period_end boolean, subscription_effective_end_at timestamptz, subscription_cancel_requested_at timestamptz,
         stripe_customer_id text, stripe_subscription_id text, stripe_checkout_session_id text, stripe_payment_intent_id text, stripe_mandate_id text,
         billing_note text, last_invoice_id text, last_invoice_status text, last_invoice_amount_due_cents integer, last_invoice_amount_paid_cents integer,
-        last_invoice_hosted_url text, last_invoice_pdf_url text, billing_updated_at timestamptz, test_access_flags jsonb);
+        last_invoice_hosted_url text, last_invoice_pdf_url text, billing_updated_at timestamptz, test_access_flags jsonb,
+        payment_collection_method text constraint workspaces_payment_collection_method_check check (
+          payment_collection_method is null or payment_collection_method in ('none','manual_invoice','sepa_direct_debit')));
       alter table public.workspaces enable row level security;
       insert into public.workspaces(id,plan_id,billing_status,stripe_customer_id,stripe_subscription_id) values('${workspace}','starter','demo_free','cus_Old','sub_Old');`);
     const release = readFileSync("supabase/controlled/20261230120000_account_deletion_restrict_release.sql", "utf8");
@@ -133,6 +135,22 @@ test("the production install runs in one transaction on an empty Supabase-like P
         assert.throws(() => sql(queries.apply), leftover);
         sql(`drop ${leftover.split(" ").slice(1, 3).join(" ").replace(/\(.*/u, "")};`);
       }
+      // An unknown, second, missing or unvalidated payment rule stops before anything is written.
+      const rule = "workspaces_payment_collection_method_check";
+      const drop = `alter table public.workspaces drop constraint ${rule}`;
+      const add = (values, extra = "") => `alter table public.workspaces add constraint ${rule} check (payment_collection_method is null or payment_collection_method in (${values})) ${extra}`;
+      const original = "'none','manual_invoice','sepa_direct_debit'";
+      for (const [change, undo] of [
+        [drop, add(original)], [`${drop}; ${add("'none','manual_invoice'")}`, `${drop}; ${add(original)}`],
+        [`${drop}; ${add(original, "not valid")}`, `${drop}; ${add(original)}`],
+        ["alter table public.workspaces add constraint second_rule check (payment_collection_method <> 'card')", "alter table public.workspaces drop constraint second_rule"],
+      ]) {
+        sql(`${change};`);
+        assert.equal(state(), "BLOCK", change);
+        assert.throws(() => sql(queries.apply), change);
+        sql(`${undo};`);
+        assert.equal(state(), "ABSENT");
+      }
       const marker = "SELECT 1/(CASE WHEN ((SELECT count(*)=1 AND bool_and(emergency_spend_freeze";
       const at = queries.apply.lastIndexOf(marker);
       assert.ok(at > 0);
@@ -141,13 +159,17 @@ test("the production install runs in one transaction on an empty Supabase-like P
     });
 
     await context.test("the install matches the reviewed state, stays off and keeps existing rows", () => {
+      const pay = method => sql(`begin; update public.workspaces set payment_collection_method='${method}'; rollback;`);
+      assert.throws(() => pay("card"), /workspaces_payment_collection_method_check/u, "the rule Production has today stops the first purchase");
       const before = sql("select to_jsonb(w) from public.workspaces w;");
       sql(queries.apply);
       assert.equal(state(), "EXACT");
       assert.equal(sql("select to_jsonb(w) from public.workspaces w;"), before);
       assert.equal(sql("select count(*) from public.ai_capacity_grants;"), "0");
       assert.throws(() => sql(queries.apply));
-      for (const drift of ["grant select on public.ai_capacity_grants to anon", "alter table public.workspace_stripe_billing_events disable row level security",
+      for (const method of ["none", "manual_invoice", "sepa_direct_debit", "card"]) assert.doesNotThrow(() => pay(method));
+      assert.throws(() => pay("cash"), /workspaces_payment_collection_method_check/u);
+      for (const drift of ["alter table public.workspaces drop constraint workspaces_payment_collection_method_check","grant select on public.ai_capacity_grants to anon", "alter table public.workspace_stripe_billing_events disable row level security",
         "grant execute on function public.mark_workspace_stripe_billing_reconciliation(uuid) to anon"]) {
         assert.equal(last(sql(queries.verify.replace(/^BEGIN[^;]*;/u, `BEGIN; ${drift};`))), "BLOCK", drift);
       }

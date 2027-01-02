@@ -15,6 +15,10 @@ export const WORKFLOW = '.github/workflows/capacity-schema-production.yml';
 export const LEDGER = 'supabase/controlled/20260816210000_workspace_stripe_billing_event_ledger.sql';
 const LEDGER_SHA256 = '2df73a07d9358d1465e900594eceb31123b7b5655e956c45a230386b895137cb';
 const CHECKOUT = 'supabase/controlled/ai_capacity_checkout_contracts.sql';
+// The purchase stage stores "card", which the Production rule does not allow yet.
+export const PAYMENT_METHOD = 'supabase/controlled/20270102130000_workspace_card_payment_method.sql';
+const paymentMethodRule = (...values) => `CHECK (payment_collection_method IS NULL OR (payment_collection_method = ANY (ARRAY[${values.map(value => `'${value}'::text`).join(', ')}])))`;
+const PAYMENT_METHODS = ['none', 'manual_invoice', 'sepa_direct_debit'];
 const LEDGER_TABLES = ['events', 'streams', 'object_bindings', 'reconciliations'].map(name => `workspace_stripe_billing_${name}`);
 // Every switch that could make the new tables reachable must still be off.
 const SWITCHES = [
@@ -39,7 +43,7 @@ export function packageSha256() {
   ledgerSource();
   const { sqlSha256 } = sqlAdapter('checkout_contract');
   if (hash(readFileSync(CHECKOUT)) !== sqlSha256) fail('source_changed');
-  return hash([LEDGER, PATHS.foundation, PATHS.activation, PATHS.lifecycle, PATHS.writer, CHECKOUT, REFERENCE]
+  return hash([LEDGER, PATHS.foundation, PATHS.activation, PATHS.lifecycle, PATHS.writer, CHECKOUT, PAYMENT_METHOD, REFERENCE]
     .map(path => `${path}:${hash(readFileSync(path))}`).join('\n'));
 }
 
@@ -60,6 +64,14 @@ function ledgerExact() {
       AND NOT EXISTS(SELECT FROM pg_policy WHERE polrelid=c.oid)
       AND NOT EXISTS(SELECT FROM aclexplode(coalesce(c.relacl,acldefault('r',c.relowner))) a WHERE a.grantee<>c.relowner))
     FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relname IN(${LEDGER_TABLES.map(literal).join(',')}))`;
+}
+
+// Exactly one validated rule on this column, and it must be one of the given ones.
+function paymentMethodRuleIs(...rules) {
+  return `(SELECT count(*)=1 AND bool_and(convalidated AND conname='workspaces_payment_collection_method_check'
+      AND pg_get_constraintdef(oid,true) IN(${rules.map(literal).join(',')}))
+    FROM pg_constraint WHERE conrelid=to_regclass('public.workspaces') AND contype='c'
+      AND (SELECT attnum FROM pg_attribute WHERE attrelid=to_regclass('public.workspaces') AND attname='payment_collection_method')=ANY(conkey))`;
 }
 
 function absent() {
@@ -84,10 +96,12 @@ export function productionSchemaQueries() {
       AND NOT package_sales_activation_ready AND NOT top_up_sales_enabled
       AND NOT package_99_sales_enabled AND NOT package_199_sales_enabled AND NOT package_312_sales_enabled)
     FROM public.ai_capacity_admin_policy)`;
-  const exact = `expected.catalogue=${literal(JSON.stringify(reference.catalogue))}::jsonb AND ${expression(checkout.query)} AND ${ledgerExact()}`;
+  const exact = `expected.catalogue=${literal(JSON.stringify(reference.catalogue))}::jsonb AND ${expression(checkout.query)} AND ${ledgerExact()}
+    AND ${paymentMethodRuleIs(paymentMethodRule(...PAYMENT_METHODS, 'card'))}`;
   const state = `WITH expected AS MATERIALIZED (SELECT ${expression(catalogueSql())} AS catalogue)
     SELECT CASE WHEN current_user<>'postgres' OR current_setting('server_version_num')::integer/10000<>17 OR NOT ${expression(chain.query)} THEN 'BLOCK'
-      WHEN ${exact} THEN 'EXACT' WHEN ${absent()} THEN 'ABSENT' ELSE 'BLOCK' END FROM expected;`;
+      WHEN ${exact} THEN 'EXACT' WHEN ${absent()}
+        AND ${paymentMethodRuleIs(paymentMethodRule(...PAYMENT_METHODS), paymentMethodRule(...PAYMENT_METHODS, 'card'))} THEN 'ABSENT' ELSE 'BLOCK' END FROM expected;`;
   const stateIs = wanted => check(`${expression(state)}=${literal(wanted)}`);
   // The backup worker records only finished, checked and off-site copies like this.
   const backup = check(`EXISTS(SELECT FROM public.backup_runs WHERE backup_type IN('database','full') AND environment='production'
@@ -104,7 +118,7 @@ export function productionSchemaQueries() {
       ${body(ledgerSource())}
       ${[PATHS.foundation, PATHS.activation].map(path => body(readFileSync(path, 'utf8'))).join('\n')}
       ${reconcileSql}
-      ${[PATHS.lifecycle, PATHS.writer, CHECKOUT].map(path => body(readFileSync(path, 'utf8'))).join('\n')}
+      ${[PATHS.lifecycle, PATHS.writer, CHECKOUT, PAYMENT_METHOD].map(path => body(readFileSync(path, 'utf8'))).join('\n')}
       ${settings} ${stateIs('EXACT')} ${check(dormant)} COMMIT;`,
   };
 }
