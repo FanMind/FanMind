@@ -111,6 +111,24 @@ export async function listAdminRegisteredUsers(page = 1): Promise<{ users: Admin
   }
 }
 
+const AUTH_USERS_MAX_PAGES = 20;
+const AUTH_USERS_BATCH = 5;
+
+/** Every account, so that the admin can search them. `complete` is false beyond the page limit. */
+export async function listAllAdminRegisteredUsers(): Promise<{ users: AdminRegisteredUser[]; complete: boolean; error: string | null }> {
+  const first = await listAdminRegisteredUsers();
+  const users = new Map(first.users.map((user) => [user.id, user]));
+  let { hasNext, error } = first;
+  for (let page = 2; hasNext && !error && page <= AUTH_USERS_MAX_PAGES; page += AUTH_USERS_BATCH) {
+    const size = Math.min(AUTH_USERS_BATCH, AUTH_USERS_MAX_PAGES - page + 1);
+    const batch = await Promise.all(Array.from({ length: size }, (_, index) => listAdminRegisteredUsers(page + index)));
+    for (const user of batch.flatMap((result) => result.users)) users.set(user.id, user);
+    hasNext = batch.every((result) => result.hasNext);
+    error = batch.find((result) => result.error)?.error ?? null;
+  }
+  return { users: [...users.values()], complete: !hasNext && !error, error };
+}
+
 async function getAdminAuthUser(userId: string, key: string): Promise<AdminRegisteredUser | null> {
   const response = await fetch(getSupabaseAuthUrl(`/admin/users/${encodeURIComponent(userId)}`), {
     headers: getSupabaseHeaders(key),
@@ -128,24 +146,6 @@ async function getAdminOwnedWorkspaces(userId: string, key: string): Promise<Adm
   url.searchParams.set("limit", "2");
   const response = await fetch(url, { headers: getSupabaseHeaders(key), cache: "no-store" });
   return response.ok ? await response.json() as AdminBillingWorkspace[] : null;
-}
-
-export async function listAdminBillingWorkspacesForOwners(ownerUserIds: string[]): Promise<{ workspaces: AdminBillingWorkspace[]; error: string | null }> {
-  const key = serviceKey();
-  if (!key) return { workspaces: [], error: "Supabase Service Role ist nicht konfiguriert." };
-  const ownerIds = [...new Set(ownerUserIds.filter(validUuid))].slice(0, AUTH_USERS_PAGE_SIZE);
-  if (!ownerIds.length) return { workspaces: [], error: null };
-  try {
-    const url = new URL(getSupabaseRestUrl("workspaces"));
-    url.searchParams.set("select", ADMIN_BILLING_COLUMNS);
-    url.searchParams.set("owner_user_id", `in.(${ownerIds.join(",")})`);
-    url.searchParams.set("limit", String(AUTH_USERS_PAGE_SIZE));
-    const response = await fetch(url, { headers: getSupabaseHeaders(key), cache: "no-store" });
-    if (!response.ok) return { workspaces: [], error: `Workspace-Zuordnungen konnten nicht geladen werden (${response.status}).` };
-    return { workspaces: await response.json() as AdminBillingWorkspace[], error: null };
-  } catch {
-    return { workspaces: [], error: "Workspace-Zuordnungen konnten nicht geladen werden." };
-  }
 }
 
 function adminCrmWorkspaceHasBillingBinding(workspace: AdminBillingWorkspace): boolean {
@@ -234,6 +234,9 @@ export async function setAdminRegisteredUserCrmAccess(
   if (!workspaceId) return { ok: false, status: 503, error: "CRM-Zugangsänderung lieferte keinen gültigen Workspace." };
   return { ok: true, status: 200, error: null, workspaceId };
 }
+
+/** The database answers with at most this many rows. */
+export const ADMIN_WORKSPACE_LIST_LIMIT = 1000;
 
 export async function listAdminBillingWorkspaces(): Promise<{ workspaces: AdminBillingWorkspace[]; error: string | null }> {
   const key = serviceKey();
@@ -504,9 +507,7 @@ export function isInternalTestMember(member: Pick<AdminBillingMember, "email">, 
   return isInternalTestWorkspace(workspace) || email.endsWith("@fanmind.local") || email.includes("+test") || email.includes("+demo");
 }
 
-type ContactCountRow = { workspace_id: string; count: number };
-
-export async function listAdminBillingMembers(): Promise<{ members: AdminBillingMember[]; error: string | null }> {
+export async function listAdminBillingMembers(workspaceId?: string): Promise<{ members: AdminBillingMember[]; error: string | null }> {
   const key = serviceKey();
   if (!key) return { members: [], error: "Supabase Service Role ist nicht konfiguriert." };
   try {
@@ -514,6 +515,7 @@ export async function listAdminBillingMembers(): Promise<{ members: AdminBilling
     memberUrl.searchParams.set("select", "id,workspace_id,user_id,role,created_at");
     memberUrl.searchParams.set("order", "created_at.desc.nullslast");
     memberUrl.searchParams.set("limit", "100");
+    if (workspaceId) memberUrl.searchParams.set("workspace_id", `eq.${workspaceId}`);
     const memberResponse = await fetch(memberUrl, { headers: getSupabaseHeaders(key), cache: "no-store" });
     if (!memberResponse.ok) return { members: [], error: `Workspace-Mitglieder konnten nicht geladen werden (${memberResponse.status}).` };
     const rows = await memberResponse.json() as WorkspaceMemberRow[];
@@ -537,19 +539,16 @@ export async function listAdminBillingMembers(): Promise<{ members: AdminBilling
   } catch { return { members: [], error: "Workspace-Mitglieder konnten nicht geladen werden." }; }
 }
 
-export async function listWorkspaceContactCounts(): Promise<{ counts: Map<string, number>; error: string | null }> {
+/** `null` means "could not be read". */
+export async function getWorkspaceContactCount(workspaceId: string): Promise<number | null> {
   const key = serviceKey();
-  if (!key) return { counts: new Map(), error: null };
-  try {
-    const url = new URL(getSupabaseRestUrl("contacts"));
-    url.searchParams.set("select", "workspace_id");
-    const response = await fetch(url, { headers: { ...getSupabaseHeaders(key), Prefer: "count=exact" }, cache: "no-store" });
-    if (!response.ok) return { counts: new Map(), error: null };
-    const rows = await response.json() as ContactCountRow[];
-    const counts = new Map<string, number>();
-    for (const row of rows) counts.set(row.workspace_id, (counts.get(row.workspace_id) ?? 0) + 1);
-    return { counts, error: null };
-  } catch { return { counts: new Map(), error: null }; }
+  if (!key || !validUuid(workspaceId)) return null;
+  const url = new URL(getSupabaseRestUrl("contacts"));
+  url.searchParams.set("select", "id");
+  url.searchParams.set("workspace_id", `eq.${workspaceId}`);
+  const response = await fetch(url, { method: "HEAD", headers: { ...getSupabaseHeaders(key), Prefer: "count=exact" }, cache: "no-store" }).catch(() => null);
+  const count = response?.ok ? Number.parseInt(response.headers.get("content-range")?.split("/")[1] ?? "", 10) : Number.NaN;
+  return Number.isSafeInteger(count) ? count : null;
 }
 
 export async function confirmAdminBillingUserEmail(userId: string): Promise<{ ok: boolean; status: number; error: string | null }> {

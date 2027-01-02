@@ -1170,3 +1170,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: `/admin/settings` starts with switches for AI, visitor help and the free demo and with the AI cost warning amount; every switch asks before it changes anything for customers. `src/lib/featureSwitches.ts` stores the choice next to the runtime settings file. Channels and sales are shown with their state only. The "Betrieb" menu takes its color from the worst open warning of all, a cut-off warning count shows "+", and blocked buttons look blocked.
 - Boundary: a switch adds a stop and never overrides a server setting; without a saved choice nothing changes; unreadable settings mean off. No database change, no environment change, no deployment, no sales or channel activation.
 - Recovery: turn the switch back, delete `.fanmind-feature-switches.json` to return to the server settings, or revert the merge commit.
+
+## FM-CR-ADMIN-CUSTOMER-LIST-20270102 — One searchable customer list for the admin
+- Date: 2027-01-02
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Bernd, "Denn sie ist unübersichtlich" and "Der admin sollte generell etwas schnell Einstellungen und umstellen können".
+- Risk: R2 (platform admin page; the existing access actions move to another place on the page).
+- Scope: `/admin/billing?tab=customers` shows accounts and Workspaces once each with a working search, a status filter and the actions of the opened customer, instead of three lists. Blocking and the internal test access ask first. All accounts are loaded (up to 1,000) instead of pages of 50; an incomplete list is named as such.
+- Boundary: the same protected routes, server action and platform-admin check as before. No database, access rule, billing, environment or deployment change; search terms stay in the browser and never enter a URL.
+- Recovery: revert the merge commit.

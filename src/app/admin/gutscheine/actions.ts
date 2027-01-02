@@ -79,7 +79,6 @@ export async function setFreeAccessAiLimitAction(formData: FormData) {
     revalidatePath(`/admin/billing/workspaces/${workspaceId}`);
     redirect(`/admin/billing/workspaces/${workspaceId}`);
   }
-  const page = Number(formData.get("usersPage"));
   revalidatePath("/admin/billing");
-  redirect(`/admin/billing?tab=customers&users_page=${Number.isInteger(page) && page > 0 ? page : 1}&crm_access=${saved ? "updated" : "failed"}`);
+  redirect(`/admin/billing?tab=customers&customer=${encodeURIComponent(workspaceId)}&crm_access=${saved ? "updated" : "failed"}`);
 }

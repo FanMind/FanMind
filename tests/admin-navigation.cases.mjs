@@ -25,7 +25,7 @@ test("the admin overview never shows unreadable data as zero or as done", async 
   const overview = await read("src/app/admin/billing/AdminOverview.tsx");
   assert.match(overview, /task\.count === null \|\| task\.count > 0/u);
   assert.match(overview, /gerade nicht abrufbar/u);
-  assert.match(await read("src/app/admin/billing/page.tsx"), /registeredUserWorkspaceError \? null : waitingUsers/u);
+  assert.match(await read("src/app/admin/billing/page.tsx"), /waitingUsers=\{accounts\.error \|\| error \? null :/u);
 });
 
 test("the admin area uses the dark page background of the app", async () => {

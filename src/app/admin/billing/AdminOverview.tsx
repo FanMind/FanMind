@@ -51,7 +51,7 @@ export async function AdminOverview({
       more: moreUsers,
       one: "Konto wartet auf Freischaltung",
       many: "Konten warten auf Freischaltung",
-      href: "/admin/billing?tab=customers",
+      href: "/admin/billing?tab=customers&status=waiting",
       action: "Freischalten",
     },
     {
