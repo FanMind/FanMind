@@ -14,3 +14,7 @@ export function dailyMessage(result: string | undefined, { enabled, cleanupRequi
   if (!result) return null;
   return enabled ? "Daily-Beta ist für neue Anmeldungen eingeschaltet." : "Daily-Beta ist für neue Anmeldungen ausgeschaltet. Bestehende Daily-Abos laufen weiter.";
 }
+
+/** A change that worked, but whose history entry did not. */
+export const withHistoryNote = (text: string, historyFailed: boolean) =>
+  historyFailed ? `${text} Nur der Eintrag unter „Letzte Änderungen“ hat nicht geklappt.` : text;

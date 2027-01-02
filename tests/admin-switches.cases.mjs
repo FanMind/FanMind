@@ -384,7 +384,7 @@ test("a switch only adds a stop: the server settings stay in charge", () => {
 });
 
 test("the Daily message names the state that really applies", async () => {
-  const { dailyMessage } = load("src/app/admin/settings/dailyMessage.ts");
+  const { dailyMessage, withHistoryNote } = load("src/app/admin/settings/dailyMessage.ts");
   const on = { enabled: true, cleanupRequired: false, neverSet: false };
   const off = { ...on, enabled: false };
   assert.equal(dailyMessage("failed", on), "Nicht gespeichert. Daily ist noch an.");
@@ -396,6 +396,11 @@ test("the Daily message names the state that really applies", async () => {
   assert.match(dailyMessage("disabled", off), /ausgeschaltet/u);
   assert.match(dailyMessage("enabled", off), /ausgeschaltet/u, "an old address never claims that Daily is on");
   assert.equal(dailyMessage(undefined, on), null);
+  assert.equal(withHistoryNote("Gespeichert.", false), "Gespeichert.");
+  assert.match(withHistoryNote("Gespeichert.", true), /^Gespeichert\. Nur der Eintrag unter „Letzte Änderungen“ hat nicht geklappt\.$/u);
+  for (const [file, use] of [["page.tsx", "withHistoryNote(message, Boolean(result) && historyFailed)"], ["QuickSettings.tsx", "withHistoryNote(message.text, historyFailed)"]]) {
+    assert.ok(readFileSync(`src/app/admin/settings/${file}`, "utf8").includes(use), file);
+  }
 
   const status = async (code) => load("src/lib/runtimeProductSettings.ts", { imports: {
     "node:fs/promises": { readFile: async () => { throw Object.assign(new Error(code), { code }); } }, "@/lib/publicDailyTestPlanPolicy.mjs": {},

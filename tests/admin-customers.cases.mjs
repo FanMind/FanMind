@@ -20,7 +20,7 @@ async function load(path, deps, globals = {}) {
 }
 
 const bounded = await import("../src/lib/httpMutationPolicy.mjs");
-const lock = await load("src/lib/adminAccessLock.ts", { "@/lib/httpMutationPolicy.mjs": bounded }, { Request });
+const lock = await load("src/lib/adminAccessLock.ts", { "@/lib/httpMutationPolicy.mjs": bounded, "@/lib/freeAccessCodePolicy.mjs": codes }, { Request });
 const list = await load("src/lib/adminCustomerList.ts", {
   "@/lib/adminCrmAccessPolicy.mjs": crmAccess,
   "@/lib/billing": { getBillingStatusLabel: (status) => `Status ${status}` },
@@ -204,7 +204,7 @@ async function customerPage(accounts, workspaces, { members = [], selectedId, te
 const forms = (html) => [...html.matchAll(/<form[^>]*action="([^"]*)"[^>]*>([^]*?)<\/form>/gu)].map(([, action, body]) => ({
   action,
   mode: body.match(/name="mode" value="([^"]*)"/u)?.[1] ?? null,
-  ...(/name="seen_lock"/u.test(body) ? { seen: body.match(/name="seen_lock" value="([^"]*)"/u)[1] } : {}),
+  ...(/name="seen_access"/u.test(body) ? { seen: body.match(/name="seen_access" value="([^"]*)"/u)[1].replaceAll("&quot;", '"') } : {}),
   asks: body.match(/<p[^>]*>Name: <strong><bdi>([^<]*)<\/bdi><\/strong><\/p><p[^>]*>E-Mail: <strong><bdi>([^<]*)<\/bdi><\/strong><\/p><p>[^<]+<\/p><button/u)?.slice(1).join(" | ") ?? null,
 }));
 
@@ -212,6 +212,7 @@ test("every action of an opened customer hits exactly this customer, and blockin
   const accounts = ["a", "b", "c", "d"].map((id) => account(id));
   const free = { billing_status: "demo_free", billing_manual_override: true, test_access_flags: { admin_crm_access: true, internal: true, no_expiry: true } };
   const workspaces = [workspace("wa", "a", free), workspace("wb", "b", free), workspace("wc", "c", { billing_status: "active" })];
+  const seenOf = (id) => lock.accessState(workspaces.find((item) => item.id === id));
   const crm = (id) => `/api/admin/billing/users/${id}/crm-access`;
 
   const managed = await customerPage(accounts, workspaces, { selectedId: "wb" });
@@ -221,16 +222,16 @@ test("every action of an opened customer hits exactly this customer, and blockin
   assert.match(managed, /KI-Grenze wieder auf (?:<!-- -->)?5/u);
   const who = "Studio wb | b@beispiel.invalid";
   assert.deepEqual(forms(managed), [
-    { action: crm("b"), mode: "permanent", seen: "", asks: null },
-    { action: crm("b"), mode: "temporary", seen: "", asks: null },
-    { action: "/ai-limit", mode: null, asks: null },
+    { action: crm("b"), mode: "permanent", seen: seenOf("wb"), asks: null },
+    { action: crm("b"), mode: "temporary", seen: seenOf("wb"), asks: null },
+    { action: "/ai-limit", mode: null, seen: seenOf("wb"), asks: null },
     { action: crm("b"), mode: "blocked", asks: who },
   ]);
   assert.match(managed, /name="workspaceId" value="wb"/u);
 
   const paying = await customerPage(accounts, workspaces, { selectedId: "wc", team: { members: [{ id: "m", user_id: "helper", role: "member" }], complete: true, error: null } });
   assert.deepEqual(forms(paying), [
-    { action: "/api/admin/billing/workspaces/wc/internal-test", mode: null, seen: "", asks: "Studio wc | c@beispiel.invalid" },
+    { action: "/api/admin/billing/workspaces/wc/internal-test", mode: null, seen: seenOf("wc"), asks: "Studio wc | c@beispiel.invalid" },
     { action: "/api/admin/billing/workspaces/wc/suspend", mode: null, asks: "Studio wc | c@beispiel.invalid" },
     { action: "/api/admin/billing/users/helper/confirm-email", mode: null, asks: null },
   ]);
@@ -305,7 +306,7 @@ test("blocking, the internal test and the e-mail confirmation report a failure",
     const { POST } = await load(path, {
       "next/server": { NextResponse: Response }, "@/lib/admin": { requirePlatformAdmin: async () => ({ id: "admin" }) },
       "@/lib/adminBilling": { [name]: result }, "@/lib/adminRedirects": redirects,
-      "@/lib/httpMutationPolicy.mjs": { isTrustedFanMindMutationRequest: () => true }, "@/lib/adminAccessLock": lock,
+      "@/lib/httpMutationPolicy.mjs": { ...bounded, isTrustedFanMindMutationRequest: () => true }, "@/lib/adminAccessLock": lock,
     });
     const request = new Request("https://admin.invalid/x", { headers: { accept: "text/html", referer: `https://admin.invalid/admin/billing?tab=customers&customer=${uuid(2)}&crm_access=updated` } });
     Object.defineProperty(request, "nextUrl", { value: new URL(request.url) });
@@ -322,14 +323,32 @@ test("blocking, the internal test and the e-mail confirmation report a failure",
     const url = await run(`${base}/users/[userId]/confirm-email/route.ts`, "confirmAdminBillingUserEmail", { userId: uuid(1) }, ok);
     assert.deepEqual([url.searchParams.get("customer"), url.searchParams.getAll("crm_access")], [uuid(2), [value]]);
   }
-  const meanwhile = await run(`${base}/workspaces/[workspaceId]/unsuspend/route.ts`, "updateAdminBillingWorkspace", { workspaceId: uuid(1) }, false, { error: "access_lock_changed" });
+  const meanwhile = await run(`${base}/workspaces/[workspaceId]/unsuspend/route.ts`, "updateAdminBillingWorkspace", { workspaceId: uuid(1) }, false, { error: "access_changed" });
   assert.equal(meanwhile.searchParams.get("result"), "changed");
+  const listChanged = await run(`${base}/users/[userId]/crm-access/route.ts`, "setAdminRegisteredUserCrmAccess", { userId: uuid(1) }, false, { error: "access_changed" });
+  assert.deepEqual([listChanged.searchParams.get("customer"), listChanged.searchParams.getAll("crm_access")], [uuid(2), ["changed"]]);
   const partly = await run(`${base}/workspaces/[workspaceId]/internal-test/route.ts`, "markWorkspaceAsInternalTestAccess", { workspaceId: uuid(1) }, false, { partly: true });
   assert.equal(partly.searchParams.get("result"), "partly-saved");
   for (const page of ["page.tsx", "workspaces/[workspaceId]/page.tsx"]) assert.match(await readFile(`src/app/admin/billing/${page}`, "utf8"), /=== "not-saved"[^]{0,90}Nicht gespeichert\./u, page);
   const lost = await billing(async () => { throw new Error("offline"); });
   assert.equal((await lost.confirmAdminBillingUserEmail(uuid(1))).ok, false);
   for (const mode of ["permanent", "blocked"]) assert.deepEqual([(await lost.setAdminRegisteredUserCrmAccess(uuid(1), { id: "admin" }, { mode })).error], ["crm_access_database_unreachable"]);
+});
+
+test("every route passes on the access that the page showed", async () => {
+  for (const [path, name, index] of [["users/[userId]/crm-access", "setAdminRegisteredUserCrmAccess", 2], ["workspaces/[workspaceId]/unsuspend", "updateAdminBillingWorkspace", 3], ["workspaces/[workspaceId]/internal-test", "markWorkspaceAsInternalTestAccess", 2]]) {
+    for (const [fields, expected] of [[{ mode: "permanent", seen_access: "shown" }, "shown"], [{ mode: "permanent" }, null]]) {
+      let passed;
+      const { POST } = await load(`src/app/api/admin/billing/${path}/route.ts`, {
+        "next/server": { NextResponse: Response }, "@/lib/admin": { requirePlatformAdmin: async () => ({ id: "admin" }) },
+        "@/lib/adminBilling": { [name]: async (...args) => { passed = args[index]?.mode ? args[index].seenAccess : args[index]; return { ok: true, status: 200 }; } },
+        "@/lib/adminRedirects": { getSafeAdminRefererPath: () => null, redirectAdminHtml: () => null, withAdminResult: () => "" },
+        "@/lib/httpMutationPolicy.mjs": { ...bounded, isTrustedFanMindMutationRequest: () => true }, "@/lib/adminAccessLock": lock,
+      });
+      await POST(new Request("https://admin.invalid/", { method: "POST", body: new URLSearchParams(fields) }), { params: Promise.resolve({ workspaceId: uuid(1), userId: uuid(1) }) });
+      assert.equal(passed, expected, path);
+    }
+  }
 });
 
 test("a name cannot turn around or fake what the question shows", async () => {
@@ -339,6 +358,12 @@ test("a name cannot turn around or fake what the question shows", async () => {
   const asked = forms(html).filter((form) => form.asks);
   assert.equal(asked.length, 2);
   for (const { asks } of asked) assert.equal(asks, "Studio dilavni.leipsieb@a (fremd@beispiel.invalid) | echt@beispiel.invalid");
+});
+
+test("the search ignores invisible characters on both sides", () => {
+  const [customer] = list.buildCustomerList([account("a", { display_name: "Le\u200Bna\u00A0Süd" })], [], [], { workspacesComplete: true, membersComplete: true, now });
+  const text = list.customerSearchText(customer, []);
+  for (const query of ["lena", "Le\u2060na", "\u202Elena süd", "sud"]) assert.equal(list.filterCustomers([{ status: "waiting", search: text }], query, "all").length, 1, query);
 });
 
 test("a name cannot fake a second line with wide gaps", () => {
@@ -361,7 +386,7 @@ test("the internal test is not saved when the e-mail confirmation failed", async
       }
       return Response.json(method === "GET" && url.includes("workspaces") ? [workspace(uuid(1), uuid(2))] : {});
     });
-    const { ok, partly } = await api.markWorkspaceAsInternalTestAccess(uuid(1), { id: "admin" }, "");
+    const { ok, partly } = await api.markWorkspaceAsInternalTestAccess(uuid(1), { id: "admin" }, null);
     return [ok, changes.length, partly];
   };
   assert.deepEqual(await run(true), [true, 1, undefined]);
@@ -369,48 +394,108 @@ test("the internal test is not saved when the e-mail confirmation failed", async
   assert.deepEqual(await run(true, false), [false, 1, true], "the address is confirmed, the access is not");
 });
 
-test("a page loaded earlier never lifts a lock its admin did not see", async () => {
+test("a page loaded earlier never overwrites an access its admin did not see", async () => {
   const first = "2027-01-02T10:00:00+00:00";
   const second = "2027-01-02T11:00:00+00:00";
+  const expires = (day, extra = {}) => ({ admin_crm_access: true, internal: true, billing_disabled: true, no_expiry: false, temporary_processing_access: true, temporary_processing_access_expires_at: `${day}T21:59:59.999+00:00`, ...extra });
+  const permanent = { admin_crm_access: true, internal: true, billing_disabled: true, no_expiry: true, temporary_processing_access: false };
+  const managed = (flags, extra = {}) => workspace(uuid(1), uuid(2), { plan_id: "starter", commercial_option: "starter_paid_setup", billing_provider: "manual", payment_collection_method: "none", billing_status: "demo_free", billing_suspended_at: null, test_access_flags: flags, ...extra });
   const locked = (at, extra = {}) => workspace(uuid(1), uuid(2), { billing_status: "manual_suspended", billing_suspended_at: at, ...extra });
-  const open = (extra = {}) => workspace(uuid(1), uuid(2), { billing_status: "active", billing_suspended_at: null, ...extra });
-  const setup = async (row, { lockedNow = false } = {}) => {
+  const open = workspace(uuid(1), uuid(2), { billing_status: "active", billing_suspended_at: null });
+  const setup = async (row, { afterwards = null } = {}) => {
     const sent = [];
     const api = await billing(async (value, { method = "GET" } = {}) => {
       const url = new URL(value);
       if (method !== "GET") sent.push({ method, url });
       if (url.pathname.startsWith("/admin/users/")) return Response.json({ id: uuid(2), email: "a@beispiel.invalid", email_confirmed_at: first });
       if (url.pathname === "/rpc/admin_set_registered_user_crm_access") return Response.json([{ workspace_id: uuid(1) }]);
-      if (method === "PATCH") return Response.json(lockedNow ? [] : [{ id: uuid(1) }]);
-      return Response.json([row]);
+      if (method === "PATCH") return Response.json(afterwards ? [] : [{ id: uuid(1) }]);
+      return Response.json(sent.some((item) => item.method === "PATCH") && afterwards ? [afterwards] : row ? [row] : []);
     });
     return { api, sent };
   };
   const admin = { id: "admin" };
-  const managed = { plan_id: "starter", commercial_option: "starter_paid_setup", billing_provider: "manual", payment_collection_method: "none", test_access_flags: { admin_crm_access: true } };
   const grant = async (row, input) => {
     const { api, sent } = await setup(row);
     const { ok, error } = await api.setAdminRegisteredUserCrmAccess(uuid(2), admin, input);
     return [ok, error, sent.length];
   };
-  const changed = [false, "access_lock_changed", 0];
-  assert.deepEqual(await grant(locked(first, managed), { mode: "permanent", seenLock: "" }), changed);
-  assert.deepEqual(await grant(locked(first, managed), { mode: "permanent" }), changed, "a page without the field saw no lock");
-  assert.deepEqual(await grant(locked(second, managed), { mode: "permanent", seenLock: first }), changed, "locked again");
-  assert.deepEqual(await grant(locked(first, managed), { mode: "permanent", seenLock: first }), [true, null, 1]);
-  assert.deepEqual(await grant(open(managed), { mode: "permanent", seenLock: "" }), [true, null, 1]);
-  assert.deepEqual(await grant(locked(first, managed), { mode: "blocked" }), [true, null, 1], "locking is always possible");
+  const until = (day, seen) => ({ mode: "temporary", expiresAt: day, ...(seen === undefined ? {} : { seenAccess: lock.accessState(seen) }) });
+  const forever = (seen) => ({ mode: "permanent", ...(seen === undefined ? {} : { seenAccess: lock.accessState(seen) }) });
+  const changed = [false, "access_changed", 0];
+  const saved = [true, null, 1];
+  const already = [true, null, 0];
 
-  for (const [name, run] of [["unsuspend", (api, seen) => api.updateAdminBillingWorkspace(uuid(1), admin, { billing_status: "active" }, seen)], ["internal test", (api, seen) => api.markWorkspaceAsInternalTestAccess(uuid(1), admin, seen)]]) {
-    const stale = await setup(locked(first));
-    assert.deepEqual([(await run(stale.api, "")).error, stale.sent.length], ["access_lock_changed", 0], name);
-    const seen = await setup(locked(first));
-    assert.equal((await run(seen.api, first)).ok, true, name);
-    const patch = seen.sent.find((item) => item.method === "PATCH").url.searchParams;
-    assert.deepEqual([patch.get("billing_status"), patch.get("billing_suspended_at")], ["eq.manual_suspended", `eq.${first}`], name);
-    const race = await setup(open(), { lockedNow: true });
-    assert.equal((await run(race.api, "")).error, "access_lock_changed", `${name}: locked at the very moment of saving`);
+  const august = managed(expires("2028-08-31"));
+  const september = managed(expires("2028-09-01"));
+  assert.deepEqual(await grant(september, until("2028-03-01", august)), changed, "an extension by another admin stays");
+  assert.deepEqual(await grant(managed(permanent), until("2028-03-01", august)), changed);
+  assert.deepEqual(await grant(september, forever(august)), changed);
+  assert.deepEqual(await grant(managed({ ...permanent, free_ai_monthly_usd: 20 }), forever(managed(permanent))), changed, "a new AI limit is not reset");
+  assert.deepEqual(await grant(august, until("2028-09-01", august)), saved);
+  assert.deepEqual(await grant(null, forever(null)), saved, "an account without a Workspace");
+  // Sent twice: the first request already did it.
+  assert.deepEqual(await grant(managed(expires("2028-03-01", { temporary_processing_access_expires_at: "2028-03-01T22:59:59.999+00:00" })), until("2028-03-01", august)), already);
+  assert.deepEqual(await grant(managed(permanent), forever(null)), already);
+  // A page without the field keeps working, but never lifts a lock.
+  assert.deepEqual(await grant(august, until("2028-09-01")), saved);
+  for (const at of [first, second]) {
+    const row = managed(permanent, { billing_status: "manual_suspended", billing_suspended_at: at });
+    assert.deepEqual(await grant(row, forever()), changed);
+    assert.deepEqual(await grant(row, forever(managed(permanent))), changed);
+    assert.deepEqual(await grant(row, { mode: "blocked" }), saved, "locking is always possible");
   }
+  const lockedAgain = managed(permanent, { billing_status: "manual_suspended", billing_suspended_at: second });
+  assert.deepEqual(await grant(lockedAgain, forever({ ...lockedAgain, billing_suspended_at: first })), changed, "locked again");
+  assert.deepEqual(await grant(lockedAgain, forever(lockedAgain)), saved);
+
+  const internal = workspace(uuid(1), uuid(2), { billing_status: "demo_free", billing_suspended_at: null, setup_fee_cents: 0, monthly_fee_cents: 0, test_access_flags: { internal: true, test: true, billing_disabled: true, no_expiry: true } });
+  for (const [name, run, reached] of [
+    ["unsuspend", (api, seen) => api.updateAdminBillingWorkspace(uuid(1), admin, { billing_status: "active", billing_suspended_at: null }, seen, true), open],
+    ["internal test", (api, seen) => api.markWorkspaceAsInternalTestAccess(uuid(1), admin, seen), internal],
+  ]) {
+    const attempt = async (row, seen, options) => {
+      const { api, sent } = await setup(row, options);
+      const { ok, error } = await run(api, seen && lock.accessState(seen));
+      return { ok, error, patch: sent.find((item) => item.method === "PATCH")?.url.searchParams ?? null };
+    };
+    for (const seen of [null, open, locked(second)]) assert.deepEqual(await attempt(locked(first), seen), { ok: false, error: "access_changed", patch: null }, name);
+    const done = await attempt(locked(first), locked(first));
+    assert.equal(done.ok, true, name);
+    assert.deepEqual(["billing_status", "billing_suspended_at", "test_access_flags"].map((column) => done.patch.get(column)), ["eq.manual_suspended", `eq.${first}`, "eq.{}"], name);
+    assert.equal((await attempt(open, null)).ok, true, `${name}: a page without the field`);
+    assert.deepEqual(await attempt(reached, locked(first)), { ok: true, error: null, patch: null }, `${name}: sent twice`);
+    assert.equal((await attempt(locked(first), locked(first), { afterwards: reached })).ok, true, `${name}: sent twice at once`);
+    assert.equal((await attempt(open, open, { afterwards: locked(first) })).error, "access_changed", `${name}: locked at the very moment of saving`);
+  }
+  // Recording a payment changes more than the access, so a lost race is never reported as saved.
+  const race = await setup(open, { afterwards: open });
+  assert.equal((await race.api.updateAdminBillingWorkspace(uuid(1), admin, { billing_status: "active" }, lock.accessState(open))).error, "access_changed");
+});
+
+test("the AI limit is not saved over a change the admin did not see", async () => {
+  const run = async (row, { seen, usd = "20", view, works = true } = {}) => {
+    const limits = [];
+    const { setFreeAccessAiLimitAction } = await load("src/app/admin/gutscheine/actions.ts", {
+      "next/cache": { revalidatePath: () => {} }, "next/navigation": { redirect: (path) => { throw new Error(path); } },
+      "@/lib/admin": { requirePlatformAdmin: async () => ({ id: "admin" }) },
+      "@/lib/adminAccessLock": lock, "@/lib/adminBilling": { getAdminBillingWorkspace: async () => ({ workspace: row, error: null }) },
+      "@/lib/freeAccessCodePolicy.mjs": { ...codes, isFreeAccessCodesEnabled: () => true },
+      "@/lib/freeAccessCodes": { setFreeAccessAiLimit: async (_admin, id, value) => { limits.push([id, value]); return works; } },
+    });
+    const form = new FormData();
+    for (const [name, value] of Object.entries({ workspaceId: uuid(1), usd, view, seen_access: seen && lock.accessState(seen) })) if (value) form.set(name, value);
+    const url = new URL((await setFreeAccessAiLimitAction(form).catch((error) => error)).message, "https://admin.invalid");
+    return [url.searchParams.get("result") ?? url.searchParams.get("crm_access"), limits.length];
+  };
+  const row = (usd) => workspace(uuid(1), uuid(2), { billing_status: "demo_free", billing_suspended_at: null, test_access_flags: { admin_crm_access: true, free_ai_monthly_usd: usd } });
+  assert.deepEqual(await run(row(5), { seen: row(5) }), ["updated", 1]);
+  assert.deepEqual(await run(row(50), { seen: row(5) }), ["changed", 0]);
+  assert.deepEqual(await run(row(50), { seen: row(5), view: "workspace" }), ["changed", 0]);
+  assert.deepEqual(await run(row(20), { seen: row(5) }), ["updated", 1], "sent twice");
+  assert.deepEqual(await run(row(50)), ["updated", 1], "a page without the field");
+  assert.deepEqual(await run(row(5), { seen: row(5), works: false }), ["failed", 1]);
+  assert.deepEqual(await run(null, { seen: row(5) }), ["failed", 0]);
 });
 
 test("starting or ending a test subscription never lifts a lock", async () => {
@@ -455,7 +540,7 @@ test("starting or ending a test subscription never lifts a lock", async () => {
 
   for (const action of [start, cancel]) {
     const race = await run(action, open, Response.json([]));
-    assert.deepEqual([race.ok, race.error], [false, "access_lock_changed"], action);
+    assert.deepEqual([race.ok, race.error], [false, "access_changed"], action);
     assert.deepEqual(race.expired, [action === start ? "cs_test_2" : "cs_test_1"]);
     for (const answer of [new Response(""), new Response("x"), Response.json({}), Response.json(null), Response.json([{}, {}])]) {
       assert.equal((await run(action, open, answer)).ok, false, "only exactly one saved row counts");
@@ -463,17 +548,23 @@ test("starting or ending a test subscription never lifts a lock", async () => {
   }
 });
 
-test("both customer pages send the lock they show", async () => {
+test("both customer pages send the access they show", async () => {
   const at = "2027-01-02T10:00:00+00:00";
   const managed = workspace("w", "a", { billing_status: "manual_suspended", billing_suspended_at: at, test_access_flags: { admin_crm_access: true } });
   const grants = forms(await customerPage([account("a")], [managed], { selectedId: "w" })).filter((form) => form.mode);
-  assert.deepEqual(grants.map(({ mode, seen }) => [mode, seen]), [["permanent", at], ["temporary", at]]);
-  const detail = await customerDetail(workspace("w", "a", { billing_status: "manual_suspended", billing_suspended_at: at }), "changed");
-  assert.deepEqual(forms(detail).filter((form) => "seen" in form).map(({ action, seen }) => [action.split("/").at(-1), seen]), [["unsuspend", at], ["internal-test", at]]);
-  assert.match(detail, /role="alert"[^>]*>Nicht gespeichert\. Der Zugang wurde inzwischen/u);
+  assert.deepEqual(grants.map(({ mode, seen }) => [mode, seen]), [["permanent", lock.accessState(managed)], ["temporary", lock.accessState(managed)]]);
+  const item = workspace("w", "a", { billing_status: "manual_suspended", billing_suspended_at: at });
+  const detail = await customerDetail(item, "changed");
+  assert.deepEqual(forms(detail).filter((form) => "seen" in form).map(({ action, seen }) => [action.split("/").at(-1), seen]), [["unsuspend", lock.accessState(item)], ["internal-test", lock.accessState(item)]]);
+  assert.match(detail, /role="alert"[^>]*>Nicht gespeichert\. Der Zugang wurde inzwischen geändert\./u);
+  assert.match(await customerDetail(item, "payment-saved"), /role="status"[^>]*>Die Zahlung ist verbucht\.</u);
+  assert.match(await customerDetail(item, "payment-saved-locked"), /role="status"[^>]*>Die Zahlung ist verbucht\. Die Sperre bleibt/u);
+  assert.match(await readFile("src/app/admin/billing/page.tsx", "utf8"), /crmAccessStatus === "changed"\s*\? \{ ok: false, text: "Nicht gespeichert\. Der Zugang wurde inzwischen geändert\./u);
+  const css = await readFile("src/app/admin/billing/adminBilling.module.css", "utf8");
+  assert.match(css, /p\.badgeOk, p\.badgeWarn, p\.badgeBad \{[^}]*white-space:normal/u, "messages wrap on the phone");
   const request = (body) => new Request("https://admin.invalid/", { method: "POST", body });
-  assert.equal(await lock.readSeenLock(request(new URLSearchParams({ seen_lock: at }))), at);
-  for (const body of [new URLSearchParams(), "x", undefined]) assert.equal(await lock.readSeenLock(request(body)), "");
+  assert.equal(await lock.readSeenAccess(request(new URLSearchParams({ seen_access: "x" }))), "x");
+  for (const body of [new URLSearchParams(), "x", undefined]) assert.equal(await lock.readSeenAccess(request(body)), null);
 });
 
 test("a very long name wraps on the customer page instead of covering the amount", async () => {

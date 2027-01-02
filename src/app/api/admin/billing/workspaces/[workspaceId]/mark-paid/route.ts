@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requirePlatformAdmin } from "@/lib/admin";
-import { accessLock } from "@/lib/adminAccessLock";
+import { accessState, isAccessLocked } from "@/lib/adminAccessLock";
 import { getAdminBillingWorkspace, updateAdminBillingWorkspace } from "@/lib/adminBilling";
 import { redirectAdminHtml } from "@/lib/adminRedirects";
 import { flagsAfterRecordedPayment } from "@/lib/freeAccessCodePolicy.mjs";
@@ -59,9 +59,10 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/admin/b
   const paidFlags = flagsAfterRecordedPayment(workspace?.test_access_flags, paymentSource);
   if (paidFlags) values.test_access_flags = paidFlags;
   const result = workspace
-    ? await updateAdminBillingWorkspace(workspaceId, admin, values, accessLock(workspace))
+    ? await updateAdminBillingWorkspace(workspaceId, admin, values, accessState(workspace))
     : { ok: false, status: error ? 503 : 404 };
-  const htmlRedirect = redirectAdminHtml(request, `/admin/billing/workspaces/${encodeURIComponent(workspaceId)}${result.ok ? "" : "?result=payment-failed"}`);
+  const stillLocked = workspace !== null && isAccessLocked({ ...workspace, ...values });
+  const htmlRedirect = redirectAdminHtml(request, `/admin/billing/workspaces/${encodeURIComponent(workspaceId)}?result=${!result.ok ? "payment-failed" : stillLocked ? "payment-saved-locked" : "payment-saved"}`);
   if (htmlRedirect) return htmlRedirect;
   return NextResponse.json(result.ok ? { ok: true } : { error: "billing_payment_update_failed" }, { status: result.status });
 }

@@ -8,7 +8,7 @@ import { isInternalDailyTestBillingRuntimeReady, isInternalDailyTestStripeReady 
 import { AdminBillingShell } from "@/app/admin/billing/AdminBillingShell";
 import { AdminTabs } from "@/app/admin/billing/AdminTabs";
 import styles from "@/app/admin/billing/adminBilling.module.css";
-import { dailyMessage } from "./dailyMessage";
+import { dailyMessage, withHistoryNote } from "./dailyMessage";
 import { QuickSettings } from "./QuickSettings";
 import quickStyles from "./quickSettings.module.css";
 import { package99Status } from "./serverStatus";
@@ -47,7 +47,7 @@ export default async function AdminSettingsPage({ searchParams }: AdminSettingsP
         <AdminTabs activeTab="settings" />
         {message ? (
           <p className={quickStyles.message} data-ok={(result === "enabled" && betaStatus.enabled) || undefined} role="status">
-            {message}{result && historyFailed ? " Nur der Eintrag unter „Letzte Änderungen“ hat nicht geklappt." : ""}
+            {withHistoryNote(message, Boolean(result) && historyFailed)}
           </p>
         ) : null}
         <QuickSettings
