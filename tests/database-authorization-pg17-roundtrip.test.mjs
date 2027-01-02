@@ -19,9 +19,11 @@ import {
   DATABASE_AUTHORIZATION_CONTRACT_SQL,
   assertDatabaseAuthorizationRoles,
   captureDatabaseAuthorizationContract,
+  AUTHORIZATION_COUNT_PAIR_PATTERN,
   snapshotTargetDatabaseAuthorization,
   validateAuthorizationContract,
 } from "../scripts/operations/database-authorization-contract.mjs";
+import { parseFullBackupRestoreReceipt } from "../scripts/operations/verify-full-backup-restore-receipt.mjs";
 
 const POSTGRES_BIN = "/usr/lib/postgresql/17/bin";
 const SOURCE_CONTAINER_ENV = "FANMIND_PG17_SOURCE_CONTAINER_ID";
@@ -754,8 +756,12 @@ function runCommand(command, args, { input, env } = {}) {
   });
 }
 
+const CAPACITY_STAGES = ["ledger", "credit", "checkout", "purchase", "repurchase"];
+const TEST_DATABASES = ["postgres", "fanmind_current_restore", "fanmind_reviewed39_restore", "fanmind_workspace116_restore",
+  ...CAPACITY_STAGES.map((stage) => `fanmind_capacity_${stage}_restore`)];
+
 async function dockerPsql(containerId, password, sql, database = "postgres") {
-  assert.ok(["postgres", "fanmind_current_restore", "fanmind_reviewed39_restore", "fanmind_workspace116_restore"].includes(database));
+  assert.ok(TEST_DATABASES.includes(database));
   await runCommand(
     "docker",
     [
@@ -786,7 +792,7 @@ async function dockerPsqlScalar(
   sql,
   { readOnly = false, database = "postgres" } = {},
 ) {
-  assert.ok(["postgres", "fanmind_current_restore", "fanmind_reviewed39_restore", "fanmind_workspace116_restore"].includes(database));
+  assert.ok(TEST_DATABASES.includes(database));
   const result = await runCommand(
     "docker",
     [
@@ -2610,7 +2616,16 @@ grant execute on function public.persist_chat_admin_confirmed_reply(uuid,uuid,uu
     )).flatMap((source) => [
       ...[...source.matchAll(/^create (?:or replace )?function public\.\w+\([\s\S]*?\bas (\$\w*\$)[\s\S]*?\1[^;]*;/gm)].map((match) => match[0]),
       ...[...source.matchAll(/^(?:revoke all|grant execute) on function public\.[^;]*;/gm)].map((match) => match[0]),
+      ...[...source.matchAll(/^create trigger (?:guard_capacity_sandbox_billing|settle_released_capacity_event)\b[^;]*;/gm)].map((match) => match[0]),
     ]).join("\n");
+    // Only what the two purchase triggers are bound to.
+    await sql116(`alter table public.workspaces
+        add column if not exists billing_status text, add column if not exists workspace_access_mode text,
+        add column if not exists billing_current_period_end_at timestamptz, add column if not exists stripe_customer_id text,
+        add column if not exists stripe_subscription_id text, add column if not exists last_invoice_id text,
+        add column if not exists last_invoice_status text, add column if not exists billing_last_payment_at timestamptz,
+        add column if not exists test_access_flags jsonb;
+      create table if not exists public.workspace_stripe_billing_events(id uuid primary key);`);
     const stageFiles = [
       ["20260816210000_workspace_stripe_billing_event_ledger"],
       ["ai_capacity_billing_v2", "ai_capacity_reserve_settle", "ai_capacity_entitlement_writer"],
@@ -2619,6 +2634,43 @@ grant execute on function public.persist_chat_admin_confirmed_reply(uuid,uuid,uu
       ["20270102120000_capacity_repurchase"],
     ];
     const stages = await Promise.all(stageFiles.map(capacityFunctions));
+    // A real backup of this stage, its receipt, and a restore into an empty database.
+    const restoreCapacityStage = async (stage, count) => {
+      const database = `fanmind_capacity_${stage}_restore`;
+      const directory = join(temporaryRoot, `capacity-${stage}-backup`);
+      await mkdir(directory, { mode: 0o700 });
+      const backup = await createDatabase(directory);
+      const stageReceiptPath = join(temporaryRoot, `capacity-${stage}-receipt.json`);
+      const receipt = Buffer.from(`${JSON.stringify(authorizationReceipt(backup))}\n`);
+      assert.equal(parseFullBackupRestoreReceipt(receipt).databaseRestrictedSecurityDefinerFunctionCount, count);
+      await writeFile(stageReceiptPath, receipt, { flag: "wx", mode: 0o600 });
+      await dockerPsql(TARGET_CONTAINER_ID, password, `create database ${database} template template0;`);
+      await dockerPsql(TARGET_CONTAINER_ID, password, baseline.replaceAll("database postgres", `database ${database}`), database);
+      const options = { ...currentOptions, receiptPath: stageReceiptPath, database };
+      await assertDatabaseAuthorizationRoles(options);
+      const toc = await runCommand(sourcePgRestore, ["--list", backup.path]);
+      const tocPath = join(temporaryRoot, `capacity-${stage}.toc`);
+      await writeFile(tocPath, filterExtensionsSchemaToc(toc.stdout), { flag: "wx", mode: 0o600 });
+      const containerDump = `/tmp/fanmind-capacity-${stage}.dump`;
+      const containerToc = `/tmp/fanmind-capacity-${stage}.toc`;
+      context.after(async () => {
+        await runCommand("docker", ["exec", "--user", "0", TARGET_CONTAINER_ID, "rm", "-f", "--", containerDump, containerToc]).catch(() => {});
+      });
+      await runCommand("docker", ["cp", backup.path, `${TARGET_CONTAINER_ID}:${containerDump}`]);
+      await runCommand("docker", ["cp", tocPath, `${TARGET_CONTAINER_ID}:${containerToc}`]);
+      await runCommand("docker", [
+        "exec", "--user", "0", "-e", `PGPASSWORD=${RESTORE_OPERATOR_PASSWORD}`, TARGET_CONTAINER_ID,
+        `${POSTGRES_BIN}/pg_restore`, "--exit-on-error", "--single-transaction",
+        "--use-list", containerToc, "--no-password", "--host", "127.0.0.1", "--port", "5432",
+        "--username", RESTORE_OPERATOR_ROLE, "--dbname", database, containerDump,
+      ]);
+      const restored = await snapshotTargetDatabaseAuthorization(options);
+      assert.equal(restored.restrictedSecurityDefinerFunctionCount, count);
+      assert.equal(restored.fingerprintSha256, backup.manifest.authorization_contract.fingerprint_sha256);
+      // The pairs the protected restore shell accepts after the restore.
+      assert.match(`${restored.coreTableAppGrantTupleCount}|${count}`, new RegExp(`^${AUTHORIZATION_COUNT_PAIR_PATTERN}$`, "u"));
+      context.diagnostic(`PG17 capacity stage ${stage}: backup, receipt, restore and fingerprint PASS.`);
+    };
     const sample = [
       "public.apply_workspace_stripe_billing_projection(uuid,jsonb)",
       "public.ai_capacity_release(uuid,text)",
@@ -2645,6 +2697,23 @@ grant execute on function public.persist_chat_admin_confirmed_reply(uuid,uuid,uu
         `alter function ${signature} set search_path = public;`,
       ]) await expectRejected(drift, restore);
       await expectRestricted(36 + [2, 12, 13, 18, 20][index]);
+      const trigger = source.match(/^create trigger (guard_capacity_sandbox_billing|settle_released_capacity_event)\b[^;]*?\bon (public\.\w+)[^;]*;/m);
+      assert.equal(Boolean(trigger), index >= 3);
+      if (trigger) {
+        const [statement, name, table] = trigger;
+        for (const drift of [
+          `drop trigger ${name} on ${table};`,
+          `alter table ${table} disable trigger ${name};`,
+          `drop trigger ${name} on ${table}; ${statement.replace("before ", "after ")}`,
+          `drop trigger ${name} on ${table}; ${statement.replace("for each row", "for each row when (false)")}`,
+          `grant execute on function public.${name}() to authenticated;`,
+          `alter function public.${name}() set search_path = public;`,
+        ]) {
+          await expectRejected(drift, `drop trigger if exists ${name} on ${table}; revoke execute on function public.${name}() from authenticated; alter function public.${name}() set search_path = ''; ${statement}`);
+        }
+        await expectRestricted(36 + [2, 12, 13, 18, 20][index]);
+      }
+      await restoreCapacityStage(CAPACITY_STAGES[index], 36 + [2, 12, 13, 18, 20][index]);
     }
     // The ledger helpers stay owner-only; the voucher functions are no definers.
     await expectRejected(`grant execute on function ${sample[0]} to service_role;`, `revoke execute on function ${sample[0]} from service_role;`);

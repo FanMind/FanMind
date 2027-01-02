@@ -87,13 +87,22 @@ No new table is needed for the gate, the support chat or the exchange rate.
   backup from the last 60 minutes and the Owner's separate approval. Anything
   partial or different stops it without a change. Step 6 is left out on purpose:
   the release control still requires it to be absent in Production.
-- Before `apply`, renew the installed backup worker
-  ([Backup worker](BACKUP_WORKER.md)) with a contract module that knows
-  `REVIEWED_CAPACITY_DEFINER_PROFILE` and run one backup. The older module
-  rejects the new functions, so every later database backup would stop. Run a
-  second backup right after the apply. The same module covers step 6, the
-  repurchase function and the member data boundary, so one renewal is enough as
-  long as none of these function bodies changes.
+- Before `apply`, the [backup worker](BACKUP_WORKER.md) needs the contract
+  module that knows `REVIEWED_CAPACITY_DEFINER_PROFILE`. The normal Production
+  deployment installs that module and restarts an active worker; no manual
+  command is needed. Run one backup after that deployment and a second one right
+  after the apply. An older module rejects the new functions, so every later
+  database backup would stop. The same module covers step 6 with its guard
+  trigger, the repurchase file and the member data boundary, as long as none of
+  these function bodies changes. A rejected backup logs the affected part as
+  `boundary`, for example `capacity_purchase`.
+- The member data boundary
+  (`20260816120000_workspace_member_data_boundary.sql`) cannot be applied in
+  Production as it is: the table `workspace_analysis_settings` is missing there.
+  The migration that creates it
+  (`20260803120000_meta_content_intelligence_foundation.sql`) also adds the
+  function `create_default_workspace_analysis_settings()`, which the backup
+  contract does not know. Extend the contract first, or backups stop.
 - Afterwards an admin enables usage and the balanced mode and lifts the spend
   freeze. Package sales stay a separate switch.
 

@@ -2551,9 +2551,11 @@ test("runbook and package scripts require the gated runner for pg_restore", asyn
   assert.match(runner, /bootstrap-principal boundary/u);
   assert.match(runner, /snapshot-target/u);
   assert.ok(
-    runner.includes("\\|(120\\|(12|13|14|15|16|17|18|19|20|29|30|31|33|34|35|36)|116\\|(29|30|31|33|34|35|36))\\|"),
-    "protected shell postcheck binds historical and hardened grant/function pairs",
-  );  assert.match(runner, /fanmind_required_restore_tables/u);
+    runner.includes("\\|${authorization_count_pair_pattern}\\|") && runner.includes("AUTHORIZATION_COUNT_PAIR_PATTERN"),
+    "protected shell postcheck takes the grant/function pairs from the contract module",
+  );
+  assert.doesNotMatch(runner, /12\|13/u, "no second list");
+  assert.match(runner, /fanmind_required_restore_tables/u);
   assert.match(runner, /pg_catalog\.pg_policy/u);
   assert.match(runner, /FANMIND_RESTORE_DATABASE_POSTCHECK_RECEIPT_PATH/u);
   assert.match(runner, /restore_target_not_empty/);

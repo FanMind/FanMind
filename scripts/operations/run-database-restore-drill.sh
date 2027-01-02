@@ -314,6 +314,14 @@ node scripts/operations/verify-full-backup-restore-receipt.mjs \
   >/dev/null \
   || fail "full_backup_receipt_verification_failed"
 
+# The accepted pairs come from the contract module, never from a second list here.
+authorization_count_pair_pattern="$(
+  node --input-type=module --eval \
+    'import { AUTHORIZATION_COUNT_PAIR_PATTERN } from "./scripts/operations/database-authorization-contract.mjs"; process.stdout.write(AUTHORIZATION_COUNT_PAIR_PATTERN);'
+)" || fail "database_authorization_postcheck_pattern_failed"
+[[ "$authorization_count_pair_pattern" == "(120\|("*"|116\|("*"))" ]] \
+  || fail "database_authorization_postcheck_pattern_failed"
+
 node scripts/operations/restore-target-preflight.mjs
 
 if ! env \
@@ -1212,7 +1220,7 @@ if ! authorization_postcheck_result="$(
 then
   fail "database_authorization_postcheck_query_failed"
 fi
-[[ "$authorization_postcheck_result" =~ ^authorization\|[0-9a-f]{64}\|[1-9][0-9]*\|[1-9][0-9]*\|(120\|(12|13|14|15|16|17|18|19|20|29|30|31|33|34|35|36)|116\|(29|30|31|33|34|35|36))\|[0-9a-f]{64}\|[1-9][0-9]*\|[0-9a-f]{64}\|[1-9][0-9]*$ ]] \
+[[ "$authorization_postcheck_result" =~ ^authorization\|[0-9a-f]{64}\|[1-9][0-9]*\|[1-9][0-9]*\|${authorization_count_pair_pattern}\|[0-9a-f]{64}\|[1-9][0-9]*\|[0-9a-f]{64}\|[1-9][0-9]*$ ]] \
   || fail "database_authorization_postcheck_result_invalid"
 
 FANMIND_RESTORE_POSTCHECKED_AT="$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \

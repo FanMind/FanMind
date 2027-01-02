@@ -2296,7 +2296,7 @@ export const REVIEWED_CAPACITY_DEFINER_PROFILE = Object.freeze(
       "postgres",
       "service_role"
     ],
-    "language": "plpgsql",
+    "language": "sql",
     "volatility": "s",
     "strict": false,
     "leakproof": false,
@@ -2309,8 +2309,8 @@ export const REVIEWED_CAPACITY_DEFINER_PROFILE = Object.freeze(
     "authenticated_execute": false,
     "service_role_execute": true,
     "body_sha256": [
-      "53a8cc431d80cdf655249ad648015888ea6b82c88e81d0d548c2f483c908def4",
-      "ad9af88804ee10e24891b3a7a528c506bc4efe5d8858d1773198017271acafa8"
+      "12607ab08ceec0cead2bb0210df6baf0f585d96bc0548b41a60bb0ebdf78a053",
+      "6824f50ec9e7e7e10f3f5f6bc32484b285ccf9abb30c185102937b142a290578"
     ],
     "source": "supabase/controlled/20270102120000_capacity_repurchase.sql"
   },
@@ -2340,8 +2340,48 @@ export const REVIEWED_CAPACITY_DEFINER_PROFILE = Object.freeze(
     "authenticated_execute": false,
     "service_role_execute": true,
     "body_sha256": [
-      "20552422f31a437f9b61d1b3b1a2ade7a614c2c9602b9da2630f9083ffde23b1",
-      "4800d31c8b59ed89692ad08fc133f41b92834e962baae9ed9ae2ddd6f2d646d1"
+      "2a2656c26fe4d2e080d8db1fe0bac9fa065e76df3394acea0ca723c2dab14329",
+      "9b602ced52f4724ff4b77dedf5a80f1b848076c212573ce9c37020accc94eb07"
+    ],
+    "source": "supabase/controlled/20270102120000_capacity_repurchase.sql"
+  }
+]
+);
+// The two triggers that protect a purchase, from the stage that installs them.
+// Their functions are owner-only, no definers and plain plpgsql without arguments.
+const REVIEWED_CAPACITY_TRIGGERS = Object.freeze(
+[
+  {
+    "stage": "purchase",
+    "name": "guard_capacity_sandbox_billing",
+    "trigger_table": "workspaces",
+    "trigger_type": 19,
+    "trigger_columns": [
+      "billing_status",
+      "workspace_access_mode",
+      "billing_current_period_end_at",
+      "stripe_customer_id",
+      "stripe_subscription_id",
+      "last_invoice_id",
+      "last_invoice_status",
+      "billing_last_payment_at",
+      "test_access_flags"
+    ],
+    "body_sha256": [
+      "8132c1b4fbadfdfa2be82a89192a9670422bb01de1c44fd5fbef6bd234ff13d4",
+      "d2137528b8cba3cd7b4123cb51e44c912c7d068042b311c180338861c4dac255"
+    ],
+    "source": "supabase/controlled/ai_capacity_sandbox_customer_chain.sql"
+  },
+  {
+    "stage": "repurchase",
+    "name": "settle_released_capacity_event",
+    "trigger_table": "workspace_stripe_billing_events",
+    "trigger_type": 7,
+    "trigger_columns": [],
+    "body_sha256": [
+      "73356e7a056a72f1a64e9261cf65689a7583ca03589f74c36e502cd6e9621b6d",
+      "f12d3301624393675e40f0c142cf148d601fde30642fb4eacf0457c94b3b3276"
     ],
     "source": "supabase/controlled/20270102120000_capacity_repurchase.sql"
   }
@@ -2354,6 +2394,8 @@ const CAPACITY_DEFINER_STATES = Object.freeze([-1, 0, 1, 2, 3, 4].map((last) => 
     total: installed.length,
     restricted: installed.filter(({ service_role_execute: restricted }) => restricted).length,
     stages: Object.freeze(CAPACITY_DEFINER_STAGES.map((stage) => installed.filter((entry) => entry.stage === stage).length)),
+    triggers: Object.freeze(CAPACITY_DEFINER_STAGES.map((stage, index) =>
+      index <= last ? REVIEWED_CAPACITY_TRIGGERS.filter((entry) => entry.stage === stage).length : 0)),
   });
 }));
 
@@ -2392,6 +2434,15 @@ const restrictedFunctionCounts = (bases) => Object.freeze([...new Set(
 )].sort((left, right) => left - right));
 export const HARDENED_RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS = restrictedFunctionCounts([29]);
 export const ACCEPTED_RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS = restrictedFunctionCounts([12, 13, 29]);
+// The same pairs of core grants and functions for the protected restore shell.
+export const AUTHORIZATION_COUNT_PAIR_PATTERN =
+  `(${CORE_TABLE_APP_GRANT_TUPLE_COUNT}\\|(${ACCEPTED_RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS.join("|")})|` +
+  `${HARDENED_CORE_TABLE_APP_GRANT_TUPLE_COUNT}\\|(${HARDENED_RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS.join("|")}))`;
+// Which reviewed part a rejected function boundary belongs to, for the log only.
+export const SECURITY_DEFINER_BOUNDARY_PARTS = Object.freeze([
+  "base", "whatsapp", "account_deletion", "account_workspace", "workspace_member",
+  ...CAPACITY_DEFINER_STAGES.map((stage) => `capacity_${stage}`),
+]);
 const RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS = new Set(ACCEPTED_RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS);
 const MAX_RECEIPT_BYTES = 16 * 1024;
 const COMMIT = /^[0-9a-f]{40}$/u;
@@ -5488,6 +5539,51 @@ capacity_definer_matches as (
       where a.privilege_type<>'EXECUTE' or a.is_grantable or a.grantor<>p.proowner
     )
 ),
+reviewed_capacity_triggers as (
+  select * from pg_catalog.jsonb_to_recordset(
+    '${JSON.stringify(REVIEWED_CAPACITY_TRIGGERS)}'::jsonb
+  ) as expected(
+    stage text, name text, trigger_table text, trigger_type integer,
+    trigger_columns text[], body_sha256 text[], source text
+  )
+),
+capacity_triggers as (
+  select t.tgname, t.tgenabled, t.tgtype::integer as trigger_type, t.tgqual,
+    t.tgrelid, t.tgfoid, p.proname,
+    coalesce((
+      select pg_catalog.array_agg(a.attname::text order by u.position)
+      from pg_catalog.unnest(t.tgattr::smallint[]) with ordinality as u(attnum, position)
+      join pg_catalog.pg_attribute a on a.attrelid=t.tgrelid and a.attnum=u.attnum
+    ),'{}'::text[]) as columns
+  from pg_catalog.pg_trigger t
+  join pg_catalog.pg_proc p on p.oid=t.tgfoid
+  where not t.tgisinternal
+    and (p.proname in (select name from reviewed_capacity_triggers)
+      or t.tgname in (select name from reviewed_capacity_triggers))
+),
+capacity_trigger_matches as (
+  select expected.stage
+  from reviewed_capacity_triggers expected
+  join capacity_triggers t on t.tgname=expected.name and t.proname=expected.name
+  join pg_catalog.pg_proc p on p.oid=t.tgfoid
+  join pg_catalog.pg_language language on language.oid=p.prolang
+  where t.tgrelid=pg_catalog.to_regclass('public.' || expected.trigger_table)
+    and t.trigger_type=expected.trigger_type
+    and t.columns=expected.trigger_columns
+    and t.tgqual is null
+    and t.tgenabled='O'
+    and p.pronamespace='public'::pg_catalog.regnamespace
+    and p.pronargs=0
+    and not p.prosecdef
+    and pg_catalog.pg_get_userbyid(p.proowner)='postgres'
+    and p.proconfig=array['search_path=""']
+    and language.lanname='plpgsql'
+    and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc, 'UTF8')), 'hex')=any(expected.body_sha256)
+    and not exists (
+      select 1 from pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f'::"char",p.proowner))) a
+      where a.grantee<>p.proowner
+    )
+),
 capacity_definer_contract as (
   select
     (select count(*)::integer from pg_catalog.pg_proc as p
@@ -5495,7 +5591,11 @@ capacity_definer_contract as (
         and p.proname in (select name from reviewed_capacity_definers)) as function_count,
     array[${CAPACITY_DEFINER_STAGES.map((stage) => `
       (select count(*)::integer from capacity_definer_matches where stage='${stage}')`).join(",")}
-    ] as stage_match_counts
+    ] as stage_match_counts,
+    (select count(*)::integer from capacity_triggers) as trigger_count,
+    array[${CAPACITY_DEFINER_STAGES.map((stage) => `
+      (select count(*)::integer from capacity_trigger_matches where stage='${stage}')`).join(",")}
+    ] as trigger_match_counts
 ),
 approved_additional_security_definers as (
   select *
@@ -5842,6 +5942,8 @@ authorization_result as (
     'workspace_member_match_count', workspace_member_functions.match_count,
     'capacity_function_count', capacity_functions.function_count,
     'capacity_stage_match_counts', capacity_functions.stage_match_counts,
+    'capacity_trigger_count', capacity_functions.trigger_count,
+    'capacity_trigger_match_counts', capacity_functions.trigger_match_counts,
     'account_deletion_function_count', deletion_functions.function_count,
     'account_deletion_match_count', deletion_functions.match_count,
     'account_deletion_trigger_count', deletion_functions.trigger_count,
@@ -5900,6 +6002,12 @@ from authorization_result;
 function fixedError(code) {
   const error = new Error(code);
   error.code = code;
+  return error;
+}
+
+function boundaryError(part) {
+  const error = fixedError("authorization_security_definer_boundary_invalid");
+  error.boundary = part;
   return error;
 }
 
@@ -6535,7 +6643,7 @@ function contractFromDatabasePayload(value) {
     cohort.triggers === (value.whatsapp_trigger_count ?? 0) &&
     cohort.triggers === (value.whatsapp_trigger_match_count ?? 0));
   if (!whatsappCohort) {
-    throw fixedError("authorization_security_definer_boundary_invalid");
+    throw boundaryError("whatsapp");
   }
   // Account deletion inventory: absent, or all four functions with their
   // three enabled triggers.
@@ -6549,7 +6657,7 @@ function contractFromDatabasePayload(value) {
     cohort.triggers === (value.account_deletion_trigger_count ?? 0) &&
     cohort.triggers === (value.account_deletion_trigger_match_count ?? 0));
   if (!deletionCohort) {
-    throw fixedError("authorization_security_definer_boundary_invalid");
+    throw boundaryError("account_deletion");
   }
   // Account workspace provisioning: absent, or both functions. Only the Admin
   // handover function is restricted to service_role.
@@ -6561,22 +6669,32 @@ function contractFromDatabasePayload(value) {
     cohort.total === workspaceTotal &&
     cohort.match === (value.account_workspace_match_count ?? 0));
   if (!workspaceCohort) {
-    throw fixedError("authorization_security_definer_boundary_invalid");
+    throw boundaryError("account_workspace");
   }
   // Workspace member boundary: absent, or its one function. It is executable by
   // authenticated and therefore not part of the restricted count.
   const memberTotal = value.workspace_member_function_count ?? 0;
   if (![0, 1].includes(memberTotal) ||
       (value.workspace_member_match_count ?? 0) !== memberTotal) {
-    throw fixedError("authorization_security_definer_boundary_invalid");
+    throw boundaryError("workspace_member");
   }
   // Billing ledger, AI credit and purchase: nothing, or complete up to one stage.
   const capacityTotal = value.capacity_function_count ?? 0;
-  const capacityStages = JSON.stringify(value.capacity_stage_match_counts ?? CAPACITY_DEFINER_STATES[0].stages);
+  const noStages = CAPACITY_DEFINER_STATES[0].stages;
+  const capacityStages = value.capacity_stage_match_counts ?? noStages;
+  const capacityTriggers = value.capacity_trigger_match_counts ?? noStages;
+  const capacityTriggerTotal = value.capacity_trigger_count ?? 0;
   const capacityState = CAPACITY_DEFINER_STATES.find((state) =>
-    state.total === capacityTotal && JSON.stringify(state.stages) === capacityStages);
+    state.total === capacityTotal &&
+    state.triggers.reduce((sum, count) => sum + count, 0) === capacityTriggerTotal &&
+    JSON.stringify(state.stages) === JSON.stringify(capacityStages) &&
+    JSON.stringify(state.triggers) === JSON.stringify(capacityTriggers));
   if (!capacityState) {
-    throw fixedError("authorization_security_definer_boundary_invalid");
+    const complete = CAPACITY_DEFINER_STATES.at(-1);
+    const first = CAPACITY_DEFINER_STAGES.findIndex((_, index) =>
+      capacityStages?.[index] !== complete.stages[index] ||
+      capacityTriggers?.[index] !== complete.triggers[index]);
+    throw boundaryError(`capacity_${CAPACITY_DEFINER_STAGES.at(first)}`);
   }
   const withoutCohorts = (count, delta) =>
     delta === 0 ? count : Number.isInteger(count) ? count - delta : Number.NaN;
@@ -6618,7 +6736,7 @@ function contractFromDatabasePayload(value) {
         value.hardened_security_definer_exception_count === 1)
     )
   ) {
-    throw fixedError("authorization_security_definer_boundary_invalid");
+    throw boundaryError("base");
   }
   const requiredRoles = value.required_roles;
   if (!Array.isArray(requiredRoles)) {

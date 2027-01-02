@@ -334,7 +334,7 @@ test('immutable hardened module passes exact bootstrap-to-installer source and p
  // WhatsApp-, Kontoloesch- und Konto-Workspace-, Mitglieder- und Guthaben-Profil ist hier eigens geprueft und ueber diesen Weg NICHT
  // installierbar (Handinstallation des Sicherungsdienstes).
  const installerPin='2a3203b46dd72d114c73ed006bbf637bffd2c9dcc46657493273fd62b90478bc';
- assert.equal(newHash,'7a70b82f317b3692374c754c8d889410cb37e866056938d825a786736be9bd8d');
+ assert.equal(newHash,'781ff6e53196649a31bc57b675f52cd5cad09755e7e02184370121c5d5580102');
  assert.equal(INSPECT_CONTRACT_SHA256,installerPin);
  assert.equal(INSTALL_FILES['database-authorization-contract.mjs'],installerPin);
  assert.notEqual(newHash,installerPin);

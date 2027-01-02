@@ -53,13 +53,15 @@
 - Date: 2027-01-02. Status: IN_REVIEW. Risk R4.
 - Finding: the Stripe billing ledger and the capacity SQL add 20 public SECURITY DEFINER functions the backup contract did not know; after an apply every database backup would have stopped.
 - Scope: the contract accepts these functions and the two of the repurchase file only as nothing or as complete stages in install order (ledger, credit, checkout contract, purchase, repurchase), each function exactly as reviewed. The restore receipts take the accepted function counts from the contract module instead of their own copies. `20270102120000_capacity_repurchase.sql` and its rollback are added as unapplied files; the code that uses them follows separately.
-- Order: install the backup worker with this module once, run one backup, then apply the SQL with its own approval, then run a second backup.
+- Scope, continued: from the purchase stage the contract also requires the trigger `guard_capacity_sandbox_billing`, from the repurchase stage `settle_released_capacity_event`, each enabled and exactly as reviewed. The repurchase file settles late Stripe events of a released purchase inside the database and releases only after the recorded end of exactly that subscription and without another lock. A rejection logs the affected part. Receipt verifier and restore script take their accepted counts from the contract module.
+- Order: the normal deployment installs this module and restarts the backup worker; then one backup, then the SQL with its own approval, then a second backup.
 - Boundary: repository only; no Staging or Production apply, installation or deployment.
 
 ## FM-CR-BACKUP-CONTRACT-MEMBER-20270102 — Backup contract for the member data boundary
 - Date: 2027-01-02. Status: IN_REVIEW. Risk R4.
 - Scope: the backup/restore authorization contract accepts `get_current_workspace_member_safe_dashboard()` from 20260816120000 absent or exactly as reviewed. The restricted function count does not change.
-- Order: install the backup worker with this module, run one backup, then apply 20260816120000, then run a second backup. The SQL itself needs its own approval.
+- Order: after the normal deployment of this module run one backup, then apply 20260816120000, then run a second backup. The SQL itself needs its own approval.
+- Blocked in Production: `workspace_analysis_settings` is missing there, and the migration that creates it (20260803120000) adds `create_default_workspace_analysis_settings()`, which the contract does not know yet.
 - Boundary: repository only; no Staging or Production apply, installation or deployment.
 
 ## FM-CR-BACKUP-CONTRACT-WORKSPACE-20261231 — Backup contract for the pending production SQL
