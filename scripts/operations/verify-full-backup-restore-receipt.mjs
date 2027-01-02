@@ -5,7 +5,11 @@ import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { validateAuthorizationContract } from "./database-authorization-contract.mjs";
+import {
+  ACCEPTED_RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS,
+  HARDENED_RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS,
+  validateAuthorizationContract,
+} from "./database-authorization-contract.mjs";
 
 const MAX_RECEIPT_BYTES = 16 * 1024;
 const SHA256 = /^[0-9a-f]{64}$/u;
@@ -253,9 +257,9 @@ export function parseFullBackupRestoreReceipt(bytes) {
   if (![116, 120].includes(receipt.databaseCoreTableAppGrantTupleCount)) {
     throw fixedError("receipt_core_table_grant_count_invalid");
   }
-  if (![12, 13, 14, 15, 16, 17, 18, 19, 20, 29, 30, 31, 33, 34, 35, 36].includes(receipt.databaseRestrictedSecurityDefinerFunctionCount) ||
+  if (!ACCEPTED_RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS.includes(receipt.databaseRestrictedSecurityDefinerFunctionCount) ||
       (receipt.databaseCoreTableAppGrantTupleCount === 116 &&
-       ![29, 30, 31, 33, 34, 35, 36].includes(receipt.databaseRestrictedSecurityDefinerFunctionCount))) {
+       !HARDENED_RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS.includes(receipt.databaseRestrictedSecurityDefinerFunctionCount))) {
     throw fixedError("receipt_security_definer_count_invalid");
   }
   try {

@@ -331,10 +331,10 @@ test('immutable hardened module passes exact bootstrap-to-installer source and p
  assert.equal(WORKER_COMMIT,INSPECT_SOURCE);
  // Bewusst getrennt: Bootstrap und Installer bleiben an das unveraenderliche
  // 116/29-Modul aus INSPECT_SOURCE gebunden. Das Arbeitsstand-Modul mit dem
- // WhatsApp-, Kontoloesch- und Konto-Workspace-Profil ist hier eigens geprueft und ueber diesen Weg NICHT
+ // WhatsApp-, Kontoloesch- und Konto-Workspace-, Mitglieder- und Guthaben-Profil ist hier eigens geprueft und ueber diesen Weg NICHT
  // installierbar (Handinstallation des Sicherungsdienstes).
  const installerPin='2a3203b46dd72d114c73ed006bbf637bffd2c9dcc46657493273fd62b90478bc';
- assert.equal(newHash,'1600a9f561794361ba3febec8987f5d1ed9a5b105479602d4d799af074fb4fc1');
+ assert.equal(newHash,'781ff6e53196649a31bc57b675f52cd5cad09755e7e02184370121c5d5580102');
  assert.equal(INSPECT_CONTRACT_SHA256,installerPin);
  assert.equal(INSTALL_FILES['database-authorization-contract.mjs'],installerPin);
  assert.notEqual(newHash,installerPin);

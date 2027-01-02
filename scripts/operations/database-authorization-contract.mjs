@@ -1610,6 +1610,795 @@ export const REVIEWED_ACCOUNT_WORKSPACE_DEFINER_PROFILE = Object.freeze(
 ]
 );
 
+// Workspace member data boundary (20260816120000). The function gives a member
+// five safe Workspace fields and takes the identity from the JWT only. It is
+// executable by authenticated, so it does not raise the restricted count.
+// Accepted only absent or exactly attested.
+export const REVIEWED_WORKSPACE_MEMBER_DEFINER_PROFILE = Object.freeze(
+[
+  {
+    "name": "get_current_workspace_member_safe_dashboard",
+    "identity_arguments": "",
+    "result": "TABLE(workspace_id uuid, workspace_name text, plan_id text, membership_role text, member_processing_allowed boolean)",
+    "owner": "postgres",
+    "config": [
+      "search_path=pg_catalog, public, pg_temp",
+      "row_security=on"
+    ],
+    "executors": [
+      "authenticated",
+      "postgres"
+    ],
+    "language": "plpgsql",
+    "volatility": "s",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": true,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": true,
+    "service_role_execute": false,
+    "body_sha256": [
+      "0611c327b6a56685386c231c39fa495e5380d602e27523a47ad48802ab236b15",
+      "a918884297266071d5f4f01cace7e1aaa3b6b250404ab7abafd8cbc2f31443f3"
+    ],
+    "source": "supabase/controlled/20260816120000_workspace_member_data_boundary.sql"
+  }
+]
+);
+
+// Stripe billing ledger, AI credit and package purchase. The SQL files build on
+// each other, so only the states below exist: nothing, or every stage up to one
+// point, each complete and exactly attested. All functions are closed to anon
+// and authenticated; the two ledger helpers are closed to service_role as well.
+export const REVIEWED_CAPACITY_DEFINER_PROFILE = Object.freeze(
+[
+  {
+    "stage": "ledger",
+    "name": "apply_workspace_stripe_billing_event",
+    "identity_arguments": "p_signature_verified boolean, p_projection_enabled boolean, p_event_id text, p_event_created_at bigint, p_event_type text, p_event_stream text, p_binding_mode text, p_workspace_id_candidate uuid, p_workspace_candidate_conflict boolean, p_customer_id text, p_subscription_id text, p_checkout_session_id text, p_payment_intent_id text, p_invoice_id text, p_charge_id text, p_refund_id text, p_dispute_id text, p_tax_id text, p_payload_fingerprint text, p_projection jsonb",
+    "result": "TABLE(result_status text, result_reason text, result_workspace_id uuid, result_revision bigint)",
+    "owner": "postgres",
+    "config": [
+      "search_path=pg_catalog, public, pg_temp"
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": true,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "168796844241855923387923ecbb3966d5b276de52f3ead449348cecc7ced1a4",
+      "59d9389658f797f711fa77f283b635ffa6c7ceb16f91325522c437d14237330b"
+    ],
+    "source": "supabase/controlled/20260816210000_workspace_stripe_billing_event_ledger.sql"
+  },
+  {
+    "stage": "ledger",
+    "name": "apply_workspace_stripe_billing_projection",
+    "identity_arguments": "p_workspace_id uuid, p_projection jsonb",
+    "result": "void",
+    "owner": "postgres",
+    "config": [
+      "search_path=pg_catalog, public, pg_temp"
+    ],
+    "executors": [
+      "postgres"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": false,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": false,
+    "body_sha256": [
+      "74b3263bb60a169bcae58a47d40636516be4ad87bb653a91693bca1e8ff3a52b",
+      "e8a552e775a53c44c49f71b02a09a7af97cc07e5de32819e0d46b397ea27dc23"
+    ],
+    "source": "supabase/controlled/20260816210000_workspace_stripe_billing_event_ledger.sql"
+  },
+  {
+    "stage": "ledger",
+    "name": "mark_workspace_stripe_billing_reconciliation",
+    "identity_arguments": "p_workspace_id uuid",
+    "result": "void",
+    "owner": "postgres",
+    "config": [
+      "search_path=pg_catalog, public, pg_temp"
+    ],
+    "executors": [
+      "postgres"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": false,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": false,
+    "body_sha256": [
+      "11a56b37595e03967263a658e8752611d3239022661b6bd2a0573cc7e9d00478",
+      "64fc3ca949326bd9849dba5ebd41d14f5f1bacea8b8d84e12ea519fbe6fa43de"
+    ],
+    "source": "supabase/controlled/20260816210000_workspace_stripe_billing_event_ledger.sql"
+  },
+  {
+    "stage": "ledger",
+    "name": "reconcile_workspace_stripe_billing_projection",
+    "identity_arguments": "p_workspace_id uuid, p_event_stream text, p_stripe_request_id text, p_snapshot_observed_at timestamp with time zone, p_snapshot_fingerprint text, p_expected_revision bigint, p_customer_id text, p_subscription_id text, p_projection jsonb, p_resolved_event_ids text[], p_object_bindings jsonb",
+    "result": "TABLE(result_status text, result_revision bigint)",
+    "owner": "postgres",
+    "config": [
+      "search_path=pg_catalog, public, pg_temp"
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": true,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "0036f8ae72270020e37fccf12bdf79c2bd89dde30623caa4421781b9af6138df",
+      "868a07f91840f1e91e40dc0ff2c3af581238e80ac84a312961982f1ce9829fa9"
+    ],
+    "source": "supabase/controlled/20260816210000_workspace_stripe_billing_event_ledger.sql"
+  },
+  {
+    "stage": "credit",
+    "name": "admin_get_ai_capacity_policy",
+    "identity_arguments": "",
+    "result": "TABLE(global_capacity_enabled boolean, emergency_spend_freeze boolean, top_up_sales_enabled boolean, package_99_sales_enabled boolean, package_199_sales_enabled boolean, package_312_sales_enabled boolean, fast_enabled boolean, balanced_enabled boolean, premium_enabled boolean, package_99_budget_eur_microcents bigint, package_199_budget_eur_microcents bigint, package_312_budget_eur_microcents bigint, revision bigint, updated_at timestamp with time zone)",
+    "owner": "postgres",
+    "config": [
+      "search_path=pg_catalog, public, pg_temp",
+      "row_security=off"
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "sql",
+    "volatility": "s",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": true,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "5a51b48cb0ae1db2b7d004d69c3a61d51bf601e9aae70ca503337f0125ee5032",
+      "bdcdd96ccce81fa3c533d28d1987d4c921bb1f275dd5ed8fed9968c61383482e"
+    ],
+    "source": "supabase/controlled/ai_capacity_billing_v2.sql"
+  },
+  {
+    "stage": "credit",
+    "name": "admin_update_ai_capacity_policy",
+    "identity_arguments": "p_admin_user_id uuid, p_admin_email text, p_expected_revision bigint, p_global_capacity_enabled boolean, p_emergency_spend_freeze boolean, p_top_up_sales_enabled boolean, p_package_99_sales_enabled boolean, p_package_199_sales_enabled boolean, p_package_312_sales_enabled boolean, p_fast_enabled boolean, p_balanced_enabled boolean, p_premium_enabled boolean, p_package_99_budget_eur_microcents bigint, p_package_199_budget_eur_microcents bigint, p_package_312_budget_eur_microcents bigint",
+    "result": "bigint",
+    "owner": "postgres",
+    "config": [
+      "search_path=pg_catalog, public, pg_temp",
+      "row_security=off"
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": false,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "7f666ccf2aba5e14c7ec637bfc7c821c8ac4504b9a9c34a5b5db0b78d2cbc4bb",
+      "d50c5341f736c60014c3e97816c8f4ef6656b9cb88385f867d278d9203ed1107"
+    ],
+    "source": "supabase/controlled/ai_capacity_billing_v2.sql"
+  },
+  {
+    "stage": "credit",
+    "name": "ai_capacity_balance_snapshot",
+    "identity_arguments": "p_workspace_id uuid",
+    "result": "TABLE(total_granted_eur_microcents bigint, consumed_eur_microcents bigint, held_eur_microcents bigint, available_eur_microcents bigint, remaining_percent integer, has_capacity_history boolean)",
+    "owner": "postgres",
+    "config": [
+      "search_path=pg_catalog, public, pg_temp",
+      "row_security=off"
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "sql",
+    "volatility": "s",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": true,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "4dd90eb6d46db6e2532d93304de509f6ed0b7a4c5a8f4c0ae47be4372298a891",
+      "c493ac97c3450ed7c42f83784083863e6486849de6c31f4518153e2cc6984e96"
+    ],
+    "source": "supabase/controlled/ai_capacity_reserve_settle.sql"
+  },
+  {
+    "stage": "credit",
+    "name": "ai_capacity_grant_credit",
+    "identity_arguments": "p_workspace_id uuid, p_grant_kind text, p_grant_key text, p_package_id text, p_billing_period_key text, p_period_start timestamp with time zone, p_period_end timestamp with time zone, p_expires_at timestamp with time zone, p_granted_eur_microcents bigint, p_metadata jsonb",
+    "result": "uuid",
+    "owner": "postgres",
+    "config": [
+      "search_path=pg_catalog, public, pg_temp",
+      "row_security=off"
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": false,
+    "default_count": 1,
+    "defaults": "'{}'::jsonb",
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "5196a117c7984eacd644e6a5dcd23cc16859bc62591dfa7aca4d504b92fcdc10",
+      "68796c41f518a6ba504554dad703c9829b439aad2ac4f6a3b8598325ce2fba1c"
+    ],
+    "source": "supabase/controlled/ai_capacity_reserve_settle.sql"
+  },
+  {
+    "stage": "credit",
+    "name": "ai_capacity_mark_indeterminate",
+    "identity_arguments": "p_reservation_id uuid, p_reason text",
+    "result": "TABLE(reservation_id uuid, state text)",
+    "owner": "postgres",
+    "config": [
+      "search_path=pg_catalog, public, pg_temp",
+      "row_security=off"
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": true,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "0f636f38fb41bf174ab1890404961c955f47deddfd17d1e5c345edda04358fdc",
+      "47d6068b45373140ad5d4bec65541d1ad9b13128de71d3c116645e94431bf3a6"
+    ],
+    "source": "supabase/controlled/ai_capacity_reserve_settle.sql"
+  },
+  {
+    "stage": "credit",
+    "name": "ai_capacity_release",
+    "identity_arguments": "p_reservation_id uuid, p_reason text",
+    "result": "TABLE(reservation_id uuid, state text, released_eur_microcents bigint)",
+    "owner": "postgres",
+    "config": [
+      "search_path=pg_catalog, public, pg_temp",
+      "row_security=off"
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": true,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "b149d01a7ec54b46f0ce39ead26a36323411e0a320350f19ad96d46125cc5a68",
+      "bcc26e9cd8beaa107319e592f530b5e69e94ceea8b8814b9fe4f50503c049608"
+    ],
+    "source": "supabase/controlled/ai_capacity_reserve_settle.sql"
+  },
+  {
+    "stage": "credit",
+    "name": "ai_capacity_reserve",
+    "identity_arguments": "p_workspace_id uuid, p_generation_key text, p_billing_period_key text, p_package_id text, p_quality_mode text, p_reserved_eur_microcents bigint, p_expected_policy_revision bigint, p_expected_entitlement_revision bigint, p_provider text, p_model text, p_pricing_version text, p_fx_version text, p_metadata jsonb",
+    "result": "TABLE(reservation_id uuid, reserved_eur_microcents bigint, state text, created boolean)",
+    "owner": "postgres",
+    "config": [
+      "search_path=pg_catalog, public, pg_temp",
+      "row_security=off"
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": true,
+    "default_count": 1,
+    "defaults": "'{}'::jsonb",
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "62fcc3dc6e1129cf24c81716400687901d153eefd0b1ddbe10333217867bee86",
+      "c6dfa61f113beab00065dd111dbe182695856c320da15cad2a4b79ac34580f52"
+    ],
+    "source": "supabase/controlled/ai_capacity_reserve_settle.sql"
+  },
+  {
+    "stage": "credit",
+    "name": "ai_capacity_reverse_purchase",
+    "identity_arguments": "p_workspace_id uuid, p_grant_key text, p_reversal_key text, p_reason text, p_metadata jsonb",
+    "result": "bigint",
+    "owner": "postgres",
+    "config": [
+      "search_path=pg_catalog, public, pg_temp",
+      "row_security=off"
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": false,
+    "default_count": 1,
+    "defaults": "'{}'::jsonb",
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "de612e3ba356daaf36f238559cb63cdd48d3cdd5988621f35187d9c20d6b2e3b",
+      "f83751b8e9bbbcfd9360233d250ab5810d9d375d5643e6bad7adaf96a761c615"
+    ],
+    "source": "supabase/controlled/ai_capacity_reserve_settle.sql"
+  },
+  {
+    "stage": "credit",
+    "name": "ai_capacity_settle",
+    "identity_arguments": "p_reservation_id uuid, p_actual_eur_microcents bigint, p_provider text, p_model text, p_input_tokens bigint, p_cached_input_tokens bigint, p_cache_write_tokens bigint, p_output_tokens bigint, p_reasoning_tokens bigint, p_pricing_version text, p_fx_version text, p_metadata jsonb",
+    "result": "TABLE(reservation_id uuid, state text, settled_eur_microcents bigint, released_eur_microcents bigint)",
+    "owner": "postgres",
+    "config": [
+      "search_path=pg_catalog, public, pg_temp",
+      "row_security=off"
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": true,
+    "default_count": 1,
+    "defaults": "'{}'::jsonb",
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "39f2d470ccb3f1b31726d46120b52bd73263ce252ebf5b687bc9f29e71c73ba5",
+      "94299df3812c4222c1fa81adbec54884e05501c51885b9d820b70c41aa2ee225"
+    ],
+    "source": "supabase/controlled/ai_capacity_reserve_settle.sql"
+  },
+  {
+    "stage": "credit",
+    "name": "sync_ai_capacity_entitlement",
+    "identity_arguments": "p_snapshot text, p_envelope text, p_expected_revision bigint",
+    "result": "bigint",
+    "owner": "postgres",
+    "config": [
+      "search_path=\"\""
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": false,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "4fe3f6aab9fa945fed8e335e8ce1bc63921643b8948cb969f9ee6c2187edf7b7",
+      "bb8df7489b6814722d5c0b224368662b198c078c3ebf9921eda536b3ec5ccefe"
+    ],
+    "source": "supabase/controlled/ai_capacity_entitlement_writer.sql"
+  },
+  {
+    "stage": "checkout",
+    "name": "read_ai_capacity_checkout_contract",
+    "identity_arguments": "p_workspace_id uuid, p_owner_user_id uuid",
+    "result": "TABLE(package_id text, price_id text, eligible boolean)",
+    "owner": "postgres",
+    "config": [
+      "search_path=\"\""
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "sql",
+    "volatility": "s",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": true,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "0f01f046db412f296d51028341a3868e3eb643af065666be241366588caa5dbc",
+      "1018fb389135266f955a001b3dad4a4e2cacd87bda29c53485a0f5b9db1f163c"
+    ],
+    "source": "supabase/controlled/ai_capacity_checkout_contracts.sql"
+  },
+  {
+    "stage": "purchase",
+    "name": "capacity_checkout_session",
+    "identity_arguments": "p_user uuid, p_workspace uuid, p_session text, p_admitted_until timestamp with time zone",
+    "result": "text",
+    "owner": "postgres",
+    "config": [
+      "search_path=\"\""
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": false,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "14f681963388bd61c8ceefc7948f6e86918c0f7cda114f9c7ad026689778993b",
+      "30ec2de3f9e5a4baba8e5df65a986c2eb74ef7a2d48e6b1a6d084067a30c8868"
+    ],
+    "source": "supabase/controlled/ai_capacity_sandbox_customer_chain.sql"
+  },
+  {
+    "stage": "purchase",
+    "name": "capacity_sandbox_package_change",
+    "identity_arguments": "p_workspace uuid, p_user uuid, p_action text, p_price text, p_request uuid, p_schedule text",
+    "result": "jsonb",
+    "owner": "postgres",
+    "config": [
+      "search_path=\"\""
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": false,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "b77affd287b512b2f080555dd44176858a1551603e9984505452720345fefd71",
+      "ed8a67364815044b5b5cb5e35c8e6eb77c2f2ed145a692e4fe44a9456fe0bcb1"
+    ],
+    "source": "supabase/controlled/ai_capacity_sandbox_customer_chain.sql"
+  },
+  {
+    "stage": "purchase",
+    "name": "finish_capacity_sandbox_billing",
+    "identity_arguments": "p_snapshot text, p_envelope text",
+    "result": "bigint",
+    "owner": "postgres",
+    "config": [
+      "search_path=\"\""
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": false,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "95ddf91a64ce715ccb353a1c2f496b42e5da7a335fa94c444f406852ac975491",
+      "fd6fa645797fa9adf0aac856a164159c4c8d9d1d7035357154a180740ba4081d"
+    ],
+    "source": "supabase/controlled/ai_capacity_sandbox_customer_chain.sql"
+  },
+  {
+    "stage": "purchase",
+    "name": "prepare_capacity_sandbox_workspace",
+    "identity_arguments": "p_user uuid, p_name text, p_package text, p_price text, p_terms text, p_released_session text",
+    "result": "uuid",
+    "owner": "postgres",
+    "config": [
+      "search_path=\"\""
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": false,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "b2ffcfdfc439211be42f83bffaa017d9d8aa098ee78ec9fd79df1b9b07c44e42",
+      "e818cdeff0e9f63763915fc2e99ef6387ed58ab1a59ccb89aff8637d885485ba"
+    ],
+    "source": "supabase/controlled/ai_capacity_sandbox_customer_chain.sql"
+  },
+  {
+    "stage": "purchase",
+    "name": "read_capacity_sandbox_billing_context",
+    "identity_arguments": "p_workspace uuid, p_customer text, p_subscription text, p_references jsonb",
+    "result": "jsonb",
+    "owner": "postgres",
+    "config": [
+      "search_path=\"\""
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "s",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": false,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "1504e64e8d27855f0c417007e31d8ce23ac4af0964debdad41eae27474026a74",
+      "24ba02bf67a7f800374349779330401eea489978631af73395bf06fa39db9d2a"
+    ],
+    "source": "supabase/controlled/ai_capacity_sandbox_customer_chain.sql"
+  },
+  {
+    "stage": "repurchase",
+    "name": "is_released_capacity_purchase",
+    "identity_arguments": "p_customer text, p_subscription text",
+    "result": "boolean",
+    "owner": "postgres",
+    "config": [
+      "search_path=\"\""
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "sql",
+    "volatility": "s",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": false,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "12607ab08ceec0cead2bb0210df6baf0f585d96bc0548b41a60bb0ebdf78a053",
+      "6824f50ec9e7e7e10f3f5f6bc32484b285ccf9abb30c185102937b142a290578"
+    ],
+    "source": "supabase/controlled/20270102120000_capacity_repurchase.sql"
+  },
+  {
+    "stage": "repurchase",
+    "name": "release_refunded_capacity_purchase",
+    "identity_arguments": "p_workspace uuid, p_customer text, p_subscription text",
+    "result": "boolean",
+    "owner": "postgres",
+    "config": [
+      "search_path=\"\""
+    ],
+    "executors": [
+      "postgres",
+      "service_role"
+    ],
+    "language": "plpgsql",
+    "volatility": "v",
+    "strict": false,
+    "leakproof": false,
+    "parallel": "u",
+    "kind": "f",
+    "returns_set": false,
+    "default_count": 0,
+    "defaults": null,
+    "anon_execute": false,
+    "authenticated_execute": false,
+    "service_role_execute": true,
+    "body_sha256": [
+      "2a2656c26fe4d2e080d8db1fe0bac9fa065e76df3394acea0ca723c2dab14329",
+      "9b602ced52f4724ff4b77dedf5a80f1b848076c212573ce9c37020accc94eb07"
+    ],
+    "source": "supabase/controlled/20270102120000_capacity_repurchase.sql"
+  }
+]
+);
+// The two triggers that protect a purchase, from the stage that installs them.
+// Their functions are owner-only, no definers and plain plpgsql without arguments.
+const REVIEWED_CAPACITY_TRIGGERS = Object.freeze(
+[
+  {
+    "stage": "purchase",
+    "name": "guard_capacity_sandbox_billing",
+    "trigger_table": "workspaces",
+    "trigger_type": 19,
+    "trigger_columns": [
+      "billing_status",
+      "workspace_access_mode",
+      "billing_current_period_end_at",
+      "stripe_customer_id",
+      "stripe_subscription_id",
+      "last_invoice_id",
+      "last_invoice_status",
+      "billing_last_payment_at",
+      "test_access_flags"
+    ],
+    "body_sha256": [
+      "8132c1b4fbadfdfa2be82a89192a9670422bb01de1c44fd5fbef6bd234ff13d4",
+      "d2137528b8cba3cd7b4123cb51e44c912c7d068042b311c180338861c4dac255"
+    ],
+    "source": "supabase/controlled/ai_capacity_sandbox_customer_chain.sql"
+  },
+  {
+    "stage": "repurchase",
+    "name": "settle_released_capacity_event",
+    "trigger_table": "workspace_stripe_billing_events",
+    "trigger_type": 7,
+    "trigger_columns": [],
+    "body_sha256": [
+      "73356e7a056a72f1a64e9261cf65689a7583ca03589f74c36e502cd6e9621b6d",
+      "f12d3301624393675e40f0c142cf148d601fde30642fb4eacf0457c94b3b3276"
+    ],
+    "source": "supabase/controlled/20270102120000_capacity_repurchase.sql"
+  }
+]
+);
+const CAPACITY_DEFINER_STAGES = Object.freeze(["ledger", "credit", "checkout", "purchase", "repurchase"]);
+const CAPACITY_DEFINER_STATES = Object.freeze([-1, 0, 1, 2, 3, 4].map((last) => {
+  const installed = REVIEWED_CAPACITY_DEFINER_PROFILE.filter(({ stage }) => CAPACITY_DEFINER_STAGES.indexOf(stage) <= last);
+  return Object.freeze({
+    total: installed.length,
+    restricted: installed.filter(({ service_role_execute: restricted }) => restricted).length,
+    stages: Object.freeze(CAPACITY_DEFINER_STAGES.map((stage) => installed.filter((entry) => entry.stage === stage).length)),
+    triggers: Object.freeze(CAPACITY_DEFINER_STAGES.map((stage, index) =>
+      index <= last ? REVIEWED_CAPACITY_TRIGGERS.filter((entry) => entry.stage === stage).length : 0)),
+  });
+}));
+
 const SCHEMA_VERSION = 2;
 const CANONICALIZATION = "postgresql-17-acl-json-array-hex-v2";
 const SHA256 = /^[0-9a-f]{64}$/u;
@@ -1636,11 +2425,25 @@ const ACCEPTED_CORE_TABLE_APP_GRANT_TUPLE_COUNTS = new Set([
   HARDENED_CORE_TABLE_APP_GRANT_TUPLE_COUNT,
 ]);
 // Base generation 12, 13 or 29; plus 0, 4 or 5 WhatsApp functions; plus 0 or 1
-// account deletion function; plus 0 or 1 account workspace function (trigger
-// and authenticated functions are not counted here).
-const RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS = new Set([
-  12, 13, 14, 15, 16, 17, 18, 19, 20, 29, 30, 31, 33, 34, 35, 36,
+// account deletion function; plus 0 or 1 account workspace function; plus the
+// functions of one Capacity state (trigger, authenticated and owner-only
+// functions are not counted here).
+const restrictedFunctionCounts = (bases) => Object.freeze([...new Set(
+  bases.flatMap((base) => [0, 4, 5].flatMap((whatsapp) => [0, 1, 2].flatMap((others) =>
+    CAPACITY_DEFINER_STATES.map(({ restricted }) => base + whatsapp + others + restricted)))),
+)].sort((left, right) => left - right));
+export const HARDENED_RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS = restrictedFunctionCounts([29]);
+export const ACCEPTED_RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS = restrictedFunctionCounts([12, 13, 29]);
+// The same pairs of core grants and functions for the protected restore shell.
+export const AUTHORIZATION_COUNT_PAIR_PATTERN =
+  `(${CORE_TABLE_APP_GRANT_TUPLE_COUNT}\\|(${ACCEPTED_RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS.join("|")})|` +
+  `${HARDENED_CORE_TABLE_APP_GRANT_TUPLE_COUNT}\\|(${HARDENED_RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS.join("|")}))`;
+// Which reviewed part a rejected function boundary belongs to, for the log only.
+export const SECURITY_DEFINER_BOUNDARY_PARTS = Object.freeze([
+  "base", "whatsapp", "account_deletion", "account_workspace", "workspace_member",
+  ...CAPACITY_DEFINER_STAGES.map((stage) => `capacity_${stage}`),
 ]);
+const RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS = new Set(ACCEPTED_RESTRICTED_SECURITY_DEFINER_FUNCTION_COUNTS);
 const MAX_RECEIPT_BYTES = 16 * 1024;
 const COMMIT = /^[0-9a-f]{40}$/u;
 const FULL_BACKUP_BASENAME = /^fanmind-full-\d{13}\.tar\.gz\.age$/u;
@@ -4631,6 +5434,169 @@ account_workspace_definer_contract as (
         and p.proname in (select name from reviewed_account_workspace_definers)) as function_count,
     (select count(*)::integer from account_workspace_definer_matches) as match_count
 ),
+reviewed_workspace_member_definers as (
+  select * from pg_catalog.jsonb_to_recordset(
+    '${JSON.stringify(REVIEWED_WORKSPACE_MEMBER_DEFINER_PROFILE).replaceAll("'", "''")}'::jsonb
+  ) as expected(
+    name text, identity_arguments text, result text, owner text,
+    config text[], executors text[], language text, volatility text,
+    strict boolean, leakproof boolean, parallel text, kind text,
+    returns_set boolean, default_count integer, defaults text,
+    anon_execute boolean, authenticated_execute boolean,
+    service_role_execute boolean, body_sha256 text[], source text
+  )
+),
+workspace_member_definer_matches as (
+  select expected.name
+  from reviewed_workspace_member_definers expected
+  join pg_catalog.pg_proc p
+    on p.pronamespace='public'::pg_catalog.regnamespace
+   and p.proname=expected.name
+   and pg_catalog.pg_get_function_identity_arguments(p.oid)=expected.identity_arguments
+  join pg_catalog.pg_language language on language.oid=p.prolang
+  where p.prosecdef
+    and pg_catalog.pg_get_userbyid(p.proowner)=expected.owner
+    and pg_catalog.pg_get_function_result(p.oid)=expected.result
+    and p.proconfig is not distinct from expected.config
+    and language.lanname=expected.language
+    and p.provolatile::text=expected.volatility
+    and p.proisstrict=expected.strict
+    and p.proleakproof=expected.leakproof
+    and p.proparallel::text=expected.parallel
+    and p.prokind::text=expected.kind
+    and p.proretset=expected.returns_set
+    and p.pronargdefaults=expected.default_count
+    and pg_catalog.pg_get_expr(p.proargdefaults, 0) is not distinct from expected.defaults
+    and p.prosupport = 0 and p.probin is null and p.prosqlbody is null
+    and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc, 'UTF8')), 'hex')=any(expected.body_sha256)
+    and coalesce(pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE'),false)=expected.anon_execute
+    and coalesce(pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE'),false)=expected.authenticated_execute
+    and coalesce(pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE'),false)=expected.service_role_execute
+    and (
+      select pg_catalog.array_agg(
+        case when a.grantee=0 then 'PUBLIC' else pg_catalog.pg_get_userbyid(a.grantee)::text end
+        order by (case when a.grantee=0 then 'PUBLIC' else pg_catalog.pg_get_userbyid(a.grantee)::text end) collate "C"
+      ) from pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f'::"char",p.proowner))) a
+    ) = expected.executors
+    and not exists (
+      select 1 from pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f'::"char",p.proowner))) a
+      where a.privilege_type<>'EXECUTE' or a.is_grantable or a.grantor<>p.proowner
+    )
+),
+workspace_member_definer_contract as (
+  select
+    (select count(*)::integer from pg_catalog.pg_proc as p
+      where p.pronamespace='public'::pg_catalog.regnamespace
+        and p.proname in (select name from reviewed_workspace_member_definers)) as function_count,
+    (select count(*)::integer from workspace_member_definer_matches) as match_count
+),
+reviewed_capacity_definers as (
+  select * from pg_catalog.jsonb_to_recordset(
+    '${JSON.stringify(REVIEWED_CAPACITY_DEFINER_PROFILE).replaceAll("'", "''")}'::jsonb
+  ) as expected(
+    stage text, name text, identity_arguments text, result text, owner text,
+    config text[], executors text[], language text, volatility text,
+    strict boolean, leakproof boolean, parallel text, kind text,
+    returns_set boolean, default_count integer, defaults text,
+    anon_execute boolean, authenticated_execute boolean,
+    service_role_execute boolean, body_sha256 text[], source text
+  )
+),
+capacity_definer_matches as (
+  select expected.stage
+  from reviewed_capacity_definers expected
+  join pg_catalog.pg_proc p
+    on p.pronamespace='public'::pg_catalog.regnamespace
+   and p.proname=expected.name
+   and pg_catalog.pg_get_function_identity_arguments(p.oid)=expected.identity_arguments
+  join pg_catalog.pg_language language on language.oid=p.prolang
+  where p.prosecdef
+    and pg_catalog.pg_get_userbyid(p.proowner)=expected.owner
+    and pg_catalog.pg_get_function_result(p.oid)=expected.result
+    and p.proconfig is not distinct from expected.config
+    and language.lanname=expected.language
+    and p.provolatile::text=expected.volatility
+    and p.proisstrict=expected.strict
+    and p.proleakproof=expected.leakproof
+    and p.proparallel::text=expected.parallel
+    and p.prokind::text=expected.kind
+    and p.proretset=expected.returns_set
+    and p.pronargdefaults=expected.default_count
+    and pg_catalog.pg_get_expr(p.proargdefaults, 0) is not distinct from expected.defaults
+    and p.prosupport = 0 and p.probin is null and p.prosqlbody is null
+    and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc, 'UTF8')), 'hex')=any(expected.body_sha256)
+    and coalesce(pg_catalog.has_function_privilege('anon',p.oid,'EXECUTE'),false)=expected.anon_execute
+    and coalesce(pg_catalog.has_function_privilege('authenticated',p.oid,'EXECUTE'),false)=expected.authenticated_execute
+    and coalesce(pg_catalog.has_function_privilege('service_role',p.oid,'EXECUTE'),false)=expected.service_role_execute
+    and (
+      select pg_catalog.array_agg(
+        case when a.grantee=0 then 'PUBLIC' else pg_catalog.pg_get_userbyid(a.grantee)::text end
+        order by (case when a.grantee=0 then 'PUBLIC' else pg_catalog.pg_get_userbyid(a.grantee)::text end) collate "C"
+      ) from pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f'::"char",p.proowner))) a
+    ) = expected.executors
+    and not exists (
+      select 1 from pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f'::"char",p.proowner))) a
+      where a.privilege_type<>'EXECUTE' or a.is_grantable or a.grantor<>p.proowner
+    )
+),
+reviewed_capacity_triggers as (
+  select * from pg_catalog.jsonb_to_recordset(
+    '${JSON.stringify(REVIEWED_CAPACITY_TRIGGERS)}'::jsonb
+  ) as expected(
+    stage text, name text, trigger_table text, trigger_type integer,
+    trigger_columns text[], body_sha256 text[], source text
+  )
+),
+capacity_triggers as (
+  select t.tgname, t.tgenabled, t.tgtype::integer as trigger_type, t.tgqual,
+    t.tgrelid, t.tgfoid, p.proname,
+    coalesce((
+      select pg_catalog.array_agg(a.attname::text order by u.position)
+      from pg_catalog.unnest(t.tgattr::smallint[]) with ordinality as u(attnum, position)
+      join pg_catalog.pg_attribute a on a.attrelid=t.tgrelid and a.attnum=u.attnum
+    ),'{}'::text[]) as columns
+  from pg_catalog.pg_trigger t
+  join pg_catalog.pg_proc p on p.oid=t.tgfoid
+  where not t.tgisinternal
+    and (p.proname in (select name from reviewed_capacity_triggers)
+      or t.tgname in (select name from reviewed_capacity_triggers))
+),
+capacity_trigger_matches as (
+  select expected.stage
+  from reviewed_capacity_triggers expected
+  join capacity_triggers t on t.tgname=expected.name and t.proname=expected.name
+  join pg_catalog.pg_proc p on p.oid=t.tgfoid
+  join pg_catalog.pg_language language on language.oid=p.prolang
+  where t.tgrelid=pg_catalog.to_regclass('public.' || expected.trigger_table)
+    and t.trigger_type=expected.trigger_type
+    and t.columns=expected.trigger_columns
+    and t.tgqual is null
+    and t.tgenabled='O'
+    and p.pronamespace='public'::pg_catalog.regnamespace
+    and p.pronargs=0
+    and not p.prosecdef
+    and pg_catalog.pg_get_userbyid(p.proowner)='postgres'
+    and p.proconfig=array['search_path=""']
+    and language.lanname='plpgsql'
+    and pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(p.prosrc, 'UTF8')), 'hex')=any(expected.body_sha256)
+    and not exists (
+      select 1 from pg_catalog.aclexplode(coalesce(p.proacl,pg_catalog.acldefault('f'::"char",p.proowner))) a
+      where a.grantee<>p.proowner
+    )
+),
+capacity_definer_contract as (
+  select
+    (select count(*)::integer from pg_catalog.pg_proc as p
+      where p.pronamespace='public'::pg_catalog.regnamespace
+        and p.proname in (select name from reviewed_capacity_definers)) as function_count,
+    array[${CAPACITY_DEFINER_STAGES.map((stage) => `
+      (select count(*)::integer from capacity_definer_matches where stage='${stage}')`).join(",")}
+    ] as stage_match_counts,
+    (select count(*)::integer from capacity_triggers) as trigger_count,
+    array[${CAPACITY_DEFINER_STAGES.map((stage) => `
+      (select count(*)::integer from capacity_trigger_matches where stage='${stage}')`).join(",")}
+    ] as trigger_match_counts
+),
 approved_additional_security_definers as (
   select *
   from (values
@@ -4972,6 +5938,12 @@ authorization_result as (
     'whatsapp_trigger_match_count', whatsapp_functions.trigger_match_count,
     'account_workspace_function_count', account_workspace_functions.function_count,
     'account_workspace_match_count', account_workspace_functions.match_count,
+    'workspace_member_function_count', workspace_member_functions.function_count,
+    'workspace_member_match_count', workspace_member_functions.match_count,
+    'capacity_function_count', capacity_functions.function_count,
+    'capacity_stage_match_counts', capacity_functions.stage_match_counts,
+    'capacity_trigger_count', capacity_functions.trigger_count,
+    'capacity_trigger_match_counts', capacity_functions.trigger_match_counts,
     'account_deletion_function_count', deletion_functions.function_count,
     'account_deletion_match_count', deletion_functions.match_count,
     'account_deletion_trigger_count', deletion_functions.trigger_count,
@@ -5010,6 +5982,8 @@ authorization_result as (
   cross join whatsapp_definer_contract as whatsapp_functions
   cross join account_deletion_definer_contract as deletion_functions
   cross join account_workspace_definer_contract as account_workspace_functions
+  cross join workspace_member_definer_contract as workspace_member_functions
+  cross join capacity_definer_contract as capacity_functions
   cross join public_security_definer_totals as security_definer_totals
   cross join restricted_security_definers as restricted_functions
   cross join additional_security_definer_contract as additional_security_definers
@@ -5028,6 +6002,12 @@ from authorization_result;
 function fixedError(code) {
   const error = new Error(code);
   error.code = code;
+  return error;
+}
+
+function boundaryError(part) {
+  const error = fixedError("authorization_security_definer_boundary_invalid");
+  error.boundary = part;
   return error;
 }
 
@@ -5663,7 +6643,7 @@ function contractFromDatabasePayload(value) {
     cohort.triggers === (value.whatsapp_trigger_count ?? 0) &&
     cohort.triggers === (value.whatsapp_trigger_match_count ?? 0));
   if (!whatsappCohort) {
-    throw fixedError("authorization_security_definer_boundary_invalid");
+    throw boundaryError("whatsapp");
   }
   // Account deletion inventory: absent, or all four functions with their
   // three enabled triggers.
@@ -5677,7 +6657,7 @@ function contractFromDatabasePayload(value) {
     cohort.triggers === (value.account_deletion_trigger_count ?? 0) &&
     cohort.triggers === (value.account_deletion_trigger_match_count ?? 0));
   if (!deletionCohort) {
-    throw fixedError("authorization_security_definer_boundary_invalid");
+    throw boundaryError("account_deletion");
   }
   // Account workspace provisioning: absent, or both functions. Only the Admin
   // handover function is restricted to service_role.
@@ -5689,17 +6669,43 @@ function contractFromDatabasePayload(value) {
     cohort.total === workspaceTotal &&
     cohort.match === (value.account_workspace_match_count ?? 0));
   if (!workspaceCohort) {
-    throw fixedError("authorization_security_definer_boundary_invalid");
+    throw boundaryError("account_workspace");
+  }
+  // Workspace member boundary: absent, or its one function. It is executable by
+  // authenticated and therefore not part of the restricted count.
+  const memberTotal = value.workspace_member_function_count ?? 0;
+  if (![0, 1].includes(memberTotal) ||
+      (value.workspace_member_match_count ?? 0) !== memberTotal) {
+    throw boundaryError("workspace_member");
+  }
+  // Billing ledger, AI credit and purchase: nothing, or complete up to one stage.
+  const capacityTotal = value.capacity_function_count ?? 0;
+  const noStages = CAPACITY_DEFINER_STATES[0].stages;
+  const capacityStages = value.capacity_stage_match_counts ?? noStages;
+  const capacityTriggers = value.capacity_trigger_match_counts ?? noStages;
+  const capacityTriggerTotal = value.capacity_trigger_count ?? 0;
+  const capacityState = CAPACITY_DEFINER_STATES.find((state) =>
+    state.total === capacityTotal &&
+    state.triggers.reduce((sum, count) => sum + count, 0) === capacityTriggerTotal &&
+    JSON.stringify(state.stages) === JSON.stringify(capacityStages) &&
+    JSON.stringify(state.triggers) === JSON.stringify(capacityTriggers));
+  if (!capacityState) {
+    const complete = CAPACITY_DEFINER_STATES.at(-1);
+    const first = CAPACITY_DEFINER_STAGES.findIndex((_, index) =>
+      capacityStages?.[index] !== complete.stages[index] ||
+      capacityTriggers?.[index] !== complete.triggers[index]);
+    throw boundaryError(`capacity_${CAPACITY_DEFINER_STAGES.at(first)}`);
   }
   const withoutCohorts = (count, delta) =>
     delta === 0 ? count : Number.isInteger(count) ? count - delta : Number.NaN;
   const publicBaseCount = withoutCohorts(
     value.public_security_definer_function_count,
-    whatsappCohort.total + deletionCohort.total + workspaceCohort.total);
+    whatsappCohort.total + deletionCohort.total + workspaceCohort.total +
+      memberTotal + capacityState.total);
   const restrictedBaseCount = withoutCohorts(
     value.restricted_security_definer_function_count,
     whatsappCohort.restricted + deletionCohort.restricted +
-      workspaceCohort.restricted);
+      workspaceCohort.restricted + capacityState.restricted);
   const legacySecurityDefinerContract =
     value.reviewed_recovery_cohort_count === 0 &&
     publicBaseCount === 13 &&
@@ -5730,7 +6736,7 @@ function contractFromDatabasePayload(value) {
         value.hardened_security_definer_exception_count === 1)
     )
   ) {
-    throw fixedError("authorization_security_definer_boundary_invalid");
+    throw boundaryError("base");
   }
   const requiredRoles = value.required_roles;
   if (!Array.isArray(requiredRoles)) {
