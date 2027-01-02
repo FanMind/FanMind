@@ -475,8 +475,8 @@ const sections: PrivacySection[] = [
         <p>
           <strong>Unser eigenes Instagram-Konto (fanmind.crm).</strong> Verantwortlich ist Brigitte
           Erika Guggenberger (Anschrift im Abschnitt „Verantwortlicher“). Wenn du diesem Konto
-          schreibst, lesen wir deine Nachricht in FanMind und antworten dir dort oder direkt in
-          Instagram. Wir bekommen dafür von Instagram deinen Namen oder Benutzernamen, eine Kennung,
+          schreibst, lesen wir deine Nachricht in FanMind und antworten dir in Instagram oder,
+          sobald freigeschaltet, aus FanMind. Wir bekommen dafür von Instagram deinen Namen oder Benutzernamen, eine Kennung,
           den Text, Angaben und Links zu Anhängen und den Zeitpunkt und speichern auch unsere
           Antworten. Beim Verbinden werden auch frühere Unterhaltungen geladen. Kommentare übernehmen
           wir für dieses Konto nicht.
