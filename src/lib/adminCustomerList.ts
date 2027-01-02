@@ -87,6 +87,9 @@ export function findCustomer(customers: Customer[], id: string | undefined) {
   return customers.find((customer) => customer.key === id) ?? customers.find((customer) => customer.account?.id === id) ?? null;
 }
 
+/** A customer chooses the own name; invisible marks in it must not turn around what the admin reads. */
+export const readableText = (value: string) => value.replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/gu, "").trim();
+
 export const normalizeCustomerSearch = (value: string) =>
   value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
 

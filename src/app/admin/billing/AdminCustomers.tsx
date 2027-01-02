@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { setFreeAccessAiLimitAction } from "@/app/admin/gutscheine/actions";
 import { getWorkspaceContactCount, isInternalTestWorkspace, listAdminBillingMembers, type AdminBillingMember, type AdminBillingWorkspace } from "@/lib/adminBilling";
-import { CUSTOMER_STATUS_LABELS, customerSearchText, findCustomer, isGrantableAccountWorkspace, type Customer, type CustomerStatus } from "@/lib/adminCustomerList";
+import { CUSTOMER_STATUS_LABELS, customerSearchText, findCustomer, isGrantableAccountWorkspace, readableText, type Customer, type CustomerStatus } from "@/lib/adminCustomerList";
 import { isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
 import { FREE_ACCESS_MAX_MONTHLY_AI_USD, FREE_ACCESS_MONTHLY_AI_USD_CENTS, freeAccessMonthlyAiCents, isFreeAccessCodesEnabled } from "@/lib/freeAccessCodePolicy.mjs";
 import { ConfirmedAction } from "./ConfirmedAction";
@@ -16,7 +16,8 @@ function date(value?: string | null) {
   return value ? new Date(value).toLocaleDateString("de-AT", { timeZone: "Europe/Vienna" }) : "—";
 }
 
-const customerName = ({ account, workspace }: Customer) => workspace?.name || account?.display_name || account?.email || "Ohne Namen";
+const customerName = ({ account, workspace }: Customer) =>
+  readableText(workspace?.name || "") || readableText(account?.display_name || "") || account?.email || "Ohne Namen";
 
 /** Our own tests, not a customer whom the admin gave free access. */
 const isInternalTest = ({ workspace }: Customer) => isInternalTestWorkspace(workspace) && !isAdminCrmAccessWorkspace(workspace);
@@ -42,7 +43,7 @@ function FreeAccess({ userId }: { userId: string }) {
 function CustomerActions({ customer }: { customer: Customer }) {
   const { account, workspace, status } = customer;
   const ownerId = account?.id ?? workspace?.owner_user_id;
-  const who = `${customerName(customer)} (${account?.email ?? "E-Mail gerade nicht abrufbar"})`;
+  const who = { name: customerName(customer), email: account?.email ?? null };
   if (status === "team") {
     return (
       <div className={styles.actions}>

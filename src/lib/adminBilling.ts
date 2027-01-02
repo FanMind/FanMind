@@ -575,35 +575,17 @@ export async function confirmAdminBillingUserEmail(userId: string): Promise<{ ok
   return { ok: true, status: 200, error: null };
 }
 
-async function getWorkspaceOwnerUserId(workspaceId: string, key: string): Promise<string | null> {
-  const url = new URL(getSupabaseRestUrl("workspaces"));
-  url.searchParams.set("select", "owner_user_id");
-  url.searchParams.set("id", `eq.${workspaceId}`);
-  url.searchParams.set("limit", "1");
-  const response = await fetch(url, { headers: getSupabaseHeaders(key), cache: "no-store" });
-  if (!response.ok) return null;
-  const rows = (await response.json().catch(() => [])) as Array<{ owner_user_id?: string | null }>;
-  return rows[0]?.owner_user_id ?? null;
-}
-
-async function confirmInternalTestOwnerEmail(workspaceId: string, key: string): Promise<void> {
-  const ownerUserId = await getWorkspaceOwnerUserId(workspaceId, key);
-  if (!ownerUserId || !validUuid(ownerUserId)) return;
-  await fetch(getSupabaseAuthUrl(`/admin/users/${encodeURIComponent(ownerUserId)}`), {
-    method: "PUT",
-    headers: getSupabaseHeaders(key),
-    body: JSON.stringify({ email_confirm: true }),
-    cache: "no-store",
-  }).catch(() => undefined);
-}
-
 export async function markWorkspaceAsInternalTestAccess(workspaceId: string, admin: SupabaseServerUser): Promise<{ ok: boolean; status: number; error: string | null }> {
   const key = serviceKey();
   if (!key) return { ok: false, status: 503, error: "Supabase Service Role ist nicht konfiguriert." };
   const current = await getAdminBillingWorkspace(workspaceId);
   if (!current.workspace) return { ok: false, status: current.error ? 503 : 404, error: current.error ?? "Workspace wurde nicht gefunden." };
   if (isAdminCrmAccessWorkspace(current.workspace)) return { ok: false, status: 409, error: "admin_crm_access_generic_billing_forbidden" };
-  await confirmInternalTestOwnerEmail(workspaceId, key);
+  // The note below says that the address is confirmed, so nothing is saved without it.
+  if (current.workspace.owner_user_id) {
+    const confirmed = await confirmAdminBillingUserEmail(current.workspace.owner_user_id);
+    if (!confirmed.ok) return confirmed;
+  }
   const note = `${INTERNAL_TEST_ACCESS_NOTE} · Admin/Demo/Internal/Test · Billing deaktiviert · Mail bestätigt · Keine Ablaufzeit · AI Maintenance · ${new Date().toISOString().slice(0, 10)}`;
   return updateAdminBillingWorkspace(workspaceId, admin, {
     billing_status: "demo_free",

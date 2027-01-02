@@ -84,7 +84,7 @@ export function CustomerList({
           return (
             <li key={row.key} ref={open ? selectedRef : undefined} data-open={open || undefined}>
               <Link className={styles.row} href={open ? LIST_HREF : `${LIST_HREF}&customer=${row.key}`} scroll={false} aria-expanded={open}>
-                <span className={styles.who}><strong>{row.name}</strong><small>{row.email}</small></span>
+                <span className={styles.who}><strong><bdi>{row.name}</bdi></strong><small><bdi>{row.email}</bdi></small></span>
                 <span className={styles.status} data-status={row.status}>{row.label}</span>
                 <span className={styles.meta}>{row.plan}</span>
                 <span className={styles.meta}>{row.since}</span>

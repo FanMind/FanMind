@@ -91,7 +91,7 @@ export default async function AdminBillingWorkspaceDetailPage({ params, searchPa
     : !dailyBetaEnabled ? "Die Daily-Beta ist für neue Aufnahmen ausgeschaltet."
       : !dailyStripeReady ? "Stripe ist für das Live-Testabo noch nicht vollständig eingerichtet."
         : !isInternalTest ? "Nur für freigeschaltete interne Testzugänge." : null;
-  const who = `${workspace?.name || "Ohne Namen"} (${workspace?.owner_email ?? "E-Mail gerade nicht abrufbar"})`;
+  const who = { name: workspace?.name ?? "", email: workspace?.owner_email ?? null };
   const isAdminCrmAccess = isAdminCrmAccessWorkspace(workspace);
   const taxBadgeClass = stripe.readyForTax ? styles.badgeOk : styles.badgeWarn;
   const timelineHasItems = Boolean(workspace?.billing_last_payment_at || workspace?.billing_last_payment_failed_at || workspace?.billing_next_retry_at || workspace?.billing_grace_until || workspace?.billing_suspended_at || workspace?.billing_admin_note || (workspace?.billing_retry_count ?? 0) > 0);

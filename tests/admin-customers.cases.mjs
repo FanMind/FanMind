@@ -105,6 +105,7 @@ test("an opened account is still found after it received its Workspace", () => {
 const uuid = (number) => `${String(number).padStart(8, "0")}-1111-4111-8111-111111111111`;
 async function billing(fetch) {
   return load("src/lib/adminBilling.ts", {
+    "@/lib/adminCrmAccessPolicy.mjs": crmAccess,
     "@/lib/supabase/config": { getSupabaseHeaders: () => ({}), getSupabaseAuthUrl: (path) => `https://database.invalid${path}`, getSupabaseRestUrl: (path) => `https://database.invalid/${path}` },
   }, { process: { env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic" } }, fetch });
 }
@@ -197,7 +198,7 @@ async function customerPage(accounts, workspaces, { members = [], selectedId, te
 const forms = (html) => [...html.matchAll(/<form[^>]*action="([^"]*)"[^>]*>([^]*?)<\/form>/gu)].map(([, action, body]) => ({
   action,
   mode: body.match(/name="mode" value="([^"]*)"/u)?.[1] ?? null,
-  asks: body.match(/<p><strong>([^<]*)<\/strong><\/p><p>[^<]+<\/p><button/u)?.[1] ?? null,
+  asks: body.match(/<p[^>]*>Name: <strong><bdi>([^<]*)<\/bdi><\/strong><\/p><p[^>]*>E-Mail: <strong><bdi>([^<]*)<\/bdi><\/strong><\/p><p>[^<]+<\/p><button/u)?.slice(1).join(" | ") ?? null,
 }));
 
 test("every action of an opened customer hits exactly this customer, and blocking asks by name", async () => {
@@ -208,9 +209,9 @@ test("every action of an opened customer hits exactly this customer, and blockin
 
   const managed = await customerPage(accounts, workspaces, { selectedId: "wb" });
   assert.equal(managed.match(/aria-expanded="true"/gu).length, 1);
-  assert.match(managed, /data-open="true"><a[^>]*aria-expanded="true"[^>]*><span[^>]*><strong>Studio wb/u);
+  assert.match(managed, /data-open="true"><a[^>]*aria-expanded="true"[^>]*><span[^>]*><strong><bdi>Studio wb/u);
   assert.match(managed, /KI-Grenze wieder auf (?:<!-- -->)?5/u);
-  const who = "Studio wb (b@beispiel.invalid)";
+  const who = "Studio wb | b@beispiel.invalid";
   assert.deepEqual(forms(managed), [
     { action: crm("b"), mode: "permanent", asks: null },
     { action: crm("b"), mode: "temporary", asks: null },
@@ -221,8 +222,8 @@ test("every action of an opened customer hits exactly this customer, and blockin
 
   const paying = await customerPage(accounts, workspaces, { selectedId: "wc", team: { members: [{ id: "m", user_id: "helper", role: "member" }], complete: true, error: null } });
   assert.deepEqual(forms(paying), [
-    { action: "/api/admin/billing/workspaces/wc/internal-test", mode: null, asks: "Studio wc (c@beispiel.invalid)" },
-    { action: "/api/admin/billing/workspaces/wc/suspend", mode: null, asks: "Studio wc (c@beispiel.invalid)" },
+    { action: "/api/admin/billing/workspaces/wc/internal-test", mode: null, asks: "Studio wc | c@beispiel.invalid" },
+    { action: "/api/admin/billing/workspaces/wc/suspend", mode: null, asks: "Studio wc | c@beispiel.invalid" },
     { action: "/api/admin/billing/users/helper/confirm-email", mode: null, asks: null },
   ]);
   assert.equal(paying.match(/>Abbrechen</gu).length, 2);
@@ -286,4 +287,28 @@ test("blocking, the internal test and the e-mail confirmation report a failure",
   for (const page of ["page.tsx", "workspaces/[workspaceId]/page.tsx"]) assert.match(await readFile(`src/app/admin/billing/${page}`, "utf8"), /=== "not-saved"[^]{0,90}Nicht gespeichert\./u, page);
   const lost = await billing(async () => { throw new Error("offline"); });
   assert.equal((await lost.confirmAdminBillingUserEmail(uuid(1))).ok, false);
+});
+
+test("a name cannot turn around or fake what the question shows", async () => {
+  const name = "Studio \u202Edilavni.leipsieb@a\u2066 (fremd@beispiel.invalid)\u2069";
+  const html = await customerPage([account("a", { email: "echt@beispiel.invalid" })], [workspace("w", "a", { name, billing_status: "active" })], { selectedId: "w" });
+  assert.doesNotMatch(html, /[\u202A-\u202E\u2066-\u2069]/u);
+  const asked = forms(html).filter((form) => form.asks);
+  assert.equal(asked.length, 2);
+  for (const { asks } of asked) assert.equal(asks, "Studio dilavni.leipsieb@a (fremd@beispiel.invalid) | echt@beispiel.invalid");
+});
+
+test("the internal test is not saved when the e-mail confirmation failed", async () => {
+  const run = async (confirmed) => {
+    const changes = [];
+    const api = await billing(async (value, { method = "GET" } = {}) => {
+      const url = String(value);
+      if (method === "PUT") return new Response("{}", { status: confirmed ? 200 : 500 });
+      if (method === "PATCH") changes.push(url);
+      return Response.json(method === "GET" && url.includes("workspaces") ? [workspace(uuid(1), uuid(2))] : {});
+    });
+    return [(await api.markWorkspaceAsInternalTestAccess(uuid(1), { id: "admin" })).ok, changes.length];
+  };
+  assert.deepEqual(await run(true), [true, 1]);
+  assert.deepEqual(await run(false), [false, 0]);
 });
