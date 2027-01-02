@@ -23,7 +23,7 @@ on:
         type: string
 
 concurrency:
-  group: fanmind-server-error-production-control
+  group: fanmind-production-deploy
   cancel-in-progress: false
 
 permissions:

@@ -637,3 +637,19 @@ test("memory guard exempts routine presentation work and requires durable record
   }
   assert.match(source, /meaningful.*-eq 1.*memory_changed.*-ne 1/);
 });
+
+test("every job on the production runner waits for the deployment, except read-only checks and Staging setup", async () => {
+  const directory = new URL("../.github/workflows/", import.meta.url);
+  const independent = [];
+  for (const file of (await readdir(directory)).filter(name => /\.ya?ml$/u.test(name)).sort()) {
+    const source = await readText(new URL(file, directory));
+    if (!/^\s+runs-on:[^\n]*\bfanmind-prod\b/mu.test(source) && !/^\s+- fanmind-prod$/mu.test(source)) continue;
+    if (!/^ *concurrency:\n +group: fanmind-production-deploy\n +cancel-in-progress: false$/mu.test(source)) independent.push(file);
+  }
+  assert.deepEqual(independent, [
+    // Staging setup on the shared host keeps the Staging groups.
+    "enable-staging-tls.yml", "enable-staging-webhook-log-boundary.yml",
+    "production-backup-recipient-compare.yml", "production-readonly-audit.yml",
+    STAGING_PROVISION_WORKFLOW,
+  ]);
+});

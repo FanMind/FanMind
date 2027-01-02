@@ -1,4 +1,10 @@
 
+## FM-CR-PRODUCTION-LOCK-20270102 — Production control jobs wait for a running deployment
+- Date: 2027-01-02. Status: IN_REVIEW. Risk R3.
+- Scope: six manual workflows (backup verification migration, operations monitor migration and control, Daily provisioning, server error control, trigger hardening) move from their own concurrency groups into `fanmind-production-deploy`. None has a schedule. A test names the jobs on the production runner outside the group: two that only read and three that set up Staging.
+- Limit: GitHub keeps one waiting run per group and cancels an older waiting one. A cancelled run has changed nothing and can be started again.
+- Boundary: repository only; no workflow was started.
+
 ## FM-CR-RELEASED-PURCHASE-RETENTION-20270102 — Stripe IDs of released purchases end with the account
 - Date: 2027-01-02
 - Status: SOURCE_DRAFT_PERIODS_OPEN

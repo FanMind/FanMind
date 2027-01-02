@@ -21,7 +21,7 @@ on:
         type: string
 
 concurrency:
-  group: fanmind-operations-monitor-production-migration
+  group: fanmind-production-deploy
   cancel-in-progress: false
 
 permissions:
