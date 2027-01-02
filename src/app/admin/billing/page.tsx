@@ -232,7 +232,7 @@ export default async function AdminBillingPage({ searchParams }: AdminBillingPag
         : crmAccessStatus === "not-saved"
           ? { ok: false, text: "Nicht gespeichert. Bitte versuche es noch einmal." }
           : crmAccessStatus === "changed"
-            ? { ok: false, text: "Nicht gespeichert. Der Zugang wurde inzwischen gesperrt oder entsperrt. Hier steht jetzt der neue Stand." }
+            ? { ok: false, text: "Nicht gespeichert. Der Zugang wurde inzwischen geändert. Hier steht jetzt der neue Stand." }
             : null;
   const needsCustomers = activeTab === "customers" || activeTab === "overview";
   const [accounts, { workspaces, error }, { members, complete: membersLoaded, error: memberError }] = await Promise.all([
@@ -252,7 +252,7 @@ export default async function AdminBillingPage({ searchParams }: AdminBillingPag
     <AdminBillingShell user={user} title="Adminbereich" subtitle="Kunden, Geld, Einstellungen und Technik an einem Ort.">
       <div className={styles.adminStack}>
         <AdminTabs activeTab={activeTab} />
-        {activeTab === "overview" ? <PaymentAlerts workspaces={workspaces} failed={getSingleParam(params.payment_alert) === "failed"} /> : null}
+        {activeTab === "overview" ? <PaymentAlerts workspaces={workspaces} result={getSingleParam(params.payment_alert)} /> : null}
         {activeTab === "customers" ? <AdminCustomers customers={customers} members={members} membersComplete={membersLoaded} errors={[accounts.error, error, memberError].filter((item) => item !== null)} complete={complete} selectedId={getSingleParam(params.customer) ?? selectedWorkspaceId} status={getSingleParam(params.status)} notice={notice} planLabel={readablePlan} /> : activeTab === "packages" ? <PackagesContent /> : activeTab === "payments" ? <PaymentsContent workspaces={workspaces} members={members} selectedWorkspaceId={selectedWorkspaceId} error={error} memberError={memberError} /> : <AdminOverview workspaces={workspaces} error={error} waitingUsers={waitingKnown ? waiting : null} moreUsers={!complete} customerCount={readable && membersLoaded ? `${customers.filter((customer) => customer.status !== "team").length}${complete ? "" : "+"}` : null} />}
       </div>
     </AdminBillingShell>

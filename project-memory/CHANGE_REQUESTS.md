@@ -1,4 +1,13 @@
 
+## FM-CR-RELEASED-PURCHASE-RETENTION-20270102 — Stripe IDs of released purchases end with the account
+- Date: 2027-01-02
+- Status: SOURCE_DRAFT_PERIODS_OPEN
+- Source: events of a released purchase keep their Stripe IDs when the Workspace is deleted.
+- Risk: R4 (billing data, privacy); source only.
+- Scope: `20270102140000_released_purchase_retention.sql` remembers the Workspace of a released purchase, deletes its events with the Workspace and clears expired events without a Workspace, foreign-discount alerts and invoice numbers in the audit log. Periods are one settings row (90 and 365 days proposed).
+- Boundary: not applied anywhere; no reviewed install path yet; the repurchase file is unchanged. The periods need the owner's decision and the tax adviser before sales start.
+- Recovery: the rollback file, only while no purchase was released.
+
 ## FM-CR-DATA-EXPORT-SOCIAL-CONNECTIONS-20270101 — Own X, TikTok and Threads connections in the data export
 - Date: 2027-01-01
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
@@ -1201,13 +1210,13 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Boundary: no database, permission, package, environment or live change; `suspended` after a failed payment keeps its rules. Workspaces locked earlier keep the stored override, so database rules that run on their own recognise them only after the next "Sperren".
 - Recovery: revert the merge commit.
 
-## FM-CR-ADMIN-SEEN-LOCK-20270102 — A page loaded earlier never lifts a new lock
+## FM-CR-ADMIN-SEEN-LOCK-20270102 — A page loaded earlier never overwrites a newer access
 - Date: 2027-01-02
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
 - Source: security review of the customer list; a second admin page could undo a lock that was just set.
 - Risk: R2 (platform admin actions that grant access).
-- Scope: granting free access, the internal test access and unlocking send the lock the page showed. If the Workspace was locked, locked again or unlocked since then, nothing is saved and the page says so. A recorded payment keeps a lock that an admin set by hand. Follow-ups for Daily: a failed save names the state that still applies, a test site without a Daily file says so, and Daily changes appear in the history of the settings. Starting or ending the internal test subscription never lifts a lock, and a guarded save counts only with exactly one confirmed row.
-- Boundary: locking stays possible at any time. Same routes and platform-admin check. No database, access rule, environment or deployment change. For free access the comparison happens right before the unchanged database function, so a lock set within that moment is not seen.
+- Scope: granting free access, the internal test access and unlocking and the AI limit send the access the page showed (status, lock, permanent or expiry, AI limit, kind of access). If it changed since then, nothing is saved and the page says so; the same request sent twice still counts as saved. A page without the field keeps working, but never lifts a lock. Recording a payment reports success and a lock that stays. A recorded payment keeps a lock that an admin set by hand. Follow-ups for Daily: a failed save names the state that still applies, a test site without a Daily file says so, and Daily changes appear in the history of the settings. Starting or ending the internal test subscription never lifts a lock, and a guarded save counts only with exactly one confirmed row.
+- Boundary: locking stays possible at any time. Same routes and platform-admin check. No database, access rule, environment or deployment change. For free access and the AI limit the comparison happens right before the unchanged database function, so a change within that moment is not seen.
 - Recovery: revert the merge commit.
 
 ## FM-CR-STAGING-DAILY-SETTINGS-20270102 — The test site keeps its own Daily setting

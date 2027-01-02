@@ -225,7 +225,7 @@ test("Admin referer paths never start with two slashes", () => {
 test("Admin CRM access never redirects to a host taken from the referer", async () => {
   const route = load("src/app/api/admin/billing/users/[userId]/crm-access/route.ts", {
     "next/server": { NextResponse },
-    "@/lib/adminAccessLock": { ACCESS_LOCK_CHANGED: "access_lock_changed", SEEN_LOCK_FIELD: "seen_lock" },
+    "@/lib/adminAccessLock": { ACCESS_CHANGED: "access_changed", SEEN_ACCESS_FIELD: "seen_access" },
     "@/lib/adminRedirects": adminRedirects,
     "@/lib/admin": { requirePlatformAdmin: async () => ({ id: "admin" }) },
     "@/lib/adminBilling": { setAdminRegisteredUserCrmAccess: async () => ({ ok: true, status: 200 }) },

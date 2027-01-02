@@ -439,7 +439,9 @@ export function normalizeStripeBillingLedgerRpcResult(payload) {
     (workspaceId !== null && !UUID_PATTERN.test(workspaceId)) ||
     !Number.isSafeInteger(revision) ||
     revision < 0 ||
-    ((status === "applied" || status === "ignored") && !workspaceId)
+    // A released purchase keeps its events without a Workspace, so only a
+    // repeated stale event may come back without one.
+    ((status === "applied" || (status === "ignored" && reason !== "stale_event")) && !workspaceId)
   ) {
     return null;
   }

@@ -98,7 +98,7 @@ export function readableText(value: string): string {
 }
 
 export const normalizeCustomerSearch = (value: string) =>
-  value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+  value.normalize("NFD").replace(/[\p{M}\p{Default_Ignorable_Code_Point}]/gu, "").replace(/\u2800/gu, " ").toLowerCase().trim();
 
 export function customerSearchText(customer: Customer, members: AdminBillingMember[]) {
   const team = customer.workspace ? members.filter((member) => member.workspace_id === customer.workspace?.id) : [];

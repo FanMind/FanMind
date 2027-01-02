@@ -181,6 +181,12 @@ export async function recordForeignDiscountAlert(details: Parameters<typeof buil
   if (result.error) throw new Error("payment_alert_not_stored");
 }
 export async function getOpenPaymentAlerts() { return rest<PaymentAlertRow[]>("admin_notifications", `?select=id,created_at,technical_reference,metadata&source=eq.${PAYMENT_ALERT_SOURCE}&acknowledged_at=is.null&order=created_at.asc&limit=50`, { signal: timeoutSignal(5000) }); }
+export async function getPaymentAlert(id: string, settled = false) { return (await rest<PaymentAlertRow[]>("admin_notifications", `?select=id,created_at,technical_reference,metadata&source=eq.${PAYMENT_ALERT_SOURCE}&acknowledged_at=${settled ? "not.is.null" : "is.null"}&id=eq.${encodeURIComponent(id)}`, { signal: timeoutSignal(5000) })).data?.[0] ?? null; }
+/** Who decided on a purchase with a foreign discount. Written before the action, which stops if this fails, and again with its `result`. */
+export async function recordPaymentAlertDecision(input: { admin: { id: string; email?: string | null }; workspaceId: string; invoiceId: string; action: string; result?: { status: string; success: boolean } }) {
+  const result = await rest("operations_audit_log", "", { method:"POST", body: JSON.stringify({ actor_user_id: input.admin.id, actor_email: input.admin.email ?? null, action: input.action, target_table: "workspaces", target_id: input.workspaceId, severity: "warning", outcome: !input.result ? "noop" : input.result.success ? "success" : "failure", technical_reference: input.invoiceId, metadata: input.result ? { stage: "finished", status: input.result.status } : { stage: "requested" } }), signal: timeoutSignal(5000) });
+  if (result.error) throw new Error("payment_alert_decision_not_stored");
+}
 /** Also true when it was already settled, for example by a second click. */
 export async function settlePaymentAlert(id: string, userId: string) {
   const { data, error } = await markAdminNotificationRead(id, userId, true);
