@@ -1,6 +1,7 @@
 import "server-only";
 
 import { randomUUID } from "node:crypto";
+import { isAdminCrmAccessWorkspace } from "@/lib/adminCrmAccessPolicy.mjs";
 import { isCapacityCheckoutWorkspace } from "@/lib/capacityBillingTarget.mjs";
 import {
   markPreparedAiCapacityIndeterminate,
@@ -9,6 +10,7 @@ import {
   settlePreparedAiCapacityReservation,
 } from "@/lib/aiCapacityRuntime";
 import { currentAiCapacityFx } from "@/lib/aiCapacityFx";
+import { FREE_ACCESS_MONTHLY_AI_USD_CENTS, freeAccessAiCostCents, freeAccessAiMonth } from "@/lib/freeAccessCodePolicy.mjs";
 import { AiCapacityUnavailableError, parseAiCapacityEntitlement } from "@/lib/workspaceAiCapacityPolicy.mjs";
 import { getSupabaseApiKeyHeaders, getSupabaseRestUrl } from "@/lib/supabase/config";
 
@@ -20,6 +22,8 @@ const QUALITY_MODE = "balanced";
 const REASONING_TOKEN_ALLOWANCE = 4_096;
 // These answers prove that the provider rejected the request before any work.
 const REJECTED_BEFORE_WORK = new Set([400, 401, 403, 404, 422, 429]);
+
+const FREE_USAGE_PAGE = 500;
 
 type OpenAiRequest = { model: string; max_output_tokens: number } & Record<string, unknown>;
 
@@ -48,6 +52,39 @@ async function readEntitlement(workspaceId: string) {
   return parseAiCapacityEntitlement(await response.json(), workspaceId, Date.now());
 }
 
+// Free customers pay nothing, so FanMind pays their AI. The recorded usage of
+// the month is the limit. Calls that run at the same moment can exceed it
+// slightly; the short-window rate limits bound that.
+async function assertFreeAccessAiBudget(workspaceId: string) {
+  const month = freeAccessAiMonth(Date.now());
+  let spent = 0;
+  try {
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+    if (!key) throw new Error("free_access_service_role_missing");
+    for (let offset = 0; spent < FREE_ACCESS_MONTHLY_AI_USD_CENTS; offset += FREE_USAGE_PAGE) {
+      const query = new URLSearchParams({
+        select: "estimated_cost_cents,estimated_total_tokens",
+        workspace_id: `eq.${workspaceId}`,
+        created_at: `gte.${month.start}`,
+        order: "created_at.asc,id.asc",
+        limit: String(FREE_USAGE_PAGE),
+        offset: String(offset),
+      });
+      const response = await fetch(getSupabaseRestUrl(`ai_usage_events?${query}`), {
+        headers: getSupabaseApiKeyHeaders(key, key), cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5_000),
+      });
+      if (!response.ok) throw new Error("free_access_ai_usage_unavailable");
+      const rows: unknown[] = await response.json();
+      spent += freeAccessAiCostCents(rows);
+      if (rows.length < FREE_USAGE_PAGE) break;
+    }
+  } catch (error) {
+    report("free", error);
+    throw new AiCapacityUnavailableError("unavailable");
+  }
+  if (spent >= FREE_ACCESS_MONTHLY_AI_USD_CENTS) throw new AiCapacityUnavailableError("exhausted", month.end, true);
+}
+
 // Only fixed codes are logged, never provider text, amounts or customer data.
 function report(step: string, error: unknown) {
   const code = error instanceof Error && /^[a-z0-9_:]{1,80}$/u.test(error.message) ? error.message : "unexpected";
@@ -56,17 +93,19 @@ function report(step: string, error: unknown) {
 
 /**
  * Must run directly before every paid provider call for a workspace.
- * Workspaces without a capacity package keep their request unchanged. Capacity
+ * Workspaces without a capacity package keep their request unchanged; those with
+ * free access stop at a monthly amount that FanMind pays. Capacity
  * customers need enough credit first; otherwise this throws and nothing is sent.
  */
 export async function beginWorkspaceAiAttempt<T extends OpenAiRequest>(input: {
-  workspace: { id: string; test_access_flags?: Record<string, unknown> | null; };
+  workspace: { id: string; test_access_flags?: Record<string, unknown> | null };
   feature: string;
   request: T;
   /** Same key, same credit: a repeated request never starts a second paid call. */
   attemptKey?: string;
 }): Promise<WorkspaceAiAttempt<T>> {
   if (!isCapacityCheckoutWorkspace(input.workspace.test_access_flags)) {
+    if (isAdminCrmAccessWorkspace(input.workspace)) await assertFreeAccessAiBudget(input.workspace.id);
     return { request: input.request, answered: async () => {}, unanswered: async () => {}, cancelled: async () => {} };
   }
 

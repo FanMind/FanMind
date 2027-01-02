@@ -1,18 +1,19 @@
 import { AI_CAPACITY_PACKAGE_IDS } from "../config/aiCapacityPackages.mjs";
 
 export class AiCapacityUnavailableError extends Error {
-  /** @param {"exhausted" | "unavailable"} reason @param {string | null} [periodEnd] */
-  constructor(reason, periodEnd = null) {
+  /** @param {"exhausted" | "unavailable"} reason @param {string | null} [periodEnd] @param {boolean} [freeAccess] */
+  constructor(reason, periodEnd = null, freeAccess = false) {
     super(`ai_capacity_${reason}`);
     this.name = "AiCapacityUnavailableError";
     this.code = `ai_capacity_${reason}`;
     this.reason = reason;
     this.periodEnd = periodEnd;
+    this.freeAccess = freeAccess;
     this.publicStatus = reason === "exhausted" ? 402 : 503;
   }
 }
 
-/** @param {{ reason: string, periodEnd: string | null }} error */
+/** @param {{ reason: string, periodEnd: string | null, freeAccess?: boolean }} error */
 export function aiCapacityMessage(error, language = "de") {
   const english = language === "en";
   if (error.reason !== "exhausted") {
@@ -24,6 +25,11 @@ export function aiCapacityMessage(error, language = "de") {
   const date = end && Number.isFinite(end.getTime())
     ? new Intl.DateTimeFormat(english ? "en-GB" : "de-AT", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Vienna" }).format(end)
     : null;
+  if (error.freeAccess) {
+    return english
+      ? `The AI included in your free access is used up for this month. ${date ? `It is available again on ${date}.` : "It is available again next month."} You can keep writing replies yourself, and everything else in FanMind keeps working.`
+      : `Die KI in deinem kostenlosen Zugang ist für diesen Monat aufgebraucht. ${date ? `Ab ${date} kannst du sie wieder nutzen.` : "Ab nächstem Monat kannst du sie wieder nutzen."} Antworten kannst du weiter selbst schreiben, und alles andere in FanMind funktioniert weiter.`;
+  }
   return english
     ? `Your AI credit for this month is not enough for this request. ${date ? `New credit arrives when your package renews on ${date}.` : "New credit arrives when your package renews."} You can keep writing replies yourself, and everything else in FanMind keeps working.`
     : `Dein KI-Guthaben für diesen Monat reicht für diese Anfrage nicht mehr. ${date ? `Neues Guthaben gibt es, wenn sich dein Paket am ${date} verlängert.` : "Neues Guthaben gibt es, wenn sich dein Paket verlängert."} Antworten kannst du weiter selbst schreiben, und alles andere in FanMind funktioniert weiter.`;

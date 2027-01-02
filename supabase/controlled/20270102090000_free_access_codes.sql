@@ -1,0 +1,78 @@
+-- PROPOSAL / CONTROLLED / UNAPPLIED. Never run from a Web deploy or `supabase db push`.
+-- Single-use voucher codes for free FanMind access, created by a platform admin.
+-- Redeeming a code runs the existing Admin CRM grant in the same transaction:
+-- no price, no Stripe reference, no payment data. Needs
+-- 20260915221500_admin_crm_access and 20261228220000_account_workspace_provisioning.
+-- Rollback: 20270102090000_free_access_codes_rollback.sql
+begin;
+set local lock_timeout = '5s';
+set local statement_timeout = '60s';
+
+create table public.free_access_codes (
+  id uuid primary key default gen_random_uuid(),
+  code text not null unique check (code ~ '^FM(-[A-HJ-NP-Z2-9]{4}){4}$'),
+  -- null means permanent; otherwise the days count from the redemption.
+  access_days integer check (access_days between 1 and 730),
+  created_by uuid references auth.users (id) on delete set null,
+  created_at timestamptz not null default now(),
+  revoked_at timestamptz,
+  redeemed_by uuid references auth.users (id) on delete set null,
+  redeemed_at timestamptz,
+  check (revoked_at is null or redeemed_at is null),
+  check (redeemed_by is null or redeemed_at is not null)
+);
+create index free_access_codes_created_by_idx on public.free_access_codes (created_by);
+create index free_access_codes_redeemed_by_idx on public.free_access_codes (redeemed_by);
+
+alter table public.free_access_codes enable row level security;
+revoke all on public.free_access_codes from public, anon, authenticated, service_role;
+-- Redemption is only possible through the function below.
+grant select, insert (code, access_days, created_by), update (revoked_at)
+  on public.free_access_codes to service_role;
+
+create function public.redeem_free_access_code(p_user_id uuid, p_code text)
+returns uuid
+language plpgsql security definer set search_path = '' as $function$
+declare
+  v_code public.free_access_codes%rowtype;
+  v_workspace_id uuid;
+begin
+  if auth.role() is distinct from 'service_role' or p_user_id is null then
+    raise exception using errcode = '42501', message = 'free_access_code_service_role_required';
+  end if;
+  -- Same per-user lock as every other Workspace provisioning path.
+  perform pg_advisory_xact_lock(hashtextextended(p_user_id::text, 0));
+
+  -- Two accounts with the same code wait here; the second one finds it used.
+  select c.* into v_code from public.free_access_codes c
+   where c.code = p_code and c.redeemed_at is null and c.revoked_at is null
+     and c.created_by is not null
+     for update;
+  if not found then
+    raise exception using errcode = 'P0002', message = 'free_access_code_invalid';
+  end if;
+
+  -- Only a new or untouched unpaid account. A paid Workspace stays as it is, and
+  -- a code can neither lift a block nor shorten an existing free access.
+  if exists (select 1 from public.workspaces w where w.owner_user_id = p_user_id)
+     and not public.prepare_account_workspace_for_admin_crm(p_user_id) then
+    raise exception using errcode = '23514', message = 'free_access_code_account_not_eligible';
+  end if;
+
+  select g.workspace_id into strict v_workspace_id
+    from public.admin_set_registered_user_crm_access(
+      p_user_id, v_code.created_by, null,
+      case when v_code.access_days is null then 'permanent' else 'temporary' end,
+      statement_timestamp() + make_interval(days => v_code.access_days)) g;
+  update public.free_access_codes c
+     set redeemed_by = p_user_id, redeemed_at = statement_timestamp()
+   where c.id = v_code.id;
+  return v_workspace_id;
+end
+$function$;
+
+revoke all on function public.redeem_free_access_code(uuid, text)
+  from public, anon, authenticated, service_role;
+grant execute on function public.redeem_free_access_code(uuid, text) to service_role;
+
+commit;

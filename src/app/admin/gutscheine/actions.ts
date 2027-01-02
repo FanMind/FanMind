@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requirePlatformAdmin } from "@/lib/admin";
+import { isFreeAccessCodesEnabled, parseFreeAccessDuration } from "@/lib/freeAccessCodePolicy.mjs";
+import { createFreeAccessCode, revokeFreeAccessCode } from "@/lib/freeAccessCodes";
 import { createStartCode, revokeStartCode } from "@/lib/capacityStartCodes.mjs";
 import { isStripeBillingWriteFrozen } from "@/lib/stripeBillingWriteFreeze.mjs";
 import { getStripeClient } from "@/lib/stripeClient";
@@ -37,4 +39,31 @@ export async function createStartCodeAction(formData: FormData) {
 
 export async function revokeStartCodeAction(formData: FormData) {
   await run("revoked", (stripe) => revokeStartCode(stripe, String(formData.get("id") ?? "")));
+}
+
+async function runFree(change: (adminUserId: string) => Promise<string>) {
+  const admin = await requirePlatformAdmin();
+  let result = "free-off";
+  if (isFreeAccessCodesEnabled()) {
+    try {
+      result = await change(admin.id);
+    } catch {
+      result = "failed";
+    }
+  }
+  revalidatePath(PAGE);
+  redirect(`${PAGE}?result=${result}`);
+}
+
+export async function createFreeAccessCodeAction(formData: FormData) {
+  await runFree(async (adminUserId) => {
+    const duration = parseFreeAccessDuration(formData.get("mode"), formData.get("days"));
+    if (!duration) return "days";
+    await createFreeAccessCode(adminUserId, duration.accessDays);
+    return "created";
+  });
+}
+
+export async function revokeFreeAccessCodeAction(formData: FormData) {
+  await runFree(async () => await revokeFreeAccessCode(String(formData.get("id") ?? "")) ? "revoked" : "used");
 }

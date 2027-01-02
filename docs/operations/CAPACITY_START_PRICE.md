@@ -92,6 +92,33 @@ No new table is needed for the gate, the support chat or the exchange rate.
    often `balanced` exceeds the 25-second limit, since every timeout keeps
    credit held.
 
+## Free access vouchers
+
+Owner request of 2027-01-02: vouchers may also give completely free access, for
+a chosen time or permanently. Source only; off unless
+`FANMIND_FREE_ACCESS_CODES_ENABLED=true`, and not installed in any database.
+
+- Platform admins create, copy and revoke codes at `/admin/gutscheine`. A code
+  lasts 1 to 730 days from redemption or is permanent, and serves one customer.
+- A new customer enters it at `/billing/start`. No Stripe object, price or
+  payment data is involved, so it works while package sales are locked.
+- `supabase/controlled/20270102090000_free_access_codes.sql` adds one table and
+  `redeem_free_access_code`. The function runs the existing Admin CRM grant in
+  the same transaction. It refuses paid, blocked and already free accounts.
+  Extending or blocking granted access stays in the admin customer list.
+- Codes are stored readable, because the admin must be able to copy them again.
+  Only the service role can read the table; browsers cannot.
+- FanMind pays the AI of free customers. The gate stops every Workspace with
+  `admin_crm_access`, including existing ones, at 5 USD of recorded usage per
+  calendar month (UTC). This is a proposal; the Owner decides the amount. It is
+  a soft limit: parallel calls can exceed it slightly. Without a configured
+  model price, 10 USD per million tokens are assumed.
+- Not solved here: a free Workspace cannot buy a package later, because Checkout
+  refuses `admin_crm_access`. That path is needed before sales open.
+
+Before switching on: apply the SQL with Owner approval after a backup, confirm
+the amount, and redeem one temporary and one permanent code on the test site.
+
 ## Start price
 
 Owner decision of 2027-01-01: the first 20 customers pay 49.90 EUR net per month
