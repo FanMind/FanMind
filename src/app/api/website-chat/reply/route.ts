@@ -32,6 +32,11 @@ export const dynamic = "force-dynamic";
 const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 const RATE_WINDOW_MS = 10 * 60 * 1000;
 const RATE_MAXIMUM = 20;
+// Anyone can open new chat sessions, so a session limit alone would let visitors
+// use up the owner's credit. These two cap one visitor address and the Workspace.
+const DAY_MS = 24 * 60 * 60 * 1000;
+const VISITOR_DAILY_MAXIMUM = 40;
+const WORKSPACE_DAILY_MAXIMUM = 200;
 const MESSAGE_CLAIM_WINDOW_MS = 30_000;
 const TIMEOUT_MS = 20_000;
 
@@ -188,6 +193,21 @@ export async function POST(request: NextRequest) {
   }
   if (claimDecision.action === "in_progress") {
     return response({ ok: false, code: "AI_IN_PROGRESS" }, 409, resolved.origin);
+  }
+
+  // Only answers that really start a provider call count here. The visitor comes
+  // first, so a blocked visitor cannot keep using up the Workspace's share.
+  try {
+    for (const limit of [
+      { scope: "website_chat_ai_visitor_day", subject: `${context.workspaceId}:${getClientIp(request)}`, maxRequests: VISITOR_DAILY_MAXIMUM },
+      { scope: "website_chat_ai_workspace_day", subject: context.workspaceId, maxRequests: WORKSPACE_DAILY_MAXIMUM },
+    ]) {
+      if (!(await consumeSharedRateLimit({ ...limit, windowMs: DAY_MS })).allowed) {
+        return response({ ok: false, code: "RATE_LIMITED" }, 429, resolved.origin);
+      }
+    }
+  } catch {
+    return response({ ok: false, code: "SERVICE_UNAVAILABLE" }, 503, resolved.origin);
   }
 
   const promptContext = await getWorkspaceAiPromptContext(context.workspaceId, null, true);

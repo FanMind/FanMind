@@ -20,7 +20,12 @@ suggestions, fan analysis, the website assistant and the signed-in support chat.
   exchange rate or policy returns 503. Neither sends anything to the provider,
   and there is no free reserve and no silent downgrade.
 - All capacity customers use the `balanced` mode until a selection exists.
-- Website visitors only see that the assistant is unavailable.
+- Website visitors only see that the assistant is unavailable. At most 40 AI
+  answers per visitor address and 200 per Workspace in 24 hours reach the
+  provider, so visitors cannot drain the owner's credit.
+- Leaving while the credit is being reserved frees it. Once a request was sent,
+  its cost is unknown and the amount stays held. Ledger calls stop waiting after
+  8 seconds; a reservation that succeeds later is freed.
 
 ### Signed-in support chat
 
@@ -173,6 +178,8 @@ Owner creates voucher codes in the admin area and passes them on.
   limit in Stripe is the hard stop.
 - While `enabled` is true, Checkout for FanMind 99 shows Stripe's code field. A
   customer without a valid code pays the displayed 99 EUR.
+- A referral discount never replaces the start price. It is skipped while any
+  other discount runs and applied by a later reconciliation.
 - A start-price customer can cancel and continue. Package changes stay closed
   while the discount runs.
 
@@ -184,8 +191,8 @@ Still open:
 - decide what happens when a customer cancels and returns. A used code does not
   work again, but the Owner could issue a new one.
 
-New Starter checkouts are refused unless a Stripe test key is configured outside
-the live site. The live site is recognised by its runtime name or its address.
+New Starter checkouts are refused unless a Stripe test key is configured on
+Staging. Every other or missing runtime name counts as the live site.
 New Daily checkouts on the live site stay closed until the package sales open;
 afterwards Daily keeps its own admission. Existing subscriptions are unaffected.
 

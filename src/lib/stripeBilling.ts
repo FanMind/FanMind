@@ -273,7 +273,12 @@ export async function createStripeCheckoutSession(input: {
   // The former Starter is no longer sold, and Daily waits for the sales opening.
   // Without this boundary only a missing setting would keep them closed.
   if (input.plan.billingContract !== "capacity_v2" && isLegacyCheckoutClosed(process.env, input.plan.commercialOption)) {
-    return { error: "Dieses Paket wird nicht mehr angeboten.", code: "legacy_plan_closed" };
+    return {
+      error: input.plan.commercialOption === "internal_daily_test"
+        ? "Daily ist bis zum Verkaufsstart gesperrt."
+        : "Dieses Paket wird nicht mehr angeboten.",
+      code: "legacy_plan_closed",
+    };
   }
   const stripe = getStripeClient();
   const appUrl = getAppUrl();

@@ -1,3 +1,5 @@
+import ts from "typescript";
+import { runInNewContext } from "node:vm";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
@@ -134,4 +136,42 @@ test("verified inbound Staging webhook pin remains an explicit external migratio
   assert.match(runbook, /provider-side migration/iu);
   assert.match(runbook, /no provider mutation/iu);
   assert.match(runbook, /internal_daily_test[\s\S]*no[\s\S]*card-only exception/iu);
+});
+
+test("a referral discount never replaces the start price or another discount", async () => {
+  const run = async (discounts) => {
+    const updates = []; const snapshots = []; const exports = {};
+    const stripe = {
+      prices: { retrieve: async () => ({ product: "prod_1" }) },
+      coupons: { retrieve: async (id) => ({ id }) },
+      subscriptions: { retrieve: async (id, options) => { assert.deepEqual([...options.expand], ["discounts"]); return { id, discounts }; }, update: async (id, values) => { updates.push(values); } },
+    };
+    const deps = {
+      "@/lib/supabase/config": { getSupabaseHeaders: () => ({}), getSupabaseRestUrl: (path) => `https://database.invalid/${path}` },
+      "@/lib/referralStripeCouponPolicy.mjs": { referralCouponMatchesContract: () => true },
+      "@/lib/stripeClient": { getStripeClient: () => stripe, getStripeErrorDetails: (error) => ({ message: error.message }) },
+    };
+    runInNewContext(ts.transpileModule(readFileSync("src/lib/referralAutomation.ts", "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, {
+      exports, URL, require: (name) => deps[name],
+      process: { env: { SUPABASE_SERVICE_ROLE_KEY: "synthetic", FANMIND_ENABLE_REFERRAL_BILLING: "true", STRIPE_PRICE_STARTER_MONTHLY: "price_1" } },
+      fetch: async (url, init) => {
+        if (init.method === "PATCH") { snapshots.push(JSON.parse(init.body)); return new Response(null, { status: 204 }); }
+        return Response.json([{ snapshot_id: "s1", referrer_workspace_id: "w1", discount_percent: 5, monthly_fee_cents_before_discount: 9900, stripe_subscription_id: "sub_1" }]);
+      },
+    });
+    const result = await exports.syncReferralAutomationForWorkspace({ workspaceId: "w2", billingStatus: "active" });
+    return { result, updates, snapshots };
+  };
+  const discount = (coupon) => ({ object: "discount", source: { type: "coupon", coupon } });
+  for (const foreign of [[discount("FanMindStartpreis")], [discount({ id: "other" })], [discount("fanmind-referral-5"), discount("FanMindStartpreis")], ["di_unexpanded"]]) {
+    const { result, updates, snapshots } = await run(foreign);
+    assert.equal(result.stripeStatus, "not_applicable");
+    assert.equal(updates.length, 0);
+    assert.equal(snapshots[0].stripe_sync_status, "not_applicable");
+  }
+  for (const own of [[], null, [discount("fanmind-referral-10")]]) {
+    const { result, updates } = await run(own);
+    assert.equal(result.stripeStatus, "applied");
+    assert.equal(updates[0].discounts[0].coupon, "fanmind-referral-5");
+  }
 });

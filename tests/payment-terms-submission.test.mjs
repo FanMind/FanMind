@@ -889,7 +889,9 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
     const before = {FANMIND_RUNTIME_ENVIRONMENT:undefined,NEXT_PUBLIC_APP_URL:env.NEXT_PUBLIC_APP_URL};
     Object.assign(env,patch);
     for (const commercialOption of ["starter_paid_setup","starter_no_setup_commitment"]) {
-      assert.equal((await start({...starterPlan,commercialOption})).code,"legacy_plan_closed",JSON.stringify(patch));
+      const closed = await start({...starterPlan,commercialOption});
+      assert.equal(closed.code,"legacy_plan_closed",JSON.stringify(patch));
+      assert.match(closed.error,commercialOption==="internal_daily_test"?/bis zum Verkaufsstart gesperrt/u:/nicht mehr angeboten/u);
     }
     Object.assign(env,before);
   }
