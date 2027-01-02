@@ -1191,7 +1191,7 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Status: SOURCE_COMPLETE_PENDING_PR_CI
 - Source: finding while building the quick switches; the test site used the settings file of the live site.
 - Risk: R2 (Staging deploy copy and release recovery leave one more file alone).
-- Scope: without an explicit path the Staging runtime reads and writes `/var/www/fanmind-staging/.fanmind-runtime-settings.json`; both deploy copies and the release recovery exclude it. The confirmation of an admin action collapses wide gaps in a customer name, so that it cannot fake a second line.
+- Scope: without an explicit path the Staging runtime reads and writes `/var/www/fanmind-staging/.fanmind-runtime-settings.json`; both deploy copies and the release recovery exclude it. The confirmation of an admin action collapses wide gaps in a customer name, so that it cannot fake a second line. The internal test access says when only the e-mail confirmation was saved, and the customer number on the overview is left out while memberships are missing.
 - Boundary: the live path and the Daily rules stay the same; a missing file still means Daily is off. No database, environment or deployment change.
 - Recovery: revert the merge commit.
 

@@ -11,7 +11,7 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/admin/b
   const admin = await requirePlatformAdmin();
   const { workspaceId } = await ctx.params;
   const result = await markWorkspaceAsInternalTestAccess(workspaceId, admin);
-  const htmlRedirect = redirectAdminHtml(request, withAdminResult(`/admin/billing/workspaces/${encodeURIComponent(workspaceId)}`, "result", result.ok ? "saved" : "not-saved"));
+  const htmlRedirect = redirectAdminHtml(request, withAdminResult(`/admin/billing/workspaces/${encodeURIComponent(workspaceId)}`, "result", result.ok ? "saved" : result.partly ? "partly-saved" : "not-saved"));
   if (htmlRedirect) return htmlRedirect;
   return NextResponse.json(result.ok ? { ok: true } : { error: "internal_test_update_failed" }, { status: result.status });
 }
