@@ -173,13 +173,14 @@ async function servicePatch(table: string, id: string, body: Record<string, unkn
   }
 }
 
-async function auditSubscriptionChange(input: { userId: string; email?: string; workspaceId: string; action: string; outcome: string; metadata: Record<string, unknown> }) {
+/** Names the customer by ID only. The log is kept after an account is deleted, so an email address must not be in it. */
+async function auditSubscriptionChange(input: { userId: string; workspaceId: string; action: string; outcome: string; metadata: Record<string, unknown> }) {
   const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!serviceKey) return;
   await fetch(getSupabaseRestUrl("operations_audit_log"), {
     method: "POST",
     headers: { ...getSupabaseApiKeyHeaders(serviceKey), Prefer: "return=minimal" },
-    body: JSON.stringify({ actor_user_id: input.userId, actor_email: input.email ?? null, action: input.action, target_table: "workspaces", target_id: input.workspaceId, severity: "info", outcome: input.outcome, metadata: input.metadata }),
+    body: JSON.stringify({ actor_user_id: input.userId, action: input.action, target_table: "workspaces", target_id: input.workspaceId, severity: "info", outcome: input.outcome, metadata: input.metadata }),
   }).catch(() => undefined);
 }
 
@@ -209,7 +210,7 @@ export async function requestSubscriptionCancellation() {
     action: "request",
   });
   if (stripe.error) {
-    await auditSubscriptionChange({ userId: user.id, email: user.email, workspaceId: workspace.id, action: "subscription_cancellation_request", outcome: "failure", metadata: { error_code: "stripe_subscription_update_failed" } });
+    await auditSubscriptionChange({ userId: user.id, workspaceId: workspace.id, action: "subscription_cancellation_request", outcome: "failure", metadata: { error_code: "stripe_subscription_update_failed" } });
     redirectPackageResult("cancel_error", SUBSCRIPTION_UPDATE_ERROR);
   }
   const now = new Date().toISOString();
@@ -222,7 +223,7 @@ export async function requestSubscriptionCancellation() {
     billing_admin_note: `Kündigung zum Vertragsende vorgemerkt: ${policy.effectiveEndAt}`,
     billing_updated_by_user_id: user.id,
   });
-  await auditSubscriptionChange({ userId: user.id, email: user.email, workspaceId: workspace.id, action: "subscription_cancellation_request", outcome: result.error ? "failure" : "success", metadata: { effectiveEndAt: policy.effectiveEndAt, stripeCancelAtPeriodEnd: policy.stripeCancelAtPeriodEnd } });
+  await auditSubscriptionChange({ userId: user.id, workspaceId: workspace.id, action: "subscription_cancellation_request", outcome: result.error ? "failure" : "success", metadata: { effectiveEndAt: policy.effectiveEndAt, stripeCancelAtPeriodEnd: policy.stripeCancelAtPeriodEnd } });
   if (result.error) redirectPackageResult("cancel_error", SUBSCRIPTION_UPDATE_ERROR);
   redirectPackageResult("cancel_saved", "cancel_requested");
 }
@@ -233,7 +234,7 @@ export async function revokeSubscriptionCancellation() {
   if (workspace.subscription_effective_end_at && Date.parse(workspace.subscription_effective_end_at) <= Date.now()) redirectPackageResult("cancel_error", "cancel_period_over");
   const stripe = await updateStripeSubscriptionCancellation({ subscriptionId: workspace.stripe_subscription_id, cancelAtPeriodEnd: false, cancelAt: null, workspaceId: workspace.id, action: "revoke" });
   if (stripe.error) {
-    await auditSubscriptionChange({ userId: user.id, email: user.email, workspaceId: workspace.id, action: "subscription_cancellation_revoke", outcome: "failure", metadata: { error_code: "stripe_subscription_update_failed" } });
+    await auditSubscriptionChange({ userId: user.id, workspaceId: workspace.id, action: "subscription_cancellation_revoke", outcome: "failure", metadata: { error_code: "stripe_subscription_update_failed" } });
     redirectPackageResult("cancel_error", SUBSCRIPTION_UPDATE_ERROR);
   }
   const result = await servicePatch("workspaces", workspace.id, {
@@ -245,7 +246,7 @@ export async function revokeSubscriptionCancellation() {
     billing_admin_note: "Kündigung zurückgenommen.",
     billing_updated_by_user_id: user.id,
   });
-  await auditSubscriptionChange({ userId: user.id, email: user.email, workspaceId: workspace.id, action: "subscription_cancellation_revoke", outcome: result.error ? "failure" : "success", metadata: {} });
+  await auditSubscriptionChange({ userId: user.id, workspaceId: workspace.id, action: "subscription_cancellation_revoke", outcome: result.error ? "failure" : "success", metadata: {} });
   if (result.error) redirectPackageResult("cancel_error", SUBSCRIPTION_UPDATE_ERROR);
   redirectPackageResult("cancel_saved", "cancel_withdrawn");
 }
