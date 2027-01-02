@@ -1,6 +1,8 @@
 import { OwnerInbox } from "./OwnerInbox";
 import Link from "next/link";
 import { requirePlatformAdmin } from "@/lib/admin";
+import { AdminBillingShell } from "../billing/AdminBillingShell";
+import { AdminTabs } from "../billing/AdminTabs";
 import { listSupportRepairHistory, listSupportCases, listSupportWorkspaces, supportCentreActor, supportCentreTime, supportCentreEnabled, type SupportAudit } from "@/lib/supportCentreServer";
 import { supportProblems, supportCaseNeedsAttention, type SupportCase } from "@/lib/supportCentrePolicy";
 import { DecisionButtons } from "./DecisionButtons";
@@ -12,7 +14,7 @@ const events: Record<string, string> = { requested: "Freigabe angefragt", approv
 const time = (value: string) => new Date(value).toLocaleString("de-AT", { timeZone: "Europe/Vienna" });
 
 export default async function SupportCentrePage({ searchParams }: { searchParams: Promise<{ workspace?: string }> }) {
-  await requirePlatformAdmin();
+  const user = await requirePlatformAdmin();
   const { workspace } = await searchParams;
   let owner = false, error = "";
   let workspaces: Array<{ id: string; name: string }> = [];
@@ -32,8 +34,10 @@ export default async function SupportCentrePage({ searchParams }: { searchParams
   const now = await supportCentreTime();
   const pending = cases.filter(c => c.status === "pending" && Date.parse(c.expires_at) > now);
   const alerts = cases.filter(c => supportCaseNeedsAttention(c, now));
-  return <main className={styles.root}>
-    <header><Link href="/admin">← FanMind-Administration</Link><h1>KI-Support-Zentrale</h1><p>Supportfälle, technische Diagnosen und kontrollierte Owner-Freigaben.</p><p>{owner ? "Plattform-Owner · Freigaben möglich" : "Plattform-Admin · lesender Zugriff"}</p></header>
+  return <AdminBillingShell user={user} title="KI-Support" subtitle="Supportfälle, Prüfungen und Freigaben">
+  <AdminTabs activeTab="support" />
+  <div className={styles.root}>
+    <header><h2>KI-Support-Zentrale</h2><p>Supportfälle, technische Diagnosen und kontrollierte Owner-Freigaben.</p><p>{owner ? "Plattform-Owner · Freigaben möglich" : "Plattform-Admin · lesender Zugriff"}</p></header>
     <nav aria-label="Support-Navigation">{[["dashboard", "Dashboard"], ["cases", "Supportfälle & Diagnosen"], ["approvals", "Owner-Freigaben"], ["history", "Reparaturhistorie"], ["audit", "Audit & Aktivitäten"]].map(([id,label]) => <a key={id} href={`#${id}`}>{label}</a>)}<Link href="/admin/open-questions">Unbeantwortete Fragen</Link></nav>
     {!supportCentreEnabled() && <p className={styles.notice}>Die Support-Zentrale ist noch nicht aktiviert. Die Betriebs- und Laufzeitabnahme ist noch offen.</p>}
     {error && <p role="alert" className={styles.notice}>{error}</p>}
@@ -46,5 +50,6 @@ export default async function SupportCentrePage({ searchParams }: { searchParams
     <section id="approvals"><h2>Owner-Freigaben</h2><p>Eine Freigabe erlaubt genau eine lesende Prüfung mit Nachprüfung. Sie ersetzt keine Kundenbestätigung und erlaubt keine Provider-, Daten- oder Rechteänderung.</p>{pending.map(c => <article key={c.id}><a href={`#case-${c.id}`}>{c.platform}: Details anzeigen</a>{owner ? <DecisionButtons workspace={c.workspace_id} id={c.id}/> : <p>Nur der Plattform-Owner kann entscheiden.</p>}</article>)}</section>
     <section id="history"><h2>Reparaturhistorie</h2>{historyError&&<p role="alert">Die bisherige Sync-Reparaturhistorie ist nicht verfügbar.</p>}<ul>{repairs.map(r=><li key={r.request_id}>{r.platform} · {r.status} · {time(r.created_at)}</li>)}</ul><p>Dieser Bereich zeigt die Prüfungen der Support-Zentrale. Kundenseitig bestätigte Synchronisierungsreparaturen werden aus dem vorhandenen Audit eingeblendet.</p><ul>{cases.filter(c=>!["pending","running"].includes(c.status)).map(c=><li key={c.id}>{c.platform} · {statuses[c.status]} · {time(c.completed_at ?? c.created_at)}</li>)}</ul></section>
     <section id="audit"><h2>Audit & Aktivitäten</h2><p>Die 200 neuesten protokollierten Ereignisse des ausgewählten Workspaces.</p><ol>{audit.map((event,index)=><li key={`${event.case_id}-${index}`}>{time(event.created_at)} · {events[event.event]} · <a href={`#case-${event.case_id}`}>Fall anzeigen</a></li>)}</ol></section>
-  </main>;
+  </div>
+  </AdminBillingShell>;
 }

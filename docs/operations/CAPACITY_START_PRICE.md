@@ -92,6 +92,63 @@ No new table is needed for the gate, the support chat or the exchange rate.
    often `balanced` exceeds the 25-second limit, since every timeout keeps
    credit held.
 
+## Free access vouchers
+
+Owner request of 2027-01-02: vouchers may also give completely free access, for
+a chosen time or permanently. Source only; off unless
+`FANMIND_FREE_ACCESS_CODES_ENABLED=true`, and not installed in any database.
+
+- Platform admins create, copy and revoke codes at `/admin/gutscheine`. A code
+  lasts 1 to 730 days from redemption or is permanent, and serves one customer.
+- A new customer enters it at `/billing/start`. No Stripe object, price or
+  payment data is involved, so it works while package sales are locked.
+- `supabase/controlled/20270102090000_free_access_codes.sql` adds one table and
+  `redeem_free_access_code`. The function runs the existing Admin CRM grant in
+  the same transaction. It refuses paid, blocked and already free accounts.
+  Extending or blocking granted access stays in the admin customer list.
+- Codes are stored readable, because the admin must be able to copy them again.
+  Only the service role can read the table; browsers cannot.
+- FanMind pays the AI of free customers. The gate stops every Workspace with
+  `admin_crm_access` or an internal test access, including existing ones, at 5 USD of recorded usage per
+  calendar month (UTC). Owner decision 2027-01-02. It is
+  a soft limit: parallel calls can exceed it slightly. Without a configured
+  model price, 10 USD per million tokens are assumed.
+- An admin can set another limit for one customer, 0 to 100 US dollars, on the
+  admin customer list. Changing the access itself resets it to the default.
+- Our own Workspaces are exempt: the limit does not apply when the confirmed
+  owner is listed in `FANMIND_ADMIN_EMAILS`. Any doubt keeps the limit.
+- When temporary free access has ended, the customer can choose a package on the
+  paused page, but only while packages are on sale. `release_expired_free_workspace`
+  turns the Workspace back into an ordinary unpaid account with its data kept.
+  Running access is not cut short; an admin can end permanent access by setting
+  a short time first. Blocked access stays blocked.
+
+Before switching on: the database needs `prepare_account_workspace_for_admin_crm`
+(migration `20261228220000`) and `admin_set_registered_user_crm_access`
+(`20260915221500`); without them the SQL stops and installs nothing. Apply the
+SQL with Owner approval after a backup, confirm the amount, and redeem one temporary and one permanent code on the test site.
+
+### Installing the voucher table in Production
+
+Drafted and never run: workflow `free-access-codes-production.yml` with
+`scripts/operations/free-access-codes-production-schema.mjs`. It shares the
+request, backup, source and live checks with the credit tables above.
+
+- `verify` only reads. It reports `ABSENT` (ready to install), `EXACT` (already
+  installed) or an error. Run it first.
+- `apply` needs green checks on the merged source, a full backup from the last
+  60 minutes, the exact package digest (`--package`), its own confirmation text
+  and the Owner's separate approval for this table.
+- It stops without a change unless both earlier functions have exactly the
+  reviewed body, or if any part of the table already exists.
+- One transaction adds an empty table and three functions. No existing row
+  changes. Afterwards every column, rule, right and function body is compared
+  with the reviewed state; any difference undoes everything.
+- No restore drill is required here, because nothing existing is changed.
+- `FANMIND_FREE_ACCESS_CODES_ENABLED` must still be off and is not switched on.
+- To remove an unused table run `20270102090000_free_access_codes_rollback.sql`
+  through a separately approved step. It deletes the codes, not granted access.
+
 ## Start price
 
 Owner decision of 2027-01-01: the first 20 customers pay 49.90 EUR net per month
@@ -103,26 +160,29 @@ shows the offer and makes Checkout verify the coupon and apply it to FanMind 99;
 without a matching coupon no Checkout starts. It must not happen before the
 coupon, its limit and the payment terms are ready.
 
-Implementation: keep the 99 EUR price and apply a Stripe coupon with
-`amount_off` 4910 EUR cents, `duration=repeating`, `duration_in_months=12` and
-`max_redemptions=20`. Stripe documents that such a coupon covers the first 12
-monthly invoices and counts redemptions across all customers
-(https://docs.stripe.com/billing/subscriptions/coupons). Still open:
+Owner decision of 2027-01-02: the start price is not applied to everybody. The
+Owner creates voucher codes in the admin area and passes them on.
 
-- create the coupon, in the Sandbox first, limited to the FanMind 99 product,
-  without a promotion code, and set its ID as `STRIPE_COUPON_CAPACITY_START`;
-- prove the discounted first invoice, a renewal and month 13 with a Stripe test
-  clock;
-- hide the notice as soon as the 20 places are taken;
-- add the start price and its end to the payment terms and order overview;
+- Stripe live holds the coupon `FanMindStartpreis`: 49.10 EUR off, 12 months, at
+  most 20 redemptions, FanMind 99 only. Created on 2027-01-02, no codes yet. The
+  ID is in `CAPACITY_START_PRICE` and is not a code a customer can use. The
+  Sandbox needs a coupon with the same ID for tests.
+- `/admin/gutscheine` (platform admins only) creates, copies, lists and revokes
+  codes. Stripe generates and stores them; nothing is kept in the database. Each
+  code works once. Used and open codes together never exceed 20, and the coupon
+  limit in Stripe is the hard stop.
+- While `enabled` is true, Checkout for FanMind 99 shows Stripe's code field. A
+  customer without a valid code pays the displayed 99 EUR.
+- A start-price customer can cancel and continue. Package changes stay closed
+  while the discount runs.
+
+Still open:
+
+- prove first invoice, renewal and month 13 with a Stripe test clock;
+- add the voucher price and its end to the payment terms and order overview;
 - remind customers before the price rises;
-- decide what happens to the start price when a customer cancels and returns or
-  changes the package.
-
-While the offer is enabled, Checkout reads the coupon from Stripe and accepts
-only that exact amount, duration, limit and product. If it is missing, full or
-different, nothing is sold. Customers with the start price can cancel and
-continue; package changes stay closed for them while the discount runs.
+- decide what happens when a customer cancels and returns. A used code does not
+  work again, but the Owner could issue a new one.
 
 New Starter checkouts are refused unless a Stripe test key is configured outside
 the live site. The live site is recognised by its runtime name or its address.

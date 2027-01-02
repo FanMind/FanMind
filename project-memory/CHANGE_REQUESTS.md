@@ -1186,3 +1186,13 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: `/admin/funktionen` turns fan lists, analytics and campaigns on and off for all customers at once. The choice is kept in `.fanmind-feature-switches.json` next to the runtime settings file, so it survives a release. A further switch is one entry in `src/lib/featureSwitches.ts`.
 - Boundary: everything is off without that file or when it cannot be read. Campaigns can only be turned on once their two tables exist. Turning off deletes nothing. Only platform admins can open the page and switch. The file is per server; Production runs one process.
 - Recovery: turn the switch off, delete the file (all off) or revert the commit.
+
+## FM-CR-ADMIN-FIVE-AREAS-20270102 — Admin area in five areas with open tasks first
+- Date: 2027-01-02
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Bernd finds the admin area confusing and wants the admin to change settings quickly.
+- Risk: R1 (presentation of protected admin pages).
+- Scope: the admin pages are grouped into Übersicht, Kunden, Geld, Einstellungen and Technik with unchanged addresses; the overview lists open work and marks unreadable data as unavailable; the dark background is restored; controls without a function are removed from payments and packages. New admin pages belong in the `areas` list of `AdminTabs.tsx`, enforced by `tests/admin-navigation.cases.mjs`.
+- Boundary: no permission, API route, database, switch or environment change; the customer list is unchanged; no deployment.
+- Follow-up: quick switches on the settings page and one searchable customer list, each as its own change.
+- Recovery: revert the merge commit.

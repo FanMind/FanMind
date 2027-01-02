@@ -1,4 +1,4 @@
-import { hasOnlyCapacityStartPriceDiscount } from './capacityStartPricePolicy.mjs';
+import { hasOnlyCapacityStartPriceDiscount } from './capacityStartCodes.mjs';
 
 const deny = () => { throw Error('capacity_package_change_unavailable'); };
 const id = value => typeof value === 'string' ? value : value?.id;

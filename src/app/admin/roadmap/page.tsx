@@ -44,6 +44,32 @@ export default async function AdminRoadmapPage() {
           <Link className={styles.primaryLink} href="/#roadmap">Öffentliche Roadmap prüfen</Link>
         </section>
 
+        <div className={styles.phaseGrid}>
+          {roadmapPhases.map((phase) => (
+            <article className={styles.phaseCard} data-done={phase.availability === "done" ? "true" : undefined} key={phase.number}>
+              <div className={styles.phaseHeader}>
+                <span className={styles.phaseNumber}>{phase.phase}</span>
+                <span className={phase.availability === "done" ? styles.doneBadge : styles.openBadge}>
+                  {phase.availability === "done" ? "✓ " : ""}{phaseStatusLabel(phase.availability, phase.status)}
+                </span>
+              </div>
+              <h2>{phase.title}</h2>
+              <p className={styles.phaseStatus}>{phase.statusIcon} {phase.status}</p>
+              <ul>
+                {phase.items.map((item) => (
+                  <li data-state={item.state} key={item.label}>
+                    <span aria-hidden="true">{item.state === "done" ? "✓" : "○"}</span>
+                    <strong>{item.label}</strong>
+                    <em>{item.status ?? statusLabels[item.state] ?? "Offen"}</em>
+                  </li>
+                ))}
+              </ul>
+            </article>
+          ))}
+        </div>
+
+        <details className={styles.olderNotes}>
+          <summary>Ältere interne Notizen vom Oktober 2026</summary>
         <section className={styles.heroCard} aria-label="Interner AI-Capacity-Abnahmestand">
           <div>
             <span className={styles.eyebrow}>Interner Betriebs- und Abnahmestand · 17.10.2026</span>
@@ -118,30 +144,7 @@ export default async function AdminRoadmapPage() {
             </p>
           </div>
         </section>
-
-        <div className={styles.phaseGrid}>
-          {roadmapPhases.map((phase) => (
-            <article className={styles.phaseCard} data-done={phase.availability === "done" ? "true" : undefined} key={phase.number}>
-              <div className={styles.phaseHeader}>
-                <span className={styles.phaseNumber}>{phase.phase}</span>
-                <span className={phase.availability === "done" ? styles.doneBadge : styles.openBadge}>
-                  {phase.availability === "done" ? "✓ " : ""}{phaseStatusLabel(phase.availability, phase.status)}
-                </span>
-              </div>
-              <h2>{phase.title}</h2>
-              <p className={styles.phaseStatus}>{phase.statusIcon} {phase.status}</p>
-              <ul>
-                {phase.items.map((item) => (
-                  <li data-state={item.state} key={item.label}>
-                    <span aria-hidden="true">{item.state === "done" ? "✓" : "○"}</span>
-                    <strong>{item.label}</strong>
-                    <em>{item.status ?? statusLabels[item.state] ?? "Offen"}</em>
-                  </li>
-                ))}
-              </ul>
-            </article>
-          ))}
-        </div>
+        </details>
       </div>
     </AdminBillingShell>
   );

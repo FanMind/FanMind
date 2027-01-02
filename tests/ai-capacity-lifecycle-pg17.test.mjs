@@ -1,6 +1,8 @@
 import "./capacity-sandbox-customer-chain.cases.mjs";
 import "./ai-capacity-install.cases.mjs";
+import "./capacity-start-codes.cases.mjs";
 import "./capacity-production-schema.cases.mjs";
+import "./free-access-codes-production.cases.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";

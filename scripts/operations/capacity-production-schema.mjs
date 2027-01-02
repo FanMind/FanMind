@@ -109,41 +109,51 @@ export function productionSchemaQueries() {
   };
 }
 
-export function assertProductionRequest(e) {
+const CREDIT = {
+  workflow: WORKFLOW, confirmation: 'capacity-schema-production', label: 'CAPACITY_PRODUCTION_SCHEMA', switches: SWITCHES,
+  restoreProof: true, packageSha256, queries: productionSchemaQueries,
+};
+
+export function assertProductionRequest(e, definition = CREDIT) {
   const action = e.CAPACITY_ACTION;
   if (!['verify', 'apply'].includes(action) || e.GITHUB_REPOSITORY !== 'FanMind/FanMind' || e.GITHUB_REF !== 'refs/heads/main' ||
     e.GITHUB_EVENT_NAME !== 'workflow_dispatch' || e.GITHUB_ACTOR_ID !== '270165082' || !SHA.test(e.GITHUB_SHA ?? '') ||
-    e.REVIEWED_COMMIT !== e.GITHUB_SHA || !SHA.test(e.EXPECTED_LIVE ?? '') || e.PACKAGE_SHA256 !== packageSha256() ||
-    e.CONFIRMATION !== `capacity-schema-production-${action}` || (action === 'apply' && e.GITHUB_RUN_ATTEMPT !== '1')) fail('request_invalid');
-  assertSwitchesOff(e);
+    e.REVIEWED_COMMIT !== e.GITHUB_SHA || !SHA.test(e.EXPECTED_LIVE ?? '') || e.PACKAGE_SHA256 !== definition.packageSha256() ||
+    e.CONFIRMATION !== `${definition.confirmation}-${action}` || (action === 'apply' && e.GITHUB_RUN_ATTEMPT !== '1')) fail('request_invalid');
+  assertSwitchesOff(e, definition);
   const owner = (e.FANMIND_ADMIN_EMAILS ?? '').split(',').map(value => value.trim().toLowerCase()).filter(Boolean)[0];
   return targetFor({ ...e, FANMIND_SUPPORT_REVIEWED_COMMIT: e.GITHUB_SHA, FANMIND_SUPPORT_CONFIRM: 'support-production-verify' }, 'verify', owner);
 }
 
-function assertSwitchesOff(environment) {
-  if (SWITCHES.some(name => ![undefined, '', 'false'].includes(environment[name]))) fail('switch_not_off');
+function assertSwitchesOff(environment, { switches }) {
+  if (switches.some(name => ![undefined, '', 'false'].includes(environment[name]))) fail('switch_not_off');
 }
 
-// Hosted check before an apply: reviewed merge, green checks and a recent restore drill.
-export async function assertApplySource(e, get, now = Date.now()) {
+async function assertRestoreProof(e, get, now) {
   if (!/^[1-9][0-9]{0,15}$/u.test(e.RESTORE_RUN_ID ?? '')) fail('restore_proof_missing');
-  const [branch, run, prs, checks, restore] = await Promise.all([
-    get('branches/main'), get(`actions/runs/${e.GITHUB_RUN_ID}`), get(`commits/${e.GITHUB_SHA}/pulls?per_page=100`),
-    readCompleteCheckRuns(get, e.GITHUB_SHA), get(`actions/runs/${e.RESTORE_RUN_ID}`),
-  ]);
+  const restore = await get(`actions/runs/${e.RESTORE_RUN_ID}`);
   const restored = Date.parse(restore.updated_at);
   if (restore.id !== Number(e.RESTORE_RUN_ID) || restore.repository?.full_name !== 'FanMind/FanMind' ||
     restore.path !== '.github/workflows/restore-drill-database.yml' || restore.event !== 'workflow_dispatch' || restore.head_branch !== 'main' ||
     restore.status !== 'completed' || restore.conclusion !== 'success' || !(restored <= now && restored > now - MONTH_MS)) fail('restore_proof_missing');
+}
+
+// Hosted check before an apply: reviewed merge, green checks and, where required, a recent restore drill.
+export async function assertApplySource(e, get, now = Date.now(), definition = CREDIT) {
+  if (definition.restoreProof) await assertRestoreProof(e, get, now);
+  const [branch, run, prs, checks] = await Promise.all([
+    get('branches/main'), get(`actions/runs/${e.GITHUB_RUN_ID}`), get(`commits/${e.GITHUB_SHA}/pulls?per_page=100`),
+    readCompleteCheckRuns(get, e.GITHUB_SHA),
+  ]);
   const pr = prs.find(item => item.merge_commit_sha === e.GITHUB_SHA && item.merged_at && item.base?.ref === 'main');
-  if (branch.protected !== true || branch.commit?.sha !== e.GITHUB_SHA || run.head_sha !== e.GITHUB_SHA || run.path !== WORKFLOW ||
+  if (branch.protected !== true || branch.commit?.sha !== e.GITHUB_SHA || run.head_sha !== e.GITHUB_SHA || run.path !== definition.workflow ||
     run.event !== 'workflow_dispatch' || run.run_attempt !== 1 || run.actor?.id !== 270165082 || !Number.isSafeInteger(run.check_suite_id) ||
     pr?.head?.repo?.full_name !== 'FanMind/FanMind' || !completeChecks(checks, REQUIRED_MAIN_CHECKS, run.check_suite_id) ||
     !completeChecks(await readCompleteCheckRuns(get, pr.head.sha), REQUIRED_PR_CHECKS)) fail('source_not_ready');
 }
 
-export function installProductionSchema(action, { assertUnchanged, query }) {
-  const queries = productionSchemaQueries();
+export function installProductionSchema(action, { assertUnchanged, query }, definition = CREDIT) {
+  const queries = definition.queries();
   assertUnchanged();
   const before = query(queries.verify);
   if (!['ABSENT', 'EXACT'].includes(before)) fail('schema_partial_or_changed');
@@ -155,8 +165,8 @@ export function installProductionSchema(action, { assertUnchanged, query }) {
   return 'INSTALLED_SWITCHED_OFF';
 }
 
-function run(e) {
-  const target = assertProductionRequest(e);
+function run(e, definition) {
+  const target = assertProductionRequest(e, definition);
   if (process.getuid?.() !== 0) fail('root_required');
   const exec = (file, args, options) => execFileSync(file, args, { encoding: 'utf8', timeout: 90_000, maxBuffer: 2 * 1024 * 1024,
     stdio: ['pipe', 'pipe', 'pipe'], env: { PATH: '/usr/bin:/bin', LANG: 'C' }, ...options }).trim();
@@ -166,7 +176,7 @@ function run(e) {
   // Read the application file on its own: the merged environment could hide a switch.
   const assertUnchanged = () => {
     const content = settings();
-    assertSwitchesOff(parseEnv(content));
+    assertSwitchesOff(parseEnv(content), definition);
     if (hash(content) !== initial) fail('configuration_changed');
     if (readProductionFile('.capacity-reviewed-source', [0], [0o600], 41).content.trim() !== e.GITHUB_SHA) fail('source_mismatch');
     const live = JSON.parse(exec('/usr/bin/curl', ['-q', '-fsS', '--proto', '=https', '--max-time', '15', '--max-filesize', '16384', 'https://fanmind.ch/api/version']));
@@ -180,31 +190,33 @@ function run(e) {
       env: { PATH: '/usr/bin:/bin', LANG: 'C', PGHOST: target.host, PGPORT: '5432', PGDATABASE: 'postgres', PGUSER: target.user, PGPASSFILE: passfile,
         PGSSLMODE: 'verify-full', PGSSLROOTCERT: resolve('config/certificates/supabase-root-2021-ca.crt'), PGCONNECT_TIMEOUT: '10',
         PGOPTIONS: `-c default_transaction_read_only=${write ? 'off' : 'on'}` } }).split('\n').at(-1);
-    return installProductionSchema(e.CAPACITY_ACTION, { assertUnchanged, query });
+    return installProductionSchema(e.CAPACITY_ACTION, { assertUnchanged, query }, definition);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 }
 
-async function checkSource(e) {
+async function checkSource(e, definition) {
   if (!e.GITHUB_TOKEN) fail('source_not_ready');
   await assertApplySource(e, async path => {
     const response = await fetch(`https://api.github.com/repos/FanMind/FanMind/${path}`, { redirect: 'error', signal: AbortSignal.timeout(15_000),
       headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${e.GITHUB_TOKEN}` } });
     if (!response.ok) fail('source_not_ready');
     return response.json();
-  });
+  }, Date.now(), definition);
   return 'SOURCE_READY';
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+export async function main(definition = CREDIT) {
   try {
     const mode = process.argv[2];
-    const state = mode === '--package' ? packageSha256() : mode === '--check-source' ? await checkSource(process.env) : mode === undefined ? run(process.env) : fail('arguments_invalid');
-    console.log(`CAPACITY_PRODUCTION_SCHEMA=${state}`);
+    const state = mode === '--package' ? definition.packageSha256() : mode === '--check-source' ? await checkSource(process.env, definition) : mode === undefined ? run(process.env, definition) : fail('arguments_invalid');
+    console.log(`${definition.label}=${state}`);
   } catch (error) {
     // Fixed codes only: a database or file error could carry private text.
-    console.error(`CAPACITY_PRODUCTION_SCHEMA_ERROR=${/^[a-z_]{1,40}$/u.test(error?.message ?? '') ? error.message : 'operation_failed'}`);
+    console.error(`${definition.label}_ERROR=${/^[a-z_]{1,40}$/u.test(error?.message ?? '') ? error.message : 'operation_failed'}`);
     process.exitCode = 1;
   }
 }
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

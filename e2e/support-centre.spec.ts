@@ -23,6 +23,8 @@ async function html(owner:boolean) {
     "@/lib/admin":{requirePlatformAdmin:async()=>({id:workspace})},
     "@/lib/supportCentrePolicy":policy,
     "@/lib/supportCentreServer":{supportCentreEnabled:()=>true,supportCentreTime:async()=>now,supportCentreActor:async()=>({owner}),listSupportWorkspaces:async()=>[{id:workspace,name:"Synthetischer Workspace"}],listSupportRepairHistory:async()=>[],listSupportCases:async()=>({cases,audit:[]})},
+    "../billing/AdminBillingShell":{AdminBillingShell:({children}:{children:React.ReactNode})=>children},
+    "../billing/AdminTabs":{AdminTabs:()=>null},
     "./OwnerInbox":inbox,"./DecisionButtons":buttons,"./support.module.css":{default:new Proxy({},{get:(_,name)=>name}),__esModule:true},
   });
   const Page=source.default as (props:{searchParams:Promise<{workspace:string}>})=>Promise<React.ReactElement>;
