@@ -192,12 +192,17 @@ Owner creates voucher codes in the admin area and passes them on.
   FanMind 99 starts while any active code belongs to another coupon, and
   `/admin/gutscheine` shows a warning. Create no other codes while it is on sale.
 - The first payment is checked again before the package is activated: the
-  subscription and its first invoice may carry no discount or only
+  subscription, its position and its first invoice may carry no discount or only
   `FanMindStartpreis`. Otherwise nothing is activated and no credit is granted,
-  although the customer has paid. The payment stays pending in the ledger, the
-  log shows `foreign_discount`, and an admin has to correct or refund it at Stripe.
+  although the customer has bought. The purchase stays pending in the ledger and
+  the log shows `foreign_discount`.
+  The first invoice keeps its discount for good. Removing the discount from the
+  subscription therefore activates nothing at once, only the next paid invoice
+  without a foreign discount does. After a cancellation, with or without a refund,
+  the customer currently cannot buy again in the same Workspace. Both need a
+  solution before sales start.
   The overview in `/admin/billing` shows customer, amount and a Stripe link until
-  an admin marks it as done. If this alert cannot be stored, the webhook asks
+  an admin marks it as done, which only hides the alert. If this alert cannot be stored, the webhook asks
   Stripe to send the event again. FanMind never refunds on its own.
 - A referral discount never replaces the start price. It is skipped while any
   other discount runs and applied by a later reconciliation.

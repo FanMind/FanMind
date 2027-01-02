@@ -5,17 +5,22 @@ import { readForeignDiscountAlert } from "@/lib/paymentAlerts.mjs";
 import { settlePaymentAlertAction } from "./paymentAlertActions";
 import styles from "./paymentAlerts.module.css";
 
-/** Customers who paid but got no package. Stays until an admin settles it. */
+/** Purchases with a foreign discount, so without a package. Stays until an admin settles it. */
 export async function PaymentAlerts({ workspaces, failed }: { workspaces: AdminBillingWorkspace[]; failed: boolean }) {
   const { data, error } = await getOpenPaymentAlerts().catch(() => ({ data: null, error: "unavailable" }));
-  if (error || !data) return <p className={styles.unavailable} role="status">Ob Zahlungen ohne freigeschaltetes Paket warten, ist gerade nicht abrufbar.</p>;
+  if (error || !data) return <p className={styles.unavailable} role="status">Ob Käufe ohne freigeschaltetes Paket warten, ist gerade nicht abrufbar.</p>;
   if (!data.length) return failed ? <p className={styles.unavailable} role="status">Das hat nicht geklappt. Bitte lade die Seite neu.</p> : null;
   return (
     <section className={styles.alerts} aria-labelledby="payment-alerts">
-      <h2 id="payment-alerts">Bezahlt, aber nicht freigeschaltet</h2>
-      <p>Hier wurde ein fremder Rabatt verwendet. Bitte korrigiere das Abo bei Stripe oder erstatte die Zahlung dort. FanMind erstattet nichts von selbst.</p>
+      <h2 id="payment-alerts">Gekauft, aber nicht freigeschaltet</h2>
+      <p>Hier wurde ein fremder Rabatt verwendet. Deshalb ist das Paket gesperrt. Du hast bei Stripe zwei Möglichkeiten:</p>
+      <ul className={styles.choices}>
+        <li>Rabatt vom Abo entfernen. Freigeschaltet wird erst mit der nächsten bezahlten Rechnung ohne fremden Rabatt, nicht sofort.</li>
+        <li>Abo kündigen und bezahltes Geld dort erstatten. Ein neuer Kauf ist in diesem Workspace danach derzeit nicht möglich.</li>
+      </ul>
+      <p>„Erledigt“ blendet nur diese Meldung aus. Es schaltet nichts frei und erstattet nichts.</p>
       {failed ? <p role="alert">„Erledigt“ konnte nicht gespeichert werden. Bitte versuche es erneut.</p> : null}
-      <ul>
+      <ul className={styles.cases}>
         {data.map(readForeignDiscountAlert).map((alert) => {
           const name = workspaces.find((item) => item.id === alert.workspaceId)?.name || "Kunde ohne Namen";
           return (
@@ -28,7 +33,7 @@ export async function PaymentAlerts({ workspaces, failed }: { workspaces: AdminB
               {alert.stripeUrl ? <a href={alert.stripeUrl} target="_blank" rel="noreferrer">Bei Stripe öffnen</a> : <span>Kein Link</span>}
               <form action={settlePaymentAlertAction}>
                 <input type="hidden" name="id" value={alert.id} />
-                <button aria-label={`Zahlung von ${name} als erledigt markieren`}>Erledigt</button>
+                <button aria-label={`Meldung zu ${name} als erledigt markieren`}>Erledigt</button>
               </form>
             </li>
           );

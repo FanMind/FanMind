@@ -19,13 +19,18 @@ async function verifyInvoicePaymentIntents(stripe, snapshot, events, livemode) {
 
 // Stripe's code field accepts every active code of the account, and one could be
 // created between our check and the payment. A code for one payment is already
-// gone from the subscription by then, so its first invoice counts as well.
+// gone from the subscription by then, so its first invoice counts as well, and so
+// does a discount on the single position instead of the whole subscription.
 async function readFirstPaymentDiscount(stripe, snapshot) {
-  const subscription = await stripe.subscriptions.retrieve(snapshot.subscriptionId, { expand: ['discounts', 'latest_invoice.discounts'] });
+  const subscription = await stripe.subscriptions.retrieve(snapshot.subscriptionId, {
+    expand: ['discounts', 'items.data.discounts', 'latest_invoice.discounts', 'latest_invoice.total_discount_amounts.discount'],
+  });
   const invoice = subscription?.latest_invoice;
   if (subscription?.id !== snapshot.subscriptionId || !invoice?.id || invoice.id !== snapshot.latestInvoice?.id) throw new Error('first_payment_changed');
-  return { invoice, known: [subscription, invoice].every(({ discounts }) => Array.isArray(discounts) &&
-    hasOnlyCapacityStartPriceDiscount(discounts, CAPACITY_START_PRICE.couponId)) };
+  const items = Array.isArray(subscription.items?.data) ? subscription.items.data : [{}];
+  const applied = invoice.total_discount_amounts === null ? [] : invoice.total_discount_amounts?.map?.(({ discount }) => discount);
+  return { invoice, known: [subscription.discounts, ...items.map(({ discounts }) => discounts), invoice.discounts, applied]
+    .every(discounts => Array.isArray(discounts) && hasOnlyCapacityStartPriceDiscount(discounts, CAPACITY_START_PRICE.couponId)) };
 }
 
 // Called after Stripe signature verification. Existing Billing owns capture and
@@ -71,9 +76,10 @@ export async function processCapacitySandboxBilling(input, { rpc, capture, strip
     if (!ledger.bound && observation.snapshot.status !== 'active') return result('handled');
     const first = ledger.bound ? null : await readFirstPaymentDiscount(stripe, observation.snapshot);
     if (first && !first.known) {
-      // The payment stays pending in the ledger and grants nothing. The next
-      // Stripe event after an admin has corrected it picks it up again. Without
-      // a stored alert nobody would know, so that failure is retried.
+      // The payment stays pending in the ledger and grants nothing. This invoice
+      // keeps its discount for good, so removing it from the subscription helps
+      // only with the next paid invoice. Settling the alert activates nothing.
+      // Without a stored alert nobody would know, so that failure is retried.
       console.error('Stripe webhook capacity activation stopped', 'foreign_discount');
       await reportForeignDiscount({ workspaceId: ledger.workspaceId, invoiceId: first.invoice.id,
         amountPaid: first.invoice.amount_paid, currency: first.invoice.currency, livemode });

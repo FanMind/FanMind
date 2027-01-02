@@ -19,7 +19,14 @@
   font-size: 1.2rem;
 }
 
-.alerts ul {
+.choices {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.cases {
   display: grid;
   gap: 8px;
   margin: 0;
@@ -27,7 +34,7 @@
   list-style: none;
 }
 
-.alerts li {
+.cases li {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -36,7 +43,7 @@
   border-top: 1px solid #e5e7eb;
 }
 
-.alerts li > span {
+.cases li > span {
   display: grid;
   flex: 1 1 180px;
   overflow-wrap: anywhere;
