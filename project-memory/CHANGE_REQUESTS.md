@@ -1170,3 +1170,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: `/admin/settings` starts with switches for AI, visitor help and the free demo and with the AI cost warning amount; every switch asks before it changes anything for customers. `src/lib/featureSwitches.ts` stores the choice next to the runtime settings file. Channels and sales are shown with their state only. The "Betrieb" menu takes its color from the worst open warning of all, a cut-off warning count shows "+", and blocked buttons look blocked.
 - Boundary: a switch adds a stop and never overrides a server setting; without a saved choice nothing changes; a file that cannot be read keeps the last known choice and blocks saving, and only without a known choice everything is off. Each change is written to the existing `operations_audit_log`; a failed entry never stops it. Staging keeps its own file, which both deploy copies and the release recovery leave alone. No database schema change, no environment change, no deployment, no sales or channel activation.
 - Recovery: turn the switch back or revert the merge commit.
+
+## FM-CR-STAGING-DAILY-SETTINGS-20270102 — The test site keeps its own Daily setting
+- Date: 2027-01-02
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: finding while building the quick switches; the test site used the settings file of the live site.
+- Risk: R2 (Staging deploy copy and release recovery leave one more file alone).
+- Scope: without an explicit path the Staging runtime reads and writes `/var/www/fanmind-staging/.fanmind-runtime-settings.json`; both deploy copies and the release recovery exclude it.
+- Boundary: the live path and the Daily rules stay the same; a missing file still means Daily is off. No database, environment or deployment change.
+- Recovery: revert the merge commit.

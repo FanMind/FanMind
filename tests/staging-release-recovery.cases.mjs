@@ -26,7 +26,7 @@ function harness({realCopy=false}={}){
  fs.writeFileSync(secretPath,'PRIVATE_SECRET=never-output');fs.writeFileSync(unitPath,'reviewed unit');fs.writeFileSync(reviewedUnit,'reviewed unit');
  const commands=[],probes=[];let live=previous;
  const copy=(from,to)=>{
-  const exclude=name=>['.env.production','.creator-runtime-recovery.env','.fanmind-feature-switches.json','.git'].includes(name);
+  const exclude=name=>['.env.production','.creator-runtime-recovery.env','.fanmind-feature-switches.json','.fanmind-runtime-settings.json','.git'].includes(name);
   for(const n of fs.readdirSync(to))if(!exclude(n))fs.rmSync(join(to,n),{recursive:true,force:true});
   for(const n of fs.readdirSync(from))if(!exclude(n))fs.cpSync(join(from,n),join(to,n),{recursive:true});
  };
@@ -43,10 +43,10 @@ for(const realCopy of [false,true])test(`private snapshot, accepted successor an
  const h=harness({realCopy});try{
   fs.writeFileSync(join(h.runtime,'.fanmind-feature-switches.json'),'{}');const original=treeFingerprint(h.runtime).hash,rootMode=fs.statSync(h.runtime).mode&0o777;assert.equal(await h.prepare(),'SNAPSHOT_READY');
   const backup=join(h.home,'.fanmind-staging-recovery','12345');assert.equal(fs.statSync(backup).mode&0o777,0o700);assert.equal(fs.statSync(join(backup,'receipt.json')).mode&0o777,0o600);assert.equal(fs.existsSync(join(backup,'runtime','.env.production')),false);
-  const switches=join(h.runtime,'.fanmind-feature-switches.json');assert.equal(fs.existsSync(join(backup,'runtime','.fanmind-feature-switches.json')),false);fs.writeFileSync(switches,'saved after the snapshot');
+  const daily=join(h.runtime,'.fanmind-runtime-settings.json');fs.writeFileSync(daily,'daily');const switches=join(h.runtime,'.fanmind-feature-switches.json');assert.equal(fs.existsSync(join(backup,'runtime','.fanmind-feature-switches.json')),false);fs.writeFileSync(switches,'saved after the snapshot');
   await assert.rejects(h.prepare(),/snapshot_already_exists/);h.deploy();assert.equal(await h.run('accept'),'RELEASE_ACCEPTED_SNAPSHOT_RETAINED');
   assert.equal(await h.run('restore',{...env,GITHUB_RUN_ID:'54321',RECOVERY_RUN_ID:'12345'}),'PREVIOUS_RELEASE_RESTORED');
-  assert.equal(fs.readFileSync(switches,'utf8'),'saved after the snapshot');assert.equal(treeFingerprint(h.runtime).hash,original);assert.equal(fs.statSync(h.runtime).mode&0o777,rootMode);assert.equal(fs.existsSync(join(h.runtime,'src','new-only.js')),false);assert.equal(fs.readFileSync(join(h.runtime,'.env.production'),'utf8'),'PRIVATE_CONFIGURATION=unchanged\n');
+  assert.equal(fs.readFileSync(daily,'utf8'),'daily');assert.equal(fs.readFileSync(switches,'utf8'),'saved after the snapshot');assert.equal(treeFingerprint(h.runtime).hash,original);assert.equal(fs.statSync(h.runtime).mode&0o777,rootMode);assert.equal(fs.existsSync(join(h.runtime,'src','new-only.js')),false);assert.equal(fs.readFileSync(join(h.runtime,'.env.production'),'utf8'),'PRIVATE_CONFIGURATION=unchanged\n');
   assert.ok(h.commands.some(([c,a])=>c==='sudo'&&a.join(' ')==='-n systemctl restart fanmind-staging.service'));assert.ok(h.probes.includes(source)&&h.probes.includes(previous));
  }finally{h.cleanup();}
 });
