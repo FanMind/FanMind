@@ -50,12 +50,17 @@ test("a choice changes one switch, and repairing a broken file turns nothing els
   switches.saveFeatureSwitch("aiReplies", false, "admin");
   assert.deepEqual(on(), ["publicHelp", "publicDemo"]);
   assert.equal(switches.getSavedSwitches().aiReplies.updatedBy, "admin");
-  assert.equal(statSync(file).mode & 0o777, 0o600);
-  assert.deepEqual(readdirSync(folder), [path.basename(file)]);
 
   writeFileSync(file, "{");
   switches.saveFeatureSwitch("publicDemo", true, "admin");
   assert.deepEqual(on(), ["publicDemo"]);
+});
+
+test("the settings file is private and leaves no temporary file behind", () => {
+  switches.saveFeatureSwitch("aiReplies", false, "admin");
+  // Windows has no such file modes.
+  if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.deepEqual(readdirSync(folder), [path.basename(file)]);
 });
 
 test("amounts stay in their range and a damaged one counts as not set", () => {

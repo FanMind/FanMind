@@ -1179,3 +1179,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: `/admin/billing?tab=customers` shows accounts and Workspaces once each with a working search, a status filter and the actions of the opened customer, instead of three lists. Blocking and the internal test access ask first. All accounts are loaded (up to 1,000) instead of pages of 50; an incomplete list is named as such.
 - Boundary: the same protected routes, server action and platform-admin check as before. No database, access rule, billing, environment or deployment change; search terms stay in the browser and never enter a URL.
 - Recovery: revert the merge commit.
+
+## FM-CR-ADMIN-WARNING-GROUPS-20270102 — Equal admin warnings as one row
+- Date: 2027-01-02
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: coordinator finding from live operation: 527 open old warnings, 515 of them the same failed backup.
+- Risk: R2 (a platform admin confirms several messages at once).
+- Scope: the admin overview and `/admin/operations` show identical open warnings as one row with number, first and last date and a confirmed "acknowledge all" for exactly that row.
+- Boundary: only the ids of the row, and of those only what is still open, of the same severity and unchanged since it was shown. Nothing is deleted. No database schema, access rule, environment or deployment change; no message is confirmed by this change itself.
+- Recovery: revert the merge commit; every message keeps its row with the time and the admin who confirmed it.

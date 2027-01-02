@@ -96,18 +96,29 @@ async function operations(rows) {
     const [, column, operator, value] = rule.match(/^(\w+)\.(eq|is)\.(\w+)$/u);
     return operator === "eq" ? row[column] === value : value === "null" && row[column] === null;
   });
+  const isOpen = (row, query) => {
+    const closed = query.get("status").match(/^not\.in\.\((.*)\)$/u)[1].split(",");
+    const groups = [...query.get("or").matchAll(/and\(([^()]*)\)/gu)].map((match) => match[1]);
+    return !closed.includes(row.status) && groups.some((group) => matches(row, group));
+  };
   const fetch = async (url, { method = "GET", body } = {}) => {
     const query = new URL(url).searchParams;
+    if (method === "PATCH" && query.get("id").startsWith("in.")) {
+      assert.ok(url.length < 6_000, "the address stays short");
+      const ids = query.get("id").slice(4, -1).split(",");
+      const found = rows.filter((row) => ids.includes(row.id) && isOpen(row, query) &&
+        `eq.${row.severity}` === query.get("severity") && row.updated_at <= query.get("updated_at").slice(4));
+      found.forEach((row) => Object.assign(row, JSON.parse(body)));
+      return Response.json(found.map(({ id }) => ({ id })));
+    }
     if (method === "PATCH") {
       const found = rows.filter((row) => `eq.${row.id}` === query.get("id"));
       found.forEach((row) => Object.assign(row, JSON.parse(body)));
       return Response.json(found);
     }
-    const closed = query.get("status").match(/^not\.in\.\((.*)\)$/u)[1].split(",");
-    const groups = [...query.get("or").matchAll(/and\(([^()]*)\)/gu)].map((match) => match[1]);
     assert.match(query.get("order"), /^severity\.asc,created_at\.desc/u);
     return Response.json(rows
-      .filter((row) => !closed.includes(row.status) && groups.some((group) => matches(row, group)))
+      .filter((row) => isOpen(row, query))
       .sort((left, right) => left.severity.localeCompare(right.severity) || right.created_at.localeCompare(left.created_at))
       .slice(0, Number(query.get("limit"))));
   };
@@ -122,19 +133,20 @@ test("an old reopened critical warning stays open behind any number of newer mes
     ({ id, severity, status: "open", created_at: `2026-${day}T00:00:00Z`, read_at: null, acknowledged_at: null, ...extra });
   const rows = [
     ...Array.from({ length: 60 }, (_, index) => row(`info-${index}`, "info", "12-30")),
-    ...Array.from({ length: 250 }, (_, index) => row(`warning-${index}`, "warning", "12-29")),
+    ...Array.from({ length: 1_050 }, (_, index) => row(`warning-${index}`, "warning", "12-29")),
     row("critical-old", "critical", "01-01", { read_at: "2026-01-02T00:00:00Z" }),
     row("critical-done", "critical", "12-31", { acknowledged_at: "2026-12-31T00:00:00Z" }),
     row("critical-dismissed", "critical", "12-31", { status: "dismissed" }),
     row("critical-resolved", "critical", "12-31", { status: "resolved" }),
     row("warning-dismissed", "warning", "12-31", { status: "dismissed" }),
   ];
-  const { formatOpenWarningCount, getOpenAdminWarnings, getOpenWarningLevel, markAdminNotificationRead, OPEN_ADMIN_WARNINGS_LIMIT } = await operations(rows);
+  const { groupOpenWarnings, getOpenAdminWarnings, getOpenWarningLevel, markAdminNotificationRead, OPEN_ADMIN_WARNINGS_LIMIT } = await operations(rows);
   const open = async () => (await getOpenAdminWarnings()).data.map((item) => item.id);
   assert.equal((await open())[0], "critical-old");
   assert.equal((await open()).length, OPEN_ADMIN_WARNINGS_LIMIT);
-  assert.equal(formatOpenWarningCount((await open()).length), "200+");
-  assert.equal(formatOpenWarningCount(199), "199");
+  const all = (await getOpenAdminWarnings()).data;
+  assert.equal(groupOpenWarnings(all).more, true);
+  assert.equal(groupOpenWarnings(all.slice(1)).more, false);
   assert.equal(await getOpenWarningLevel(), "critical");
 
   await markAdminNotificationRead("critical-old", "admin");
@@ -150,6 +162,40 @@ test("an old reopened critical warning stays open behind any number of newer mes
   assert.equal((await markAdminNotificationRead("missing", "admin", true)).error, "admin_notification_not_found");
 });
 
+test("equal warnings are one row, and confirming it touches only what the row showed", async () => {
+  const id = (number) => `${String(number).padStart(8, "0")}-1111-4111-8111-111111111111`;
+  const row = (number, extra = {}) => {
+    const at = new Date(Date.UTC(2026, 6, 1) + number * 36e5).toISOString();
+    return { id: id(number), severity: "critical", source: "backup_worker", title: "Backup fehlgeschlagen", message: "full_backup ist fehlgeschlagen.", status: "open", created_at: at, updated_at: at, read_at: null, acknowledged_at: null, ...extra };
+  };
+  const rows = [
+    ...Array.from({ length: 515 }, (_, index) => row(index)),
+    row(600, { message: "database_backup ist fehlgeschlagen." }),
+    row(601, { severity: "warning" }),
+  ];
+  const { groupOpenWarnings, getOpenAdminWarnings, acknowledgeOpenWarnings } = await operations(rows);
+  const { groups, more } = groupOpenWarnings((await getOpenAdminWarnings()).data);
+  assert.deepEqual([groups.map((group) => group.ids.length), more], [[1, 515, 1], false]);
+  const [, big] = groups;
+  assert.deepEqual([big.firstAt, big.lastAt, big.latest.id], [rows[0].created_at, rows[514].created_at, id(514)]);
+
+  // Meanwhile: a new one, one that came back, one that got worse and one confirmed by somebody else.
+  rows.push(row(700));
+  rows[1].updated_at = "2026-12-31T00:00:00.000Z";
+  rows[2].severity = "warning";
+  rows[3].acknowledged_at = "2026-12-30T00:00:00.000Z";
+  const seen = { ids: big.ids, severity: "critical", seenUntil: big.seenUntil };
+  assert.deepEqual(await acknowledgeOpenWarnings(seen, "admin"), { acknowledged: 512, error: null });
+  assert.equal(rows[3].acknowledged_at, "2026-12-30T00:00:00.000Z");
+  const left = groupOpenWarnings((await getOpenAdminWarnings()).data).groups.flatMap((group) => group.ids).sort();
+  assert.deepEqual(left, [id(1), id(2), id(600), id(601), id(700)]);
+  assert.equal(rows.length, 518, "nothing is deleted");
+
+  for (const bad of [{ ids: [] }, { ids: ["x"] }, { ids: [`${id(1)}),id.not.is.null`] }, { severity: "info" }, { seenUntil: "" }, { seenUntil: "now()" }]) {
+    assert.deepEqual(await acknowledgeOpenWarnings({ ...seen, ...bad }, "admin"), { acknowledged: 0, error: "admin_warnings_invalid" }, JSON.stringify(bad));
+  }
+});
+
 test("the overview counts and the operations page lists the same open warnings", async () => {
   const overview = await read("src/app/admin/billing/AdminOverview.tsx");
   const page = await read("src/app/admin/operations/page.tsx");
@@ -158,8 +204,9 @@ test("the overview counts and the operations page lists the same open warnings",
     assert.match(await read(path), /getOpenWarningLevel\(\)/u, path);
   }
   assert.match(overview, /task\.more \? "\+" : ""/u);
-  assert.match(page, /formatOpenWarningCount\(warnings\.data\.length\)/u);
-  assert.match(page, /<NotificationActions item=\{warning\} \/>/u);
+  for (const source of [overview, page]) assert.match(source, /groupOpenWarnings\(warnings\.data\)/u);
+  assert.match(page, /openWarnings\.more \? "\+" : ""/u);
+  assert.match(page, /<NotificationActions item=\{latest\} \/>/u);
   assert.match(await read("src/app/admin/operations/NotificationActions.tsx"), /if \(!response\.ok\) throw[\s\S]*role="alert"/u);
 });
 

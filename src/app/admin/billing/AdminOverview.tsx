@@ -3,7 +3,7 @@ import type { AdminBillingWorkspace } from "@/lib/adminBilling";
 import { adminCrmAccessLabel } from "@/lib/adminCrmAccessPolicy.mjs";
 import { getBillingStatusLabel } from "@/lib/billing";
 import { listPilotInquiries } from "@/lib/inquiries";
-import { getOpenAdminWarnings, OPEN_ADMIN_WARNINGS_LIMIT } from "@/lib/operations";
+import { getOpenAdminWarnings, groupOpenWarnings } from "@/lib/operations";
 import { resolvePublicWorkspacePlanId } from "@/lib/publicDailyPlanPolicy.mjs";
 import styles from "./adminOverview.module.css";
 
@@ -45,6 +45,8 @@ export async function AdminOverview({
     getOpenAdminWarnings().catch(() => ({ data: null, error: "unavailable" })),
   ]);
 
+  const openWarnings = warnings.data ? groupOpenWarnings(warnings.data) : null;
+
   const tasks: Task[] = [
     {
       count: waitingUsers,
@@ -69,8 +71,8 @@ export async function AdminOverview({
       action: "Ansehen",
     },
     {
-      count: warnings.data ? warnings.data.length : null,
-      more: warnings.data?.length === OPEN_ADMIN_WARNINGS_LIMIT,
+      count: openWarnings ? openWarnings.groups.length : null,
+      more: openWarnings?.more,
       one: "offene Warnung",
       many: "offene Warnungen",
       href: "/admin/operations",
