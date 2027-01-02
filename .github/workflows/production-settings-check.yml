@@ -96,6 +96,12 @@ jobs:
           const REVIEW_WORKSPACE = 'FANMIND_INSTAGRAM_REVIEW_WORKSPACE_ID';
           const REVIEW_UNTIL = 'FANMIND_INSTAGRAM_REVIEW_UNTIL';
           const REVIEW_MAX_DAYS = 60;
+          // Payment setup, shown only. Price IDs are public catalog references.
+          const STRIPE_PRICES = {
+            STRIPE_PRICE_CAPACITY_99: 'price_1ULRNOAOA7p70TO9Y8Vf6J3d',
+            STRIPE_PRICE_CAPACITY_199: 'price_1ULRNVAOA7p70TO9obAZlCZM',
+            STRIPE_PRICE_CAPACITY_312: 'price_1ULRRQAOA7p70TO9Y7UWOP2g',
+          };
           const EMAILS = 'FANMIND_DAILY_TEST_EMAILS';
           const ISOLATED = 'FANMIND_ENABLE_ISOLATED_RELEASE_DEPLOY';
           const NAMES = [RUNTIME, ...MUST_BE_OFF, ...INFORMATION, EMAILS, ISOLATED];
@@ -159,6 +165,23 @@ jobs:
             if (days < 0) return 'expired';
             if (days > REVIEW_MAX_DAYS) return 'invalid';
             return instagramOn && scope === 'one_workspace' ? 'active' : 'none';
+          }
+
+          function stripeStates(app) {
+            const read = name => {
+              const web = app.get(name) ?? [];
+              return web.length > 1 ? null : web[0]?.expands ? null : web[0]?.value.trim() ?? '';
+            };
+            const state = (name, decide) => {
+              const value = read(name);
+              return [name.toLowerCase(), value === null ? 'unclear' : !value ? 'missing' : decide(value)];
+            };
+            return [
+              state('STRIPE_SECRET_KEY', value => /^[sr]k_live_/u.test(value) ? 'live' : /^[sr]k_test_/u.test(value) ? 'test' : 'other'),
+              state('STRIPE_WEBHOOK_SECRET', value => value.startsWith('whsec_') ? 'set' : 'other'),
+              ...Object.entries(STRIPE_PRICES).map(([name, id]) => state(name, value => value === id ? 'expected' : 'other')),
+              state('STRIPE_COUPON_CAPACITY_START', () => 'set'),
+            ];
           }
 
           // Only a regular file itself, never a symbolic link or a device.
@@ -230,6 +253,7 @@ jobs:
             const review = reviewState(processor, app, instagramScope, instagramOn);
             if (review === 'invalid') blocking.push('review_workspace|invalid');
             console.log(`PRODUCTION_SETTING=review_workspace|${review === 'invalid' ? 'none' : review}`);
+            for (const [name, state] of stripeStates(app)) console.log(`PRODUCTION_SETTING_PAYMENT=${name}|${state}`);
             for (const reason of blocking) console.log(`PRODUCTION_SETTINGS_BLOCKING=${reason}`);
             console.log(`PRODUCTION_SETTINGS_RESULT=${blocking.length ? 'fail' : 'pass'}`);
             process.exitCode = blocking.length ? 1 : 0;

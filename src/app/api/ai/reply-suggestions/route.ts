@@ -40,6 +40,8 @@ import {
   WorkspaceAuthorizationError,
 } from "@/lib/workspaceAuthorization";
 import { getResolvedWorkspaceAiTier } from "@/lib/workspaceAiTierEntitlements";
+import { beginWorkspaceAiAttempt } from "@/lib/workspaceAiCapacity";
+import { AiCapacityUnavailableError, aiCapacityMessage } from "@/lib/workspaceAiCapacityPolicy.mjs";
 
 const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 const MAX_INCOMING_MESSAGE_LENGTH = 4000;
@@ -456,7 +458,7 @@ export async function POST(request: NextRequest) {
     return jsonError("Zu viele KI-Anfragen. Bitte versuche es später erneut.", 429);
   }
 
-  const model = getFanMindAiModel();
+  let model = getFanMindAiModel();
   const startedAt = Date.now();
   const { context: contactContext, inputChars } = boundedContext;
 
@@ -483,16 +485,27 @@ export async function POST(request: NextRequest) {
           if (!retryLimit.allowed) throw Object.assign(new Error("rate_limited"), { publicStatus: 429 });
         }
         signal.throwIfAborted();
-        providerAttemptStarted = true;
-        const openAiResponse = await fetch(OPENAI_RESPONSES_URL, {
-          method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
-          body: JSON.stringify({ model, store: false, max_output_tokens: AI_REPLY_OUTPUT_TOKEN_LIMIT,
+        const attempt = await beginWorkspaceAiAttempt({ workspace, feature: "reply_suggestions",
+          request: { model, store: false, max_output_tokens: AI_REPLY_OUTPUT_TOKEN_LIMIT,
             input: [{ role: "system", content: systemPrompt }, { role: "user", content: JSON.stringify(contactContext) },
               ...(feedback ? [{ role: "user", content: feedback }] : [])],
             text: { format: { type: "json_schema", name: "fanmind_reply_suggestions", strict: true, schema: replySuggestionsSchema } },
-          }), signal,
-        });
-        return { body: await openAiResponse.json().catch(() => null) as OpenAiResponse | null,
+          } });
+        model = attempt.request.model;
+        providerAttemptStarted = true;
+        let openAiResponse: Response;
+        try {
+          openAiResponse = await fetch(OPENAI_RESPONSES_URL, {
+            method: "POST", headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+            body: JSON.stringify(attempt.request), signal,
+          });
+        } catch (error) {
+          await attempt.unanswered();
+          throw error;
+        }
+        const responseBody = await openAiResponse.json().catch(() => null) as OpenAiResponse | null;
+        await attempt.answered({ ok: openAiResponse.ok, status: openAiResponse.status, usage: responseBody?.usage });
+        return { body: responseBody,
           ok: openAiResponse.ok, status: openAiResponse.status, suggestions: null as ReplySuggestionsResponse | null };
       },
       readReplies: result => {
@@ -532,6 +545,9 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(normalizeSuggestions(suggestions));
   } catch (error) {
+    if (error instanceof AiCapacityUnavailableError) {
+      return NextResponse.json({ error: aiCapacityMessage(error), errorEn: aiCapacityMessage(error, "en") }, { status: error.publicStatus });
+    }
     if (error instanceof ReplyQualityError && error.issues.some(issue => issue === "identity_disclosure" || issue === "ai_help_denied")) return jsonError("Die Vorschläge haben sich als KI ausgegeben oder KI-Hilfe abgestritten. Bitte erneut erzeugen oder eine eigene Antwort schreiben.", 502);
     if (error instanceof ReplyQualityError) return jsonError("Die Vorschläge waren zu ähnlich. Bitte erneut erzeugen oder eine eigene Antwort schreiben.", 502);
     return jsonError("Antwortvorschläge konnten gerade nicht erzeugt werden.",

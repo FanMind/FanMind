@@ -87,12 +87,13 @@ const compiledBilling = ts.default.transpileModule(
   { compilerOptions: { module: ts.default.ModuleKind.CommonJS, target: ts.default.ScriptTarget.ES2022 } },
 ).outputText;
 
+const keyPolicy = await import("../src/lib/stripeKeyPolicy.mjs");
 const paymentMethodPolicy = await import("../src/lib/stripePaymentMethodPolicy.mjs");
 
 function billingHarness(frozen) {
   const environment = {
     FANMIND_STRIPE_BILLING_WRITE_FREEZE: frozen,
-    STRIPE_SECRET_KEY: "synthetic-not-a-key",
+    STRIPE_SECRET_KEY: "sk_test_synthetic",
     STRIPE_WEBHOOK_SECRET: "synthetic-not-a-secret",
     STRIPE_PRICE_STARTER_SETUP: "price_synthetic_setup",
     STRIPE_PRICE_STARTER_MONTHLY: "price_synthetic_monthly",
@@ -131,7 +132,10 @@ function billingHarness(frozen) {
       evaluateStripeTaxConfiguration: () => taxPolicy.evaluateStripeTaxConfiguration(environment),
     },
     "@/lib/stripeWorkspacePolicy.mjs": workspacePolicy,
-    "@/lib/capacityBillingTarget.mjs": { isCapacityCheckoutWorkspace: () => false },
+    "@/config/aiCapacityPackages.mjs": { CAPACITY_START_PRICE: { enabled: false } },
+    "@/lib/capacityStartPricePolicy.mjs": unused,
+    "@/lib/stripeKeyPolicy.mjs": keyPolicy,
+    "@/lib/capacityBillingTarget.mjs": { isCapacityCheckoutWorkspace: () => false, isLegacyCheckoutClosed: () => false },
     "@/lib/stripeCapacityCheckout": { capacityCheckoutSandboxEnabled: () => false, capacitySandboxCustomerChainEnabled: () => false },
     "@/lib/paymentTermsServerEvidence": unused,
     "@/lib/stagingStripeCatalogPolicy.mjs": unused,
@@ -283,7 +287,7 @@ function webhookHarness({ frozen = true, capture = false, signature = true } = {
     "@/lib/stripeWebhookEventPolicy.mjs": eventPolicy,
     "@/lib/referralLifecyclePolicy.mjs": referralPolicy,
     "@/lib/stripeWorkspacePolicy.mjs": workspacePolicy,
-    "@/lib/capacityBillingTarget.mjs": { isCapacityCheckoutWorkspace: () => false },
+    "@/lib/capacityBillingTarget.mjs": { isCapacityCheckoutWorkspace: () => false, isLegacyCheckoutClosed: () => false },
     "@/lib/stripeCapacityCheckout": { capacityCheckoutSandboxEnabled: () => false, capacitySandboxCustomerChainEnabled: () => false },
     "@/lib/paymentTermsServerEvidence": unused,
     "@/lib/stagingStripeCatalogPolicy.mjs": unused,

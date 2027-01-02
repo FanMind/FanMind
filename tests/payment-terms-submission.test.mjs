@@ -56,7 +56,7 @@ test("Capacity admission reads only a strict marker in server-owned Auth metadat
   runInNewContext(compiledCapacityWorkspace, {
     exports,
     require(name) {
-      if (name === "@/lib/stripeCapacityCheckout") return { capacitySandboxCustomerChainEnabled: () => true, capacityChainLivemode: () => livemode };
+      if (name === "@/lib/stripeCapacityCheckout") return { capacitySandboxCustomerChainEnabled: () => true, capacityChainLivemode: () => livemode, canSellCapacityPackage: () => true };
       if (name === "@/lib/demoMode") return { isTemporaryDemoUser: account => account.demo === true };
       return {};
     },
@@ -744,6 +744,9 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
   let termsReady = true;
   const created = [];
   const recorded = [];
+  const startPrice = await import("../src/lib/capacityStartPricePolicy.mjs");
+  const offer = { packageId: "capacity_99", enabled: false };
+  let coupon = null;
   let recordedSession = null;
   let session = { id: "cs_test_Example", livemode: false };
   const selections = [];
@@ -753,9 +756,10 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
       createStripeIntegrationIdentifier: () => "synthetic",
       getStripeClient: () => ({
         prices: { retrieve: async id => { assert.equal(id, price.id); return price; } },
+        coupons: { retrieve: async (id, options) => { assert.equal(id, "FanMindStart"); assert.deepEqual([...options.expand], ["applies_to"]); return coupon; } },
         checkout: { sessions: {
           create: async (params, options) => {
-            created.push({ params: JSON.parse(JSON.stringify(params)), key: options.idempotencyKey });
+            created.push({ params: JSON.parse(JSON.stringify(params)), key: options?.idempotencyKey });
             return { ...session, status: "open", url: "https://checkout.stripe.com/c/pay/example" };
           },
         } },
@@ -769,6 +773,9 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
     "@/lib/stripeWorkspacePolicy.mjs": {},
     "@/lib/stripeTaxPolicy.mjs": { evaluateStripeTaxConfiguration: () => ({ ready: true }) },
     "@/lib/capacityBillingTarget.mjs": billingTarget,
+    "@/config/aiCapacityPackages.mjs": { CAPACITY_START_PRICE: offer },
+    "@/lib/capacityStartPricePolicy.mjs": startPrice,
+    "@/lib/stripeKeyPolicy.mjs": await import("../src/lib/stripeKeyPolicy.mjs"),
     "@/lib/stripeCapacityCheckout": {
       recordCapacityCheckoutSession: async (...args) => { recorded.push(args); return recordedSession ?? args[2]; },
       capacityCheckoutSandboxEnabled: () => false,
@@ -786,10 +793,10 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
     "@/lib/stripePaymentMethodPolicy.mjs": await import("../src/lib/stripePaymentMethodPolicy.mjs"),
   };
   const exports = {};
+  const env = { STRIPE_SECRET_KEY: "sk_test_Example", STRIPE_WEBHOOK_SECRET: "whsec_Example", NEXT_PUBLIC_APP_URL: "https://staging.fanmind.ch",
+      STRIPE_PRICE_CAPACITY_312:"price_Package312",STRIPE_COUPON_CAPACITY_START:"FanMindStart",STRIPE_PRICE_STARTER_MONTHLY:"price_LegacyStarter",STRIPE_PRICE_INTERNAL_DAILY_TEST:"price_LegacyDaily" };
   runInNewContext(compile("src/lib/stripeBilling.ts"), {
-    exports, URL,
-    process: { env: { STRIPE_SECRET_KEY: "sk_test_Example", STRIPE_WEBHOOK_SECRET: "whsec_Example", NEXT_PUBLIC_APP_URL: "https://staging.fanmind.ch",
-      STRIPE_PRICE_CAPACITY_312:"price_Package312",STRIPE_PRICE_STARTER_MONTHLY:"price_LegacyStarter",STRIPE_PRICE_INTERNAL_DAILY_TEST:"price_LegacyDaily" } },
+    exports, URL, process: { env },
     require(name) { assert.ok(Object.hasOwn(deps, name), name); return deps[name]; },
   });
   const start = (selection = plan, userEmail) => exports.createStripeCheckoutSession({ plan: selection, workspaceId, userId, userEmail });
@@ -850,4 +857,62 @@ test("the shared Stripe session uses only the fresh Capacity contract and stable
   assert.deepEqual(recorded,[[userId,workspaceId,"cs_live_Example",admittedUntil]]);
   recordedSession = "cs_live_Other";
   assert.equal((await start(livePlan)).url,undefined, "an unrecorded session is never handed out");
+
+  // Start price: only for its package, only with exactly the agreed coupon.
+  recordedSession = null;
+  session = { id: "cs_test_Example", livemode: false };
+  const startPlan = {...plan,planId:"capacity_99",priceIds:["price_Package99"],monthlyFeeCents:9900};
+  mapping = {kind:"capacity",plan:startPlan};
+  Object.assign(price,{id:"price_Package99",livemode:false,unit_amount:9900});
+  Object.assign(price.product,{id:"prod_Package99",livemode:false});
+  assert.equal((await start(startPlan)).id,"cs_test_Example");
+  assert.equal("discounts" in created.at(-1).params,false,"switched off: the regular price");
+  offer.enabled = true;
+  const agreed = {object:"coupon",id:"FanMindStart",livemode:false,valid:true,currency:"eur",percent_off:null,amount_off:4910,
+    duration:"repeating",duration_in_months:12,max_redemptions:20,applies_to:{products:["prod_Package99"]}};
+  const before = created.length;
+  for (const patch of [{valid:false},{amount_off:4900},{currency:"usd"},{duration:"forever"},{duration_in_months:13},{max_redemptions:null},
+    {livemode:true},{id:"Other"},{deleted:true},{applies_to:undefined},{applies_to:{products:["prod_Package199"]}}]) {
+    coupon = {...agreed,...patch};
+    assert.equal((await start(startPlan)).code,"start_price_unavailable",JSON.stringify(patch));
+  }
+  coupon = agreed;
+  env.STRIPE_COUPON_CAPACITY_START = "";
+  assert.equal((await start(startPlan)).code,"start_price_unavailable");
+  env.STRIPE_COUPON_CAPACITY_START = "FanMindStart";
+  assert.equal(created.length,before);
+  assert.equal((await start(startPlan)).id,"cs_test_Example");
+  assert.deepEqual(created.at(-1).params.discounts,[{coupon:"FanMindStart"}]);
+  assert.deepEqual(created.at(-1).params.line_items,[{price:"price_Package99",quantity:1}]);
+
+  // The former Starter never reaches Stripe with a live key.
+  const starterPlan = {planId:"starter",commercialOption:"starter_paid_setup",mode:"subscription",priceIds:["price_Package312"],setupFeeCents:0,monthlyFeeCents:31200,commitmentMonths:0};
+  const calls = created.length;
+  for (const key of ["sk_live_Example","rk_live_Example","unknown"]) {
+    env.STRIPE_SECRET_KEY = key;
+    assert.equal((await start(starterPlan)).code,"legacy_plan_closed",key);
+  }
+  assert.equal(created.length,calls);
+  // A test key does not open the former Starter on the live site.
+  env.STRIPE_SECRET_KEY = "sk_test_Example";
+  for (const patch of [{FANMIND_RUNTIME_ENVIRONMENT:"Production"},{NEXT_PUBLIC_APP_URL:"https://fanmind.ch"},{NEXT_PUBLIC_APP_URL:"https://www.fanmind.ch/"}]) {
+    const before = {FANMIND_RUNTIME_ENVIRONMENT:undefined,NEXT_PUBLIC_APP_URL:env.NEXT_PUBLIC_APP_URL};
+    Object.assign(env,patch);
+    for (const commercialOption of ["starter_paid_setup","starter_no_setup_commitment"]) {
+      assert.equal((await start({...starterPlan,commercialOption})).code,"legacy_plan_closed",JSON.stringify(patch));
+    }
+    Object.assign(env,before);
+  }
+  assert.equal(created.length,calls);
+  assert.equal((await start(starterPlan)).id,"cs_test_Example");
+
+  // Daily follows the sales opening on the live site; the test site keeps it.
+  const { isLegacyCheckoutClosed } = await import("../src/lib/capacityBillingTarget.mjs");
+  const site = (key,url,runtime) => ({STRIPE_SECRET_KEY:key,NEXT_PUBLIC_APP_URL:url,FANMIND_RUNTIME_ENVIRONMENT:runtime});
+  for (const live of [site("sk_live_Example","https://fanmind.ch","production"),site("sk_test_Example","https://fanmind.ch"),site("sk_live_Example","https://staging.fanmind.ch","staging"),site()]) {
+    assert.equal(isLegacyCheckoutClosed(live,"internal_daily_test"),true);
+    assert.equal(isLegacyCheckoutClosed(live,"internal_daily_test","reviewed-terms"),false);
+    assert.equal(isLegacyCheckoutClosed(live,"starter_paid_setup","reviewed-terms"),true);
+  }
+  assert.equal(isLegacyCheckoutClosed(site("sk_test_Example","https://staging.fanmind.ch","staging"),"internal_daily_test"),false);
 });

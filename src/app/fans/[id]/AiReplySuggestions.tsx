@@ -172,12 +172,14 @@ export function AiReplySuggestions({
       });
       const data = (await response.json().catch(() => null)) as
         | AiSuggestionsResult
-        | { error?: string }
+        | { error?: string; errorEn?: string }
         | null;
 
       if (!response.ok || !data || !("reply_options" in data)) {
+        // The server sends its own English text where the reason matters.
+        const english = locale === "en" && data && "errorEn" in data ? data.errorEn : null;
         setError(
-          wtError(
+          english || wtError(
             locale,
             data && "error" in data ? data.error : null,
             "Antwortvorschläge konnten gerade nicht erzeugt werden.",

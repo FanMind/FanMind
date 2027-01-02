@@ -296,3 +296,13 @@ The draft uses the admission allowlist for source-only evidence, including the e
 - Release: Main remains untouched at `aa651a6e0fb625a807fd96accf00416fc160f5c6`. Existing production/staging deployment and approval gates remain; no live deployment authorized by this branch-only record. Separate ChatAdmin runtime/owner/data access acceptance is still outstanding.
 
 - Separation update 2026-12-28: former ChatAdmin browser suite, live Manual/Media runners and model policy removed from the FanMind branch. The historical manual-flow runner remains only as non-executable byte-pinned evidence under `project-memory/legacy-evidence/`. Its pure SQL generation functions are now offline test fixtures; prepare/verify/cleanup/absence query hashes exactly match the original synthetic fixture. Future FanMind release explicitly disables the retired runtime flag. Shared legacy data schema, erasure, disclosure and Storage safeguards are not retired. The graphical FanMind redesign remains outside GitHub per Owner decision and is not included in this branch.
+
+## FM-DEC-CAPACITY-START-PRICE-20270101
+- Date: 2027-01-01
+- Status: APPROVED_SCOPE / SOURCE_PREPARED
+- Source: Owner decision in the FanMind project.
+- Decision: the first 20 customers pay 49.90 EUR net per month for 12 months, with the same content as FanMind 99, and 99 EUR afterwards. FanMind 199 is offered only once detailed analytics and campaigns are finished. The own content of FanMind 312 is undecided; its sale is held back as a precaution, not by Owner decision.
+- Implementation: reply suggestions, fan analysis, the website assistant and the signed-in support chat reserve and settle Capacity credit for capacity customers. The start price is switched off. See `docs/operations/CAPACITY_START_PRICE.md`.
+- Addition 2027-01-02: Owner asked to prepare Stripe live mode with sales still locked. Source prepared: switched-off start-price coupon in Checkout, refusal of new Starter checkouts with a live key, payment states in the settings check and a never-run Production install path for the credit schema.
+- Safety boundary 2027-01-02: new Daily checkouts on the live site also stay closed until the package sales open. Existing Daily subscriptions and the admin switch are unchanged.
+- Scope: repository source only. No Stripe object, database change, deployment, provider activation or sale is authorized by this record.

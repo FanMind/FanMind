@@ -2,8 +2,9 @@ import "server-only";
 
 import { canPrepareCapacitySandboxWorkspace, capacitySandboxRpc } from "@/lib/capacitySandboxWorkspace";
 import { scheduleCapacityPackageChange, setCapacityCancellation, withdrawCapacityPackageChange, type CapacityPackageChangeContext } from "@/lib/capacityPackageChange.mjs";
+import { capacityStartPriceCouponId } from "@/lib/capacityStartPricePolicy.mjs";
 import { isCapacityCheckoutWorkspace } from "@/lib/capacityBillingTarget.mjs";
-import { capacityChainLivemode } from "@/lib/stripeCapacityCheckout";
+import { canSellCapacityPackage, capacityChainLivemode } from "@/lib/stripeCapacityCheckout";
 import { hasCurrentWorkspacePaymentTermsEvidence } from "@/lib/paymentTermsServerEvidence";
 import { consumeSharedRateLimit } from "@/lib/sharedRateLimit";
 import { isStripeBillingWriteFrozen } from "@/lib/stripeBillingWriteFreeze.mjs";
@@ -28,7 +29,7 @@ async function changeRpc({ user, workspace }: OwnerContext, action: string, pric
     context.customerId !== workspace.stripe_customer_id || context.subscriptionId !== workspace.stripe_subscription_id))) {
     throw Error("capacity_package_change_unavailable");
   }
-  return { ...context, livemode: capacityChainLivemode() };
+  return { ...context, livemode: capacityChainLivemode(), startPriceCoupon: capacityStartPriceCouponId(process.env) };
 }
 
 export type CapacityPackageManagement = {
@@ -93,7 +94,7 @@ export async function changeCapacityPackage(user: SupabaseServerUser, selection:
   }
   const slot = STAGING_CAPACITY_PRICE_CONTRACTS.find(contract => contract.slot === selection);
   const price = slot && process.env[slot.environmentName];
-  if (!slot || !price || !/^price_[A-Za-z0-9_]+$/u.test(price) ||
+  if (!slot || !canSellCapacityPackage(slot.slot) || !price || !/^price_[A-Za-z0-9_]+$/u.test(price) ||
     STAGING_CAPACITY_PRICE_CONTRACTS.filter(contract => process.env[contract.environmentName] === price).length !== 1 ||
     price === process.env.STRIPE_PRICE_STARTER_MONTHLY || price === process.env.STRIPE_PRICE_INTERNAL_DAILY_TEST) {
     throw Error("capacity_package_change_unavailable");
