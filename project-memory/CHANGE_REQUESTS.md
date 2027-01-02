@@ -1161,3 +1161,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: critical warnings stay on the admin overview until acknowledged, other warnings until read; the operations page names which parts of the Stripe setup are missing, without values; the admin gate test covers every server action and runs on Windows paths.
 - Boundary: no permission, API route, database, switch or environment change; no deployment.
 - Recovery: revert the merge commit.
+
+## FM-CR-ADMIN-QUICK-SWITCHES-20270102 — Quick switches on the admin settings page
+- Date: 2027-01-02
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: Bernd, "Der admin sollte generell etwas schnell Einstellungen und umstellen können".
+- Risk: R2 (a platform admin can stop AI, visitor help and new demos for everyone).
+- Scope: `/admin/settings` starts with switches for AI, visitor help and the free demo and with the AI cost warning amount; every switch asks before it changes anything for customers. `src/lib/featureSwitches.ts` stores the choice next to the runtime settings file. Channels and sales are shown with their state only.
+- Boundary: a switch adds a stop and never overrides a server setting; without a saved choice nothing changes; unreadable settings mean off. No database change, no environment change, no deployment, no sales or channel activation.
+- Recovery: turn the switch back, delete `.fanmind-feature-switches.json` to return to the server settings, or revert the merge commit.

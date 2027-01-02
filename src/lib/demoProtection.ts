@@ -4,6 +4,7 @@ import {
   getSupabaseHeaders,
   getSupabaseRestUrl,
 } from "@/lib/supabase/config";
+import { isFeatureOn } from "@/lib/featureSwitches";
 import { getTrustedClientIpValue } from "@/lib/clientIpPolicy.mjs";
 import { resolveDemoTurnstilePolicy } from "@/lib/demoTurnstilePolicy.mjs";
 
@@ -88,7 +89,7 @@ function timingSafeTextEqual(expected: string, actual: string): boolean {
 }
 
 export function publicDemoEnabled(): boolean {
-  return process.env.FANMIND_PUBLIC_DEMO_ENABLED === "true";
+  return process.env.FANMIND_PUBLIC_DEMO_ENABLED === "true" && isFeatureOn("publicDemo");
 }
 
 export function demoCleanupAuthorized(authorization: string | null): boolean {

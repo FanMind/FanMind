@@ -208,3 +208,6 @@ pm2 save
 ```
 
 Der Cleanup-Timer bleibt aktiv, damit bereits erzeugte temporäre Demos weiter entfernt werden.
+
+Zusätzlich zu `FANMIND_PUBLIC_DEMO_ENABLED=true` muss der Schalter „Kostenlose Demo“
+unter `/admin/settings` an sein. Ohne gespeicherte Auswahl ist er an.

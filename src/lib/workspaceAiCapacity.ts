@@ -10,6 +10,7 @@ import {
 } from "@/lib/aiCapacityRuntime";
 import { currentAiCapacityFx } from "@/lib/aiCapacityFx";
 import { freeAccessMonthlyAiCents, freeAccessAiCostCents, freeAccessAiMonth, isFreeAiWorkspace } from "@/lib/freeAccessCodePolicy.mjs";
+import { isFeatureOn } from "@/lib/featureSwitches";
 import { isOwnedByPlatformAdmin } from "@/lib/workspacePlatformOwner";
 import { AiCapacityUnavailableError, parseAiCapacityEntitlement } from "@/lib/workspaceAiCapacityPolicy.mjs";
 import { getSupabaseApiKeyHeaders, getSupabaseRestUrl } from "@/lib/supabase/config";
@@ -105,6 +106,8 @@ export async function beginWorkspaceAiAttempt<T extends OpenAiRequest>(input: {
   /** Same key, same credit: a repeated request never starts a second paid call. */
   attemptKey?: string;
 }): Promise<WorkspaceAiAttempt<T>> {
+  // The admin can stop all workspace AI at once on /admin/settings.
+  if (!isFeatureOn("aiReplies")) throw new AiCapacityUnavailableError("paused");
   if (!isCapacityCheckoutWorkspace(input.workspace.test_access_flags)) {
     if (isFreeAiWorkspace(input.workspace.test_access_flags)) await assertFreeAccessAiBudget(input.workspace.id, freeAccessMonthlyAiCents(input.workspace.test_access_flags));
     return { request: input.request, answered: async () => {}, unanswered: async () => {}, cancelled: async () => {} };

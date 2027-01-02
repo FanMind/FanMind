@@ -281,6 +281,22 @@ Aktive optionale Admin-Konfiguration:
 - `FANMIND_AI_ADMIN_SPIKE_MIN_COST_CENTS`: Mindestkosten für einen
   kostenbasierten Spike, standardmäßig `100`.
 
+### Schalter im Adminbereich
+
+Unter `/admin/settings` kann ein Platform-Admin ohne Auslieferung umstellen:
+
+- „KI für alle Kunden“ hält jeden KI-Aufruf eines Workspaces an, bevor etwas
+  gesendet oder Guthaben reserviert wird, und ebenso die Hilfe für Besucher.
+- „KI-Hilfe für Besucher“ hält nur den öffentlichen Hilfe-Chat an.
+- „Kostenlose Demo“ verhindert neue Demo-Starts.
+- „Warnung bei KI-Kosten“ ersetzt `FANMIND_AI_ADMIN_MONTHLY_BUDGET_CENTS`,
+  sobald dort ein Betrag gespeichert ist.
+
+Ein Schalter kann nur zusätzlich anhalten: Die Server-Einstellung muss den Teil
+weiterhin erlauben. Gespeichert wird in `.fanmind-feature-switches.json` neben
+der Laufzeitkonfiguration. Ohne Datei gilt der bisherige Zustand. Ist die Datei
+unlesbar, sind alle Schalter aus. Kanäle und Verkauf werden nur angezeigt.
+
 Warnstufen:
 
 - 50 Prozent Budget: intern beobachten
