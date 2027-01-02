@@ -10,6 +10,7 @@ export type WorkspaceRouteKey =
   | "inbox"
   | "channels"
   | "reach"
+  | "campaigns"
   | "onboarding"
   | "settings"
   | "aiUsage"
@@ -134,6 +135,16 @@ export function getWorkspaceNavigation(
             icon: "topFans",
             active: activeRoute === "top-fans",
           },
+          ...(showUnfinished.campaigns
+            ? [
+                {
+                  label: wt(locale, "Kampagnen"),
+                  href: "/campaigns",
+                  icon: "campaigns" as const,
+                  active: activeRoute === "campaigns",
+                },
+              ]
+            : []),
           ...(showUnfinished.ownAnalytics
             ? [
                 {

@@ -1168,3 +1168,12 @@ Capture new ideas before changing active scope. Classify each as ACCEPTED, DEFER
 - Scope: renew Instagram Login tokens within 30 days of expiry, checked twice a day by the server process; expiry date and reconnect notice on the channel page. The indexes Production lacks are in `20270101120000_production_instagram_receive.sql`, a separate change.
 - Boundary: source only; no SQL, no deployment, no Meta setting changed, App Review not submitted. Renewal is not tested against Meta.
 - Recovery: revert the merge commit; renewed tokens stay valid.
+
+## FM-CR-CAMPAIGNS-20270102 — Campaigns without sending, switched off
+- Date: 2027-01-02
+- Status: SOURCE_COMPLETE_PENDING_PR_CI
+- Source: owner request to prepare roadmap work that goes live only after the launch.
+- Risk: R3 (two new tables, writes of the Workspace owner); no provider, sending or AI change.
+- Scope: `/campaigns` holds drafts with a name, one text and one group of fans (all, new, not heard from, top fans or a tag). Fans marked "Nicht drängen" or "Pausiert" are left out. The owner checks text and fans and releases them; the release is refused if either has changed since. After that the owner copies each text, sends it in the channel and marks the fan as sent or skipped. An earlier campaign serves as a template. The data export contains both tables.
+- Boundary: FanMind sends nothing. `showUnfinished.campaigns` is false: no menu entry, the page is not found and the actions refuse to write. `supabase/controlled/workspace_campaigns.sql` is not applied anywhere; switching on needs it on the target first, with the owner's approval.
+- Recovery: keep the switch off or revert the commit; `workspace_campaigns_rollback.sql` removes the tables and all campaigns.

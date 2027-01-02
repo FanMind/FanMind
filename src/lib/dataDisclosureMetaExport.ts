@@ -64,6 +64,8 @@ export type DisclosureMetaDataset = {
     | "contacts_full"
     | "memories"
     | "followups"
+    | "campaigns"
+    | "campaign_recipients"
     | "conversations"
     | "messages"
     | "conversation_summaries"
@@ -129,6 +131,8 @@ const DATASETS: DatasetDefinition[] = [
   { key: "contacts_full", table: "contacts", scope: "workspace", order: "created_at.asc.nullsfirst,id.asc" },
   { key: "memories", table: "memories", scope: "workspace", order: "created_at.asc.nullsfirst,id.asc" },
   { key: "followups", table: "followups", scope: "workspace", order: "created_at.asc.nullsfirst,id.asc" },
+  { key: "campaigns", table: "workspace_campaigns", scope: "workspace", order: "created_at.asc,id.asc", optionalUntilInstalled: true },
+  { key: "campaign_recipients", table: "workspace_campaign_recipients", scope: "workspace", order: "created_at.asc,id.asc", optionalUntilInstalled: true },
   { key: "conversations", table: "conversations", scope: "workspace", order: "created_at.asc.nullsfirst,id.asc" },
   { key: "messages", table: "conversation_messages", scope: "workspace", order: "created_at.asc.nullsfirst,id.asc" },
   { key: "conversation_summaries", table: "conversation_summaries", scope: "workspace", order: "created_at.asc.nullsfirst,id.asc" },

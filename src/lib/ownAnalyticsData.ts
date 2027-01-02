@@ -20,7 +20,7 @@ const PAGE_SIZE = 1000;
 const MAX_ROWS = 20_000;
 
 /** Newest rows first, with the session of the user, so that RLS decides. Null on any error. */
-async function loadRows<T extends { id: string }>(
+export async function loadRows<T extends { id: string }>(
   table: string,
   select: string,
   filters: Record<string, string>,

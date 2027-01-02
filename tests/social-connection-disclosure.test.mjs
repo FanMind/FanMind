@@ -52,7 +52,7 @@ test('protected provider metadata remains owner-only and fail-closed',async()=>{
 });
 
 const expectedTables=[
-  'profiles','workspace_members','workspaces','contacts','memories','followups','conversations',
+  'profiles','workspace_members','workspaces','contacts','memories','followups','workspace_campaigns','workspace_campaign_recipients','conversations',
   'conversation_messages','conversation_summaries','contact_reply_targets','fan_analysis_reports',
   'contact_ai_profiles','workspace_voice_profiles','ai_usage_events','meta_webhook_events',
   'content_sources','content_metric_snapshots','communication_analysis_reports','workspace_analysis_settings','workspace_analysis_disabled_notices',

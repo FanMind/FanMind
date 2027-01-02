@@ -144,6 +144,7 @@ const workspaceTranslations: Record<string, string> = {
   "Offene Wiedervorlagen": "Open follow-ups",
   "Heute fällig": "Due today",
   "Rückmeldungen / Aufgaben": "Replies / tasks",
+  "Kampagnen": "Campaigns",
   "Laufende Kampagnen": "Running campaigns",
   "Kampagnen nicht aktiv": "Campaigns not active",
   "Reaktivierung noch nicht aktiv": "Reactivation not active yet",

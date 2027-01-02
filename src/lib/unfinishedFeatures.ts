@@ -17,7 +17,8 @@ export const showUnfinished: Record<
   | "insightsPermissions"
   | "telegramSend"
   | "ownAnalytics"
-  | "fanLists",
+  | "fanLists"
+  | "campaigns",
   boolean
 > = {
   /** KPI card "Aktive Fans": fixed 0, nothing counts activity yet. */
@@ -52,4 +53,9 @@ export const showUnfinished: Record<
   ownAnalytics: false,
   /** Ready-made lists on /fans and tagging several fans at once. Goes live after the launch. */
   fanLists: false,
+  /**
+   * Page /campaigns and its menu entry. Goes live after the launch and needs the two tables of
+   * supabase/controlled/workspace_campaigns.sql first. FanMind sends nothing.
+   */
+  campaigns: false,
 };
